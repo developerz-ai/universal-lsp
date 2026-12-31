@@ -24,8 +24,9 @@ namespace shape = extract::cpp_shape;
 struct Row {
     /// Of a class or an enum, declared any number of times too.
     bool type;
-    /// kUnknownParameters when an `#if` or a C `f()` leaves them open.
+    /// kUnknownParameters when an `#if` or a C `f();` leaves them open.
     extract::CppTypes parameters;
+    std::uint8_t least;
     std::uint8_t shape;
 };
 
@@ -44,6 +45,8 @@ struct Member {
     Key key;
     /// Not defined here.
     bool declared;
+    /// `void setup();` of C, whose parameters are unknown, or a definition that it may be of.
+    bool open;
     SymRef ref;
 };
 
@@ -55,6 +58,7 @@ public:
     void group(Workspace& ws) {
         if (rows_.size() > 1) {
             join_spellings(ws);
+            join_open();
         }
         std::ranges::stable_sort(rows_, {},
                                  [](const Member& m) { return std::tuple{m.key, m.declared}; });
@@ -129,8 +133,30 @@ private:
                });
     }
 
+    /// `void setup();` of C says nothing of what it takes: it is of the one definition that it may
+    /// be of, wherever its name is seen.
+    void join_open() {
+        const auto seen = [](const Member& m) { return std::pair{m.key.file, m.key.local}; };
+        std::map<std::pair<FileId, bool>, std::vector<extract::CppTypes>> bodies;
+        for (const auto& m : rows_) {
+            if (m.open && !m.declared) {
+                bodies[seen(m)].push_back(m.key.parameters);
+            }
+        }
+        for (auto& m : rows_) {
+            if (!m.open || !m.declared) {
+                continue;
+            }
+            if (const auto of = bodies.find(seen(m));
+                of != bodies.end() && of->second.size() == 1) {
+                m.key.parameters = of->second.front();
+                joined_[{m.ref.file, m.ref.def}] = m.key.parameters;
+            }
+        }
+    }
+
     std::vector<Member> rows_;
-    /// The rows joined to a definition spelled another way, by the parameters of that.
+    /// The rows joined to a definition that says its parameters another way, by those of that.
     std::map<std::pair<FileId, std::uint32_t>, extract::CppTypes> joined_;
 };
 
@@ -156,6 +182,7 @@ std::optional<Row> row_of(Workspace& ws, SymRef ref) {
     if (tagged(facts.defs.kind[ref.def])) {
         return Row{.type = true,
                    .parameters = extract::kUnknownParameters + 1,
+                   .least = 0,
                    .shape = written_out(facts, ref.def) ? shape::body : std::uint8_t{0}};
     }
     const auto& arity = *facts.arity;
@@ -164,7 +191,22 @@ std::optional<Row> row_of(Workspace& ws, SymRef ref) {
         return std::nullopt;
     }
     const auto i = static_cast<std::size_t>(at - arity.function.begin());
-    return Row{.type = false, .parameters = arity.types(i), .shape = arity.shape[i]};
+    return Row{.type = false,
+               .parameters = arity.types(i),
+               .least = arity.least[i],
+               .shape = arity.shape[i]};
+}
+
+/// Member::open. A name of C has one function, whatever that takes. Where C++ defines it, one
+/// that takes something is an overload, which a header read as C does not declare so.
+bool left_open(Workspace& ws, SymRef ref, const Row& row) {
+    const auto& record = ws.records[ref.file];
+    const bool c = record.language == "c";
+    if ((row.shape & shape::body) == 0) {
+        return c && row.parameters == extract::kUnknownParameters && row.least == 0;
+    }
+    return extract::callable(record.surface().defs.kind[ref.def]) &&
+           (c || row.parameters == extract::cpp_no_parameters());
 }
 
 } // namespace
@@ -174,6 +216,14 @@ class CppFunctions {
 public:
     CppFunctions(Workspace& ws, SymRef any) : ws_(ws) {
         const auto& record = ws.records[any.file];
+
+        struct Found {
+            SymRef ref;
+            bool local;
+            Row row;
+        };
+
+        std::vector<Found> found;
         for (const auto& e : ws.names.by_qname(record.def_qname[any.def])) {
             if (e.family != record.family || !e.global || !(linked(e.kind) || tagged(e.kind))) {
                 continue;
@@ -183,10 +233,19 @@ public:
             if (!row || (body && row->parameters == extract::kUnknownParameters)) {
                 open_.insert(ws.file_local(e) ? e.ref.file : anywhere);
                 open_in_.insert(e.ref.file);
-            } else if (row->parameters != extract::kUnknownParameters) {
-                const bool local = ws.file_local(e);
-                members_.add({key(*row, e.ref, local), !body, e.ref});
-                in_file_.add({{e.ref.file, local, row->type, row->parameters}, !body, e.ref});
+                continue;
+            }
+            if ((row->shape & shape::internal) != 0) {
+                internal_in_.insert(e.ref.file);
+            }
+            found.push_back({e.ref, ws.file_local(e), *row});
+        }
+        for (const auto& [ref, local, row] : found) {
+            const bool declared = (row.shape & shape::body) == 0;
+            const bool open = left_open(ws, ref, row);
+            if (open || row.parameters != extract::kUnknownParameters) {
+                members_.add({key(row, ref, local), declared, open, ref});
+                in_file_.add({{ref.file, local, row.type, row.parameters}, declared, open, ref});
             }
         }
         members_.group(ws);
@@ -199,20 +258,20 @@ public:
         const auto row = row_of(ws_, ref);
         const bool local =
             ws_.records[ref.file].surface().defs.visibility[ref.def] == extract::Visibility::file;
-        if (!row || row->parameters == extract::kUnknownParameters) {
+        if (!row) {
             return {};
         }
+        std::span<const Member> same;
         if (!open_.contains(local ? ref.file : anywhere)) {
-            if (const auto same = members_.defined_once(ref, key(*row, ref, local));
-                !same.empty()) {
-                return same;
-            }
+            same = members_.defined_once(ref, key(*row, ref, local));
+        }
+        if (same.size() > 1 || open_in_.contains(ref.file)) {
+            return same;
         }
         // Defined in two files, for two programs or behind a macro that says `static`: what
         // one of them both declares and defines is still one function there.
-        return open_in_.contains(ref.file)
-                   ? std::span<const Member>{}
-                   : in_file_.defined_once(ref, {ref.file, local, row->type, row->parameters});
+        const auto here = in_file_.defined_once(ref, {ref.file, local, row->type, row->parameters});
+        return here.empty() ? same : here;
     }
 
     /// The types written out that `ref` sees, by whatever file.
@@ -229,8 +288,8 @@ public:
 private:
     static constexpr FileId anywhere = extract::kNone;
 
-    static Key key(Row row, SymRef ref, bool local) {
-        const bool internal = (row.shape & shape::internal) != 0;
+    Key key(Row row, SymRef ref, bool local) const {
+        const bool internal = !row.type && internal_in_.contains(ref.file);
         return {local || internal ? ref.file : anywhere, local, row.type, row.parameters};
     }
 
@@ -243,6 +302,8 @@ private:
     FlatSet<FileId> open_;
     /// The files with such a row.
     FlatSet<FileId> open_in_;
+    /// The files of C that say `static` in one of its declarations: it is that in all of them.
+    FlatSet<FileId> internal_in_;
 };
 
 namespace {

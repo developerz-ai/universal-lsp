@@ -122,8 +122,8 @@ TEST(CppEntity, ACDefinitionWithEmptyParenthesesTakesNothing) {
     };
     EXPECT_TRUE(c("void f(void);", "void f() {}"));
     EXPECT_TRUE(c("void f(void);", "void f(void) {}"));
-    // A prototype without a list promises nothing about the parameters.
-    EXPECT_FALSE(c("void f();", "void f(int n) {}"));
+    // A prototype without a list promises nothing about the parameters: any are its.
+    EXPECT_TRUE(c("void f();", "void f(int n) {}"));
 }
 
 TEST(CppEntity, ATemplateIsItsHeadToo) {

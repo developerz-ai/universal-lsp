@@ -61,6 +61,27 @@ TEST_F(LspPlainRename, OfAMethodOfAStructInAHeader) {
     goes_whole("cut");
 }
 
+// `void cut();` of C does not say what it takes, and the header was tied to no code.
+TEST_F(LspPlainRename, OfAFunctionOfCThatIsDeclaredWithoutParameters) {
+    show({{"src/till.h", "#ifndef TILL_H\n#define TILL_H\nvoid cut();\n#endif\n"},
+          {"src/till.c", "#include \"till.h\"\nvoid cut() {}\n"},
+          {"src/main.c", "#include \"till.h\"\nint main(void) {\n  cut();\n  return 0;\n}\n"},
+          {"src/far.c", "extern void cut();\nvoid far(void) { cut(); }\n"}});
+    goes_whole("cut");
+}
+
+// The same header in a program of C++: there it takes nothing, and the other is an overload.
+TEST_F(LspPlainRename, OfAFunctionOfCppWhoseHeaderIsReadAsC) {
+    show({{"src/till.h", "void cut();\n"},
+          {"src/till.cpp", "#include \"till.h\"\nvoid cut() {}\nvoid cut(int n) {}\n"},
+          {"src/main.cpp", "#include \"till.h\"\nint main() { cut(); }\n"}});
+    const Places all{spot("src/main.cpp", "cut"), spot("src/till.cpp", "cut"),
+                     spot("src/till.h", "cut")};
+    for (const auto& from : all) {
+        EXPECT_EQ(renamed(from), std::optional(all)) << refusal(from);
+    }
+}
+
 // Each program has its own `cut(int)`, which is joined to no declaration then, and an overload.
 TEST_F(LspPlainRename, OfAFunctionThatTwoProgramsHave) {
     const std::string header = "int cut(int n);\nint cut(int n, int m);\n";

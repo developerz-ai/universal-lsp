@@ -872,10 +872,6 @@ Each of these breaks the program, and nothing in the answer says so.
   `area(:w => 1)` and `area(w:)` each is written or asked about.
 - **Python: a class that a call makes**, `type("Small", (Shape,), {"area": area})`. Its `area` is the
   text of a key.
-- **C: `void setup();` in a header**, which leaves the parameters open where the header is read as C. It
-  is tied to no definition: a rename from `void setup() {}` leaves the header and all callers, one from
-  the header leaves the definition. The MCP `rename` lists both where it is given the name. With
-  `(void)`, with a parameter, or in a header that is read as C++, the two are one.
 - **C#: `new { till.Level }`** makes a member called `Level`. A rename writes `new { till.Drawer }`,
   and who reads the member finds none. `new { Level }` keeps its own, as `new { Level = Drawer }`.
 - **C#: `[Shop.Audit]`**, an attribute by its short name behind its namespace. `[Audit]` is renamed, and

@@ -11,6 +11,14 @@
 > are the same. Where two are written out and a file sees only `class X;`, both and the declaration
 > are candidates: neither may be told that nobody uses it.
 
+> **Amended 2026-12-31**: `void setup();` of C, which does not say what `setup` takes, is a
+> declaration of the one definition too. A name of C has one function with external linkage, so any
+> parameters are its (C before C23). A header that C and C++ share is read as C: where C++ defines
+> `setup`, only a definition that takes nothing is the header's, one that takes something is an
+> overload. Parameters that an `#if` decides stay unsettled. And a function that one declaration of
+> its file calls `static` is that in all of the file, as C has it: it is no second body, and no
+> declaration elsewhere is its.
+
 ## Context
 
 - A function declared in a header and defined in a source file is two definition

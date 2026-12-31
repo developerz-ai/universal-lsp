@@ -51,6 +51,19 @@ const std::vector<Renamed>& cases() {
           {"unix.c", "#include \"till.h\"\nint @@(int n) { return n; }\n"},
           {"windows.c", "#include \"till.h\"\nint @@(int n) { return n ? @@(0) : 1; }\n"},
           {"main.c", "#include \"till.h\"\nint main(void) { return @@(3); }\n"}}},
+        {"AHeaderThatSaysNoParameters",
+         {"till.h:cut", "unix.c:cut", "windows.c:cut"},
+         {{"till.h", "int @@();\n"},
+          {"unix.c", "#include \"till.h\"\nint @@(int n) { return n; }\n"},
+          {"windows.c", "#include \"till.h\"\nint @@(int n) { return n + 1; }\n"},
+          {"main.c", "#include \"till.h\"\nint main(void) { return @@(3); }\n"}}},
+        // The header is read as C.
+        {"ThatHeaderWithCodeOfCpp",
+         {"till.h:cut", "unix.cpp:cut", "windows.cpp:cut"},
+         {{"till.h", "int @@();\n"},
+          {"unix.cpp", "#include \"till.h\"\nint @@() { return 1; }\n"},
+          {"windows.cpp", "#include \"till.h\"\nint @@() { return 2; }\n"},
+          {"main.cpp", "#include \"till.h\"\nint main() { return @@(); }\n"}}},
         {"ThroughAnotherHeader",
          {"till.h:cut", "one.c:cut"},
          {{"till.h", "int @@(int n);\n"},
@@ -96,6 +109,8 @@ std::vector<Renamed> asked_everywhere() {
 class EngineMcpCodeHalves : public ulsp::test::McpFixture,
                             public ::testing::WithParamInterface<Renamed> {};
 
+class EngineMcpOpenDeclaration : public ulsp::test::McpFixture {};
+
 TEST_P(EngineMcpCodeHalves, AreRenamedTogether) {
     const Renamed& c = GetParam();
     for (const auto& [path, text] : c.files) {
@@ -111,6 +126,30 @@ TEST_P(EngineMcpCodeHalves, AreRenamedTogether) {
     EXPECT_TRUE(done.starts_with("status: applied\n")) << done;
     for (const auto& [path, text] : c.files) {
         EXPECT_EQ(slurp(repo() / path), Renamed::with(text, "trim")) << path << "\n" << done;
+    }
+}
+
+// `int cut();` of C has the one body of the workspace for its own, whatever that takes.
+TEST_F(EngineMcpOpenDeclaration, IsRenamedWithItsOneBody) {
+    const Files files{
+        {"till.h", "int @@();\n"},
+        {"till.c", "#include \"till.h\"\nint @@(int n) { return n; }\n"},
+        {"main.c", "#include \"till.h\"\nint main(void) { return @@(3); }\n"},
+        {"far.c", "extern int @@();\nint far(void) { return @@(4); }\n"},
+        {"own.c", "static int cut() { return 1; }\nint own(void) { return cut(); }\n"}};
+    for (const auto& [path, text] : files) {
+        spit(repo() / path, Renamed::with(text, "cut"));
+    }
+    start();
+    for (const std::string path : {"till.h", "till.c", "far.c"}) {
+        const auto told =
+            call("rename", R"({"handle":")" + path + R"(:cut","new_name":"trim"})").text;
+        EXPECT_NE(told.find(": 5 edits in 4 files planned"), std::string::npos) << told;
+    }
+    const auto done = call("rename", R"({"handle":"till.c:cut","new_name":"trim","apply":true})");
+    EXPECT_TRUE(done.text.starts_with("status: applied\n")) << done.text;
+    for (const auto& [path, text] : files) {
+        EXPECT_EQ(slurp(repo() / path), Renamed::with(text, "trim")) << path << "\n" << done.text;
     }
 }
 

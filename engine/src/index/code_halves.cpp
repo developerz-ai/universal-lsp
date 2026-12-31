@@ -19,6 +19,7 @@ namespace cpp_shape = analysis::extract::cpp_shape;
 struct Half {
     bool body = false;
     bool called = false; // a function, not a variable
+    bool open = false;   // `int open();` of C, which does not say what it takes
     analysis::extract::CppTypes types = analysis::extract::kUnknownParameters;
 };
 
@@ -39,7 +40,15 @@ std::optional<Half> half(const IndexSnapshot& snap, Row row) {
     }
     return Half{.body = (shape & cpp_shape::body) != 0,
                 .called = analysis::extract::callable(facts.defs.kind[def]),
+                .open = facts.language == "c" && arity.least[i] == 0 &&
+                        arity.types(i) == analysis::extract::kUnknownParameters,
                 .types = arity.types(i)};
+}
+
+/// `void open();` of a header that is read as C, and the code of C++ that takes nothing.
+bool takes_nothing(const Half& a, const Half& b) {
+    const auto nothing = analysis::extract::cpp_no_parameters();
+    return (a.open && b.types == nothing) || (b.open && a.types == nothing);
 }
 
 /// The files that `file` includes, or those that include it, by whatever way, and itself.
@@ -101,9 +110,9 @@ std::vector<QueryEdge> code_halves(const IndexSnapshot& snap, std::uint32_t node
         }
         // C has one function of a name, however its parameters are written.
         const bool plain = t.language(row) == "c" && t.language(own) == "c";
-        const bool alike =
-            plain || (its->types == mine->types &&
-                      (!its->called || its->types != analysis::extract::kUnknownParameters));
+        const bool alike = plain || takes_nothing(*its, *mine) ||
+                           (its->types == mine->types &&
+                            (!its->called || its->types != analysis::extract::kUnknownParameters));
         if (alike && (its->body || body_of(snap, snap.row_node(row)) == kNoIndex)) {
             others.push_back(row);
         }

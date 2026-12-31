@@ -56,9 +56,14 @@ std::optional<NamePlace> named_in_a_clause(std::string_view text, TSNode name,
 std::optional<std::string_view> given_bare(std::string_view text, TSNode name,
                                            std::string_view language);
 
+/// Whether text[begin, begin + length) may be a shorthand, `{ price }`: it stands alone between a
+/// brace or comma and the next. What may be a comment on either side of it says nothing: the syntax
+/// tells then.
+bool may_be_shorthand(std::string_view text, std::uint32_t begin, std::size_t length);
+
 /// Whether `name` is all that C#'s `new { Level }` says of a member, which has the name of what it
 /// reads.
-bool projected(std::string_view text, TSNode name);
+bool projected(TSNode name);
 
 /// The last word or sign of `code`, the head of an import statement, "" for none: `as` of
 /// `{ low as /* keep */`. A comment is neither. `hash`: `#` begins one, as in Python.

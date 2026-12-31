@@ -126,7 +126,7 @@ TEST_F(EngineMcpProjection, KeepsTheMemberOfTheNewObject) {
       var x = new { Level, Other = Level };
       return x.Level;
     }
-    public object B() => new { Level = 3 };
+    public object B() => new { Level /* cm */ = 3 };
   }
 }
 )");
@@ -143,7 +143,7 @@ TEST_F(EngineMcpProjection, KeepsTheMemberOfTheNewObject) {
       var x = new { Level = Drawer, Other = Drawer };
       return x.Level;
     }
-    public object B() => new { Level = 3 };
+    public object B() => new { Level /* cm */ = 3 };
   }
 }
 )") << done;

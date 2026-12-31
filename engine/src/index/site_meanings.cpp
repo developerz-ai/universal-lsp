@@ -8,6 +8,7 @@
 #include "engine/index/reference_sites.hpp"
 #include "index/file_refs.hpp"
 #include "index/file_text.hpp"
+#include "index/name_syntax.hpp"
 #include "index/name_verdict.hpp"
 
 #include <algorithm>
@@ -104,17 +105,6 @@ void each_file(const IndexSnapshot& snap, std::span<const SymbolPlaces> asked, c
             visit(*subjects[a], names, a, i);
         }
     }
-}
-
-/// Only what stands alone between a brace or comma and the next is a shorthand.
-bool may_be_shorthand(std::string_view text, std::uint32_t begin, std::size_t length) {
-    constexpr std::string_view space = " \t\r\n";
-    const auto before =
-        begin == 0 ? std::string_view::npos : text.find_last_not_of(space, begin - 1);
-    const auto after = text.find_first_not_of(space, begin + length);
-    return before != std::string_view::npos && after != std::string_view::npos &&
-           (text[before] == '{' || text[before] == ',') &&
-           (text[after] == '}' || text[after] == ',' || text[after] == '=');
 }
 
 /// Whether some import of the file brings `name` in from outside the workspace.

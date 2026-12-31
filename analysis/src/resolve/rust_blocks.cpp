@@ -38,10 +38,18 @@ RustBlocks::From RustBlocks::from(const RustUse& use) const {
                std::ranges::find(without_, other.row) == without_.end();
     };
     std::size_t bound = 0;
+    auto block = kNone; // the innermost that binds the name in every build: it hides those around
     bool item = false;
     if (const auto first = in_.ws_.strings.find(use.path.front())) {
         uses.named.around(*first, at, [&](const auto& entry) {
-            bound += beside(uses.all[entry.row]) ? 1U : 0U;
+            const auto& other = uses.all[entry.row];
+            if (block != kNone && entry.begin != block) {
+                return false;
+            }
+            if (beside(other)) {
+                ++bound;
+                block = other.conditional ? block : entry.begin;
+            }
             return bound < 2;
         });
         const auto& defs = in_.facts_.defs;

@@ -612,11 +612,14 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
 - **Lua and Luau: what a module gives is known where its last line returns a name or a module.**
   `return d`, `return setmetatable(d, ..)` and `return require("real")` say whose functions
   `data.go()` means after `local data = require 'a'`. Of a module that returns anything else
-  (`return { go = go }`, `return make(d)`, one of two in an `if`) its functions are found by their names: the
-  only one, or the one of the table that is called as the variable is, is certain, and of several
-  each is a guess. A function that its table lacks is a guess at one of another file, but where that
-  file has the table from the same module and adds to it. Pinned: `HandedTables`,
-  `resolve_lua_modules_test.cpp`.
+  (`return make(d)`, one of two in an `if`) or nothing, each function of a table is a guess, that of the
+  table called as the variable is before others. A function of no table is certain where it is the
+  only one of the name, whether the module gives it to a table (`return { go = go }`, `d.go = go`) or
+  not: that is no fact. Each of the 892 such uses in neovim is right.
+- **Lua and Luau: a function that a third file adds to a module's table is certain only where the
+  file that calls it requires that one too**, in view of the call. That another module it requires
+  does so is not looked at: such a call is a guess, as is one of a function that only another table
+  of the name has. neovim has neither. Pinned, both: `HandedTables`, `resolve_lua_modules_test.cpp`.
 - **JavaScript, TypeScript, Zig: a list of modules that is taken apart binds no name.** After
   `const [a, b] = await Promise.all([import("./a"), import("./b")])`, or `[require("./a"), ...]`, both
   files are imported and `b.f()` is a guess, at every `f`; Zig's `const a, const b = .{ @import("a.zig"),
@@ -640,6 +643,12 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   `EACH(it, all) { it->port; }` and `auto it = get();`, which the grammar reads as a type `it`, `it` is
   taken for the variable that the file or a header calls so, wrongly, where there is one. Pinned:
   `ANameThatTheFunctionBindsIsNoVariableOfTheFile`, `resolve_c_receivers_test.cpp`.
+- **C: a variable of the file with more blanks behind it than its name is long is not followed.**
+  `it    ->port`: the facts have no use of a variable of the function, so an `it` that far in front
+  may be another one, `use(it); { void *it; it->port; }`. The field is a guess, or an unexplained
+  use; so is that of a chain with blanks inside it, `it . unit->port`. redis and neovim have two
+  such uses among 120,000, neither of a variable of the file. Pinned:
+  `BlanksAroundADotLeaveTheVariable`, `resolve_c_receivers_test.cpp`.
 - **C: a function that has half a block in an `#ifdef` is not read.** neovim's `flush_stream` opens
   an `if` in each branch and closes one: the parser gives up on the function, what is in it stands
   in the file, and a member of its parameter is a guess, from the file.
@@ -1027,7 +1036,9 @@ What needs macro expansion, or what cargo would evaluate, stays unknown or a can
 - **A `use` in a function that starts at one of several of its block** (`#[cfg(unix)] use sys::a;
   #[cfg(windows)] use win::a; use a::f;`) is read by the resolver from the module: what `a::f` is
   there is a candidate, and nothing where the module has no `a`. So are both where no manifest says
-  which edition it is, and nothing is told of an `a` that a glob of the block shows. A rename, which
+  which edition it is. An `a` that a glob of the block shows is found, but not where that glob starts
+  at what the block binds or shows itself (`use crate::*; use c::*; use a::f;`). Pinned: `RustStarts`,
+  `resolve_rust_starts_test.cpp`. A rename, which
   reads the blocks (`RustLinks`), knows the statement itself.
 
 ## Speed

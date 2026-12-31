@@ -1,6 +1,7 @@
 // Lua, Luau: what `require` gives is what the module's file returns. `return Till` hands on the
 // table that the file calls so, `return require("real")` and `local Real = require("real")` with
-// `return Real` that of another file; and any file may add functions to the table it was given.
+// `return Real` that of another file; and any file may add functions to the table it was given,
+// which has them once that file has run.
 // The files of a project call many tables by one name (`M`), so the name alone proves nothing.
 #ifndef ULSP_ANALYSIS_SRC_RESOLVE_LUA_MODULES_HPP
 #define ULSP_ANALYSIS_SRC_RESOLVE_LUA_MODULES_HPP
@@ -40,10 +41,13 @@ public:
 
     /// `target`, a function of a table that its file calls `table`, is one of what an import of
     /// this file gives it as `table`: that file has it from the same module, or the module returns
-    /// a global.
+    /// a global, and it has run.
     bool added(SymRef target, Sid table, std::uint32_t enclosing);
 
 private:
+    /// `file` has run before what stands in `enclosing`, where the lookup is: it is this one, or a
+    /// `require` in view says so. One of another file may say it too, which nobody asks.
+    bool ran(FileId file, std::uint32_t enclosing) const;
     /// The members `name` of the tables that `files` return.
     std::vector<SymRef> of_returned(std::span<const FileId> files, Sid name,
                                     extract::RefContext context);

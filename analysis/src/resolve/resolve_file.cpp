@@ -211,7 +211,7 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
     ws.asking = ws.speaker = file;
     ++ws.turn;
     rec.parked = rec.over_cap = rec.external = 0;
-    rec.keyword_targets.clear();
+    forget_labels(ws, file);
     rec.trusted_refs.clear();
     const auto take = [&](std::uint32_t from, EdgeKind edge, const Outcome& o,
                           std::string_view name = {}) {

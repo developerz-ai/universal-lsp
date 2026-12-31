@@ -255,6 +255,34 @@ TEST(ChangeSteps, OfManyKeywordsOfAClassOfManyFields) {
     EXPECT_LE(of_many, 2 * of_few) << of_few << " steps with a hundred fields";
 }
 
+// Who names a parameter with a keyword is told when the definitions above it move. One that did,
+// and calls it no more, is none of them.
+TEST(ChangeSteps, OfAConstructorThatManyFilesOnceCalled) {
+    constexpr int callers = 400;
+    const std::string init = "    def __init__(self, side): ...\n";
+    const auto cost = [&](const std::string& call) {
+        const auto path = [](int i) { return "use" + std::to_string(i) + ".py"; };
+        Files before{{"base.py", "class Box:\n" + init}};
+        for (int i = 0; i < callers; ++i) {
+            before[path(i)] = "from base import Box\n\n" + call + "\n";
+        }
+        graph::CodeGraph graph(parse::LanguageRegistry::builtin());
+        test::load(graph, before);
+        EXPECT_EQ(graph.resolver().keyword_targets(*graph.resolver().find(path(0))).size(),
+                  call == "Box(1)" ? 0U : 1U);
+        for (int i = 0; i < callers; ++i) {
+            test::feed(graph, path(i), "from base import Box\n");
+        }
+        (void)graph.settle();
+        return ulsp::test::steps_of([&] {
+            test::feed(graph, "base.py", "class Box:\n    tint = 1\n" + init);
+            (void)graph.settle();
+        });
+    };
+    const auto without = cost("Box(1)");
+    EXPECT_LE(cost("Box(side=1)"), without + std::uint64_t{10} * callers) << without;
+}
+
 TEST(ChangeSteps, OfManyMembersWrittenAmongManySavedFiles) {
     grows_with_its_size(
         [](int n) {

@@ -1,12 +1,14 @@
 // C#, Kotlin: a call that writes types, `Get<Row>(1)`, means a method that declares as many. One of
 // C# that writes none means no method of which no parameter names the type: nothing says what that
 // is.
+#include "one_save.hpp"
 #include "project.hpp"
 
 #include <gtest/gtest.h>
 
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -88,6 +90,27 @@ TEST(TypeCounts, AreThoseTheMethodDeclares) {
     EXPECT_EQ(meant(none, "Ext.Till<int>(1);"), guess);
     EXPECT_EQ(meant(one, "Ext.Till<int, int>(1);"), guess);
     EXPECT_EQ(meant(one, "Ext.Till(1);"), guess);
+}
+
+// The method is given a type, or loses it, and nothing else that other files read of it changes.
+TEST(TypeCounts, OfAMethodAreNewsToWhoCallsIt) {
+    const auto kotlin = [](const std::string& types) {
+        return "class Box {\n  fun " + types + "get(x: Any) {}\n}\n";
+    };
+    const std::string csharp = "class Box { public void Get(object x) {} }\n";
+    const std::string of_one = "class Box { public void Get<T>(T x) {} }\n";
+    const std::pair<std::string, std::string> go{"go.kt", "fun go(b: Box) { b.get<Int>(1) }\n"};
+    const std::pair<std::string, std::string> run{
+        "run.cs", "class Run { void Go(Box b) { b.Get<int>(1); } }\n"};
+    for (const auto& save : std::vector<test::Save>{
+             {"Kotlin, one comes", {{"box.kt", kotlin("")}, go}, {{"box.kt", kotlin("<T> ")}}},
+             {"Kotlin, it goes", {{"box.kt", kotlin("<T> ")}, go}, {{"box.kt", kotlin("")}}},
+             {"C#, one comes", {{"box.cs", csharp}, run}, {{"box.cs", of_one}}},
+             {"C#, it goes", {{"box.cs", of_one}, run}, {{"box.cs", csharp}}}}) {
+        SCOPED_TRACE(save.name);
+        test::leaves_what_a_fresh_graph_says(save, test::Start::extracted);
+        test::leaves_what_a_fresh_graph_says(save, test::Start::restored);
+    }
 }
 
 TEST(TypeCounts, OfKotlinSayNothingWhereTheCallWritesNone) {

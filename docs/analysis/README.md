@@ -966,7 +966,9 @@ count as changed.
   crate's root (2015), by the package's edition; with no manifest the first is certain when the
   module declares `args` and the root has no such `f`, the two together or the second alone are
   candidates (`log` may be crates.io's). In a block it starts at what the block binds, another `use`
-  or an item (`use crate::args; use args::f;`, `resolve/rust_blocks.cpp`). A `pub(super) use` or `pub(in crate::a) use` re-exports to the module it
+  or an item (`use crate::args; use args::f;`, `resolve/rust_blocks.cpp`), else at what a glob of the
+  block shows (`use crate::all::*; use args::f;`). Where the module has an `args` too, another one,
+  rustc refuses the `use` (E0659), and it is a candidate at both. A `pub(super) use` or `pub(in crate::a) use` re-exports to the module it
   names and those inside it (`Imports::restriction`); `pub(self) use` to none. A module is its
   crate roots and its path below them (`RustLayout::module_of`): the caller is inside when it
   shares the crate root and the restriction's whole path is a prefix of its own. The same model

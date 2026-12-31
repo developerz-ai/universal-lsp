@@ -7,6 +7,7 @@
 
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ulsp::analysis::resolve {
@@ -50,9 +51,21 @@ TEST_F(TableReadsTest, AWholeNameIsAskedForByItsLastPart) {
     const auto open = names_.intern("open");
     read(1, "Shop::Till.open");
     EXPECT_NO_THROW(check(1, {open}));
-    read(1, "Shop::Till.open");
-    const auto till = names_.intern("Shop::Till");
-    EXPECT_THROW(check(1, {till}), core::InvariantError);
+    // Nobody tells of a definition by what is around it, nor by a part of that and its name.
+    for (const std::string_view part : {"Shop::Till", "Till.open", "Till"}) {
+        read(1, "Shop::Till.open");
+        EXPECT_THROW(check(1, {names_.intern(part)}), core::InvariantError) << part;
+    }
+}
+
+TEST_F(TableReadsTest, AnOperatorIsAPartOfItsOwn) {
+    for (const auto& [whole, name] : {std::pair<std::string_view, std::string_view>{"Row./", "/"},
+                                      {"Row.::", "::"},
+                                      {"Shop.Row.operator /", "operator /"},
+                                      {"Row..", "."}}) {
+        read(1, whole);
+        EXPECT_NO_THROW(check(1, {names_.intern(name)})) << whole;
+    }
 }
 
 TEST_F(TableReadsTest, WhatAnotherFileReadOrNobodyIsNoneOfIts) {

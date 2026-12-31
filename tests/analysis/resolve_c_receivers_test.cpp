@@ -281,6 +281,29 @@ std::vector<std::string> with_it(const std::string& run, const std::string& memb
                     "main.c:" + member)};
 }
 
+// enet writes `peer -> state` all through, and a long line is broken before its `.`.
+TEST(CReceivers, BlanksAroundADotLeaveTheVariable) {
+    const std::vector<std::string> both{"certain", "certain"};
+    for (const std::string run :
+         {"void) { return it.  port; }", "void) { return it . port; }",
+          "void) { return it\n.port; }", "void) { return it.unit->port + it .port; }"}) {
+        EXPECT_EQ(with_it(run, "main.port"), both) << run;
+    }
+    for (const std::string run :
+         {"void) { return it.unit  ->  port; }", "void) { return it.unit\n->port; }"}) {
+        EXPECT_EQ(with_it(run, "unit.port"), both) << run;
+    }
+    // The name right before is the file's, and this one the function's. Known limit: as far away
+    // as another one of it can stand, nobody says that it is none; nor is a chain read past blanks.
+    for (const std::string run :
+         {"void) { use(it);void*it;it->port = 1; }", "void) { use(it.unit);void*it;it->port = 1; }",
+          "void) { return it    ->port; }", "void) { return it .unit->port; }"}) {
+        for (const auto& said : with_it(run, "main.port")) {
+            EXPECT_NE(said, "certain") << run;
+        }
+    }
+}
+
 // Whoever knows its type or not: from where it is declared to the end of its block, it is meant.
 TEST(CReceivers, ANameThatTheFunctionBindsIsNoVariableOfTheFile) {
     for (const std::string run :

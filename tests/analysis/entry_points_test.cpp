@@ -67,7 +67,12 @@ INSTANTIATE_TEST_SUITE_P(
         Main{"java", "class A { @Deprecated private @Note static void main() {} }\n", false},
         Main{"java", "class A { static int main(String[] args) { return 1; } }\n", false},
         Main{"java", "class A { static void main(String arg) {} }\n", false},
-        Main{"java", "class A { static void main(String[] args, int n) {} }\n", false}));
+        Main{"java", "class A { static void main(String[] args, int n) {} }\n", false},
+        Main{"java", "class A { static void main(String[ ] args) {} }\n", true},
+        Main{"java", "class A { static void main(String[][] args) {} }\n", false},
+        Main{"java", "class A { static void main(String args[][]) {} }\n", false},
+        Main{"java", "class A { static void main(String[] args[]) {} }\n", false},
+        Main{"java", "class A { static void main(String[]... args) {} }\n", false}));
 
 INSTANTIATE_TEST_SUITE_P(
     Kotlin, EntryPoints,
@@ -78,12 +83,25 @@ INSTANTIATE_TEST_SUITE_P(
                       Main{"kotlin", "fun main(args: Array<String> = arrayOf()) {}\n", true},
                       Main{"kotlin", "fun main(vararg args: String) {}\n", true},
                       Main{"kotlin", "object A { @JvmStatic fun main() {} }\n", true},
+                      Main{"kotlin", "fun main(args: Array< kotlin.String >) {}\n", true},
                       Main{"kotlin", "fun main(n: Int) {}\n", false},
+                      Main{"kotlin", "fun main(args: Array<NotString>) {}\n", false},
+                      Main{"kotlin", "fun main(args: Array<List<String>>) {}\n", false},
+                      Main{"kotlin", "object A { @JvmStatic fun main(a: Array<MyString>) {} }\n",
+                           false},
                       Main{"kotlin", "fun main(args: Array<Int>) {}\n", false},
                       Main{"kotlin", "fun main(args: List<String>) {}\n", false},
                       Main{"kotlin", "fun main(args: Array<String>, n: Int) {}\n", false},
                       Main{"kotlin", "object A { @JvmStatic fun main(n: Int) {} }\n", false},
                       Main{"kotlin", "object A { @Test fun main() {} }\n", false}));
+
+INSTANTIATE_TEST_SUITE_P(
+    Scala, EntryPoints,
+    ::testing::Values(
+        Main{"scala", "object A { def main(args: Array[String]): Unit = {} }\n", true},
+        Main{"scala", "object A { def main(args: Array[Int]): Unit = {} }\n", false},
+        Main{"scala", "object A { def main(args: Array[Array[String]]): Unit = {} }\n", false},
+        Main{"scala", "object A { def main(args: List[String]): Unit = {} }\n", false}));
 
 // "It must take no arguments". Whether the file is the root of a crate it does not say.
 INSTANTIATE_TEST_SUITE_P(
@@ -103,7 +121,10 @@ INSTANTIATE_TEST_SUITE_P(
         Main{"csharp", "class A { static async Task<int> Main(string[] args) { } }\n", true},
         Main{"csharp", "class A { static async System.Threading.Tasks.Task Main() { } }\n", true},
         Main{"csharp", "class A { static void Main(params string[] args) { } }\n", true},
+        Main{"csharp", "class A { static void Main(string[ ] args) { } }\n", true},
         Main{"csharp", "class A { static void Main(int n) { } }\n", false},
+        Main{"csharp", "class A { static void Main(string[,] args) { } }\n", false},
+        Main{"csharp", "class A { static void Main(string[][] args) { } }\n", false},
         Main{"csharp", "class A { static void Main(string[] args, int n) { } }\n", false},
         Main{"csharp", "class A { static bool Main() { return true; } }\n", false},
         Main{"csharp", "class A { void Main() { } }\n", false}));

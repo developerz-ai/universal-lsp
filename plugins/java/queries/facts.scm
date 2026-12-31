@@ -224,11 +224,12 @@
   parameters: [
     (formal_parameters "(" . ")")
     (formal_parameters . [
-      (formal_parameter type: (array_type element: (_) @_of))
-      (formal_parameter type: (_) @_of dimensions: (dimensions))
+      (formal_parameter type: (array_type element: (_) @_of dimensions: (_) @_rank))
+      (formal_parameter type: (_) @_of dimensions: (_) @_rank)
       (spread_parameter [(type_identifier) (scoped_type_identifier)] @_of)
     ] .)
   ])
   (#eq? @definition.implicit "main")
   (#any-of? @_of "String" "java.lang.String")
+  (#match? @_rank "^\\[\\s*\\]$") ; and no `String[][]`
   (#not-match? @_access "(^|[^\\w\"])private([^\\w\"]|$)"))

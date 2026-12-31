@@ -61,7 +61,10 @@
   name: (identifier) @definition.implicit
   parameters: (parameters
     .
-    (parameter type: (generic_type type: (type_identifier) @_array))
+    (parameter type: (generic_type
+      type: (type_identifier) @_array
+      type_arguments: (type_arguments . (_) @_of .)))
     .))
   (#eq? @definition.implicit "main")
-  (#eq? @_array "Array"))
+  (#eq? @_array "Array")
+  (#any-of? @_of "String" "java.lang.String"))

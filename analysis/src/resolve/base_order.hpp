@@ -5,6 +5,7 @@
 
 #include "analysis/support/strings.hpp"
 #include "lookup.hpp"
+#include "tri.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -49,6 +50,10 @@ public:
     std::optional<std::vector<SymRef>> linear(std::string_view name, extract::RefContext context,
                                               bool static_only, std::vector<SymRef> refused,
                                               For what = For::use) const;
+
+    /// Whether `owner` is built on a class that is not here and is called something with `suffix`,
+    /// as C#'s attributes are: maybe where another one is not here, or a part of `owner`.
+    Tri built_on_library(std::string_view suffix) const;
 
 private:
     /// The classes `owner` is built on, as linear() asks them.

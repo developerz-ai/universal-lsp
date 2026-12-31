@@ -505,6 +505,10 @@ count as changed.
   a name that is used, as is `Till` of `export default class extends Till {}`. The type itself is
   marked, for it is no use of it: `unreferenced` lists a type that has nothing but its own blocks,
   and `impact`, `affected` and the tests they name do not go from a type to who loads its file.
+- **C#'s attributes** (`resolve/attribute_names.cpp`, a plugin's `attribute_suffix`): `[Audit]` is the
+  `Audit` or the `AuditAttribute` in sight, whichever is built on `System.Attribute`, for C# refuses it
+  where both are. A base that is not here and is called `..Attribute` says that it is one. Where that
+  tells neither, or both, each is a candidate.
 - **PHP's names** (`Lookup::php_whole`): `Curl\Util` is below the current namespace, or below what
   a `use` of its first part names; `\App\Util` and `namespace\Util` are said whole. That class is
   meant or none, never another called so, in a type, a base, a receiver and a `new`.

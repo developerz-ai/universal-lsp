@@ -137,6 +137,20 @@ BaseOrder::Line BaseOrder::line() const {
     return out;
 }
 
+Tri BaseOrder::built_on_library(std::string_view suffix) const {
+    const auto [classes, gone] = line();
+    if (std::ranges::any_of(gone, [&](const auto& g) { return named(g).name.ends_with(suffix); })) {
+        return Tri::yes;
+    }
+    const auto in_parts = [&](SymRef cls) {
+        return (in_.rec(cls.file).surface().defs.modifiers[cls.def] & extract::modifier::partial) !=
+               0;
+    };
+    const bool more = !gone.empty() || in_parts(owner_) ||
+                      std::ranges::any_of(classes, in_parts, &Line::Class::is);
+    return more ? Tri::maybe : Tri::no;
+}
+
 bool BaseOrder::all_override(const std::vector<SymRef>& members) const {
     return std::ranges::all_of(members, [&](SymRef member) {
         return (in_.rec(member.file).surface().defs.modifiers[member.def] &

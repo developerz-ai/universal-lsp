@@ -176,6 +176,17 @@ INSTANTIATE_TEST_SUITE_P(
                       lua("one of a file whose globals are the table",
                           {{"kit.lua", "local _ENV = {}\nfunction far() end\nreturn _ENV\n"}},
                           kTake, "Kit.far()", "kit.lua:far", "certain"),
+                      lua("one whose globals another table is, which it returns",
+                          {{"kit.lua", "local kit = {}\n_ENV = kit\nfunction far() end\nreturn "
+                                       "kit\n"}},
+                          kTake, "Kit.far()", "kit.lua:far", "certain"),
+                      lua("one of a file that only speaks of it",
+                          {{"kit.lua", "-- _ENV = {}\nfunction far() end\nreturn {}\n"}}, kTake,
+                          "Kit.far()", "kit.lua:far", "candidate"),
+                      lua("one of a file that gives it to a function of its own",
+                          {{"kit.lua", "local function run(_ENV) near = 1 end\nfunction far() end\n"
+                                       "return {}\n"}},
+                          kTake, "Kit.far()", "kit.lua:far", "candidate"),
                       lua("what such a file keeps",
                           {{"kit.lua", "local _ENV = {}\nlocal function far() end\nreturn _ENV\n"}},
                           kTake, "Kit.far()", "kit.lua:far", "candidate"),

@@ -46,6 +46,13 @@ TEST(EngineTraceParse, ReadsEveryCommonFrameShape) {
               (std::vector<std::string>{"src/lib.rs:7@1", "./src/lib.rs:7@3"}));
     EXPECT_EQ(frames("    #3 0x55d4 in Store::get(int) /b/src/store.cc:41:7\n"),
               std::vector<std::string>{"/b/src/store.cc:41@1"});
+    // The path begins where it does, whatever stands before it.
+    EXPECT_EQ(frames("#4  0x000055 in till_open (n=1) at src/till.c:12\n"
+                     "#10 0x000055 in main (argc=1, argv=0x7f) at my lib/main.c:3\n"
+                     "#1  till_open (name=0x55 \"a:b\") at till.c:4\n"
+                     "#5 /a/till.php(12): Till->open()\n"),
+              (std::vector<std::string>{"src/till.c:12@1", "my lib/main.c:3@2", "till.c:4@3",
+                                        "/a/till.php:12@4"}));
 }
 
 // The function that each frame says it is in, as the source has it.
@@ -111,8 +118,9 @@ TEST(EngineTraceParse, AFrameNamesItsFunction) {
                    "    #4 0x55 in shop::Till::operator()(int) /a/till.cc:4\n"
                    "    #5 0x55 in operator new(unsigned long) /a/till.cc:4\n"
                    "#6  0x55 in till_open (n=1) at operator/till.c:4\n"
-                   "#7  till_open (n=1) at operator/till.c:4\n"),
-              "open till_open operator_count - - till_open till_open");
+                   "#7  till_open (n=1) at operator/till.c:4\n"
+                   "#10 0x55 in till_open (n=1) at operator/till.c:4\n"),
+              "open till_open operator_count - - till_open till_open till_open");
     EXPECT_EQ(said("app/till.rb:3:in 'Shop::Till#open'\n\tfrom app/till.rb:3:in `block in open'\n"
                    "app/till.rb:3:in `<main>'\nlib/till.lua:3: in function 'open'\n"
                    "lib/till.lua:3: in upvalue 'cb'\nlib/till.lua:3: in main chunk\n"

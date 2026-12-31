@@ -33,7 +33,7 @@ struct Share {
 /// there are from 101 on and from 1001 on, for all the runs of the project together.
 inline std::vector<std::uint32_t> seeds_of_run(std::vector<std::uint32_t> own, Share share,
                                                std::uint32_t wide) {
-    const char* set = std::getenv("ULSP_RANDOM_SAVES"); // NOLINT(concurrency-mt-unsafe)
+    const char* set = std::getenv("ULSP_RANDOM_SAVES");
     if (set == nullptr) {
         return own;
     }

@@ -395,6 +395,33 @@ TEST_F(SaveEquivalence, PhpTraitQueryDoesNotCountAPrefix) {
 
 using PhpRelationshipQuery = IndexFixture;
 
+TEST_F(PhpRelationshipQuery, HeuristicBasesKeepTheirGuessedCallers) {
+    fs::remove_all(repo());
+    spit(repo() / "A.cs", "abstract partial class A { public abstract void F(); }\n");
+    spit(repo() / "More.cs", "abstract partial class A { public void G() {} }\n");
+    spit(repo() / "B.cs", "class B : A { public override void F() {} }\n"
+                          "class User { public void Run(A a) { a.F(); } }\n");
+    const auto snap = open()->settle().snapshot;
+    const auto rows = indexer::resolve_symbol(*snap, "B.F");
+    ASSERT_EQ(rows.size(), 1U);
+    const auto node = snap->row_node(rows.front());
+    const auto edges = snap->graph().entity_out(node, analysis::graph::EdgeKind::overrides);
+    ASSERT_EQ(edges.size(), 1U);
+    ASSERT_FALSE(indexer::certain(edges.front()));
+    EXPECT_EQ(indexer::overridden_by(*snap, node), std::vector{edges.front().node});
+    const auto check = [&](const auto& uses) {
+        EXPECT_TRUE(std::ranges::any_of(uses, [&](const auto& e) {
+            return indexer::view(*snap, e.node).name == "User.Run" && !indexer::certain(e);
+        }));
+    };
+    check(indexer::uses_of(*snap, node));
+    check(indexer::UsesWalk(*snap).uses_of(node));
+    indexer::NameUses uses;
+    indexer::ThroughBases(*snap).tell(node, uses);
+    EXPECT_FALSE(uses.overrides_unseen);
+    EXPECT_EQ(uses.through, 1U);
+}
+
 TEST_F(PhpRelationshipQuery, BesideWalkDoesNotPickAnAmbiguousMethod) {
     spit(repo() / "Soft.php", "<?php\ntrait Soft { function perform() {} }\n");
     spit(repo() / "User.php", "<?php\nclass Base {\n"

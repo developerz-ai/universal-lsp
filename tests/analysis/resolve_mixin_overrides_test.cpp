@@ -181,6 +181,27 @@ TEST(SaveEquivalence, PhpTraitUsersCrossTheCap) {
     }
 }
 
+TEST(SaveEquivalence, PhpDistinctTraitsCrossTheCap) {
+    graph::CodeGraph g{parse::LanguageRegistry::builtin()};
+    std::string traits = "<?php\ntrait T0 { function perform() {} }\n";
+    for (int i = 1; i < 64; ++i) {
+        traits += "trait T" + std::to_string(i) + " { use T" + std::to_string(i - 1) + "; }\n";
+    }
+    const std::string base = "class Base { function perform() {} }\n";
+    const auto check = [&](bool capped) {
+        const auto file = *g.resolver().find("a.php");
+        EXPECT_EQ(overrides(test::reference_edges(g)), capped ? "" : "T0::perform>Base::perform");
+        EXPECT_EQ(g.resolver().resolution(file).over_cap, capped ? 1U : 0U);
+    };
+    for (bool capped : {false, true, false}) {
+        test::feed(g, "a.php",
+                   traits + (capped ? "trait T64 { use T63; }\n" : "") + base +
+                       "class User extends Base { use T" + (capped ? "64" : "63") + "; }\n");
+        g.settle();
+        check(capped);
+    }
+}
+
 TEST(SaveEquivalence, MinimalReplay) {
     using Saves = test::RandomSaves;
     const test::Project files{{"a.ts", "function pay() {}\n"}, {"b.ts", "function other() {}\n"}};

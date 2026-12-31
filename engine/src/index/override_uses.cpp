@@ -138,7 +138,7 @@ std::vector<std::uint32_t> overridden_by(const IndexSnapshot& snap, std::uint32_
         for (const auto& edges :
              {g.entity_out(from, EdgeKind::overrides), attribute_above(snap, from)}) {
             for (const QueryEdge& e : edges) {
-                if (certain(e) && seen.insert(g.canonical(e.node)).second) {
+                if (seen.insert(g.canonical(e.node)).second) {
                     out.push_back(e.node);
                 }
             }
@@ -160,6 +160,32 @@ BesideOverrides overridden_beside(const IndexSnapshot& snap, std::uint32_t node)
     const Row owner = method == kNoIndex ? SymbolTable::kNoRow : t.parent[method];
     if (owner == SymbolTable::kNoRow || t.kind[method] != NodeKind::method ||
         !analysis::graph::names_type(t.kind[owner])) {
+        return {};
+    }
+    const bool php = t.language(method) == "php";
+    std::map<std::uint32_t, std::uint32_t> named; // the class of each other method of the name
+    const auto own = g.canonical(snap.row_node(owner));
+    for (const Row row : snap.exact(t.name(method))) {
+        if (t.kind[row] != NodeKind::method || t.name(row) != t.name(method) ||
+            t.parent[row] == SymbolTable::kNoRow) {
+            continue;
+        }
+        const auto owner_node = snap.row_node(t.parent[row]);
+        const auto member_node = snap.row_node(row);
+        if (owner_node == kNoIndex || member_node == kNoIndex) {
+            continue;
+        }
+        const auto cls = g.canonical(owner_node);
+        if (cls == own) {
+            continue;
+        }
+        const auto member = php ? g.canonical(member_node) : member_node;
+        const auto [it, fresh] = named.try_emplace(cls, member);
+        if (php && !fresh && it->second != member) {
+            it->second = kNoIndex; // multiple distinct methods in this owner
+        }
+    }
+    if (named.empty()) {
         return {};
     }
     std::set<std::uint32_t> known{g.canonical(snap.row_node(owner))};
@@ -188,27 +214,8 @@ BesideOverrides overridden_beside(const IndexSnapshot& snap, std::uint32_t node)
     }
     std::vector<std::uint32_t> beside(heirs.begin() + 1, heirs.end());
     const auto built = beside.size();
-    const bool php = t.language(method) == "php";
-    std::map<std::uint32_t, std::uint32_t> named; // the class of each other method of the name
     for (std::size_t i = 0; i < beside.size(); ++i) {
-        if (i == built) { // the first that is none of them
-            for (const Row row : snap.exact(t.name(method))) {
-                if (t.kind[row] == NodeKind::method && t.name(row) == t.name(method) &&
-                    t.parent[row] != SymbolTable::kNoRow) {
-                    const auto owner_node = snap.row_node(t.parent[row]);
-                    const auto member_node = snap.row_node(row);
-                    if (owner_node == kNoIndex || member_node == kNoIndex) {
-                        continue;
-                    }
-                    const auto member = php ? g.canonical(member_node) : member_node;
-                    const auto [it, fresh] = named.try_emplace(g.canonical(owner_node), member);
-                    if (php && !fresh && it->second != member) {
-                        it->second = kNoIndex; // multiple distinct methods in this owner
-                    }
-                }
-            }
-        }
-        if (const auto has = named.find(beside[i]); has != named.end()) {
+        if (const auto has = named.find(beside[i]); i >= built && has != named.end()) {
             if (has->second == kNoIndex) {
                 return {.targets = {}, .complete = false};
             }

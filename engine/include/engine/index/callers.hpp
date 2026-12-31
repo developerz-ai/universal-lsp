@@ -64,8 +64,8 @@ std::vector<QueryEdge> attribute_below(const IndexSnapshot& snap, std::uint32_t 
 /// it (`scheme: str`): the assignment is a use of that one and `node` has none. Else kNoIndex.
 std::uint32_t declared_above(const IndexSnapshot& snap, std::uint32_t node);
 
-/// The proven methods `node` overrides or implements, and what those override, the nearest first;
-/// of an attribute attribute_above(). Empty: no proven relationship in the index.
+/// The related methods `node` overrides or implements, including guesses, and what those
+/// override, the nearest first; of an attribute attribute_above(). Empty: none in the index.
 std::vector<std::uint32_t> overridden_by(const IndexSnapshot& snap, std::uint32_t node);
 
 /// The methods that `node`, one of a class other classes are built on, may run instead of without

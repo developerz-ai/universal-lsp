@@ -133,11 +133,16 @@ std::vector<std::uint32_t> NamedFiles::of(std::string_view spec,
                                               members, lookup)
             .files();
     }
-    std::vector<std::uint32_t> out;
-    add_called(spec, out);
+    auto out = called_like(spec);
     for (const auto member : members) {
         add_called(std::string(spec) + "." + std::string(member), out);
     }
+    return out;
+}
+
+std::vector<std::uint32_t> NamedFiles::called_like(std::string_view spec) {
+    std::vector<std::uint32_t> out;
+    add_called(spec, out);
     return out;
 }
 

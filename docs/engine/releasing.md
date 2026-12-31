@@ -65,8 +65,8 @@ touches `tests/graph-lite/` or `docs/graph-lite/` appears in neither.
    the next push to `main` regenerates it. To change what it says, fix the
    commit subject's source, a PR title, before merging that PR.
 3. **Run the deep checks on `main`**: `gh workflow run deep.yml --ref main`, about an hour, and merge the
-   release PR once they are green ([the deep checks](#the-deep-checks): what they are, and what the
-   release does when nobody ran them). Rust's ground truth runs at the tag by itself; to know before:
+   release PR once they are green and before anything else is merged ([the deep checks](#the-deep-checks): what
+   they are, and what the release does when nobody ran them). Rust's ground truth runs at the tag by itself; to know before:
    `gh workflow run rust-truth.yml --ref main`, and after a change to what is compiled
    `gh workflow run release-build.yml --ref main` ([the rehearsal](#the-rehearsal)). When that says
    how well [the profile](#the-profile) fits and it is under 90 %, take a new one first. The release PR
@@ -146,7 +146,8 @@ seeds, and half an hour for each fuzz target. `scripts/lib/deep.ts` says what ea
 `bin/check --deep --group <job>`; all of them, for hours: `heavy bin/check --deep`. Both are red at once on a
 machine that lacks a tool of theirs.
 
-`release.yml` signs nothing until the check "Deep checks" is green on the tagged commit. 1.6 was one
+`release.yml` signs no release of the engine until the check "Deep checks" is green on the tagged commit. One
+of graph-lite waits for its own part of them, a job of `release.yml` (the last point below). 1.6 was one
 command from going out without: it did not build with GCC 13, and the thread check had not linked for
 weeks.
 
@@ -158,10 +159,11 @@ weeks.
 | red at the tag                                      | nothing is signed, the draft stays: re-run a flake, or fix `main` and take the next patch version | the version       |
 
 - **The tag is never the commit that was checked**: it is the release PR's, one on top. So a green run
-  counts for every commit above it that adds nothing but versions and prose (`sameToDeepChecks` in
-  `scripts/release/ci-passed.ts`, which reads the changes and not the titles). Two releases in a row are
-  such commits. A script or a baseline is not: the deep checks are made of them, though CI builds
-  nothing for one.
+  counts for the commit above it that adds what release-please writes and nothing else: the version, on
+  the lines it marks, and the changelog (`sameToDeepChecks` in `scripts/release/ci-passed.ts`, which reads
+  the changes and not the titles). Two releases in a row are such commits. Any other change in between,
+  a script or a page of docs too, and all of it runs at the tag: start the run on the head of `main`
+  that the release PR will be merged on.
 - **Before the merge, not after**: a defect that is found at the tag costs a version, because a tag never
   moves. On `main` it costs a pull request.
 - **A cancelled run is a red one.** Its last job says so, and the release stops at once instead of waiting
@@ -371,29 +373,29 @@ done.
 
 ## What a release run does
 
-| Job                             | Does                                                                                                                                                                           | Token                      |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------- |
-| `tag`                           | refuses any ref but a release tag, then: tag == version in the tree. Every other job waits for it                                                                              | read                       |
-| `verify`                        | waits for CI's required `Aggregate CI` on the tagged commit and those under it, the Rust ground truth and [the deep checks](#the-deep-checks) (`scripts/release/ci-passed.ts`) | read, `checks: read`       |
-| `build`                         | `release-build.yml`, the nine jobs indented here                                                                                                                               | read                       |
-| · `linux`                       | `linux-x64`, `linux-arm64`: `docker/release.Dockerfile`, each on its own CPU                                                                                                   | read                       |
-| · `native`                      | `darwin-arm64`, `darwin-x64`, `windows-x64`: `scripts/release/native-build.ts` on hosted runners ([off Linux](#off-linux))                                                     | read                       |
-| · `sbom`                        | CycloneDX from `third_party/manifest.json`                                                                                                                                     | read                       |
-| · `windows-zip`                 | `ulsp-windows-x64.zip` from the windows tarball's own tree (Scoop, winget, install.ps1 read zip)                                                                               | read                       |
-| · `linux-packages`              | `.deb` and `.rpm` for amd64/arm64 with a pinned, checksum-verified nfpm                                                                                                        | read                       |
-| · `installers`                  | `install.sh`, `install.ps1` as release assets                                                                                                                                  | read                       |
-| · `manifests`                   | `ulsp.rb`, `ulsp.json`, winget's three and `server.json`, from the templates of `packaging/` and the sums of the archives (`scripts/release/manifests.ts`)                     | read                       |
-| · `image`                       | the container image of the two Linux tarballs, on both CPUs, to a registry of its own ([The image](#the-image))                                                                | read                       |
-| · `install`                     | on each of the five systems, the files as a user installs them (`scripts/release/install-smoke.ts`)                                                                            | read                       |
-| `macos`                         | the engine's whole suite on macOS ([off Linux](#off-linux)), from the objects of main's compiler cache                                                                         | read                       |
-| `graph-lite`, `graph-lite-deep` | at a graph-lite tag alone: the library's archive, built from what is packed; its fuzzers and thread check ([the deep checks](#the-deep-checks))                                | read                       |
-| `sign`                          | `SHA256SUMS`, its minisign signature (`ULSP_MINISIGN_KEY`), cosign keyless signature, GitHub build-provenance attestation                                                      | `id-token`, `attestations` |
-| `notes`                         | the release body: the version's changelog section, install/upgrade/verify text, the checksums table                                                                            | read                       |
-| `publish`                       | re-checks the sums, fills the draft, publishes it (a prerelease or graph-lite release never takes "latest")                                                                    | `contents: write`          |
-| `npm-packages`, `npm`           | packs the npm packages; publishes them by trusted publishing in the `npm-publish` environment ([npm bootstrap](#npm-bootstrap))                                                | `id-token` (`npm` only)    |
-| `mcp-registry`                  | publishes `server.json` to [the MCP registry](#the-mcp-registry), once `npm` is done (stable engine releases)                                                                  | `id-token`                 |
-| `image`                         | the same script as the rehearsal's, on the signed tarballs, to GHCR: `vX.Y.Z`, and `latest` for the newest release                                                             | `packages: write`          |
-| `published`                     | gets the release from each public place on the five systems (`scripts/release/published.ts`); red: [a bad release](#a-bad-release)                                             | read                       |
+| Job                             | Does                                                                                                                                                                                                     | Token                      |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| `tag`                           | refuses any ref but a release tag, then: tag == version in the tree. Every other job waits for it                                                                                                        | read                       |
+| `verify`                        | waits for CI's required `Aggregate CI` on the tagged commit and those under it; at an engine tag also for the Rust ground truth and [the deep checks](#the-deep-checks) (`scripts/release/ci-passed.ts`) | read, `checks: read`       |
+| `build`                         | `release-build.yml`, the nine jobs indented here                                                                                                                                                         | read                       |
+| · `linux`                       | `linux-x64`, `linux-arm64`: `docker/release.Dockerfile`, each on its own CPU                                                                                                                             | read                       |
+| · `native`                      | `darwin-arm64`, `darwin-x64`, `windows-x64`: `scripts/release/native-build.ts` on hosted runners ([off Linux](#off-linux))                                                                               | read                       |
+| · `sbom`                        | CycloneDX from `third_party/manifest.json`                                                                                                                                                               | read                       |
+| · `windows-zip`                 | `ulsp-windows-x64.zip` from the windows tarball's own tree (Scoop, winget, install.ps1 read zip)                                                                                                         | read                       |
+| · `linux-packages`              | `.deb` and `.rpm` for amd64/arm64 with a pinned, checksum-verified nfpm                                                                                                                                  | read                       |
+| · `installers`                  | `install.sh`, `install.ps1` as release assets                                                                                                                                                            | read                       |
+| · `manifests`                   | `ulsp.rb`, `ulsp.json`, winget's three and `server.json`, from the templates of `packaging/` and the sums of the archives (`scripts/release/manifests.ts`)                                               | read                       |
+| · `image`                       | the container image of the two Linux tarballs, on both CPUs, to a registry of its own ([The image](#the-image))                                                                                          | read                       |
+| · `install`                     | on each of the five systems, the files as a user installs them (`scripts/release/install-smoke.ts`)                                                                                                      | read                       |
+| `macos`                         | the engine's whole suite on macOS ([off Linux](#off-linux)), from the objects of main's compiler cache                                                                                                   | read                       |
+| `graph-lite`, `graph-lite-deep` | at a graph-lite tag alone: the library's archive, built from what is packed; its fuzzers and thread check ([the deep checks](#the-deep-checks))                                                          | read                       |
+| `sign`                          | `SHA256SUMS`, its minisign signature (`ULSP_MINISIGN_KEY`), cosign keyless signature, GitHub build-provenance attestation                                                                                | `id-token`, `attestations` |
+| `notes`                         | the release body: the version's changelog section, install/upgrade/verify text, the checksums table                                                                                                      | read                       |
+| `publish`                       | re-checks the sums, fills the draft, publishes it (a prerelease or graph-lite release never takes "latest")                                                                                              | `contents: write`          |
+| `npm-packages`, `npm`           | packs the npm packages; publishes them by trusted publishing in the `npm-publish` environment ([npm bootstrap](#npm-bootstrap))                                                                          | `id-token` (`npm` only)    |
+| `mcp-registry`                  | publishes `server.json` to [the MCP registry](#the-mcp-registry), once `npm` is done (stable engine releases)                                                                                            | `id-token`                 |
+| `image`                         | the same script as the rehearsal's, on the signed tarballs, to GHCR: `vX.Y.Z`, and `latest` for the newest release                                                                                       | `packages: write`          |
+| `published`                     | gets the release from each public place on the five systems (`scripts/release/published.ts`); red: [a bad release](#a-bad-release)                                                                       | read                       |
 
 Every build job runs `ulsp --version` on the binary it just built and compares it
 with the tree's version, which `tag` compared with the tag, byte for byte, then parses every plugin sample with it and puts a few
@@ -402,8 +404,8 @@ if any tarball is missing, so a target that fails to compile blocks the release
 rather than shipping a partial one.
 
 **Everything is built beside `verify`, and nothing leaves before it.** `sign` wants `success` of
-each job a tag of its kind asks for (`verify`, `build` and `macos`; for graph-lite `verify` and
-`graph-lite`), and all that signs, writes or publishes waits for `sign`. So:
+each job a tag of its kind asks for (`verify`, `build` and `macos`; for graph-lite `verify`,
+`graph-lite` and `graph-lite-deep`), and all that signs, writes or publishes waits for `sign`. So:
 
 | What happens                         | Then                                                                                                      |
 | ------------------------------------ | --------------------------------------------------------------------------------------------------------- |

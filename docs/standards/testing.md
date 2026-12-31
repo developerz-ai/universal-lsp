@@ -202,8 +202,9 @@ Each layer has one home, cheapest first:
 Nothing under `bin/qa` is a PR gate: it needs the network, docker, codegraph or a
 model CLI, and its timings are machine-noisy. **Nothing on GitHub runs on a schedule**
 (`scripts/workflow-triggers.test.ts`): a check too slow for a pull request is a step of
-`scripts/lib/deep.ts`, which `deep.yml` runs before a release and every release waits for
-([releasing.md](../engine/releasing.md#the-deep-checks)), and one that needs
+`scripts/lib/deep.ts`, which `deep.yml` runs before a release and every release of the engine waits for;
+one of graph-lite waits for its own fuzzers and thread check, a job of `release.yml`
+([releasing.md](../engine/releasing.md#the-deep-checks)). One that needs
 macOS or Windows runs in CI or at the release. A red deep run is a defect to triage,
 never a run to retry. A QA failure that reproduces becomes a failing test in the
 fixing PR (fuzz crash → seed, smoke crash → fixture, differential "ours wrong" →

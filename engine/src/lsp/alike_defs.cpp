@@ -38,23 +38,44 @@ bool hidden(const Def& of) {
     return of.facts->defs.visibility[of.def] == Visibility::private_;
 }
 
-/// `parameter` without its name and its blanks: `int*` of `int *size`.
+/// Whether nothing is called `word` where C++ declares a parameter: the `int` of `unsigned int`.
+bool part_of_a_type(std::string_view word) {
+    constexpr std::array<std::string_view, 17> words{
+        "auto", "bool", "char",  "char16_t", "char32_t", "char8_t", "const",    "double", "float",
+        "int",  "long", "short", "signed",   "unsigned", "void",    "volatile", "wchar_t"};
+    return one_of(word, words);
+}
+
+/// Whether `word` is no type by itself: that comes behind it, as in `const Till`.
+bool before_a_type(std::string_view word) {
+    constexpr std::array<std::string_view, 8> words{"class",  "const",    "enum",  "register",
+                                                    "struct", "typename", "union", "volatile"};
+    return one_of(word, words);
+}
+
+/// `parameter` without its name and its blanks: `int*` of `int *size`. It may have none:
+/// `unsigned int`, `const Till`.
 std::string type_of_parameter(std::string_view parameter) {
     std::string out;
     std::size_t last = 0; // where the last word begins
+    bool typed = false;   // whether what stands before that is a type
     for (std::size_t i = 0; i < parameter.size(); ++i) {
         const char c = parameter[i];
         if (std::isspace(static_cast<unsigned char>(c)) != 0) {
             continue;
         }
         if (!name_byte(c)) {
+            typed = typed || c != ':';
             last = out.size() + 1; // no name, but for one that begins behind it
         } else if (i == 0 || !name_byte(parameter[i - 1])) {
+            typed =
+                typed || (last < out.size() && !before_a_type(std::string_view(out).substr(last)));
             last = out.size();
         }
         out.push_back(c);
     }
-    const bool named = last > 0 && last < out.size() && out[last - 1] != ':';
+    const bool named = typed && last < out.size() && out[last - 1] != ':' &&
+                       !part_of_a_type(std::string_view(out).substr(last));
     return named ? out.substr(0, last) : out;
 }
 
@@ -145,6 +166,18 @@ Fit parameters_alike(const Def& a, const Def& b) {
         }
     }
     return Fit::perhaps;
+}
+
+/// C#: whether one of the two, of types of which one is built on the other, may override the other
+/// or implement it.
+bool csharp_override(const Def& a, const Def& b) {
+    const auto says = [](const Def& of, analysis::extract::Modifiers any) {
+        return (of.facts->defs.modifiers[of.def] & any) != 0;
+    };
+    constexpr auto open = modifier::virtual_ | modifier::abstract_ | modifier::override_;
+    return a.owner_kind == DefKind::interface || b.owner_kind == DefKind::interface ||
+           (says(a, modifier::override_) && says(b, open)) ||
+           (says(b, modifier::override_) && says(a, open));
 }
 
 /// Whether no other file sees it by its name: C's `static`, what an unnamed namespace has.
@@ -301,6 +334,9 @@ Fit overrides(const Def& a, const Def& b) {
     constexpr std::array<std::string_view, 3> hiding{"java", "csharp", "cpp"};
     if (fixed(b) && one_of(language, hiding)) {
         return Fit::another; // `static void run()` hides that of the base
+    }
+    if (language == "csharp" && !csharp_override(a, b)) {
+        return Fit::another; // without the word it hides that of the base, `new` or not
     }
     const bool calls = analysis::extract::callable(a.kind());
     if (calls != analysis::extract::callable(b.kind())) {

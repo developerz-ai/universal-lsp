@@ -79,7 +79,9 @@ class that has the name proves nothing for a call on something else: `other.open
 class's own `open` where the text says that `other` is of the class, another's where it says so, and
 else a guess, which stops a rename (`engine/src/lsp/in_sight.hpp`). Of a class that has two of the
 name the place says which: `static open()` is asked of the type, an overload is passed as many
-arguments as it takes (`engine/src/lsp/told_apart.hpp`).
+arguments as it takes (`engine/src/lsp/told_apart.hpp`). An overload whose parameters were changed is
+the one that it was while there are as many of the name as there were; with one more or less nobody
+tells which of them it is, and what was proven of it is a guess.
 
 Within a file that nobody changed a jump is of its place too: the edges of a function are of all that
 it writes, and of two methods called `open` in `till().open(); door().open()` each call goes to its
@@ -98,9 +100,12 @@ of them has. For everything else it is a file among the others: its imports are 
 implement, its functions call and are called, and an import of it leads there in TypeScript, JavaScript
 and Python (`engine/src/lsp/files_now.hpp`). Whoever asks what open texts say asks all of them,
 `unsaved_documents()`, and not those alone that the index has under another text. A type or a function
-that was given another name by hand is the one that it was: its members keep the uses that the index has
-of them, and `references` of the thing itself are the uses in the open documents, by its new name, and
-those of the index by the old (`engine/src/lsp/renamed_defs.hpp`).
+that was given another name by hand is the one that it was, while it stands where it stood and the rest
+of it is as long as it was, or a type has one of its members still: its members keep the uses that the
+index has of them, and `references` of the thing itself are the uses in the open documents, by its new
+name, and those of the index by the old (`engine/src/lsp/renamed_defs.hpp`). One that was deleted and
+another that was typed are two, and so are one that was given another name and other lines before the
+save: the old uses are not listed as those of the new name then.
 
 Diagnostics do not wait for an index. What only the index knows, the
 [layer warnings](config.md#layers), is missing from those published while it was not complete:

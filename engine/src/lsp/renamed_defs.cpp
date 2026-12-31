@@ -75,15 +75,53 @@ std::set<std::string_view> members(const FileFacts& facts, std::uint32_t def) {
     return out;
 }
 
-/// Whether `a` may be `b` under another name: a type has some member still, or never had one.
+/// How much text `def` has beside its own name, there and where it uses itself: the facts of a file
+/// have the places of its text, and not the text.
+std::size_t rest_of(const FileFacts& facts, std::uint32_t def) {
+    const auto whole = facts.defs.range[def].bytes;
+    const auto name = own_name(facts, def);
+    std::size_t names = 1;
+    for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
+        const auto at = facts.refs.range[r].bytes;
+        names +=
+            whole.begin <= at.begin && at.end <= whole.end && facts.written(r) == name ? 1U : 0U;
+    }
+    return whole.end - whole.begin -
+           std::min<std::size_t>(names * name.size(), whole.end - whole.begin);
+}
+
+/// Whether `def` stands beside the same as `other` does: next to a definition of one name, above it
+/// or below, or next to none.
+bool beside_the_same(const FileFacts& facts, std::uint32_t def, const FileFacts& there,
+                     std::uint32_t other) {
+    const auto next = [](const FileFacts& in, std::uint32_t from, bool below) {
+        const auto& parent = in.defs.parent;
+        for (auto d = below ? from + 1 : from - 1; d < in.defs.size();
+             d += below ? 1U : UINT32_MAX) {
+            if (parent[d] == parent[from] && own_name(in, d) != own_name(in, from)) {
+                return own_name(in, d);
+            }
+        }
+        return std::string_view{};
+    };
+    return next(facts, def, false) == next(there, other, false) ||
+           next(facts, def, true) == next(there, other, true);
+}
+
+/// Whether `a` is `b` under another name: a type has some member still, and of anything else all
+/// but the name is as long as it was, at its place.
 bool alike(const FileFacts& indexed, std::uint32_t a, const FileFacts& live, std::uint32_t b) {
+    const auto as_it_was = [&] {
+        return indexed.called_with(a) == live.called_with(b) &&
+               rest_of(indexed, a) == rest_of(live, b) && beside_the_same(indexed, a, live, b);
+    };
     if (!analysis::extract::owns_members(indexed.defs.kind[a])) {
-        return indexed.called_with(a) == live.called_with(b);
+        return as_it_was();
     }
     const auto before = members(indexed, a);
     const auto after = members(live, b);
     if (before.empty() || after.empty()) {
-        return before.empty() && after.empty();
+        return before.empty() && after.empty() && as_it_was();
     }
     for (const auto name : before) {
         if (after.contains(name)) {

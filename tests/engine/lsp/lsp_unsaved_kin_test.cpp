@@ -19,6 +19,9 @@ protected:
               {"rust/src/b.rs", "pub trait Load {\n    fn load(&self) -> u8;\n}\n"},
               {"rust/src/store.rs", "pub struct Store;\n"},
               {"bay/base.ts", "export class Base {\n  open() { return 1; }\n}\n"},
+              {"bay/hull.ts", "export class Hull {\n  heel() { return 1; }\n}\n"
+                              "export class Keel extends Hull {\n}\n"
+                              "export class Fin extends Keel {\n  heel() { return 2; }\n}\n"},
               {"quay/Base.java", "package quay;\nclass Base {\n  void step(int a) {}\n}\n"},
               {"quay/Mine.java", "package quay;\nclass Mine extends Base {\n}\n"},
               {"quay/Own.java",
@@ -120,8 +123,20 @@ TEST_F(LspUnsavedKin, AMethodThatHidesOneImplementsNothing) {
     const auto dock = spot("cove/Port.cs", "Dock");
     edit("cove/Pier.cs", "{\n}", "{\n  public new void Dock() { }\n}");
     EXPECT_EQ(implementations(dock), Places{});
+    EXPECT_EQ(renamed(dock), Places{dock}) << refusal(dock);
     edit("cove/Pier.cs", "public new", "public override");
     EXPECT_EQ(implementations(dock), Places{spot("cove/Pier.cs", "Dock")});
+    EXPECT_EQ(renamed(dock), (Places{spot("cove/Pier.cs", "Dock"), dock})) << refusal(dock);
+}
+
+// What the index says to override the first overrides the one that was typed in between.
+TEST_F(LspUnsavedKin, AMethodThatWasTypedInBetweenHasThoseBelowIt) {
+    const auto heel = spot("bay/hull.ts", "heel");
+    EXPECT_EQ(implementations(heel), Places{spot("bay/hull.ts", "heel", 1)});
+    edit("bay/hull.ts", "extends Hull {\n", "extends Hull {\n  heel() { return 3; }\n");
+    EXPECT_EQ(implementations(heel), Places{spot("bay/hull.ts", "heel", 1)});
+    EXPECT_EQ(implementations(spot("bay/hull.ts", "heel", 1)),
+              Places{spot("bay/hull.ts", "heel", 2)});
 }
 
 // No name in the text says what `super(1)` calls: whether it is there still has to be looked at.

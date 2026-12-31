@@ -17,7 +17,8 @@ namespace ulsp::lsp::detail {
 
 /// Known for one alone of its kind that is gone from where another came, and for as many as that
 /// that all had one name and have one now, the overloads of a function: of two others nobody tells
-/// which is which.
+/// which is which. And only where the rest of it is as it was, a member of a type or the length of
+/// the text without the name: one that was deleted and one that was typed are two.
 struct RenamedDefs {
     RenamedDefs() = default;
     RenamedDefs(const analysis::extract::FileFacts& indexed,

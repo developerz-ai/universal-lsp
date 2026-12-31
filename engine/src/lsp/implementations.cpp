@@ -103,14 +103,14 @@ public:
 
     /// Whether the index calls `other` one, and that is of what is no more: it was read when one of
     /// the two was declared otherwise, or when the type around it was built on the one that has the
-    /// method. Whether it is one yet take() says.
+    /// method and nothing between them had one. Whether it is one yet take() says.
     bool left(const Symbol& other) const {
         if (!base_ || !told(other)) {
             return base_.has_value();
         }
         const Row type = other.snap->symbols().parent[other.row];
         return base_->language() != "rust" && in_line(type) &&
-               !types_.contains(
+               !direct_.contains(
                    key_of(symbol_for_row(service_, other.folder, other.snap, type, true, stop_)));
     }
 
@@ -128,6 +128,9 @@ private:
             open.pop_back();
             for (Symbol& type : built_on(service_, from, stop_)) {
                 type.certain = type.certain && from.certain;
+                if (!below) {
+                    direct_.insert(key_of(type));
+                }
                 const bool hidden = add_methods(type, below) || below;
                 const auto [known, fresh] = types_.try_emplace(key_of(type), hidden);
                 if (fresh || (known->second && !hidden)) { // it is reached another way
@@ -249,7 +252,8 @@ private:
     indexer::SnapshotPtr snap_;
     std::optional<Def> base_;
     bool through_;                 // the method overrides one in turn
-    std::map<EndKey, bool> types_; // whether one between it and the owner has the method
+    std::map<EndKey, bool> types_; // whether it has the method, or one between it and the owner
+    std::set<EndKey> direct_;      // those that a way leads to on which none between has it
     std::vector<Symbol> found_;
 };
 

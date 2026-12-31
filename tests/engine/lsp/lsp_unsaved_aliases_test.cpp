@@ -34,10 +34,16 @@ protected:
               {"cove/bridge.py", "from cove.a import Quay, tie as bind\n"},
               {"cove/relay.py", "from cove.bridge import Quay as Q\n"},
               {"cove/use.py", "from cove.relay import Q\n\n\n"
-                              "def go(q: Q):\n    return q.veer()\n"}});
+                              "def go(q: Q):\n    return q.veer()\n"},
+              {"cove/two.py", "class Quay:\n    def list(self):\n        return 1\n\n\n"
+                              "class Pier:\n    def list(self):\n        return 2\n"},
+              {"cove/turn.py", "from cove.two import Quay as Old, Pier as New\n"},
+              {"cove/turned.py", "from cove.turn import Old\n\n\n"
+                                 "def go(old: Old):\n    return old.list()\n"},
+              {"cove/loose.py", "def pull(rope):\n    return rope.heave()\n"}});
         // They stay as they are on the disk, and no editor shows them.
         for (const std::string path :
-             {"bay/relay.ts", "bay/saved.ts", "cove/relay.py", "cove/use.py"}) {
+             {"bay/relay.ts", "bay/saved.ts", "cove/relay.py", "cove/use.py", "cove/turned.py"}) {
             notify("textDocument/didClose", R"({"textDocument":{"uri":")" + uri(path) + R"("}})");
         }
     }
@@ -122,6 +128,17 @@ TEST_F(LspUnsavedAliases, ASavedFileFollowsAnotherNameThroughATextThatIsNotSaved
     EXPECT_EQ(types("subtypes", spot("bay/quay.ts", "Quay")), Places{spot("bay/shop.ts", "Mine")});
 }
 
+// Both are taken from where they were, each by the name that the other had.
+TEST_F(LspUnsavedAliases, ASavedFileFollowsTwoNamesThatChangedPlaces) {
+    edit("cove/turn.py", "Quay as Old, Pier as New", "Quay as New, Pier as Old");
+    const auto quay = spot("cove/two.py", "list");
+    const auto pier = spot("cove/two.py", "list", 1);
+    const auto use = spot("cove/turned.py", "list");
+    EXPECT_EQ(references(pier), (Places{use, pier}));
+    const auto written = renamed(quay);
+    EXPECT_TRUE(!written || *written == Places{quay});
+}
+
 // `./other` has no `Quay`: that the saved text had one of that name from elsewhere says nothing.
 TEST_F(LspUnsavedAliases, AModuleThatIsAnotherByNowHasNotWhatTheOldOneHad) {
     EXPECT_EQ(types("supertypes", spot("bay/shop.ts", "Mine")),
@@ -152,6 +169,14 @@ TEST_F(LspUnsavedAliases, ATextThatIsNoSourceAnyMoreHasNothing) {
     EXPECT_EQ(jump(spot("cove/new.py", "Mine", 1)), Places{spot("cove/a.py", "Quay")});
     create("cove/a.py", std::string(3, '\0') + "\n\n\n\n");
     EXPECT_EQ(jump(spot("cove/new.py", "Mine", 1)), Places{});
+}
+
+TEST_F(LspUnsavedAliases, ATextThatIsNoSourceAnyMoreMayUseNothing) {
+    create("cove/late.py", "class Winch:\n    def heave(self):\n        return 1\n");
+    const auto heave = spot("cove/late.py", "heave");
+    EXPECT_EQ(renamed(heave), std::nullopt) << "`rope` may be one";
+    create("cove/loose.py", std::string(3, '\0') + "\n\n\n\n");
+    EXPECT_EQ(renamed(heave), Places{heave}) << refusal(heave);
 }
 
 } // namespace

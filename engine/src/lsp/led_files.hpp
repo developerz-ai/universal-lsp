@@ -7,11 +7,11 @@
 
 #include "lsp/unsaved_documents.hpp"
 
+#include <compare>
 #include <cstdint>
 #include <set>
 #include <stop_token>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 namespace ulsp::lsp::detail {
@@ -22,11 +22,19 @@ namespace ulsp::lsp::detail {
 std::set<std::uint32_t> led_files(Service& service, const Symbol& symbol,
                                   const indexer::SnapshotPtr& snap, const std::stop_token& stop);
 
-/// Where a file has a name from that it hands on to who imports it: the module of an import and
-/// what that calls it, or kItself, which is no module.
-using From = std::set<std::pair<std::string_view, std::string_view>>;
+/// A name that a file has from the module of an import: what that calls it, and what the file does.
+struct Handed {
+    std::string_view module;
+    std::string_view name;
+    std::string_view as;
 
-inline constexpr std::pair<std::string_view, std::string_view> kItself{};
+    friend auto operator<=>(const Handed&, const Handed&) = default;
+};
+
+/// Where a file has a name from that it hands on to who imports it, or kItself, which is no module.
+using From = std::set<Handed>;
+
+inline constexpr Handed kItself{};
 
 /// That of `name`, whatever the file calls it. `all`: whatever it imports it hands on.
 From handed_on(const FileFacts& facts, std::string_view name, bool all);

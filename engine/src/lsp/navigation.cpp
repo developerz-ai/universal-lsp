@@ -5,6 +5,7 @@
 #include "engine/core/mapped_file.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/index/reference_sites.hpp"
+#include "engine/index/symbol_parts.hpp"
 #include "lsp/renamed_defs.hpp"
 #include "workspace/read_text.hpp"
 
@@ -221,6 +222,20 @@ static std::uint32_t called_as(const FileFacts& from, std::uint32_t def, const F
     return kNone;
 }
 
+/// Whether both have as many definitions of the full name and the kind of `def`, one of `from`.
+static bool as_many(const FileFacts& from, std::uint32_t def, const FileFacts& in) {
+    const Identity want = identity(from, def);
+    const auto count = [&](const FileFacts& facts) {
+        std::size_t out = 0;
+        for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+            const Identity each = identity(facts, d);
+            out += each.qualified_name == want.qualified_name && each.kind == want.kind ? 1U : 0U;
+        }
+        return out;
+    };
+    return count(from) == count(in);
+}
+
 std::uint32_t def_like(const FileFacts& from, std::uint32_t def, const FileFacts& in) {
     const auto placed = def_at_place(from, def, in);
     const auto takes = taken(from, def);
@@ -231,8 +246,12 @@ std::uint32_t def_like(const FileFacts& from, std::uint32_t def, const FileFacts
     if (const auto same = called_as(from, def, in); same != kNone) {
         return same;
     }
-    // It has other parameters by now, but where the one at its place is another's.
-    return placed != kNone && called_as(in, placed, from, def) != kNone ? kNone : placed;
+    // It has other parameters by now, but where the one at its place is another's. With an overload
+    // more or less than there were nobody tells which of them that is.
+    const bool another =
+        placed != kNone && (called_as(in, placed, from, def) != kNone ||
+                            (indexer::overloads(in.language) && !as_many(from, def, in)));
+    return another ? kNone : placed;
 }
 
 std::uint32_t live_def(const indexer::IndexSnapshot& snap, Row row, const DocView& view,

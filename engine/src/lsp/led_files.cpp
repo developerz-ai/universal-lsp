@@ -118,14 +118,14 @@ From handed_on(const FileFacts& facts, std::string_view name, bool all) {
         }
         const auto spec = facts.str(imports.spec[i]);
         if (spec.ends_with('*') || (imports.bound_count[i] == 0 && imports.reexport[i] != 0)) {
-            out.emplace(spec, "*");
+            out.insert(Handed{spec, "*", "*"});
         }
         for (std::uint32_t k = 0; k < imports.bound_count[i]; ++k) {
             const auto at = imports.first_bound[i] + k;
             const auto bound = facts.str(imports.bound_names[at]);
             const auto its = exported(facts, at);
             if (bound == name || its == name || bound == "*" || bound == ".") {
-                out.emplace(spec, its);
+                out.insert(Handed{spec, its, bound});
             }
         }
     }

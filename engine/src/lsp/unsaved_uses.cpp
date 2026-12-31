@@ -251,6 +251,11 @@ std::vector<Site> uses_ahead(Service& service, Places& places, const Symbol& sym
             throw core::Cancelled("lsp references", "stopped while files were read",
                                   "none: the request was cancelled");
         }
+        // `#!/usr/bin/env python` was deleted: that text is of no language, and no unsaved one.
+        if (const auto open = open_view(service, *symbol.folder, record.path);
+            open && open->content() != record.content) {
+            continue;
+        }
         const FileFacts& facts = record.extracted->facts();
         const auto* language = languages.find(facts.language);
         if (language == nullptr) {

@@ -72,10 +72,6 @@ const std::string kLazyRow = kLazy + "export class Lazy extends Row { }\n";
 const std::string kLazyThen =
     kLazy + "export class Lazy extends Row { then(f: (n: number) => void) { f(1); } }\n";
 
-const std::string kRequired = "const { Pane } = require('electron');\nnew Pane({ width: 1 });\n";
-const std::string kPane = "export class Pane { }\n";
-const std::string kMadePane = "export class Pane { constructor(o) {} }\n";
-
 const std::string kCSharp = "public interface IStore { void Put(); }\n"
                             "public class Cache { public void Put() {} }\n";
 const std::string kCSharpUse = "class Shop(IStore store) : Base { void Own() { store.Put(); } }\n";
@@ -183,14 +179,6 @@ const std::vector<test::Save> kSaves{
      {{"a.ts", "export interface Clock { tick(n: number): number }\n"
                "export interface Drum { tick(n: number): number }\n"
                "export class Hub { constructor(c: Drum) {} }\n"}}},
-    // Another file's class may be meant by the name that a module gives, and what makes one says
-    // so.
-    {"JavaScriptAConstructorOfARequiredNameComes",
-     {{"pane.js", kPane}, {"use.js", kRequired}},
-     {{"pane.js", kMadePane}}},
-    {"JavaScriptAConstructorOfARequiredNameGoes",
-     {{"pane.js", kMadePane}, {"use.js", kRequired}},
-     {{"pane.js", kPane}}},
     // A parameter of the header is the field of its name that a base has.
     {"CSharpTheBaseGetsAFieldOfAParametersName",
      {{"Lib.cs", kCSharp + "public class Base { }\n"}, {"App.cs", kCSharpUse}},

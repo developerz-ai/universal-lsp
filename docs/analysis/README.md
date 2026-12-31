@@ -316,7 +316,8 @@ count as changed.
   then `include/`, then the one workspace header whose path ends in a spec that
   names a directory (`engine/core/error.hpp`), or for a bare quoted `"lib.h"` the one in a
   directory named `include`, unless the system has a header of that name, or it is of a library
-  vendored here (`deps/lib/`) that the includer is not of; Lua dotted `require` over root, `lua/`, `src/`. A spec that
+  vendored here (`deps/lib/`) that the includer is not of; Lua dotted `require` over root, `lua/`, `src/`,
+  wherever the call stands (`require("a").setup()`, `{ a = require("a") }`, `pcall(require, "a")`). A spec that
   names nothing in the workspace is `external`, never parked.
 - **Lookup order**: local scope → (implicit `this` for Java/C++/Ruby, including
   out-of-line `Foo::m` bodies) → imported names (named, then wildcard; in Java

@@ -270,10 +270,10 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
         f.imports.spec.push_back(intern(wildcard ? spec + ".*" : spec));
         f.imports.reexport.push_back(reexport ? 1 : 0);
         f.imports.project_wide.push_back(project ? 1 : 0);
-        // Lua's `if x then require "more" end`.
+        // Lua's `if x then require "more" end`, `x and require "more"`.
         const bool in_block = (f.language == "lua" || f.language == "luau") &&
                               f.imports.bound_names.size() == first &&
-                              parse::type_of(parse::parent_of(statement)) == "block";
+                              parse::type_of(parse::parent_of(statement)) != "chunk";
         f.imports.conditional.push_back(rust && rust_conditional(statement, source_)
                                             ? Imports::kConditional
                                         : called                   ? Imports::kCalled

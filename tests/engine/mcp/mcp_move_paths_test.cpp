@@ -163,6 +163,24 @@ const MovedFiles kCases[] = {
      .after = {{"lua/init.lua",
                 "local a = require(\"shop.core.till\")\nlocal b = require 'shop.core.till'\n"
                 "local c = require(\"shop/core/till\")\nreturn { a, b, c }\n"}}},
+    // Most of a Neovim configuration gives the module no name.
+    {.test = "LuaWithoutAName",
+     .from = "lua/shop/till.lua",
+     .to = "lua/shop/core/till.lua",
+     .files = {{"lua/shop/till.lua", "return { setup = function() end, K = 3 }\n"},
+               {"init.lua",
+                "require(\"shop.till\").setup({})\nlocal k = require('shop.till').K\n"
+                "M.t = require(\"shop.till\")\nlocal m = { till = require 'shop.till' }\n"
+                "local ok, t = pcall(require, \"shop.till\")\n"
+                "local function f() return require(\"shop.till\") end\n"
+                "return m, require(\"shop.till\")\n"}},
+     .after = {{"init.lua",
+                "require(\"shop.core.till\").setup({})\nlocal k = require('shop.core.till').K\n"
+                "M.t = require(\"shop.core.till\")\n"
+                "local m = { till = require 'shop.core.till' }\n"
+                "local ok, t = pcall(require, \"shop.core.till\")\n"
+                "local function f() return require(\"shop.core.till\") end\n"
+                "return m, require(\"shop.core.till\")\n"}}},
     // Sass calls a module what its file is called.
     {.test = "Sass",
      .from = "css/theme/colors.scss",

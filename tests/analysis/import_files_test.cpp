@@ -125,6 +125,64 @@ TEST(ScriptRequires, OfJsonThatComesLater) {
         << found;
 }
 
+// Wherever a value may stand, each `require` is one import, with a name for it or without.
+TEST(LuaRequires, OfEveryForm) {
+    const std::vector<std::string> forms{"local t = %",
+                                         "local t, u = %, 1",
+                                         "local a, t = 1, %",
+                                         "%",
+                                         "return %",
+                                         "return 1, %",
+                                         "return %, 1",
+                                         "%.setup({})",
+                                         "%:open()",
+                                         "local k = %.K",
+                                         "print(%.K)",
+                                         "%()",
+                                         "M.t = %",
+                                         "t = %",
+                                         "M.a, M.b = 1, %",
+                                         "local m = { till = % }",
+                                         "local m = { % }",
+                                         "m[%] = 1",
+                                         "if % then end",
+                                         "if x then % end",
+                                         "x = y and %",
+                                         "for _, v in % do end",
+                                         "for _, v in ipairs(%) do end",
+                                         "local function f() return % end",
+                                         "local f = function() %.setup() end",
+                                         "local function f() M.t = % end"};
+    const auto filled = [](std::string form, const std::string& with) {
+        return form.replace(form.find('%'), 1, with) + "\n";
+    };
+    const auto expect_one = [](const std::string& file, const std::string& till,
+                               const std::string& code) {
+        const auto found = edges({{file, code}, {till, "return { K = 1 }\n"}});
+        EXPECT_NE(found.find(file + " -imports[resolved]-> " + till + "\n"), std::string::npos)
+            << code << found;
+        const auto facts = test::extract(file.substr(file.find('.') + 1), code);
+        EXPECT_EQ(facts.imports.size(), 1U) << code;
+    };
+    for (const auto& form : forms) {
+        for (const std::string call : {"require('app.till')", "require 'app.till'"}) {
+            expect_one("main.lua", "app/till.lua", filled(form, call));
+        }
+        expect_one("main.luau", "app/till.luau", filled(form, "require('./app/till')"));
+    }
+    for (const std::string code : {"local ok, t = pcall(require, '%')", "pcall(require, '%')",
+                                   "local t = vim.F.npcall(require, '%')"}) {
+        expect_one("main.lua", "app/till.lua", filled(code, "app.till"));
+        expect_one("main.luau", "app/till.luau", filled(code, "./app/till"));
+    }
+    for (const std::string code :
+         {"load('app.till')", "local t = require(name)", "M.require('app.till')",
+          "require('app.' .. name)", "pcall(load, 'app.till')"}) {
+        const auto found = edges({{"main.lua", code + "\n"}, {"app/till.lua", "return {}\n"}});
+        EXPECT_EQ(found.find("-imports["), std::string::npos) << code << "\n" << found;
+    }
+}
+
 class ImportFilesTest : public ::testing::Test {
 protected:
     static Paths named(const resolve::ImportFiles& files, std::string_view language,

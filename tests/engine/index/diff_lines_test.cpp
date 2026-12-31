@@ -189,6 +189,18 @@ TEST(UnifiedDiff, AFileBeginsWhereItsHeadIsWhateverTheHunkBeforeItCounts) {
     ASSERT_EQ(diff.size(), 2U);
     EXPECT_EQ(diff.at("a.py").hunks.at(0).lines.size(), 2U);
     EXPECT_EQ(diff.at("c.py").hunks.at(0).lines.size(), 2U);
+    // One too many of each side, which those two lines would be.
+    for (const std::string head :
+         {"--- a/c.py\n+++ b/c.py\n", "--- c.py\n+++ c.py\n", "--- /dev/null\n+++ b/c.py\n",
+          "--- a/c.py\r\n+++ /dev/null\r\n"}) {
+        SCOPED_TRACE(head);
+        const auto two = parse_unified_diff("--- a/a.py\n+++ b/a.py\n@@ -1,2 +1,2 @@\n-a\n+b\n" +
+                                            head + "@@ -1 +1 @@\n-c\n+d\n");
+        ASSERT_EQ(two.size(), 2U);
+        EXPECT_EQ(two.at("a.py").hunks.at(0).lines.size(), 2U);
+        EXPECT_TRUE(indexer::cut_short(two.at("a.py"), "b\nx\n"));
+        EXPECT_EQ(two.at("c.py").hunks.at(0).lines.size(), 2U);
+    }
     // As git counts it is the removed line `-- old` and the added `++ new`.
     const auto lines = parse_unified_diff("--- a/q.sql\n+++ b/q.sql\n@@ -1,2 +1,2 @@\n a\n--- old\n"
                                           "+++ new\n@@ -9 +9 @@\n-c\n+d\n");

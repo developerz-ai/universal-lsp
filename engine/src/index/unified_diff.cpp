@@ -251,6 +251,19 @@ bool heads_a_file(std::string_view rest) {
            rest.substr(nl + 1).starts_with("@@");
 }
 
+/// Whether the two lines of such a head say one path, or none on one side. The last two that a hunk
+/// counts may read alike, `-- old` that went and `++ new` that came, but hardly so.
+bool names_one_file(std::string_view line, std::string_view next) {
+    const auto path = [](std::string_view of) {
+        const auto text = of.substr(4, of.find('\n') - 4); // behind `--- `, `+++ `
+        return read_path(text.ends_with('\r') ? text.substr(0, text.size() - 1) : text);
+    };
+    std::string before = path(line);
+    std::string after = path(next);
+    strip_prefixes(before, after);
+    return before == after || before == nowhere || after == nowhere;
+}
+
 } // namespace
 
 UnifiedDiff parse_unified_diff(std::string_view diff) {
@@ -289,9 +302,9 @@ UnifiedDiff parse_unified_diff(std::string_view diff) {
         const std::string_view raw = diff.substr(0, nl);
         diff.remove_prefix(nl == std::string_view::npos ? diff.size() : nl + 1);
         // Inside a hunk `--- x` is a removed line that reads `-- x`. One written by hand may count
-        // more lines than it has, and the next file begins there.
-        const bool next_file =
-            hunk && raw.starts_with("--- ") && !hunk->ends_with_two() && heads_a_file(diff);
+        // more lines than it has, and the next file begins there: that hunk is cut short.
+        const bool next_file = hunk && raw.starts_with("--- ") && heads_a_file(diff) &&
+                               (!hunk->ends_with_two() || names_one_file(raw, diff));
         if (hunk && !next_file && (hunk->open() || raw.starts_with('\\')) && hunk->read(raw)) {
             continue;
         }

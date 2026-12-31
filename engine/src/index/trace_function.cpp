@@ -158,9 +158,14 @@ bool names_an_operator(std::string_view name) {
     return false;
 }
 
-/// ASan's `#1 0x55 in shop::open(int) /src/till.cc:4`, gdb's `#1  open (n=1) at till.c:4`: `said`
-/// is what they have before the path, whose folders may be called anything.
-std::string_view numbered(std::string_view said) {
+/// ASan's `#1 0x55 in shop::open(int) /src/till.cc:4`, gdb's `#1  open (n=1) at till.c:4`.
+std::string_view numbered(std::string_view line, std::string_view path) {
+    auto said = line.substr(0, line.rfind(path)); // whose folders may be called anything
+    const auto begin = said.find_first_not_of(' ', said.find(' '));
+    if (begin == npos) {
+        return {};
+    }
+    said.remove_prefix(begin);
     const auto in = said.find(" in ");
     const bool address = said.starts_with("0x");
     if (address ? in == npos : said.find(") at ") == npos) {
@@ -252,9 +257,7 @@ FrameFunction function_of(std::string_view line, std::string_view before, std::s
         return of_the_jvm(path) ? said_in(said, name) : FrameFunction{std::string(name), {}, {}};
     }
     if (text.starts_with('#')) {
-        const auto said = text.substr(0, text.rfind(path));
-        const auto begin = said.find_first_not_of(' ', said.find(' '));
-        return said_in(text, begin == npos ? std::string_view{} : numbered(said.substr(begin)));
+        return said_in(text, numbered(text, path));
     }
     const auto at = text.find(path);
     if (at == npos) {

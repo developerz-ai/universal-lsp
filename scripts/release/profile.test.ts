@@ -4,7 +4,8 @@ import { join } from 'node:path';
 
 import { REPO_ROOT } from '../lib/git.ts';
 import { scratchDir } from '../lib/scratch.ts';
-import { count, packed, SYSTEMS, tarOf, UNFINISHED, WORK_MS } from './profile.ts';
+import { profdataOf } from './native-build.ts';
+import { count, merged, packed, SYSTEMS, tarOf, UNFINISHED, WORK_MS } from './profile.ts';
 
 setDefaultTimeout(60_000);
 
@@ -158,6 +159,31 @@ describe('the work that a profile is taken from', () => {
     ]);
     expect(asked).toEqual([]);
     expect(counts).toBeGreaterThan(5);
+  });
+});
+
+describe('the merge of what was counted', () => {
+  it('is by the tool of the compiler here, in a checkout that has built nothing', async () => {
+    using scratch = scratchDir('ulsp-profile-merge-');
+    const { dir } = scratch;
+    const script = async (name: string, text: string) => {
+      await Bun.write(join(dir, name), `#!/bin/sh\n${text}\n`);
+      chmodSync(join(dir, name), 0o755);
+      return join(dir, name);
+    };
+    const profdata = await script('llvm-profdata', 'echo "$MARK $@" > "$3"');
+    const compiler = await script(
+      'clang++',
+      `[ "$1" = -print-prog-name=llvm-profdata ] && echo ${profdata}`,
+    );
+    const env = { ...process.env, CXX: compiler, MARK: 'merged:' };
+    const tool = { path: await profdataOf(env), env };
+    expect(new TextDecoder().decode(await merged(dir, true, tool))).toBe(
+      `merged: merge -o ${dir}/profdata ${dir}/counts\n`,
+    );
+    await expect(profdataOf({ ...env, CXX: await script('gcc', 'exit 4') })).rejects.toThrow(
+      'gcc -print-prog-name=llvm-profdata` exited 4',
+    );
   });
 });
 

@@ -10,6 +10,7 @@
 #include "index/type_scopes.hpp"
 
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <optional>
 #include <set>
@@ -37,6 +38,7 @@ public:
         /// It hides the symbol, or that hides it. Else both may stand side by side, or it is not
         /// proven to be seen there.
         bool one = true;
+        bool of_package = false; // no scope has it: who takes all of another package sees this one
     };
 
     /// What the new name means so at byte `at` of `file`, whose facts those are. Nothing where the
@@ -48,6 +50,8 @@ public:
     struct Region {
         Span within;
         bool proven = true;
+
+        bool is_file() const { return within.end == std::numeric_limits<std::uint32_t>::max(); }
     };
 
     using Regions = std::map<std::uint32_t, std::vector<Region>>; // by file
@@ -79,6 +83,8 @@ private:
     bool has_symbol(const TypeScopes::Around& scope);
     std::optional<Member> in_scope(const TypeScopes::Around& scope, std::uint32_t file,
                                    std::uint32_t at, bool members, bool own);
+    /// What a file in a package without the symbol sees there: `import till.*` gives way to it.
+    std::optional<Member> in_package(std::uint32_t file, const analysis::extract::FileFacts& facts);
     /// Whether `a` and `b`, two places of one full name, open one scope: code of `b` sees what is
     /// in `a`.
     bool joined(Row a, Row b);
@@ -93,6 +99,7 @@ private:
     std::vector<Row> rows_;                           // the symbol's, the one asked about first
     std::set<std::string> own_;                       // TypeScopes::key of what has those
     std::map<std::string, std::vector<Named>> named_; // of the new name, by the same
+    std::vector<Row> tops_; // of the new name, what stands at the top of a file in a package
     std::map<std::pair<Row, Row>, bool> joined_;
 };
 

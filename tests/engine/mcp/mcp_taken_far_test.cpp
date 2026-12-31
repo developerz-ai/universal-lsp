@@ -96,7 +96,60 @@ const std::vector<TakenFar>& of_a_scope() {
                    "    def go(self):\n        return self.__secret()\n\n\n"
                    "class B(A):\n    def hidden(self):\n        return 2\n"}},
          {"a.py:10  method B.hidden, which would override this one"}},
+        // The file that uses it writes the new name nowhere.
+        {"NamespaceOpenedInAHeaderCpp",
+         "a.cpp:load",
+         "fetch",
+         {{"shop.hpp", "namespace shop {\nint fetch();\n}\n"},
+          {"a.cpp", "#include \"shop.hpp\"\nint load() { return 1; }\n"
+                    "namespace shop {\nint go() { return load(); }\n}\n"}},
+         {"shop.hpp:2  function shop::fetch"}},
+        {"ModuleOpenedInAnotherFileRuby",
+         "till.rb:Till",
+         "Desk",
+         {{"till.rb", "class Till\n  def n = 1\nend\n"},
+          {"desk.rb", "module Shop\n  class Desk\n    def n = 2\n  end\nend\n"},
+          {"go.rb", "module Shop\n  def self.go = Till.new.n\nend\n"}},
+         {"desk.rb:2  class Shop::Desk"}},
+        {"PackageThatIsNearerThanAStarJava",
+         "u/Till.java:Till",
+         "Desk",
+         {{"u/Till.java", "package u;\n\npublic class Till {\n}\n"},
+          {"a/Desk.java", "package a;\n\nclass Desk {\n}\n"},
+          {"a/A.java", "package a;\n\nimport u.*;\n\nclass A {\n"
+                       "    Object go() { return new Till(); }\n}\n"}},
+         {"a/Desk.java:3  class Desk"}},
+        {"PackageThatIsNearerThanAStarKotlin",
+         "u/a.kt:load",
+         "fetch",
+         {{"u/a.kt", "package u\n\nfun load() = 1\n"},
+          {"a/own.kt", "package a\n\nfun fetch() = 7\n"},
+          {"a/b.kt", "package a\n\nimport u.*\n\nfun go() = load()\n"}},
+         {"a/own.kt:3  function fetch"}},
         // Counter-examples.
+        {"PackageWhoseOwnIsMeantJava",
+         "u/Till.java:Till",
+         "Desk",
+         {{"u/Till.java", "package u;\n\npublic class Till {\n}\n"},
+          {"a/Desk.java", "package a;\n\nclass Desk {\n}\n"},
+          {"a/A.java", "package a;\n\nimport u.*;\n\nclass A {\n"
+                       "    Object go() { return new Desk(); }\n}\n"}},
+         {}},
+        {"PackageThatKeepsItToAFileKotlin",
+         "u/a.kt:load",
+         "fetch",
+         {{"u/a.kt", "package u\n\nfun load() = 1\n"},
+          {"a/own.kt", "package a\n\nprivate fun fetch() = 7\n"},
+          {"a/b.kt", "package a\n\nimport u.*\n\nfun go() = load()\n"}},
+         {}},
+        {"PackageBesideAnImportByNameJava",
+         "u/Till.java:Till",
+         "Desk",
+         {{"u/Till.java", "package u;\n\npublic class Till {\n}\n"},
+          {"a/Desk.java", "package a;\n\nclass Desk {\n}\n"},
+          {"a/A.java", "package a;\n\nimport u.Till;\n\nclass A {\n"
+                       "    Object go() { return new Till(); }\n}\n"}},
+         {}},
         {"NamespaceOfAnotherNameCpp",
          "a.cpp:load",
          "fetch",
@@ -184,6 +237,25 @@ const std::vector<TakenFar>& of_a_library() {
           {"till.c", "#include \"till.h\"\nint load(int a) { return a; }\n"},
           {"use.c", "#include \"till.h\"\nint go(int a) { return abs(a); }\n"}},
          {"use.c:2  int go(int a) { return abs(a); }"}},
+        {"FunctionThatTakesItByDefaultElixir",
+         "a.ex:Till.load",
+         "length",
+         {{"a.ex", "defmodule Till do\n  def load(x, y \\\\ 1), do: x + y\n"
+                   "  def go(n), do: load(n, 1) + length([1])\nend\n"}},
+         {"a.ex:3  def go(n), do: load(n, 1) + length([1])"}},
+        {"DefaultThatMakesTheOtherElixir",
+         "a.ex:Till.load",
+         "fetch",
+         {{"a.ex", "defmodule Till do\n  def load(x, y \\\\ 1), do: x + y\n"
+                   "  def fetch(x), do: x\n  def go(n), do: load(n, 1)\nend\n"}},
+         {"a.ex:3  def fetch(x), do: x"}},
+        {"NamespaceHidesWhateverItTakesCpp",
+         "a.cpp:shop::load",
+         "abs",
+         {{"a.cpp",
+           "#include <cstdlib>\nnamespace shop {\nint load(int a, int b) { return a + b; }\n"
+           "int go(int a) { return abs(a); }\n}\n"}},
+         {"a.cpp:4  int go(int a) { return abs(a); }"}},
         // It may be a member of what is not here.
         {"ClassWithABaseFromOutsideKotlin",
          "a.kt:load",
@@ -211,6 +283,23 @@ const std::vector<TakenFar>& of_a_library() {
          "length",
          {{"a.ex", "defmodule Till do\n  def load(x, y), do: x + y\n"
                    "  def go(n), do: load(n, 1) + length([1])\nend\n"}},
+         {}},
+        {"FunctionThatTakesAnotherNumberErlang",
+         "till.erl:load",
+         "length",
+         {{"till.erl", "-module(till).\n-export([go/1]).\n\nload(X, Y) -> X + Y.\n\n"
+                       "go(N) -> load(N, 1) + length([1]).\n"}},
+         {}},
+        {"FunctionThatTakesAnotherNumberKotlin",
+         "a.kt:load",
+         "maxOf",
+         {{"a.kt", "fun load(a: Int) = a\n"}, {"b.kt", "fun go() = maxOf(1, 2)\n"}},
+         {}},
+        {"FunctionThatTakesAnotherNumberCpp",
+         "a.cpp:load",
+         "abs",
+         {{"a.cpp", "#include <cstdlib>\nint load(int a, int b) { return a + b; }\n"
+                    "int go(int a) { return abs(a); }\n"}},
          {}},
         {"MethodOfAValueJava",
          "Till.java:Till.load",
@@ -305,6 +394,19 @@ const std::vector<TakenFar>& of_what_wins() {
 
 class EngineMcpTakenFar : public McpFixture, public ::testing::WithParamInterface<TakenFar> {
 protected:
+    void serve() {
+        for (const auto& [path, text] : GetParam().files) {
+            spit(repo() / path, text);
+        }
+        start();
+    }
+
+    std::string rename(const std::string& more = "") {
+        return call("rename", R"({"handle":")" + GetParam().handle + R"(","new_name":")" +
+                                  GetParam().now + R"(","apply":true)" + more + "}")
+            .text;
+    }
+
     static std::string listed(const std::string& how, const std::vector<std::string>& lines) {
         std::string out = "`" + GetParam().now + "` is something else there too" + how + " (" +
                           std::to_string(lines.size()) + "):\n";
@@ -317,13 +419,8 @@ protected:
 
 TEST_P(EngineMcpTakenFar, StopsWhatWouldMeanSomethingElse) {
     const TakenFar& c = GetParam();
-    for (const auto& [path, text] : c.files) {
-        spit(repo() / path, text);
-    }
-    start();
-    const std::string ask =
-        R"({"handle":")" + c.handle + R"(","new_name":")" + c.now + R"(","apply":true})";
-    const auto done = call("rename", ask).text;
+    serve();
+    const auto done = rename();
     if (c.told.empty()) {
         EXPECT_TRUE(done.starts_with("status: applied\n")) << done;
         const auto list = listed(", and may stand beside it", c.beside);
@@ -342,6 +439,29 @@ TEST_P(EngineMcpTakenFar, StopsWhatWouldMeanSomethingElse) {
     }
 }
 
+// Each place that a list has, in either: the way out that the answer itself names.
+TEST_P(EngineMcpTakenFar, IsWrittenWhereTheCallerNamesEach) {
+    const TakenFar& c = GetParam();
+    auto all = c.told;
+    all.insert(all.end(), c.beside.begin(), c.beside.end());
+    if (all.empty()) {
+        return;
+    }
+    serve();
+    std::string places;
+    for (const auto& line : all) {
+        places += (places.empty() ? "\"" : ",\"") + line.substr(0, line.find(' ')) + '"';
+    }
+    const auto done = rename(R"(,"keep":[)" + places + "]");
+    EXPECT_TRUE(done.starts_with("status: applied\n")) << done;
+    const auto list = listed(", as keep says that it may be", all);
+    // Of a line with a use of the symbol that use stays too, and then nothing hides it there.
+    const std::string left = "proven uses among them, which still say `";
+    EXPECT_TRUE(done.find(list) != std::string::npos || done.find(left) != std::string::npos)
+        << list << "\n in\n"
+        << done;
+}
+
 std::string name_of(const testing::TestParamInfo<TakenFar>& of) {
     return of.param.test;
 }
@@ -349,25 +469,6 @@ std::string name_of(const testing::TestParamInfo<TakenFar>& of) {
 INSTANTIATE_TEST_SUITE_P(Scope, EngineMcpTakenFar, ::testing::ValuesIn(of_a_scope()), name_of);
 INSTANTIATE_TEST_SUITE_P(Library, EngineMcpTakenFar, ::testing::ValuesIn(of_a_library()), name_of);
 INSTANTIATE_TEST_SUITE_P(Wins, EngineMcpTakenFar, ::testing::ValuesIn(of_what_wins()), name_of);
-
-class EngineMcpTakenFarAndKept : public McpFixture {};
-
-// The line of what has the name, wherever that is, says that it is meant.
-TEST_F(EngineMcpTakenFarAndKept, IsWrittenWhereTheCallerNamesIt) {
-    spit(repo() / "p.kt", "open class P {\n    fun fetch() = 7\n}\n");
-    spit(repo() / "a.kt", "fun load() = 1\n");
-    spit(repo() / "in.kt", "class In : P() {\n    fun go() = load()\n}\n");
-    start();
-    const auto done = call("rename", R"({"handle":"a.kt:load","new_name":"fetch","apply":true,)"
-                                     R"("keep":["p.kt:2"]})")
-                          .text;
-    EXPECT_TRUE(done.starts_with("status: applied\n")) << done;
-    EXPECT_NE(done.find("`fetch` is something else there too, as keep says that it may be (1):\n"
-                        "- p.kt:2  method P.fetch\n"),
-              std::string::npos)
-        << done;
-    EXPECT_EQ(slurp(repo() / "in.kt"), "class In : P() {\n    fun go() = fetch()\n}\n");
-}
 
 } // namespace
 } // namespace ulsp::test

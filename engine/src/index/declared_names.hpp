@@ -21,6 +21,10 @@ struct Meant {
     bool one = true;
 };
 
+/// The names of the members that the types of a file declare, by where they begin: nobody reads one
+/// from the scopes around.
+std::vector<analysis::extract::Span> members_of(const analysis::extract::FileFacts& facts);
+
 class DeclaredNames {
 public:
     /// Those of `facts`, whose text has `size` bytes, that are called `name` and get in the way of

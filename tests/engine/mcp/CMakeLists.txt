@@ -82,6 +82,7 @@ set(_suites
     short_attribute
     struct_key_rename
     taken_far
+    taken_kept
     taken_name
     tools
     trusted_rename

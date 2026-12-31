@@ -103,6 +103,7 @@ std::optional<SymRef> Lookup::owner_of(std::uint32_t enclosing) {
 
 Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefContext context,
                           std::uint32_t enclosing) {
+    consult(name); // the step of a type's path (`constructor`) is a name that no reference spells
     const auto& defs = facts_.defs;
     auto scope = enclosing;
     while (scope != extract::kNone && !extract::owns_members(defs.kind[scope])) {

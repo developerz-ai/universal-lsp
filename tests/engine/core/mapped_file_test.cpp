@@ -19,6 +19,9 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
+#if defined(__linux__)
+#include "ask_for_pages.hpp"
+#endif
 
 namespace {
 
@@ -249,6 +252,9 @@ TEST(EngineMappedFile, FifoWithNoWriterIsAnIoErrorNotAHang) {
 #if defined(__linux__)
 // Reading a page the system cannot give is a signal: who maps a file asks first.
 TEST(EngineMappedFile, APageThatIsGoneIsKnownBeforeItIsRead) {
+    if (!ulsp::test::pages_can_be_asked_for()) {
+        GTEST_SKIP() << "before Linux 5.14 nobody can ask: no MADV_POPULATE_READ";
+    }
     const TempDir dir;
     const auto page = static_cast<std::size_t>(::sysconf(_SC_PAGESIZE));
     const auto size = MappedFile::mmap_threshold * 4 + 3;
@@ -257,9 +263,7 @@ TEST(EngineMappedFile, APageThatIsGoneIsKnownBeforeItIsRead) {
     ASSERT_TRUE(file.has_value()) << file.error().what();
     EXPECT_TRUE(file.value().readable());
     std::filesystem::resize_file(path, 2 * page);
-    if (file.value().readable()) {
-        GTEST_SKIP() << "before Linux 5.14 nobody can ask: no MADV_POPULATE_READ";
-    }
+    EXPECT_FALSE(file.value().readable());
     EXPECT_TRUE(file.value().readable(0, 2 * page));
     EXPECT_TRUE(file.value().readable(page + 1, page - 1));
     EXPECT_FALSE(file.value().readable(page + 1, page));

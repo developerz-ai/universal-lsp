@@ -2,6 +2,7 @@
 // The files of a cache are mapped, and a page of a mapping that cannot be read is no error of a
 // call but a SIGBUS. Every process that opened that cache ended so, the next one too: nothing got
 // as far as to throw it away. Linux: elsewhere no page can be asked for before it is read.
+#include "../core/ask_for_pages.hpp"
 #include "core/meddle_with_read.hpp"
 #include "engine/cache/checkpoint.hpp"
 #include "engine/cache/mapped_search.hpp"
@@ -10,10 +11,8 @@
 #include "index_fixture.hpp"
 
 #include <gtest/gtest.h>
-#include <sys/mman.h>
 #include <unistd.h>
 
-#include <cerrno>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -27,17 +26,6 @@ using indexer::LoadReport;
 
 /// No file below 64 KiB is mapped, and `index.ulix`, the smallest, has some 80 bytes for each.
 constexpr int files = 1200;
-
-/// Whether this kernel can be asked for a page before it is read (5.14).
-bool pages_can_be_asked_for() {
-    constexpr int populate_read = 22; // MADV_POPULATE_READ, which older C libraries do not name
-    const auto page = static_cast<std::size_t>(::sysconf(_SC_PAGESIZE));
-    void* const own = ::mmap(nullptr, page, PROT_READ, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    EXPECT_NE(own, MAP_FAILED);
-    const bool unknown = ::madvise(own, page, populate_read) != 0 && errno == EINVAL;
-    ::munmap(own, page);
-    return !unknown;
-}
 
 /// Takes the pages of `lost` but for the first `kept` bytes away as soon as this process has it
 /// mapped, and before it is read.

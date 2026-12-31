@@ -213,6 +213,30 @@ TEST(RustMoved, TakenFindsAChildOfADeepPlainMount) {
     }
 }
 
+TEST(RustMoved, TakenFindsAPlainMountThroughSiblingDirectories) {
+    for (const std::string entry : {"src/other/entry.rs", "other/entry.rs"}) {
+        for (const bool mounted : {false, true}) {
+            SCOPED_TRACE(entry);
+            SCOPED_TRACE(mounted);
+            const auto path = entry == "other/entry.rs" ? "../" + entry : entry.substr(4);
+            test::Given given(
+                {{"Cargo.toml", test::kEdition2021},
+                 {"src/lib.rs", "#[path = \"m/parent.rs\"] mod alias;\n" +
+                                    (mounted ? "#[path = \"" + path + "\"] mod entry;\n" : "")},
+                 {entry, entry == "other/entry.rs" ? "#[path = \"../src/m/mod.rs\"] mod m;\n"
+                                                   : "#[path = \"../m/mod.rs\"] mod m;\n"},
+                 {"src/m/mod.rs", "mod parent;\nuse self::parent::child::f;\n"},
+                 {"src/m/parent.rs", "pub mod child;\n"},
+                 {"src/m/parent/child.rs", kF},
+                 {"src/m/child.rs", "pub fn other() {}\n"}});
+            const auto file = given.file("src/m/mod.rs");
+            ASSERT_TRUE(file);
+            EXPECT_EQ(given.said(resolve::RustLinks(given).taken(*file, 0, "f")),
+                      mounted ? "src/m/parent/child.rs:f" : " untold");
+        }
+    }
+}
+
 TEST(RustMoved, BesideOwnersDoNotMountChildrenUnderTheirFileStem) {
     for (const std::string owner :
          {"src/lib.rs", "src/main.rs", "src/outer/mod.rs", "src/entry.rs"}) {

@@ -1,6 +1,8 @@
 #include "paths.hpp"
 #include "rust_tree.hpp"
 
+#include <utility>
+
 namespace ulsp::analysis::resolve {
 using extract::DefKind;
 using extract::FileFacts;
@@ -67,9 +69,25 @@ struct Incoming {
 /// owner's own layout in that chain depends on how it is mounted, not just on its filename.
 bool has_plain_mount(RustTree& tree, RustFiles& files, FileId file) {
     std::map<FileId, std::vector<Incoming>> incoming;
-    // A reverse step looks at sources beside the target or farther up. Every owner we can
-    // reach is therefore in one of these directories. Read each directory only once.
-    for (auto dir = paths::dirname(files.path(file));; dir = paths::dirname(dir)) {
+    std::vector<std::string> directories;
+    std::set<std::string> indexed;
+    const auto discover = [&](std::string_view path) {
+        for (auto dir = paths::dirname(path);; dir = paths::dirname(dir)) {
+            if (!indexed.emplace(dir).second) {
+                break;
+            }
+            directories.emplace_back(dir);
+            if (dir.empty()) {
+                break;
+            }
+        }
+    };
+    // A path declaration can leave its owner's directory. Follow those targets as well
+    // as their ancestors, so a chain through a sibling directory is indexed too.
+    discover(files.path(file));
+    while (!directories.empty()) {
+        const auto dir = std::move(directories.back());
+        directories.pop_back();
         for (const auto owner : files.crates().sources_in(dir)) {
             const auto* const facts = files.facts(owner);
             const auto from = files.path(owner);
@@ -82,10 +100,9 @@ bool has_plain_mount(RustTree& tree, RustFiles& files, FileId file) {
                 const auto mode = declaration.relocated() ? Mount::path : Mount::plain;
                 const auto add = [&](std::string_view base, Mount need) {
                     declaration.targets(base, [&](const std::string& path) {
-                        if (paths::within(path, dir)) {
-                            if (const auto child = files.file(path); child && *child != owner) {
-                                incoming[*child].push_back({mode, {owner, need}});
-                            }
+                        if (const auto child = files.file(path); child && *child != owner) {
+                            incoming[*child].push_back({mode, {owner, need}});
+                            discover(path);
                         }
                     });
                 };
@@ -95,9 +112,6 @@ bool has_plain_mount(RustTree& tree, RustFiles& files, FileId file) {
                     add(paths::without_extension(from), Mount::plain);
                 }
             }
-        }
-        if (dir.empty()) {
-            break;
         }
     }
 

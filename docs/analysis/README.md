@@ -292,7 +292,8 @@ count as changed.
   `export default function f() {}`, and what an ES module names what its `export * from` have, also
   where that is of no file here) and through a clause with no source (`export { f as run }`, of the module's own
   `f` or one it imports by name); Python
-  package roots (importer dir, root, `src/`) + `__init__.py` + submodules bound
+  package roots (importer dir, root, `src/`) + `__init__.py` (before a module of
+  that name, as Python has it) + submodules bound
   by `from . import x`, and what a module imports at its top it exports (`from pkg import Repo`
   where `pkg/__init__.py` has `from .store import Repo`); Rust: see _Rust paths_ below; Go: the
   module with the longest path that starts the import's (`resolve/go_modules.hpp`): the importer's
@@ -310,7 +311,8 @@ count as changed.
   `use function A\f` and `use const A\F` → the files declaring it; Ruby
   `require_relative` (beside the file and nowhere else, as Ruby has it), `require` over `lib/`, `app/`, root (a constant that no file requires:
   _Ruby constants by their place_ below); C/C++
-  includer directory, then compile_commands.json `-I`/`-iquote`/`-isystem`,
+  includer directory (of `<till.h>` last, and not where the system has a header of that name), then
+  compile_commands.json `-I`/`-iquote`/`-isystem`,
   then `include/`, then the one workspace header whose path ends in a spec that
   names a directory (`engine/core/error.hpp`), or for a bare quoted `"lib.h"` the one in a
   directory named `include`, unless the system has a header of that name, or it is of a library

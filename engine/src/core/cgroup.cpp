@@ -18,7 +18,8 @@ namespace fs = std::filesystem;
 /// v1 says "no limit" by the most whole pages a signed 64-bit number of bytes can hold.
 constexpr std::uint64_t unlimited = std::uint64_t{1} << 62;
 
-/// What `path` holds, without the line break at its end; nullopt when it cannot be read.
+/// What `path` holds, without the line break at its end; nullopt when it cannot be read. A space
+/// there may be the last letter of a group's name.
 std::optional<std::string> read_text(const fs::path& path) {
     std::ifstream in(path);
     if (!in) {
@@ -27,7 +28,7 @@ std::optional<std::string> read_text(const fs::path& path) {
     std::ostringstream out;
     out << in.rdbuf();
     std::string text = out.str();
-    while (text.ends_with('\n') || text.ends_with(' ')) {
+    while (text.ends_with('\n')) {
         text.pop_back();
     }
     return text;

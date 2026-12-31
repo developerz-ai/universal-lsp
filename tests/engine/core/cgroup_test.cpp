@@ -134,6 +134,16 @@ TEST(EngineCgroup, TheMountMayBeginAnywhereAboveTheGroup) {
     }
 }
 
+// The kernel writes the group's name as it is: `/job ` and `/job` are two.
+TEST(EngineCgroup, ASpaceAtTheEndOfItsNameIsOfTheName) {
+    const Machine box("0::/job \n", v2_mount("/"));
+    box.put("/sys/fs/cgroup/job/memory.max", "1024\n");
+    box.put("/sys/fs/cgroup/job /memory.max", "536870912\n");
+    box.put("/sys/fs/cgroup/job /cpu.max", "100000 100000\n");
+    EXPECT_EQ(box.memory(), 512 * mib);
+    EXPECT_EQ(box.cpus(), 1U);
+}
+
 TEST(EngineCgroup, AMountThatTheGroupIsNotInSaysNothing) {
     for (const std::string root : {"/tenant", "/other", "/../job"}) {
         const Machine box("0::/tenants/job\n", v2_mount(root));

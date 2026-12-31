@@ -7,7 +7,9 @@
 #include "cache/checkpoint_lock_win.hpp"
 #endif
 
+#include <string>
 #include <system_error>
+#include <vector>
 
 namespace ulsp::cache {
 namespace {
@@ -41,31 +43,44 @@ bool place(const fs::path& from, const fs::path& to, bool& linked) {
     return true;
 }
 
-/// Empties `dir` again when no snapshot came of it: a copy that a full disk cut short holds the
-/// space, and the next try would find a directory that is not empty.
-class Unfinished {
+/// What the export has put into `dir`: it goes again when no snapshot came of it, for a copy that a
+/// full disk cut short holds the space, and the next try would find a directory that is not empty.
+/// Nothing else that is in there by then does.
+class Placed {
 public:
-    explicit Unfinished(const fs::path& dir) : dir_(dir) {}
+    explicit Placed(const fs::path& dir) : dir_(dir) {}
 
-    ~Unfinished() {
+    ~Placed() { clear(); }
+
+    Placed(const Placed&) = delete;
+    Placed& operator=(const Placed&) = delete;
+    Placed(Placed&&) = delete;
+    Placed& operator=(Placed&&) = delete;
+
+    /// Where `name` goes. Throws FileExists when somebody has put one there since.
+    fs::path add(const std::string& name) {
         std::error_code ec;
-        for (fs::directory_iterator it(dir_, ec), end; !ec && !done_ && it != end;
-             it.increment(ec)) {
-            std::error_code ignored;
-            fs::remove(it->path(), ignored);
+        if (fs::exists(fs::symlink_status(dir_ / name, ec))) {
+            throw core::FileExists("cache::export_snapshot",
+                                   "'" + (dir_ / name).string() + "' was put there meanwhile",
+                                   "pass a directory that nobody else writes to");
         }
+        return dir_ / names_.emplace_back(name);
     }
 
-    Unfinished(const Unfinished&) = delete;
-    Unfinished& operator=(const Unfinished&) = delete;
-    Unfinished(Unfinished&&) = delete;
-    Unfinished& operator=(Unfinished&&) = delete;
+    void clear() noexcept {
+        for (const std::string& name : names_) {
+            std::error_code ignored;
+            fs::remove(dir_ / name, ignored);
+        }
+        names_.clear();
+    }
 
-    void done() noexcept { done_ = true; }
+    void done() noexcept { names_.clear(); }
 
 private:
     const fs::path& dir_;
-    bool done_ = false;
+    std::vector<std::string> names_;
 };
 
 } // namespace
@@ -79,17 +94,15 @@ SnapshotExport export_snapshot(const fs::path& from, const fs::path& to,
                                "pass a new or empty directory");
     }
     ensure_private_dir(to);
-    Unfinished unfinished(to); // it was empty: what is in there from now on is ours
+    Placed placed(to);
 #if defined(_WIN32)
     const detail::CheckpointLock lock(from, false);
 #endif
     SnapshotExport out;
     for (out.attempts = 1; out.attempts <= max_attempts; ++out.attempts) {
-        for (const auto& entry : fs::directory_iterator(to)) {
-            fs::remove(entry.path());
-        }
+        placed.clear();
         bool linked = true;
-        if (!place(from / index_file, to / index_file, linked)) {
+        if (!place(from / index_file, placed.add(index_file), linked)) {
             throw CacheRejected("cache::export_snapshot",
                                 "no checkpoint in '" + from.string() + "' (run `ulsp init`)");
         }
@@ -97,7 +110,7 @@ SnapshotExport export_snapshot(const fs::path& from, const fs::path& to,
         bool complete = true;
         for (const auto& part : checkpoint_parts(to)) {
             bool part_linked = true;
-            complete = complete && place(from / part, to / part, part_linked);
+            complete = complete && place(from / part, placed.add(part), part_linked);
             linked = linked && part_linked;
         }
         if (!complete) {
@@ -107,7 +120,7 @@ SnapshotExport export_snapshot(const fs::path& from, const fs::path& to,
         static_cast<void>(load_checkpoint(to, base));
         out.meta = meta;
         out.linked = linked;
-        unfinished.done();
+        placed.done();
         return out;
     }
     throw core::IoError("cache::export_snapshot",

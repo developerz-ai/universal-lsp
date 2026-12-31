@@ -193,7 +193,7 @@ mv ~/.local/bin/.ulsp.previous ~/.local/bin/ulsp
 ```
 
 On Windows, in PowerShell and in `%LOCALAPPDATA%\Programs\ulsp\bin`:
-`Move-Item -Force .ulsp.previous.exe ulsp.exe`. Without one, the install script with
+`Move-Item -Force -LiteralPath .ulsp.previous.exe ulsp.exe`. Without one, the install script with
 `--version vX.Y.Z` puts any release in its place.
 
 A 0.x binary does not see, and so never removes, the caches of 1.0. To drop them:

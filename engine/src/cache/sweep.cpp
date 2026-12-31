@@ -137,12 +137,16 @@ void inspect(CacheEntry& e, const SweepPolicy& policy) {
     }
 }
 
+/// A stamp may be this much later than the time that a sweep began at: one that is used meanwhile,
+/// a disk with a clock of its own.
+constexpr std::chrono::minutes just_now{10};
+
 /// Caches last used in the future, by a clock that was wrong: when that was, nobody knows. Such a
 /// one is as old as this sweep, or as the last use that is known of its workspace, so that of two
 /// versions' caches neither makes the other look left behind.
 void put_back(std::vector<CacheEntry>& entries, const SweepPolicy& policy, SweepReport& report) {
     const auto ahead = [&](const CacheEntry& e) {
-        return e.last_used && *e.last_used - policy.now >= superseded_after;
+        return e.last_used && *e.last_used - policy.now > just_now;
     };
     for (CacheEntry& e : entries) {
         if (!ahead(e)) {

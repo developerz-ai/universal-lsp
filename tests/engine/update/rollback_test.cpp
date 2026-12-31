@@ -81,6 +81,23 @@ TEST_F(EngineUpdateRollback, WhatAKilledOneLeftGoesWithTheNextAndWithAnUpdate) {
     EXPECT_EQ(names(), (std::vector<std::string>{previous_name(), "ulsp"}));
 }
 
+// By their prefix alone, somebody's notes beside the binary were deleted, or became the previous
+// one.
+TEST_F(EngineUpdateRollback, AFileThatIsOnlyCalledLikeOneOfOursStays) {
+    spit(target(), "v1");
+    const std::vector<std::string> theirs{".ulsp.new-features", ".ulsp.old-", ".ulsp.swap-12a",
+                                          ".ulsp.swap-notes"};
+    for (const auto& name : theirs) {
+        spit(dir_.path() / name, name);
+    }
+    EXPECT_FALSE(ulsp::update::rollback_binary(target(), any)) << "there is none to go back to";
+    ASSERT_TRUE(ulsp::update::replace_binary(target(), "v2", any));
+    ASSERT_TRUE(ulsp::update::rollback_binary(target(), any));
+    for (const auto& name : theirs) {
+        EXPECT_EQ(slurp(dir_.path() / name), name);
+    }
+}
+
 // Killed, or refused by the system, between its last two moves: the one it took out is the only one
 // to go back to. The next update deleted it before it knew whether it had anything to put in place.
 TEST_F(EngineUpdateRollback, TheBinaryItTookOutIsThePreviousOneWhereThereIsNoOther) {
@@ -138,7 +155,7 @@ TEST_F(EngineUpdateRollback, TheCommandToDoItByHandIsOfWordsWhateverThePath) {
     const std::string previous = ulsp::update::previous_path(target).string();
 #if defined(_WIN32)
     EXPECT_EQ(ulsp::update::put_back_by_hand(target),
-              "Move-Item -Force " + ulsp::core::powershell_word(previous) + " " +
+              "Move-Item -Force -LiteralPath " + ulsp::core::powershell_word(previous) + " " +
                   ulsp::core::powershell_word(target.string()));
 #else
     EXPECT_EQ(ulsp::update::put_back_by_hand(target),

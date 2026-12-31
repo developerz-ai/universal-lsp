@@ -259,6 +259,14 @@ TEST_F(CacheSweepTest, AClockThatWasAheadMakesNoOtherVersionsCacheLookLeftBehind
     EXPECT_TRUE(fs::exists(own / cache::index_file));
 }
 
+TEST_F(CacheSweepTest, NorDoesAClockThatWasHalfADayAhead) {
+    const fs::path own = make_cache("half-a-day", now_ - 48h);
+    const fs::path older = other_version(own, "-0.9.0-f12", now_ + 12h);
+    EXPECT_EQ(cache::sweep(base(), policy()).removed, 0U);
+    EXPECT_TRUE(fs::exists(own / cache::index_file));
+    EXPECT_TRUE(fs::exists(older / cache::index_file));
+}
+
 TEST_F(CacheSweepTest, ACacheLeftBehindStaysWhileItsDaemonHoldsItOrAgeNeverCounts) {
     const fs::path own = make_cache("held", now_ - 1h);
     const fs::path older = other_version(own, "-0.9.0-f12", now_ - 48h);

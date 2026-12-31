@@ -100,11 +100,27 @@ constexpr std::string_view kStillRan = ".ulsp.old-";
 /// The binary a rollback takes out, while the two change places.
 constexpr std::string_view kSwapped = ".ulsp.swap-";
 
+/// Whether `name` is `prefix` and the number of a process, as one here is called: `kept-` before it
+/// for a copy, `.exe` behind it for one that Windows runs. A `.ulsp.swap-notes` is somebody else's.
+bool is_ours(std::string_view name, std::string_view prefix) {
+    if (!name.starts_with(prefix)) {
+        return false;
+    }
+    name.remove_prefix(prefix.size());
+    if (constexpr std::string_view kept = "kept-"; name.starts_with(kept)) {
+        name.remove_prefix(kept.size());
+    }
+    if (constexpr std::string_view exe = ".exe"; name.ends_with(exe)) {
+        name.remove_suffix(exe.size());
+    }
+    return !name.empty() && name.find_first_not_of("0123456789") == std::string_view::npos;
+}
+
 std::vector<fs::path> named(const fs::path& dir, std::string_view prefix) {
     std::vector<fs::path> found;
     std::error_code error;
     for (fs::directory_iterator it(dir, error), end; !error && it != end; it.increment(error)) {
-        if (it->path().filename().string().starts_with(prefix)) {
+        if (is_ours(it->path().filename().string(), prefix)) {
             found.push_back(it->path());
         }
     }
@@ -199,7 +215,8 @@ fs::path previous_path(const fs::path& target) {
 std::string put_back_by_hand(const fs::path& target) {
     const std::string previous = previous_path(target).string();
 #if defined(_WIN32)
-    return "Move-Item -Force " + core::powershell_word(previous) + " " +
+    // By its -Path, `tools[1]` is a pattern.
+    return "Move-Item -Force -LiteralPath " + core::powershell_word(previous) + " " +
            core::powershell_word(target.string());
 #else
     return "mv " + core::shell_word(previous) + " " + core::shell_word(target.string());
@@ -275,12 +292,13 @@ core::Result<std::monostate> rollback_binary(const fs::path& target, const Accep
 #if defined(_WIN32)
         error = core::move_file(swap, target); // put the running image back
         if (error) {
-            return core::fail(core::IoError(
-                "update::rollback",
-                target.string() + ": cannot restore the previous binary (" + why +
-                    "), nor put this one back",
-                "in PowerShell: Move-Item -Force " + core::powershell_word(swap.string()) + " " +
-                    core::powershell_word(target.string())));
+            return core::fail(core::IoError("update::rollback",
+                                            target.string() +
+                                                ": cannot restore the previous binary (" + why +
+                                                "), nor put this one back",
+                                            "in PowerShell: Move-Item -Force -LiteralPath " +
+                                                core::powershell_word(swap.string()) + " " +
+                                                core::powershell_word(target.string())));
         }
 #else
         fs::remove(swap, error); // a second name of `target`, which is as it was

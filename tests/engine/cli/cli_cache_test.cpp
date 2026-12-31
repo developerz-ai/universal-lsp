@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
+#include <memory>
 #include <set>
 
 namespace ulsp::test {
@@ -80,6 +81,31 @@ TEST_F(CliCacheTest, ASnapshotThatFailsLeavesNothingInItsDirectory) {
     ASSERT_EQ(run({"init"}).exit, cli::Exit::ok);
     const auto again = run({"index", "snapshot", to.string()});
     EXPECT_EQ(again.exit, cli::Exit::ok) << again.err;
+}
+
+// It was empty when the export began, and whatever was in it at the end went.
+TEST_F(CliCacheTest, WhatSomebodySavesBesideASnapshotThatFailsStays) {
+    // The index of a worktree asks the main one for facts while it is read: somebody saves then.
+    fs::create_directories(repo() / ".git" / "worktrees" / "wt");
+    spit(repo() / ".git" / "HEAD", "ref: refs/heads/main\n");
+    spit(repo() / ".git" / "worktrees" / "wt" / "commondir", "../..\n");
+    const fs::path tree = scratch_.path() / "wt";
+    copy_tree(ULSP_POLYGLOT_FIXTURE, tree);
+    spit(tree / ".git", "gitdir: " + (repo() / ".git" / "worktrees" / "wt").string() + "\n");
+    ASSERT_EQ(run({"init"}).exit, cli::Exit::ok);
+    ASSERT_EQ(run({"init", tree.string()}).exit, cli::Exit::ok);
+
+    const auto to = scratch_.path() / "snapshot";
+    const auto save_and_fail =
+        [&](const analysis::extract::FactsKey&) -> std::shared_ptr<const indexer::Extracted> {
+        spit(to / "notes.txt", "mine");
+        throw core::IoError("test", "the main index is gone", "none");
+    };
+    EXPECT_THROW(static_cast<void>(cache::export_snapshot(cache::cache_dir_for(tree, cache_env()),
+                                                          to, save_and_fail)),
+                 core::IoError);
+    EXPECT_EQ(slurp(to / "notes.txt"), "mine");
+    EXPECT_FALSE(fs::exists(to / cache::index_file));
 }
 
 TEST_F(CliCacheTest, LsWithNoCacheSaysSo) {

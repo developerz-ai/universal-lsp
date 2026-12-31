@@ -1174,6 +1174,10 @@ An answer is about the files indexed. What ulsp leaves out by itself is reported
   64 KiB. They are file nodes; what they call is not known. `ulsp status` names the first of them, and
   an answer about one says so; a "0 callers" of what only a bundle calls does not. A file over 4 MiB is
   not indexed at all, and `ulsp status` names it.
+- **A name with a control character in it is indexed for no file and no directory** (a line end, an
+  ESC): `ulsp init` and `ulsp status` say so, and no answer repeats it, as it does for a path that
+  cannot be read. What is below such a directory may use a name that has "none found". None of 22 large
+  projects has one. Test: `EngineWalkerLinks.ANameWithControlCharactersIsReportedNotIndexed`.
 
 ## Recall
 

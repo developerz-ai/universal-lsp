@@ -76,11 +76,11 @@ std::vector<Way> ModuleMeanings::of(std::string_view path, std::uint32_t at) {
     const auto bound = aliases_.of(first, at);
     for (const auto* each : bound) {
         const bool in_a_quote = each->statement != kNone && quoted(each->statement);
-        out.push_back(
-            {.whole = each->whole + std::string(rest),
-             .bound = true,
-             .given = each->given,
-             .sure = each->sure && !in_a_quote && bound.size() == 1 && known(each->whole)});
+        out.push_back({.whole = each->whole + std::string(rest),
+                       .bound = true,
+                       .given = each->given,
+                       .sure = each->sure && at < each->sure_to && !in_a_quote &&
+                               bound.size() == 1 && known(each->whole)});
     }
     if (!bound.empty()) {
         return out;

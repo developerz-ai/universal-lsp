@@ -122,12 +122,21 @@ TEST_F(ModuleSpellings, TheLastAliasIsMeant) {
           {"in.ex", "defmodule In do\n  alias Shop.Till\n  def go(x) do\n"
                     "    alias Mall.Till\n    Till.open(x)\n  end\n"
                     "  def low(x), do: Till.open(x)\nend\n"},
+          {"many.ex", "defmodule Many do\n  alias Shop.{Low, Till}\n  alias Mall.{\n"
+                      "    Door,\n    Till\n  }\n  def go(x) do\n    if x do\n      1\n"
+                      "    else\n      Till.open(x)\n    end\n  rescue\n    _ -> Till\n"
+                      "  end\nend\n"},
+          {"line.ex", "defmodule Line do\n  def go(x), do: (alias Shop.Till; Till.open(x))\n"
+                      "  def far(x), do: Till.open(x)\nend\n"},
           {"part.ex", "defmodule Part do\n  alias Shop.Till\n  def go(x) do\n    if x do\n"
                       "      alias Mall.Till\n      Till.open(1)\n    else\n      Till.open(2)\n"
                       "    end\n  end\nend\n"}});
     EXPECT_EQ(spelled("Shop.Till", "Shop.One"),
               (std::map<std::string, How>{{"in.ex:2", How::proven},
                                           {"in.ex:7", How::proven},
+                                          {"line.ex:2", How::proven},
+                                          {"line.ex:3", How::unproven},
+                                          {"many.ex:2", How::proven},
                                           {"part.ex:2", How::proven},
                                           {"part.ex:8", How::unproven},
                                           {"use.ex:2", How::proven},

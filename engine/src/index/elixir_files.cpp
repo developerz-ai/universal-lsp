@@ -57,8 +57,7 @@ RenamedModule::RenamedModule(const IndexSnapshot& snap, std::uint32_t node,
             while (around != SymbolTable::kNoRow && around != own) {
                 around = t.parent[around];
             }
-            if (around == own && elixir_module(t, each) &&
-                within_module(t.qualified_name(each), whole)) {
+            if (around == own && elixir_module(t, each)) {
                 inside.emplace(t.qualified_name(each));
             }
         }

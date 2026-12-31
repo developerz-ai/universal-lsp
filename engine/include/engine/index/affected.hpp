@@ -115,7 +115,8 @@ struct AffectedTests {
     /// tests. `files` does not have them. By path.
     std::vector<std::string> unlisted;
     /// Source over the size limit, which is in no index, that writes the name of something the
-    /// change reaches: it may be a test, or lead to one, and `files` has neither. By path.
+    /// change reaches: it may be a test, or lead to one, and `files` has neither. Where `all`, what
+    /// is called like a test too. By path.
     std::vector<std::string> too_large;
     /// More depends on the change, further away than the depth asked for.
     bool deeper = false;

@@ -72,7 +72,7 @@ TestsToRun tests_to_run(const ToolEnv& env, std::span<const std::uint32_t> seeds
             out.next_cursor = std::move(page.next_cursor);
         }
     }
-    if (const auto large = render::too_large(tests.too_large); !large.empty()) {
+    if (const auto large = render::too_large(tests); !large.empty()) {
         const std::string line = "not listed: " + large + "\n";
         f.body += detail::fits(f, line) ? line : "";
     }

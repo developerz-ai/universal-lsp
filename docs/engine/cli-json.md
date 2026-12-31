@@ -350,7 +350,7 @@ true, `deeper` is and `all` is not, `tests_not_indexed`, `too_large` or `cut` is
 | `gone_unread`         | integer           | files of the diff that took too long to read for that: with one `all` is true                                    |
 | `tests_not_indexed`   | array             | those of them that are on disk and may be a test: none of them is in `paths`                                     |
 | `tests_not_indexed[]` | string            | a path                                                                                                           |
-| `too_large`           | array             | source over the size limit that has the name of something the change reaches: a test there is not in `paths`     |
+| `too_large`           | array             | source over the size limit with a name that the change reaches or, with `all`, a test's path: not in `paths`     |
 | `too_large[]`         | string            | a path                                                                                                           |
 | `unlisted`            | array             | programs beside the tests that no runner is given (a `run.sh`), and that are not in `paths`                      |
 | `unlisted[]`          | string            | a path                                                                                                           |

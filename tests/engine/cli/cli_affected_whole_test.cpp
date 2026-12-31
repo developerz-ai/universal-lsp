@@ -409,5 +409,36 @@ TEST_F(CliAffectedWhole, ATestThatIsTooLargeToBeIndexedIsNamed) {
     expect_whole(affected(files, "pkg/leaf.py"), "tests/test_leaf.py\n");
 }
 
+// With each indexed test on the list the walk was at its end, before it had asked who writes the
+// names.
+TEST_F(CliAffectedWhole, ATestThatIsTooLargeIsNamedBesideAListOfAllTheOthers) {
+    auto files = python("tests/test_leaf.py", "def test_leaf():\n    assert leaf()\n");
+    files.back() = {"tests/test_large.py",
+                    "from pkg.leaf import leaf\n\n\ndef test_large():\n    assert leaf()\n" +
+                        std::string(std::size_t{5} << 20, '\n')};
+    const auto r = affected(files, "pkg/leaf.py");
+    EXPECT_EQ(r.out, "tests/test_leaf.py\n");
+    EXPECT_EQ(r.exit, Exit::verdict_false);
+    EXPECT_NE(r.err.find("tests/test_large.py is over the size limit of the index and writes the "
+                         "name of something the change reaches"),
+              std::string::npos)
+        << r.err;
+}
+
+// The change reaches the program's `main`, so every test may break: that one too, which starts the
+// program and writes no name of it.
+TEST_F(CliAffectedWhole, EveryTestFileIsNotOneThatIsTooLargeToBeIndexed) {
+    auto files = python("pkg/cli.py", "def main():\n    return leaf()\n");
+    files.emplace_back("tests/test_large.py", "def test_large(browser):\n    browser.get(\"/\")\n" +
+                                                  std::string(std::size_t{5} << 20, '\n'));
+    const auto r = affected(files, "pkg/leaf.py");
+    EXPECT_EQ(r.out, "tests/test_other.py\n");
+    EXPECT_EQ(r.exit, Exit::verdict_false);
+    EXPECT_NE(r.err.find("tests/test_large.py is over the size limit of the index: a test that is "
+                         "there is not listed"),
+              std::string::npos)
+        << r.err;
+}
+
 } // namespace
 } // namespace ulsp::test

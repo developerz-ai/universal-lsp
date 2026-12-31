@@ -50,7 +50,7 @@ public:
         out.all = unbounded();
         walk(out);
         out.deeper = walk_.deeper();
-        out.too_large.assign(walk_.too_large().begin(), walk_.too_large().end());
+        out.too_large = too_large(out.all);
         auto every = tests_.all();
         out.known = every.size();
         if (out.all) {
@@ -77,8 +77,13 @@ private:
             hand_out(from);
             out.files = list();
             if (!out.all && every_test_is_listed()) {
+                // No indexed test can be missing from that. One of a file that is too large to be
+                // indexed can, and those are asked who writes the names, to the end.
+                while (snap_.status().too_large != nullptr && walk_.read_names()) {
+                    walk_.follow();
+                }
                 out.doubts.clear();
-                return; // nothing can be missing from that
+                return;
             }
             // Whatever is found from here on, somebody starts it: every test file it is. The names
             // are not looked for then, which reads the whole repository for reasons more.
@@ -103,6 +108,21 @@ private:
 
     /// Whether what changed is not all known, so that nothing bounds the list.
     bool unbounded() const { return ask_.unknown || !ask_.gone.whole(); }
+
+    /// AffectedTests::too_large. Of `every` test the walk stopped before it had asked for all
+    /// names, and a test may start the program and write none of them: its path says that it is
+    /// one.
+    std::vector<std::string> too_large(bool every) const {
+        std::set<std::string> out = walk_.too_large();
+        if (const auto& large = snap_.status().too_large; every && large != nullptr) {
+            for (const UnreadFile& file : *large) {
+                if (analysis::index::test_path(file.path)) {
+                    out.insert(file.path);
+                }
+            }
+        }
+        return {out.begin(), out.end()};
+    }
 
     bool bounded(const std::vector<Doubt>& doubts) const {
         return doubts.empty() ||

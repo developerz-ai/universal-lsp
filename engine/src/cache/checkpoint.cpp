@@ -289,9 +289,11 @@ MappedSearch map_search(const fs::path& dir, const core::Hash128& fingerprint) {
         if (!bytes || file->index().fingerprint() != fingerprint) {
             return {};
         }
+        // As every open does. It may be a chunk of an older pack, and the disk may have lost it.
+        file->verify_sections({search_section});
         return {*bytes, std::move(file)};
     } catch (const CacheRejected&) {
-        return {}; // replaced or swept while it was opened
+        return {}; // replaced, swept or damaged while it was opened
     }
 }
 

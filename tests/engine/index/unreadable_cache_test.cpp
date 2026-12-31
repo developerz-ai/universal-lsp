@@ -3,6 +3,8 @@
 // call but a SIGBUS. Every process that opened that cache ended so, the next one too: nothing got
 // as far as to throw it away. Linux: elsewhere no page can be asked for before it is read.
 #include "core/meddle_with_read.hpp"
+#include "engine/cache/checkpoint.hpp"
+#include "engine/cache/mapped_search.hpp"
 #include "engine/core/hash.hpp"
 #include "engine/core/mapped_file.hpp"
 #include "index_fixture.hpp"
@@ -12,6 +14,7 @@
 #include <unistd.h>
 
 #include <cerrno>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <mutex>
@@ -36,11 +39,13 @@ bool pages_can_be_asked_for() {
     return !unknown;
 }
 
-/// Takes the pages of `lost` away as soon as this process has it mapped, and before it is read.
+/// Takes the pages of `lost` but for the first `kept` bytes away as soon as this process has it
+/// mapped, and before it is read.
 class LostPages {
 public:
-    explicit LostPages(const fs::path& lost) {
+    explicit LostPages(const fs::path& lost, std::uintmax_t kept = 0) {
         lost_ = lost;
+        kept_ = kept;
         core::meddle_with_read = &take;
     }
 
@@ -63,7 +68,7 @@ private:
         std::ifstream maps("/proc/self/maps");
         for (std::string line; std::getline(maps, line);) {
             if (line.ends_with(lost_.string())) {
-                fs::resize_file(lost_, 0);
+                fs::resize_file(lost_, kept_);
                 lost_.clear();
                 return;
             }
@@ -72,11 +77,12 @@ private:
 
     static inline std::mutex mutex_;
     static inline fs::path lost_;
+    static inline std::uintmax_t kept_ = 0;
 };
 
-class UnreadableCacheTest : public IndexFixture, public testing::WithParamInterface<const char*> {
+class UnreadableSearchTest : public IndexFixture {
 protected:
-    UnreadableCacheTest() {
+    UnreadableSearchTest() {
         for (int i = 0; i < files; ++i) {
             std::string text;
             for (int k = 0; k < 3; ++k) {
@@ -99,6 +105,9 @@ protected:
         return largest;
     }
 };
+
+class UnreadableCacheTest : public UnreadableSearchTest,
+                            public testing::WithParamInterface<const char*> {};
 
 TEST_P(UnreadableCacheTest, IsThrownAwayAndBuiltAnew) {
     if (!pages_can_be_asked_for()) {
@@ -130,6 +139,21 @@ TEST_P(UnreadableCacheTest, IsThrownAwayAndBuiltAnew) {
     EXPECT_EQ(again->load_report().source, LoadReport::Source::own);
     EXPECT_EQ(again->load_report().discarded, "");
     EXPECT_EQ(symbols(*again->snapshot()), before);
+}
+
+// The search a process has just written it maps, to go on with. The header of the pack can be read.
+TEST_F(UnreadableSearchTest, IsNotGoneOnWith) {
+    if (!pages_can_be_asked_for()) {
+        GTEST_SKIP() << "before Linux 5.14 a lost page is a signal: no MADV_POPULATE_READ";
+    }
+    open()->settle(); // checkpoints as it closes
+    const auto fingerprint = cache::CheckpointReader(cache()).fingerprint();
+    EXPECT_FALSE(cache::map_search(cache(), fingerprint).bytes.empty());
+    const fs::path pack = part("pack");
+    ASSERT_GE(fs::file_size(pack), core::MappedFile::mmap_threshold) << "it is not mapped";
+    const LostPages pages(pack, static_cast<std::uintmax_t>(::sysconf(_SC_PAGESIZE)));
+    EXPECT_TRUE(cache::map_search(cache(), fingerprint).bytes.empty());
+    EXPECT_TRUE(LostPages::taken());
 }
 
 INSTANTIATE_TEST_SUITE_P(Files, UnreadableCacheTest, testing::Values("index", "facts", "pack"),

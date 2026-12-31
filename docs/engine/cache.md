@@ -164,7 +164,7 @@ it, instead of asking for `ulsp init`. Tests:
   index: 10 MB on developerz.ai). The read model is written compacted when more
   than 5% of it is tombstones, and the process that writes it goes on from the
   compacted one if nothing was committed meanwhile, with the search mapped from the
-  pack it has just written (`cache::map_search`), not a copy in its heap.
+  pack it has just written (`cache::map_search`, by its checksum), not a copy in its heap.
 
 Order makes a crash harmless: new segments and packs under new names,
 then `index.ulix` atomically replaced to name them, then files no index names are

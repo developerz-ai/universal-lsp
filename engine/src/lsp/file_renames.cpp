@@ -270,11 +270,12 @@ rpc::MutVal will_rename(Service& service, rpc::RequestContext& context) {
     return workspace_edit(service, context.out(), edits, texts);
 }
 
-/// `**/*.{js,ts,...}`: the files whose imports are followed, and what those import by a path.
+/// `**/*.{js,ts,...}`: the files whose imports are followed, what those import by a path, and the
+/// files of which a person has to hear that nothing follows them.
 std::string moved_files_glob(const analysis::parse::LanguageRegistry& languages) {
     std::set<std::string> endings{"json"};
     for (const auto& language : languages.languages()) {
-        if (edit::imports_files(language->id())) {
+        if (edit::imports_files(language->id()) || edit::declares_by_place(language->id())) {
             for (const auto& ending : language->spec().extensions) {
                 endings.insert(ending.substr(1));
             }

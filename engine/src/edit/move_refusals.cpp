@@ -147,3 +147,12 @@ std::optional<MoveRefusal> place_refusal(const analysis::extract::FileFacts& fac
 }
 
 } // namespace ulsp::edit::detail
+
+namespace ulsp::edit {
+
+bool declares_by_place(std::string_view language) noexcept {
+    return std::ranges::find(detail::kPlaces, language, &detail::Rule::first) !=
+           detail::kPlaces.end();
+}
+
+} // namespace ulsp::edit

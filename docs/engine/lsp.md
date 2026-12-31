@@ -125,11 +125,12 @@ Neovim, OpenCode) is pushed none, or it would show each twice. Any other is push
 answered too when it asks. The id of a report is a hash of what it says, so the server keeps no list
 per document, and an edit that changes nothing that is said costs the client nothing.
 
-A pull has the layer warnings that the index can give at that moment: none while it is not complete, nor
-of a text that is not saved. When a save or the end of a load has more to say of a document, or less, than
-its client was told, the server sends one `workspace/diagnostic/refresh`, to a client that takes it
-(`workspace.diagnostics.refreshSupport`). `workspace/diagnostic` is not served: a list of every file that
-does not parse, in a clone of anything, is mostly of files that nobody means to fix.
+A pull has the layer warnings that the index can give at that moment: while it is not complete those of
+what it has read so far, and none of a text that is not saved. When a save or the end of a load has more
+to say of a document, or less, than its client was told, the server sends one
+`workspace/diagnostic/refresh`, to a client that takes it (`workspace.diagnostics.refreshSupport`).
+`workspace/diagnostic` is not served: a list of every file that does not parse, in a clone of anything,
+is mostly of files that nobody means to fix.
 
 ### What a request waits for
 
@@ -243,15 +244,16 @@ the same from either, and `rename` edits both.
 
 **A file that moves** has the plan of the MCP tool `rename`, over the open buffers
 ([mcp.md](mcp.md#moving-a-file)), one that was never saved or that git ignores too. A symbolic link
-moves by itself: who imports it by its name follows, and who imports the file it leads to stays. File filters ask for it: the languages whose imports name files,
-and every folder. The editor moves the files itself, whatever is answered, so a
+moves by itself: who imports it by its name follows, and who imports the file it leads to stays. File
+filters ask for it: the languages whose imports name files, those where the place of a file says what it
+declares, and every folder. The editor moves the files itself, whatever is answered, so a
 `window/showMessage` says what is not followed: an import that no spelling keeps, one that nothing
 here can place and that may be of it (`@/till`), a string of the moved file that names something from
-the old place alone (`vi.mock("./dep")`), a file whose place says what it declares, a `.d.ts` or a `.pyi`
-that stays when the file it is of moves, a file that nobody can read and that has the name in it, a move
-from one workspace folder to another. Places elsewhere that
-write the path and are no import (`jest.mock("./till")`) are not looked for here, as the tool does, nor
-is an import that goes through a symbolic link to a directory.
+the old place alone (`vi.mock("./dep")`), a file whose place says what it declares (Go, Java, Rust), a
+`.d.ts` or a `.pyi` that stays when the file it is of moves, a file that nobody can read and that has the
+name in it, a move from one workspace folder to another. Places elsewhere that write the path and are no
+import (`jest.mock("./till")`) are not looked for here, as the tool does, nor is an import that goes
+through a symbolic link to a directory.
 
 **Locals and parameters** are answered by the language's `locals` query
 ([authoring.md](../plugins/authoring.md#locals-captures)) over the open buffer, the

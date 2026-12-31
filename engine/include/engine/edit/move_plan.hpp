@@ -42,6 +42,10 @@ std::string declarations_of(std::string_view path);
 /// Whether an import of `language` names a file, so that a move of one is planned here.
 bool imports_files(std::string_view language) noexcept;
 
+/// Whether the place of a file of `language` says what it declares, a package or a module: a move
+/// of one is refused, for no edit of an import follows it.
+bool declares_by_place(std::string_view language) noexcept;
+
 /// What the plan reads. An editor has texts that no disk holds yet.
 struct MoveSources {
     /// The facts of an indexed file, which outlive the plan.

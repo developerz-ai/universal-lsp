@@ -117,7 +117,8 @@ TEST(DaemonDescriptors, AWorkspaceHasTheThreadsThatItsWorkTook) {
         ASSERT_TRUE(lease.host().settle({}, 60s).snapshot);
         EXPECT_GE(threads(), indexed) << "a save finds them";
     }
-    EXPECT_TRUE(test::wait_until([&] { return threads() == before; }, 60s)) << "they go with it";
+    // Not as many as before: one of the test before this one may have been ending then.
+    EXPECT_TRUE(test::wait_until([&] { return threads() <= before; }, 60s)) << "they go with it";
 }
 #endif
 

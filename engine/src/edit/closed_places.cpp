@@ -41,6 +41,23 @@ bool is_repository(const fs::path& dir) {
            fs::is_directory(dir / "objects", ignored) && fs::is_directory(dir / "refs", ignored);
 }
 
+/// The way to the repository by any name that `path` is in, `.` for the root itself. A checkout in
+/// it is no part of it: `git worktree add` in a bare repository puts one there, with a `.git`.
+std::string_view bare_repository(const fs::path& root, std::string_view path) {
+    std::string_view out = is_repository(root) ? "." : "";
+    static_cast<void>(first_in(path, [&](std::string_view way, std::string_view /*name*/) {
+        const auto dir = root / core::path_from_utf8(way);
+        std::error_code ignored; // then it is in what is around it
+        if (is_repository(dir)) {
+            out = way;
+        } else if (!out.empty() && fs::exists(fs::symlink_status(dir / ".git", ignored))) {
+            out = {};
+        }
+        return false;
+    }));
+    return out;
+}
+
 const workspace::IgnoreRules& never_source() {
     static const auto rules = [] {
         workspace::IgnoreRules out;
@@ -64,16 +81,18 @@ std::string_view repository_data(std::string_view path) noexcept {
     });
 }
 
+std::string_view repository_of(const fs::path& root, std::string_view path) {
+    const auto by_name = repository_data(path);
+    return by_name.empty() ? bare_repository(root, path) : by_name;
+}
+
 std::string closed_place(const fs::path& root, std::string_view path) {
-    auto closed = repository_data(path);
-    if (closed.empty()) {
-        closed = first_in(path, [&](std::string_view way, std::string_view /*name*/) {
-            return is_repository(root / core::path_from_utf8(way));
-        });
-    }
+    auto closed = repository_of(root, path);
     if (!closed.empty()) {
-        return std::string(closed) + " is version control's own: what is put there may be run by "
-                                     "its next command, and what is taken away breaks it";
+        return (closed == "." ? "the workspace is a bare repository, and " + std::string(path)
+                              : std::string(closed)) +
+               " is version control's own: what is put there may be run by its next command, and "
+               "what is taken away breaks it";
     }
     std::string lower(path);
     std::ranges::transform(lower, lower.begin(), low);

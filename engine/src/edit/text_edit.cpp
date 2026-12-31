@@ -265,7 +265,7 @@ ReplaceOutcome replace_files(std::span<const Replacement> files, const ReplaceFa
     // core::Error below, not IoError: a read that fails throws its base (Result).
     for (std::size_t i = 0; i < files.size(); ++i) {
         const auto path = core::path_to_utf8(files[i].path.lexically_relative(root));
-        if (!root.empty() && !repository_data(path).empty()) { // an ulsp.toml can have it indexed
+        if (!root.empty() && !repository_of(root, path).empty()) { // it can be indexed all the same
             out.blocked.push_back(
                 {i, path + " is version control's own, and is not written", "edit it by hand"});
             continue;

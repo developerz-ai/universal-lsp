@@ -16,6 +16,7 @@
 namespace {
 
 namespace fs = std::filesystem;
+using ulsp::test::slurp;
 
 constexpr auto kApply = R"(,"apply":true)";
 
@@ -94,6 +95,24 @@ TEST_F(EngineMcpMoveClosed, ARepositoryByAnotherName) {
     refuses("store/shop/refs", "./refs", "store/shop is version control's own");
     const auto r = move("tools", "docs/tools", kApply);
     EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
+}
+
+// The workspace itself is one, and `git worktree add` has put a checkout in it: that is anybody's.
+TEST_F(EngineMcpMoveClosed, ARepositoryThatIsTheWorkspace) {
+    begin({{"HEAD", "ref: refs/heads/main\n"},
+           {"objects/info/x", ""},
+           {"refs/heads/main", ""},
+           {"tools/x.ts", "export const K = 1\n"},
+           {"main/.git", "gitdir: ../worktrees/main\n"},
+           {"main/a.ts", "export const a = 1\n"},
+           {"main/b.ts", "import { a } from './a'\n"}});
+    const std::string told = "the workspace is a bare repository, and ";
+    refuses("tools", "./hooks", told + "tools is version control's own");
+    refuses("refs/heads/main", "./tip", told + "refs/heads/main is version control's own");
+    refuses("main/a.ts", "hooks/a.ts", told + "hooks/a.ts is version control's own");
+    const auto r = move("main/a.ts", "main/lib/a.ts", kApply);
+    EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
+    EXPECT_EQ(slurp(repo() / "main/b.ts"), "import { a } from './lib/a'\n");
 }
 
 // What goes there is out of every index, and its importers name what nobody finds.

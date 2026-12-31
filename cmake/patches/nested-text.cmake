@@ -32,8 +32,8 @@ endfunction()
 # A `/` behind a value divides, and behind what waits for one it opens a regex: a sign, or a word as
 # `return`. Without its end on the line it was none.
 set(_regex [=[
-// What stands last is a character, or a word: LAST_WORD and a number that its letters make, and
-// LAST_ENDED once there is white space behind it.
+// What stands last is a character, or a word: LAST_WORD and a number that its letters make. LAST_ENDED
+// once there is white space behind it, of a word and of a `+` or `-`: `a++` is one sign, `a + +b` two.
 enum { LAST_WORD = 1 << 30, LAST_ENDED = 1 << 29 };
 
 static inline int32_t with_letter(int32_t word, int32_t c) {
@@ -56,13 +56,14 @@ static inline bool waits_for_value(int32_t word) {
     return false;
 }
 
+// Not behind a `<` or a `>`: that `/` is a tag's, and stands before a text.
 static inline bool opens_regex(int32_t last) {
     if (last & LAST_WORD) {
         return waits_for_value(last);
     }
-    switch (last) {
+    switch (last & ~LAST_ENDED) {
         case 0: case '(': case ',': case '=': case ':': case '[': case '!': case '&': case '|':
-        case '?': case '{': case ';':
+        case '?': case '{': case ';': case '+': case '-': case '*': case '%': case '^': case '~':
             return true;
         default:
             return false;
@@ -72,7 +73,10 @@ static inline bool opens_regex(int32_t last) {
 // What stands last once `c` does: no white space, of `=>` the `=`, and of TypeScript's `a!` the `a`.
 static inline int32_t last_with(int32_t last, int32_t c) {
     if (iswspace(c)) {
-        return last & LAST_WORD ? last | LAST_ENDED : last;
+        return (last & LAST_WORD) || last == '+' || last == '-' ? last | LAST_ENDED : last;
+    }
+    if ((c == '+' || c == '-') && last == c) {
+        return ')'; // `a++` is a value, and no regex follows `++` where it comes first
     }
     bool value = last & LAST_WORD ? !waits_for_value(last) : last == ')' || last == ']';
     if ((c == '>' && last == '=') || (c == '!' && value)) {

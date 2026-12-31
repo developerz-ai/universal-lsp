@@ -123,6 +123,12 @@ constexpr std::array kExpressions{
     R"js(a ? /"/ : /'/)js",
     R"js(a / b + "'" / 2)js",
     R"js(a[0] / 2 + `'` / 3)js",
+    // a sign between two values, and one that ends its own
+    R"js('a' + /["'}]/.source)js",
+    R"js(`${'a' + /`/.source}`)js",
+    R"js(a++ + /'/.source)js",
+    R"js(a++ / b + "'" / 2)js",
+    R"js(`${a-- / b}'${a ++ / b}`)js",
     // a word that waits for a value, and one that is none
     R"js((() => { return /`/.test(a); })())js",
     R"js(`${(() => { return /`/.test(a); })()}`)js",

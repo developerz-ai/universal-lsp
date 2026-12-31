@@ -1,6 +1,7 @@
 #include "index/other_case.hpp"
 
 #include "analysis/extract/code_words.hpp"
+#include "analysis/extract/prose.hpp"
 #include "analysis/extract/vocabulary.hpp"
 #include "engine/core/hash.hpp"
 #include "index/file_text.hpp"
@@ -11,6 +12,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace ulsp::indexer {
@@ -99,8 +101,9 @@ bool behind_an_object(std::string_view text, std::uint32_t at) {
 /// What a file of PHP says of the words that spell a name otherwise.
 class PhpFile {
 public:
-    PhpFile(const IndexSnapshot& snap, const FileFacts& facts, std::string_view text)
-        : snap_(snap), facts_(facts), text_(text) {}
+    PhpFile(const IndexSnapshot& snap, const FileFacts& facts, std::string_view text,
+            analysis::extract::ProseMap prose)
+        : snap_(snap), facts_(facts), text_(text), prose_(std::move(prose)) {}
 
     /// Whether the word at `word` may mean it: no comment, string or variable does.
     bool may_mean(const Asked& asked, Span word) const {
@@ -108,6 +111,10 @@ public:
             const auto spec = facts_.str(facts_.imports.spec[*import]);
             return !asked.method && names_all_of(spec, asked) && // and no name that it gives
                    spec.ends_with(text_.substr(word.begin, word.end - word.begin));
+        }
+        const auto before = qualifier(text_, word.begin);
+        if (same_but_for_case(before.substr(0, own_space.size()), own_space)) {
+            return in_own_space(asked, word, before.substr(own_space.size()));
         }
         const auto& refs = facts_.refs;
         for (std::uint32_t r = 0; r < refs.size(); ++r) {
@@ -120,6 +127,30 @@ public:
     }
 
 private:
+    static constexpr std::string_view own_space = "namespace\\";
+
+    /// Whether the word is `AREA` of `namespace\AREA()`, `below` before it: of the namespace around
+    /// it, whatever the file imports. No reference tells of it, so its text does.
+    bool in_own_space(const Asked& asked, Span word, std::string_view below) const {
+        constexpr std::string_view blank = " \t\r\n";
+        const auto next = text_.find_first_not_of(blank, word.end);
+        auto ahead = text_.substr(0, word.begin - below.size() - own_space.size());
+        ahead = ahead.substr(0, ahead.find_last_not_of(blank) + 1); // npos + 1 is 0
+        const bool made = same_but_for_case(
+            ahead.substr(ahead.size() - std::min<std::size_t>(ahead.size(), 3)), "new");
+        const bool called = next != std::string_view::npos && text_[next] == '(' && !made;
+        return !asked.method && called != asked.type && !prose_.at(word.begin, word.end) &&
+               same_but_for_case(
+                   space_around(analysis::extract::definition_at(facts_, word.begin)) +
+                       std::string(below),
+                   space_of(asked));
+    }
+
+    /// `Shop\` of `Shop\Till`.
+    static std::string_view space_of(const Asked& asked) {
+        return asked.whole.substr(0, asked.whole.size() - asked.name.size());
+    }
+
     std::optional<std::uint32_t> import_at(Span word) const {
         const auto& ranges = facts_.imports.range;
         const auto at = std::ranges::find_if(ranges, [&](const auto& range) {
@@ -188,7 +219,7 @@ private:
         if (asked.type ? called || value : !called || behind_an_object(text_, word.begin)) {
             return false; // a constant, a method, or a function of a type's name
         }
-        const auto space = asked.whole.substr(0, asked.whole.size() - asked.name.size());
+        const auto space = space_of(asked);
         const auto before = qualifier(text_, word.begin);
         if (before.starts_with('\\')) {
             return same_but_for_case(before.substr(1), space);
@@ -208,13 +239,13 @@ private:
             }
         }
         // Of its own namespace; and a function that this has not is the global one.
-        return (space.empty() && !asked.type) || same_but_for_case(space_of(ref), space);
+        return (space.empty() && !asked.type) ||
+               same_but_for_case(space_around(facts_.refs.enclosing[ref]), space);
     }
 
-    /// The namespace that reference `ref` stands in, `Shop\`; "" for none.
-    std::string space_of(std::uint32_t ref) const {
+    /// The namespace around what stands in definition `def`, `Shop\`; "" for none.
+    std::string space_around(std::uint32_t def) const {
         const auto& defs = facts_.defs;
-        auto def = facts_.refs.enclosing[ref];
         while (def != kNone && defs.kind[def] != DefKind::module) {
             def = defs.parent[def];
         }
@@ -238,12 +269,13 @@ private:
                 }
             }
         }
-        return space_of(ref) + std::string(before);
+        return space_around(facts_.refs.enclosing[ref]) + std::string(before);
     }
 
     const IndexSnapshot& snap_;
     const FileFacts& facts_;
     std::string_view text_;
+    analysis::extract::ProseMap prose_;
 };
 
 } // namespace
@@ -289,7 +321,7 @@ void uses_in_another_case(const IndexSnapshot& snap, std::span<const std::uint32
                 continue;
             }
             const auto facts = record.extracted->full(); // of few files: none is kept
-            const PhpFile in(snap, *facts, text.view());
+            const PhpFile in(snap, *facts, text.view(), record.extracted->prose());
             Lines lines(text.view());
             for (const Asked& each : asked) {
                 NameUses& uses = out[each.at];

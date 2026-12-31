@@ -363,7 +363,7 @@ private:
     std::vector<indexer::SitePlace> written_places(const OpenSites& open) const {
         std::vector<indexer::SitePlace> out;
         for (const Site& s : sites_) {
-            if (s.as.empty() && is_written(s, open)) {
+            if ((s.as.empty() || s.now == p_.new_name) && is_written(s, open)) {
                 out.push_back({s.file, s.begin});
             }
         }

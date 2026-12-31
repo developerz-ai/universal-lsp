@@ -364,6 +364,29 @@ INSTANTIATE_TEST_SUITE_P(AFileAndAFolderOfOneName, PythonRoots,
                                            below_shop("but not before a package",
                                                       {"shop.py", "shop/__init__.py"}, "certain")));
 
+/// `get()` that `importer` takes from src/shop/till.py, where `beside` stands too.
+EdgeCase below_src(const char* what, const std::string& importer, const std::string& beside,
+                   const std::string& expected) {
+    return {what,
+            {{"src/shop/till.py", "def get():\n    return 1\n"},
+             {beside, "LIMIT = 3\n"},
+             {importer, "from shop.till import get\n\n\ndef go():\n    get()\n"}},
+            importer + ":go",
+            "src/shop/till.py:get",
+            expected};
+}
+
+// The root comes first for a file in it, and there `shop` has no `till`: only a program that puts
+// `src` before the root gets to the one in it.
+INSTANTIATE_TEST_SUITE_P(
+    TheRootHasAnotherOfTheName, PythonRoots,
+    ::testing::Values(below_src("a file", "main.py", "shop.py", "candidate"),
+                      below_src("a package", "main.py", "shop/__init__.py", "candidate"),
+                      below_src("a folder is none", "main.py", "shop/lamp.py", "certain"),
+                      below_src("in the package itself", "shop/use.py", "shop/__init__.py",
+                                "candidate"),
+                      below_src("from src", "src/app/use.py", "shop.py", "certain")));
+
 /// Two projects of one workspace, each with a package `app`, asked from `from` about the one of
 /// `of`.
 EdgeCase twins(const char* what, const std::string& from, const std::string& of,

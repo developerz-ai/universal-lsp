@@ -32,7 +32,8 @@ private:
     /// that some builds have in front of one further out, or a chain too long to follow.
     enum class From : std::uint8_t { module, block, globs, unknown };
 
-    From from(const RustUse& use) const;
+    /// `need`: what the first name is wanted as, a function too where it is all of the path.
+    From from(const RustUse& use, RustNeed need) const;
     /// What that name, wanted as `need`, is in the block.
     RustFound start(const RustUse& use, RustNeed need);
     /// What it is by the globs: those of the blocks around it, up to the first that shows it in

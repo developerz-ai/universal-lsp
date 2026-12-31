@@ -319,6 +319,12 @@ PythonLead lead(const ImportRequest& r, const ModuleFileLookup& files) {
         place(std::move(beside));
         out.outside = library || (root.empty() && src.empty());
     }
+    if (at_root && !src.empty() && first != r.spec) {
+        // Python looks for `till` of `shop.till` in the first `shop` that it finds. The root's has
+        // none, so `src` is meant only where the program puts it before the root.
+        watch_packages(r);
+        out.outside = out.outside || holds(files, "", first);
+    }
     place(std::move(root));
     place(std::move(src));
     out.outside = out.outside || out.places.empty();

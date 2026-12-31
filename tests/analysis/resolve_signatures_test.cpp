@@ -142,6 +142,10 @@ INSTANTIATE_TEST_SUITE_P(
                           "export declare function find(at: (n: string) => void): Desk;\n"
                           "export declare function find(at: (n: number) => void): Row;",
                           "find((n) => {}).run();", "Desk"),
+                      far("one whose answer has to fit as well, by what it is called with",
+                          "export declare function find(at: (n: number) => string): Desk;\n"
+                          "export declare function find(at: (n: number) => number): Row;",
+                          "find((n) => 1).run();", "Desk", "candidate"),
                       far("no number is `1n`",
                           "export declare function find(at: 1n): Desk;\n"
                           "export declare function find(at: number): Row;",

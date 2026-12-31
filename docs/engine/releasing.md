@@ -573,8 +573,9 @@ gives it a day's work (`scripts/release/profile.ts`): seven projects of the corp
 samples of every language, each indexed, questioned, edited, synced, and served to an agent and to an
 editor. It has to be the runners: a static function is known by the path of its file, and the compiler that
 reads the counts has to be of the version that wrote them, or later. A system that fails keeps the
-file it has, and the command is red: a command of ulsp that exits with an error is a failure, also when it
-wrote its counts, and so is one that does not end in five minutes. The run then holds what was counted all the same, and the binary, which
+file it has, and the command is red. It writes over no profile that git does not have as it is: `git add` yours
+first. A system fails when a command of ulsp exits with an error, also when it
+wrote its counts, or does not end in five minutes. The run then holds what was counted all the same, and the binary, which
 is most of the time: `gh run download <id> -n unfinished-linux`, and on a machine of that system
 `bun run scripts/release/profile.ts <the binary>` does the work again.
 

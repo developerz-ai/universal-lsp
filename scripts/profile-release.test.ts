@@ -17,13 +17,14 @@ const git = async (cwd: string, ...args: string[]) => {
   return res.stdout.trim();
 };
 
-/** Runs it, where the runners of `made` came through. */
-async function release(made: string[], conclusion = 'success') {
+/** Runs it, where the runners of `made` came through. `meanwhile`: a line of sh, as they work. */
+async function release(made: string[], conclusion = 'success', meanwhile = ':') {
   await Bun.write(
     `${base}/bin/gh`,
     `#!/bin/sh
 case "$2" in
   list)
+    ${meanwhile}
     git -C ${base}/origin.git for-each-ref --points-at "$4" --format='%(refname:short)' >> ${base}/pushed
     git -C ${base}/origin.git show "$4:kept" > ${base}/kept
     echo '[{"databaseId":7,"status":"completed","conclusion":"${conclusion}","url":"https://run/7"}]' ;;
@@ -83,6 +84,32 @@ describe('bin/dev profile-release', () => {
     expect(await git(`${base}/origin.git`, 'for-each-ref', '--format=%(refname:short)')).toBe(
       'main',
     );
+  });
+
+  it('writes over no profile that git does not have: refused before the half hour', async () => {
+    await Bun.write(`${root}/cmake/profiles/darwin.tar.zst`, 'mine');
+    await Bun.write(`${root}/cmake/profiles/linux.tar.zst`, 'mine too');
+    const refused = await release(['linux', 'darwin', 'windows']);
+    expect(refused.code).toBe(1);
+    expect(refused.stderr).toContain(
+      'cmake/profiles/linux.tar.zst cmake/profiles/darwin.tar.zst: changed here and not in git',
+    );
+    expect(await Bun.file(`${base}/pushed`).exists()).toBe(false);
+    expect([await profile('darwin'), await profile('linux')]).toEqual(['mine', 'mine too']);
+    // Staged, git has them.
+    await git(root, 'add', 'cmake/profiles');
+    expect((await release(['linux', 'darwin', 'windows'])).code).toBe(0);
+    expect(await profile('darwin')).toBe('new darwin\n');
+  });
+
+  it('nor over one that was changed as the runners worked, and brings the others', async () => {
+    const edit = `echo mine > ${root}/cmake/profiles/darwin.tar.zst`;
+    const done = await release(['linux', 'darwin', 'windows'], 'success', edit);
+    expect(done.code).toBe(1);
+    expect(done.stderr).toContain('darwin.tar.zst was changed here while the runners worked');
+    expect(done.stderr).toContain('gh run download 7 -n profile-darwin');
+    expect(await profile('darwin')).toBe('mine\n');
+    expect(await profile('linux')).toBe('new linux\n');
   });
 
   it('is red for a system that made none, which keeps the one it has', async () => {

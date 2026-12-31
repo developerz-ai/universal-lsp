@@ -5,7 +5,8 @@
  * The checkout as it is now goes to a branch of its own, which starts .github/workflows/profile.yml:
  * a runner of each system builds the binary that counts, gives it a day's work and packs what it
  * counted. This waits, puts the files into cmake/profiles/ and deletes the branch. A system that made
- * none leaves its old one where it is, and this ends red. What goes is public for good, as with
+ * none leaves its old one where it is, and this ends red. So does a file that git does not have as it
+ * is: nothing is written over that. What goes is public for good, as with
  * `bin/dev remote` (scripts/lib/on-runner.ts). When to run it: docs/engine/releasing.md#the-profile.
  */
 import { copyFileSync, existsSync, mkdirSync, statSync } from 'node:fs';
@@ -30,6 +31,27 @@ cli({
 });
 
 const systems = await profiledSystems();
+const fileOf = (system: string) => `${DIR}/${system}.tar.zst`;
+
+/** The systems whose file is there with changes that are not in git: written over, they would be gone. */
+async function unsaved(): Promise<string[]> {
+  const files = systems.map(fileOf);
+  const asked = ['git', 'ls-files', '-z', '--modified', '--others', '--', ...files];
+  const { code, stdout, stderr } = await run(asked, REPO_ROOT);
+  if (code !== 0) throw new Error(`${asked.join(' ')} exited ${code}: ${stderr.trim()}`);
+  const changed = stdout.split('\0');
+  return systems.filter(
+    (system) => changed.includes(fileOf(system)) && existsSync(join(REPO_ROOT, fileOf(system))),
+  );
+}
+
+const mine = await unsaved();
+if (mine.length > 0) {
+  const files = mine.map(fileOf).join(' ');
+  fail(`${files}: changed here and not in git, and a new profile would be written over it.`);
+  console.error(`   Fix: git add ${files}, or git checkout -- it, and run this again`);
+  process.exit(1);
+}
 const { id, url } = await onRunner({
   prefix: 'profile',
   workflow: 'profile.yml',
@@ -44,21 +66,31 @@ const download = ['gh', 'run', 'download', String(id), '-p', 'profile-*', '-D', 
 const got = await run(download, REPO_ROOT);
 mkdirSync(join(REPO_ROOT, DIR), { recursive: true });
 const missing: string[] = [];
+const kept: string[] = [];
+// Asked again: half an hour has gone by.
+const changed = await unsaved();
 for (const system of systems) {
-  const file = `${system}.tar.zst`;
-  const made = join(scratch.dir, `profile-${system}`, file);
+  const made = join(scratch.dir, `profile-${system}`, `${system}.tar.zst`);
   if (!existsSync(made)) {
     missing.push(system);
     continue;
   }
-  copyFileSync(made, join(REPO_ROOT, DIR, file));
-  step(`${DIR}/${file}: ${Math.round(statSync(made).size / 1024)} KiB`);
+  if (changed.includes(system)) {
+    kept.push(system);
+    continue;
+  }
+  copyFileSync(made, join(REPO_ROOT, fileOf(system)));
+  step(`${fileOf(system)}: ${Math.round(statSync(made).size / 1024)} KiB`);
+}
+for (const system of kept) {
+  fail(`${fileOf(system)} was changed here while the runners worked, so it is as it was`);
+  console.error(`   The new one: gh run download ${id} -n profile-${system}`);
 }
 if (missing.length > 0) {
   fail(`no new profile for ${missing.join(', ')}: ${url}`);
   if (got.code !== 0) console.error(`   ${got.stderr.trim()}`);
   console.error(`   Why: gh run view ${id} --log-failed`);
   console.error(`   What it counted, and the binary: gh run download ${id} -p 'unfinished-*'`);
-  process.exit(1);
 }
+if (missing.length + kept.length > 0) process.exit(1);
 ok(`all of them are new. Next: git add ${DIR}, and a rehearsal says how well they fit`);

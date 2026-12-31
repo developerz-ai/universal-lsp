@@ -62,6 +62,10 @@ struct IndexStatus {
     /// The source over the size limit, by path: no file of this index
     /// (engine/index/unread_files.hpp). Null where there is none.
     std::shared_ptr<const std::vector<UnreadFile>> too_large = nullptr;
+    /// What is there and could not be looked at when the disk was last walked: directories (with
+    /// their '/'), of which nobody knows what is in them now, and files of source. What the index
+    /// has of one is from before. Null where there is none.
+    std::shared_ptr<const std::vector<UnreadFile>> unreadable = nullptr;
     /// By file: the signature (workspace::FileTable) of the bytes it was indexed from, 0
     /// where no stat can show that it still has them, as of a pending one. Null before the disk
     /// was walked, and while more files are pending than WorkspaceIndex::bulk_batch: a cold index
@@ -71,8 +75,10 @@ struct IndexStatus {
     /// so an edited `ulsp.toml` needs no parse. Null before the disk was walked.
     std::shared_ptr<const workspace::Config> config = nullptr;
 
-    /// It has every file as it is on disk. Only then may an answer say that something is not
-    /// there, or that a list has everything (render::qualify; the LSP's lsp/method_reads.hpp).
+    /// It has every file that can be read as it is on disk. Only then may an answer say that
+    /// something is not there, or that a list has everything (render::qualify; the LSP's
+    /// lsp/method_reads.hpp). No wait ends `unreadable`, so it is said beside each answer
+    /// (render::freshness), and stops what writes (NameUses::unreadable).
     bool whole() const noexcept { return reconciled && pending == 0; }
 };
 

@@ -266,7 +266,7 @@ Answer verb_status(Session& s) {
                                   (cache::usable(marker) ? " (complete)" : " (incomplete)") +
                                   cache::other_writer(*marker.marker, s.cache_dir())
                             : marker.problem) +
-             "\n" + left_out_section(snap->status());
+             "\n" + left_out_section(snap->status()) + problem_lines(not_read(index));
     a.lists_left_out = true;
     if (!fresh) {
         a.next.push_back("ulsp sync " + core::shell_word(s.root().string()));

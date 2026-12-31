@@ -69,8 +69,7 @@ public:
                 open.push_back(&s);
             }
         }
-        const std::size_t pending = snap_.status().pending;
-        const bool unread = !uses_.complete || uses_.more || pending != 0;
+        const bool unread = !not_read_reason(snap_, uses_, p_.keep).empty();
         WriteRequest request;
         request.tool = "rename";
         request.target = target_;
@@ -102,7 +101,7 @@ public:
             notes += std::to_string(open.size()) + " of these edits are at uses not proven to mean "
                                                    "this symbol\n";
         }
-        notes += not_read_lines(uses_, pending);
+        notes += not_read_lines(snap_, uses_, p_.keep);
         notes += taken_lines(env_, row_, p_.new_name, written_places(open));
         notes += kept_lines(snap_, old_name_, kept_);
         notes += left_lines(snap_, uses_) + stays_lines(snap_, keys_.stays) +
@@ -110,7 +109,7 @@ public:
                  presumed_lines(snap_, uses_.presumed, sites_, elsewhere_);
         if (blocked && p_.apply) {
             f.status = "refused";
-            f.summary = target_ + ": " + reason(open, pending) + "; nothing was written";
+            f.summary = target_ + ": " + reason(open) + "; nothing was written";
             f.body = "proven sites: " + std::to_string(proven_) + "\n" +
                      within(notes, room_beside(f, again()));
             offer(f, open);
@@ -129,7 +128,7 @@ public:
         }
         f = commit(env_, request);
         if (blocked && f.status == "preview") {
-            f.summary += "; " + reason(open, pending) + ", so apply is refused";
+            f.summary += "; " + reason(open) + ", so apply is refused";
             f.next.clear();
             offer(f, open);
         }
@@ -404,7 +403,7 @@ private:
         return out;
     }
 
-    std::string reason(const OpenSites& open, std::size_t pending) const {
+    std::string reason(const OpenSites& open) const {
         if (!accessors_.empty()) {
             return accessor_reason(accessors_.size());
         }
@@ -424,8 +423,7 @@ private:
         if (!out.empty()) {
             return out;
         }
-        return pending != 0 ? std::to_string(pending) + " files are not indexed yet"
-                            : "the search for other uses of the name did not finish";
+        return not_read_reason(snap_, uses_, p_.keep);
     }
 
     std::string unproven(const OpenSites& open) const {
@@ -446,7 +444,7 @@ private:
     /// What gets past a refusal: settle, rename the unproven too or search on, or keep them.
     void offer(render::Frame& f, const OpenSites& open) const {
         constexpr std::size_t few = 12;
-        if (snap_.status().pending != 0) {
+        if (snap_.status().pending != 0 || snap_.status().unreadable != nullptr) {
             f.next.push_back({"settle", {}});
         }
         if (accessors_.empty() && otherwise_.empty() && hidden_.empty()) { // `keep` alone passes

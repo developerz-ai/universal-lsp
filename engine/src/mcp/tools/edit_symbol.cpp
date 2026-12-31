@@ -19,6 +19,7 @@
 #include "index/trusted_sites.hpp"
 #include "mcp/tools/common.hpp"
 #include "mcp/tools/symbol_edit.hpp"
+#include "mcp/tools/unreadable.hpp"
 #include "mcp/tools/write_plan.hpp"
 
 #include <algorithm>
@@ -28,6 +29,7 @@ namespace ulsp::mcp {
 namespace {
 
 constexpr std::size_t max_text = 1'000'000;
+constexpr std::string_view may_use_it = "use it";
 
 struct EditParams {
     std::string spec;
@@ -66,9 +68,13 @@ std::string other_definitions(const ToolEnv& env, indexer::Row row) {
 struct LeftBehind {
     std::size_t count = 0;
     std::string lines; // `- path:line  code` each
-    bool all = true;   // every use there is was looked at
+    bool all = true;   // every use there is was looked at, but for `shut`
     /// The strings that spell the name (NameUses::quoted), for a reader: they stop nothing.
     std::string strings;
+    /// Which files nobody judged, a bundle or one over the size limit: they stop nothing.
+    std::string not_read;
+    /// What cannot be read and `keep` does not list, which stops it as a use does.
+    std::vector<indexer::UnreadFile> shut;
 };
 
 /// What still uses `row` once its file loses the bytes of `cut`, but for what
@@ -172,6 +178,8 @@ LeftBehind left_behind(const ToolEnv& env, indexer::Row row, const std::vector<e
         out.lines +=
             "- " + core::counted(pending, "file") + " not indexed yet: there may be more\n";
     }
+    out.shut = detail::not_kept(uses.unreadable, keep);
+    out.not_read = detail::path_lines(uses.passed_over, "not read, and may use it");
     if (!uses.complete || uses.more) {
         out.all = false;
         out.count += 1;
@@ -271,31 +279,35 @@ render::Frame edit_symbol(const ToolEnv& env, const EditParams& p) {
     const std::string runs =
         fixed ? v.name + " " + fixed->why + ": that no use is listed does not say it is unused\n"
               : std::string();
-    request.notes = plan.notes + runs + left_text + left.strings +
+    request.notes = plan.notes + runs + left_text +
+                    detail::unreadable_lines(left.shut, may_use_it) + left.strings + left.not_read +
                     (has < had ? other_definitions(env, *row) : std::string());
     // What stops the edit itself, a parse error or a drifted file, is said first.
-    request.apply = p.apply && left.count == 0;
+    const std::string why = left.count == 0 ? detail::unreadable_reason(left.shut, may_use_it)
+                                            : std::to_string(left.count) +
+                                                  (left.count == 1 ? " use of " : " uses of ") +
+                                                  v.name + " would be left behind";
+    request.apply = p.apply && why.empty();
     f = detail::commit(env, request);
-    if (left.count == 0 || f.status != "preview") {
+    if (why.empty() || f.status != "preview") {
         return f;
     }
-    const std::string uses =
-        std::to_string(left.count) + (left.count == 1 ? " use of " : " uses of ") + v.name;
     if (!p.apply) {
-        f.summary += "; " + uses + " would be left behind, so apply is refused";
+        f.summary += "; " + why + ", so apply is refused";
         f.next.clear();
         return f;
     }
     f = {};
     f.status = "refused";
-    f.summary = request.target + ": " + uses + " would be left behind; nothing was written";
+    f.summary = request.target + ": " + why + "; nothing was written";
     f.body = request.notes;
     f.next.push_back({"relations",
                       {{"handle", render::quote(indexer::symbol_handle(snap, *row))},
                        {"direction", "\"references\""}}});
     if (env.host != nullptr) {
-        env.host->audit("tool=edit_symbol target=" + request.target +
-                        " apply=true result=refused left=" + std::to_string(left.count));
+        env.host->audit(
+            "tool=edit_symbol target=" + request.target +
+            " apply=true result=refused left=" + std::to_string(left.count + left.shut.size()));
     }
     return f;
 }

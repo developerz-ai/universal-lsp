@@ -12,6 +12,8 @@
 #include <filesystem>
 #include <iterator>
 #include <map>
+#include <set>
+#include <string_view>
 #include <utility>
 
 namespace ulsp::workspace {
@@ -136,9 +138,12 @@ std::size_t Workspace::look_at_unwatched() {
     for (const std::string& dir : unwatched_) {
         debouncer_.add(dir, watch::ChangeKind::subtree, watch::Priority::background);
     }
-    if (knows_unlisted_) {
-        for (const std::string& dir : unlisted_) {
-            debouncer_.add(dir, watch::ChangeKind::subtree, watch::Priority::background);
+    for (const std::string& dir : unlisted_) {
+        debouncer_.add(dir, watch::ChangeKind::subtree, watch::Priority::background);
+    }
+    for (const auto& [path, why] : unread_) {
+        if (!path.ends_with(".gitignore")) { // whose event is a walk of everything
+            debouncer_.add(path, watch::ChangeKind::path, watch::Priority::background);
         }
     }
     return unwatched_.size();
@@ -164,6 +169,48 @@ const std::string* Workspace::unlisted_above(std::string_view path) const {
     const auto after = std::ranges::upper_bound(unlisted_, path);
     const bool below = after != unlisted_.begin() && path.starts_with(*std::prev(after));
     return below ? &*std::prev(after) : nullptr;
+}
+
+std::vector<WalkProblem> Workspace::unread() const {
+    std::vector<WalkProblem> out;
+    for (const std::string& dir : unlisted_) {
+        const auto why = std::ranges::find(status_.problems, dir, &WalkProblem::path);
+        out.push_back({dir.empty() ? "./" : dir, why == status_.problems.end()
+                                                     ? "it cannot be listed" // one of too many
+                                                     : why->reason});
+    }
+    for (const auto& [path, why] : unread_) {
+        out.push_back({path, why});
+    }
+    return out;
+}
+
+void Workspace::note_unread(const std::string& path, const std::string& why) {
+    unread_.insert_or_assign(path, why);
+    report({{path, why}});
+}
+
+void Workspace::forget_problem(const std::string& path) {
+    unread_.erase(path);
+    std::erase_if(status_.problems, [&](const WalkProblem& each) { return each.path == path; });
+}
+
+void Workspace::report(std::vector<WalkProblem> problems) {
+    if (!status_.problems.empty() && !problems.empty()) {
+        std::set<std::string_view> again;
+        for (const WalkProblem& problem : problems) {
+            again.insert(problem.path);
+        }
+        std::erase_if(status_.problems,
+                      [&](const WalkProblem& each) { return again.contains(each.path); });
+    }
+    for (WalkProblem& problem : problems) {
+        status_.problems.push_back(std::move(problem));
+    }
+    if (status_.problems.size() > max_problems) {
+        status_.problems.erase(status_.problems.begin(),
+                               status_.problems.end() - static_cast<std::ptrdiff_t>(max_problems));
+    }
 }
 
 std::string_view Workspace::lost_events_advice() noexcept {

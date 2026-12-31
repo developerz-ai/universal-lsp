@@ -116,6 +116,14 @@ void Workspace::pump(std::chrono::milliseconds max_wait) {
         look_at_unwatched();
         next_degraded_rescan_ = now + degraded_rescan_interval;
     }
+    if (unlisted_.empty() && unread_.empty()) {
+        next_unread_look_.reset();
+    } else if (!next_unread_look_ || now >= *next_unread_look_) {
+        if (next_unread_look_) {
+            look_at_unwatched();
+        }
+        next_unread_look_ = now + degraded_rescan_interval;
+    }
     auto wait = max_wait;
     if (const auto due = debouncer_.due()) {
         const auto until_due = std::chrono::ceil<std::chrono::milliseconds>(*due - now);
@@ -261,7 +269,6 @@ void Workspace::commit(const watch::Batch& batch) {
     }
     const auto kept =
         unlisted_.empty() ? std::vector<core::FileId>{} : table_.live_under(unlisted_);
-    knows_unlisted_ = !kept.empty();
     for (const core::FileId id : table_.live_under(scan.subtrees)) {
         const std::string& path = table_.path(id);
         if (!scan.candidates.contains(path) && !std::ranges::binary_search(kept, id)) {
@@ -298,7 +305,6 @@ void Workspace::commit(const watch::Batch& batch) {
     const std::vector<ContentRead> reads = read_contents(root_, paths, sizes, pool_, stop_);
     throw_if_stopped(stop_);
     std::vector<ObservedFile> observed;
-    std::vector<WalkProblem> problems;
     for (std::size_t i = 0; i < paths.size(); ++i) {
         const std::string& path = paths[i];
         if (!reads[i].content) {
@@ -306,7 +312,7 @@ void Workspace::commit(const watch::Batch& batch) {
             if (info && !info.value()) {
                 scan.gone.insert(path); // vanished between stat and read
             } else {
-                problems.push_back({path, reads[i].problem});
+                note_unread(path, reads[i].problem);
             }
             continue;
         }
@@ -321,8 +327,6 @@ void Workspace::commit(const watch::Batch& batch) {
         }
         observed.push_back({path, stat, *reads[i].content, config_->language(git_path)});
     }
-    report(std::move(problems));
-
     const std::vector<std::string> gone(scan.gone.begin(), scan.gone.end());
     const TableDelta delta = table_.apply(std::move(observed), gone, verified);
     settings_moved_ = false; // each time they do, the whole workspace is in the batch
@@ -348,9 +352,10 @@ void Workspace::commit(const watch::Batch& batch) {
 }
 
 void Workspace::check_path(const std::string& path, Scan& scan) {
+    forget_problem(path);
     const auto info = scan.names.stat(root_, path);
     if (!info) {
-        report({{path, info.error().problem()}});
+        note_unread(path, info.error().problem());
         return;
     }
     const std::optional<detail::PathInfo>& present = info.value();
@@ -430,9 +435,11 @@ void Workspace::walk_into(std::vector<WalkStart> starts, Scan& scan) {
             dir.empty() ? std::string_view() : std::string_view(dir).substr(0, dir.size() - 1);
         forget_skipped(path, &scan);
         forget_left_out(path);
-        std::erase_if(status_.problems, [&dir](const WalkProblem& p) {
-            return p.path.starts_with(dir); // the walk met what is still wrong again
+        const auto below = [&dir](std::string_view at) { return at.starts_with(dir); };
+        std::erase_if(status_.problems, [&](const WalkProblem& p) {
+            return below(p.path); // the walk met what is still wrong again
         });
+        std::erase_if(unread_, [&](const auto& each) { return below(each.first); });
         if (dir.empty()) {
             status_.symlinks_skipped = result.symlinks_skipped;
         }
@@ -468,16 +475,6 @@ void Workspace::forget_skipped(std::string_view path, const Scan* seen) {
          it != skipped_.end() && it->first.starts_with(below);) {
         it =
             seen != nullptr && seen->candidates.contains(it->first) ? std::next(it) : drop_skip(it);
-    }
-}
-
-void Workspace::report(std::vector<WalkProblem> problems) {
-    for (WalkProblem& problem : problems) {
-        status_.problems.push_back(std::move(problem));
-    }
-    if (status_.problems.size() > max_problems) {
-        status_.problems.erase(status_.problems.begin(),
-                               status_.problems.end() - static_cast<std::ptrdiff_t>(max_problems));
     }
 }
 

@@ -100,11 +100,14 @@ What this does not cover:
 - **Degraded watch** (the watch limit is hit): a directory without a watch is looked at by each
   `settle` a client asks for, by each call that writes (next section) and every 30 s (plus one quiet
   period), not by any other request. `status` names the problem.
-- **A directory that cannot be read**: it becomes readable without an event. The next walk
-  of the workspace finds it; until then `status` counts it as unreadable. What is known of it
-  stays, for it is not empty (at a limit of open files that is every directory), and where there
-  is something, a `settle` that a client asks for and any event below it look again
-  (`unlisted_test.cpp`). A root that cannot be opened, with nothing known of it, is an error.
+- **A directory or a file that cannot be read**: it becomes readable without an event, so a
+  `settle` that a client asks for, any event below it, the next walk and every 30 s look again: a
+  failed open for each. What is known of it stays, for it is not empty (at a limit of open files
+  that is every directory). Until then `status` names it with the reason, the index line of each
+  answer counts it, `affected` has exit 1, and `rename`, a move and an `edit_symbol` that takes a
+  name away are refused, for what is in there may use it: `keep` with that path passes them, and
+  `exclude` leaves it out (`unlisted_test.cpp`, `mcp_unreadable_test.cpp`). A root that cannot be
+  opened, with nothing known of it, is an error.
 - **A change made by another machine** on a network mount, or behind a container's: the kernel here
   reports none. Only a call that writes, and a walk, find it.
 - **A directory created in a burst, with no request**: inotify reports nothing below it

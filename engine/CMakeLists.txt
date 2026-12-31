@@ -585,6 +585,7 @@ add_library(ulsp_index
     src/mcp/tools/symbol_edit.cpp
     src/mcp/tools/symbol.cpp
     src/mcp/tools/trace.cpp
+    src/mcp/tools/unreadable.cpp
     src/mcp/tools/write_plan.cpp
     src/render/affected.cpp
     src/render/answers.cpp

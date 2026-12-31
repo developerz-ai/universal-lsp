@@ -38,6 +38,8 @@ std::string why_unread(const FileRecord& record);
 struct UnreadFile {
     std::string path;
     std::string reason;
+
+    friend bool operator==(const UnreadFile&, const UnreadFile&) = default;
 };
 
 /// The files of `nodes` that why_unread() says something of, by path. That nothing depends on what
@@ -49,6 +51,15 @@ std::vector<UnreadFile> unread_among(const IndexSnapshot& snap,
 std::shared_ptr<const std::vector<UnreadFile>>
 source_too_large(const workspace::Workspace& workspace,
                  const analysis::parse::LanguageRegistry& languages);
+
+/// IndexStatus::unreadable of what `workspace` could not look at.
+std::shared_ptr<const std::vector<UnreadFile>>
+source_unreadable(const workspace::Workspace& workspace,
+                  const analysis::parse::LanguageRegistry& languages);
+
+/// Whether `status` still says what source_unreadable() does.
+bool says_unreadable(const IndexStatus& status, const workspace::Workspace& workspace,
+                     const analysis::parse::LanguageRegistry& languages);
 
 struct UnreadKind {
     /// ".zig", or the name of a file that has no extension: "Justfile".

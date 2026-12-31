@@ -152,7 +152,8 @@ private:
     std::unique_ptr<ProgressLine> progress_;
     std::unique_ptr<indexer::WorkspaceIndex> index_;
     std::size_t pending_ = 0;
-    std::string left_out_; // render::left_out_note of the snapshot answered from
+    std::string left_out_;   // render::left_out_note of the snapshot answered from
+    std::string unreadable_; // render::unreadable_note of it
 };
 
 } // namespace ulsp::cli

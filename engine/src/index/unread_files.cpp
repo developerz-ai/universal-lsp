@@ -3,6 +3,7 @@
 #include "engine/workspace/workspace.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <map>
 #include <set>
 #include <string_view>
@@ -96,6 +97,25 @@ source_too_large(const workspace::Workspace& workspace,
         }
     }
     return out.empty() ? nullptr : std::make_shared<const std::vector<UnreadFile>>(std::move(out));
+}
+
+std::shared_ptr<const std::vector<UnreadFile>>
+source_unreadable(const workspace::Workspace& workspace,
+                  const analysis::parse::LanguageRegistry& languages) {
+    std::vector<UnreadFile> out;
+    for (auto& [path, why] : workspace.unread()) {
+        if (path.ends_with('/') || holds_calls(languages, path)) {
+            out.push_back({std::move(path), std::move(why)});
+        }
+    }
+    return out.empty() ? nullptr : std::make_shared<const std::vector<UnreadFile>>(std::move(out));
+}
+
+bool says_unreadable(const IndexStatus& status, const workspace::Workspace& workspace,
+                     const analysis::parse::LanguageRegistry& languages) {
+    const auto now = source_unreadable(workspace, languages);
+    return now == nullptr || status.unreadable == nullptr ? now == status.unreadable
+                                                          : *now == *status.unreadable;
 }
 
 std::vector<UnreadKind> unread_kinds(const workspace::FileTable& files,

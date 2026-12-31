@@ -1050,11 +1050,11 @@ rename to src/desk/till.ts
   its own if others stay, in the order that they had (of `lamp, till, bell` that makes three: Python loads
   them in this order, and the last of two with one name has it); `import app.till` with each `app.till.`
   below it. **C and C++** includes, and the
-  `__has_include` of a directive that asks for one with the same words, **Ruby**
+  `__has_include` of a directive that asks for the same header, by its own quotes or brackets, **Ruby**
   `require` and `require_relative`, **PHP** `require` and `include` (up a directory it is
   `__DIR__ . "/../dep.php"`, for PHP looks for `../dep.php` where the program was started), **Lua**
-  `require` wherever it stands and `pcall(require, "app.till")`, **Sass** (a module keeps its name with
-  `as`), **CSS** and **HTML**.
+  `require` wherever it stands and `pcall(require, "app.till")`, **Sass** (a module keeps the name that
+  its URL gave it with `as`), **CSS** and **HTML**.
 - **Python finds a module where it did**: `import config` of a `config.py` in the root is written as
   `import app.config as config` once that is in `app/`, beside the file that imports it too, for Python
   looks there only for a file that is run as a script. A package that goes with the directory it is
@@ -1062,6 +1062,11 @@ rename to src/desk/till.ts
   file that stands in `src/` itself: `python src/main.py` looks there alone. Into `src/` one stays where
   pyproject.toml, setup.cfg, setup.py, pytest.ini or tox.ini in the root says `src`, and stops the move
   elsewhere, as one that two files answer to does (`util.py` and `u/util.py` for `import util` in `u/`).
+  So does one that may be of a module which is not here: `import json` in `tools/run.py` is
+  `tools/json.py` for `python tools/run.py`, and Python's own for `python -m tools.run`.
+- **A Go file that gets another name in its package** has no import to change. Where its `init` changes
+  places with that of another file the answer says so under `what changes with the new name`, for the go
+  command takes the files by their names. Not told: variables of two files whose values depend on that order.
 - **`x.ts` that comes beside an `x.mts` or `x.cts`** is imported as `./x`, which it is to TypeScript. Bun, and
   Vite by its order of endings, take the `x.mts`: nothing here says so.
 - **What the moved file imports** is written from its new place, a file that is not indexed too
@@ -1095,7 +1100,8 @@ rename to src/desk/till.ts
   tsconfig by another name, Python below a source root. When all of its path but the alias is the
   end of the moved file's (`@/till` for `src/till.ts`), it stops the move, as an import that no
   spelling keeps does, and `keep` gets past it. One word (`import debug from "debug"` beside a
-  `debug.js`) is listed only. A package that a package.json or `node_modules` has is neither.
+  `debug.js`) is listed only. A package that the package.json of the importing file's directory, or of one
+  above it, asks for is neither, nor one that is in a `node_modules` there.
 - **`till.d.ts` beside `till.js` goes along**, as `.d.mts` and `.d.cts` do and `till.pyi` beside `till.py`:
   a type checker reads the declarations for the file. Alone they are refused. Beside a `till.ts` they
   stay: TypeScript reads the source first.
@@ -1138,9 +1144,13 @@ Refused, with the reason and nothing written:
 - an import whose new path has a sign that means something else there: `#`, `%`, `?` in a script, a style
   or a page, whose paths are URLs, `\` and the quote around it anywhere, and what a string would run
   (`${x}`). And one that names the moved file so already (`./a%20b.js`, `./till.js#top`, `./t\u0069ll`);
-- an import of Python whose module would have no name that can be written (`my-till.py`, `class.py`), or
-  that would find another by it: a package `desk/` before `desk.py`, and a `core.py` before all that is in
-  a `core/` without an `__init__.py`;
+- an import of Python whose module would have no name that can be written (`my-till.py`, `class.py`), one
+  with a letter that Python reads as another (NFKC: the sign of the kelvin is a `K`), or that would find
+  another by it: a package `desk/` before `desk.py`, a `core.py` before all that is in
+  a `core/` without an `__init__.py`, and for `from app import desk` a `desk` that `app/__init__.py` binds;
+- `import app.till` that leaves `app`, in a file or a function that says more of `app` and has no other
+  import of it;
+- a Sass module of which a file and a partial are there (`colors.scss`, `_colors.scss`): Sass takes neither;
 - `import app.till` whose uses have a comment in the name (`app  # ours`, and `.till` a line below): blanks
   and line breaks there are written over, a comment is somebody's;
 - an import whose file, read again with its new text, would not parse or would lead elsewhere: with it

@@ -27,7 +27,7 @@ void ScanMisses::tell(std::size_t symbol, NameUses& uses) const {
             files, [&](std::uint32_t file) { return !std::ranges::binary_search(late_, file); }));
     }
     if (missed != 0) {
-        uses.left = !passed && (uses.complete || uses.left);
+        uses.left = !passed && (uses.unread == 0 || uses.left);
         uses.complete = false;
         uses.unread += missed;
     }

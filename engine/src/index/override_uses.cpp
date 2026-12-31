@@ -138,7 +138,7 @@ std::vector<std::uint32_t> overridden_by(const IndexSnapshot& snap, std::uint32_
         for (const auto& edges :
              {g.entity_out(from, EdgeKind::overrides), attribute_above(snap, from)}) {
             for (const QueryEdge& e : edges) {
-                if (seen.insert(g.canonical(e.node)).second) {
+                if (certain(e) && seen.insert(g.canonical(e.node)).second) {
                     out.push_back(e.node);
                 }
             }
@@ -151,8 +151,8 @@ std::vector<std::uint32_t> overridden_by(const IndexSnapshot& snap, std::uint32_
     return out;
 }
 
-std::vector<std::uint32_t> overridden_beside(const IndexSnapshot& snap, std::uint32_t node) {
-    constexpr std::size_t kMostClasses = 256; // far past what takes one mixin in
+BesideOverrides overridden_beside(const IndexSnapshot& snap, std::uint32_t node) {
+    constexpr std::size_t kMostClasses = 256; // distinct canonical types, including the owner
     const auto& g = snap.graph();
     const auto& t = snap.symbols();
     std::vector<std::uint32_t> out;
@@ -160,42 +160,64 @@ std::vector<std::uint32_t> overridden_beside(const IndexSnapshot& snap, std::uin
     const Row owner = method == kNoIndex ? SymbolTable::kNoRow : t.parent[method];
     if (owner == SymbolTable::kNoRow || t.kind[method] != NodeKind::method ||
         !analysis::graph::names_type(t.kind[owner])) {
-        return out;
+        return {};
     }
     std::set<std::uint32_t> known{g.canonical(snap.row_node(owner))};
     /// Behind each of `classes`, from the one at `from` on: what is built on it, or it on.
     const auto climb = [&](std::vector<std::uint32_t>& classes, std::size_t from, bool up) {
         for (const QueryEdge& e : up ? g.entity_out(classes[from], EdgeKind::extends)
                                      : g.entity_in(classes[from], EdgeKind::extends)) {
-            if (certain(e) && known.size() < kMostClasses &&
-                known.insert(g.canonical(e.node)).second) {
-                classes.push_back(g.canonical(e.node));
+            if (!certain(e)) {
+                continue;
+            }
+            const auto candidate = g.canonical(e.node);
+            if (known.insert(candidate).second) {
+                if (known.size() > kMostClasses) {
+                    return false;
+                }
+                classes.push_back(candidate);
             }
         }
+        return true;
     };
     std::vector<std::uint32_t> heirs(known.begin(), known.end());
     for (std::size_t i = 0; i < heirs.size(); ++i) {
-        climb(heirs, i, false);
+        if (!climb(heirs, i, false)) {
+            return {.targets = {}, .complete = false};
+        }
     }
     std::vector<std::uint32_t> beside(heirs.begin() + 1, heirs.end());
     const auto built = beside.size();
+    const bool php = t.language(method) == "php";
     std::map<std::uint32_t, std::uint32_t> named; // the class of each other method of the name
     for (std::size_t i = 0; i < beside.size(); ++i) {
         if (i == built) { // the first that is none of them
             for (const Row row : snap.exact(t.name(method))) {
                 if (t.kind[row] == NodeKind::method && t.name(row) == t.name(method) &&
                     t.parent[row] != SymbolTable::kNoRow) {
-                    named.emplace(g.canonical(snap.row_node(t.parent[row])), snap.row_node(row));
+                    const auto owner_node = snap.row_node(t.parent[row]);
+                    const auto member_node = snap.row_node(row);
+                    if (owner_node == kNoIndex || member_node == kNoIndex) {
+                        continue;
+                    }
+                    const auto member = php ? g.canonical(member_node) : member_node;
+                    const auto [it, fresh] = named.try_emplace(g.canonical(owner_node), member);
+                    if (php && !fresh && it->second != member) {
+                        it->second = kNoIndex; // multiple distinct methods in this owner
+                    }
                 }
             }
         }
         if (const auto has = named.find(beside[i]); has != named.end()) {
+            if (has->second == kNoIndex) {
+                return {.targets = {}, .complete = false};
+            }
             out.push_back(has->second); // it overrides what is above it
-        } else {
-            climb(beside, i, true);
+        } else if (!climb(beside, i, true)) {
+            return {.targets = {}, .complete = false};
         }
     }
-    return out;
+    return {.targets = std::move(out)};
 }
 
 std::vector<QueryEdge> overriders_of(const IndexSnapshot& snap, std::uint32_t node) {

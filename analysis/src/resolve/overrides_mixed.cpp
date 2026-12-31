@@ -2,7 +2,6 @@
 // SoftDeletes` where `class User extends Model { use SoftDeletes; }`. Neither the trait nor
 // `Model` names the other: the class that has both ties them.
 #include "analysis/parse/time_limit.hpp"
-#include "asked.hpp"
 #include "overrides.hpp"
 #include "ruby_lookup.hpp"
 
@@ -59,7 +58,12 @@ void Overrides::of_mixins() {
             found = std::move(o.targets);
         } else {
             std::set<Key> asked;
-            found = beside_trait(mixin, text, asked);
+            auto beside = beside_trait(mixin, text, asked);
+            if (!beside) {
+                ++ws_.records[file_].over_cap;
+                continue;
+            }
+            found = std::move(*beside);
         }
         for (const auto to : found) {
             if (to != SymRef{file_, d} &&
@@ -71,18 +75,31 @@ void Overrides::of_mixins() {
     }
 }
 
-std::vector<SymRef> Overrides::beside_trait(SymRef trait, std::string_view name,
-                                            std::set<Key>& asked) {
+std::optional<std::vector<SymRef>> Overrides::beside_trait(SymRef trait, std::string_view name,
+                                                           std::set<Key>& asked) {
     std::vector<SymRef> out;
-    const OpenClass open(ws_.classes_open);
-    if (open.too_deep() || !asked.insert({trait.file, trait.def}).second) {
+    const Key key{trait.file, trait.def};
+    if (asked.contains(key)) {
         return out;
     }
     const auto& facts = rec(trait.file).surface();
-    const auto users =
-        ws_.included(self_.family, lookup_.consult(facts.str(facts.defs.name[trait.def])));
-    constexpr std::size_t kMostUsers = 256; // far past a trait's; a class of the name may have more
-    for (const auto& use : users.first(std::min(users.size(), kMostUsers))) {
+    const auto trait_name = lookup_.consult(facts.str(facts.defs.name[trait.def]));
+    // Bound distinct traits, not DFS depth: a shared trait can be reached by paths of
+    // different lengths. The same reachable set must exhaust the budget in any order.
+    constexpr std::size_t kMostTraits = 64;
+    if (asked.size() >= kMostTraits) {
+        return std::nullopt;
+    }
+    asked.insert(key);
+    const auto included = ws_.included(self_.family, trait_name);
+    constexpr std::size_t kMostInclusions = 256;
+    if (included.size() > kMostInclusions) {
+        return std::nullopt;
+    }
+    // A nested lookup can join saved files and invalidate the inclusion index's span.
+    const std::vector<Inclusion> users(included.begin(), included.end());
+    bool complete = true;
+    for (const auto& use : users) {
         ws_.candidates_examined.step();
         const auto& there = rec(use.file);
         const SymRef user{use.file, there.base(use.base).enclosing};
@@ -105,12 +122,29 @@ std::vector<SymRef> Overrides::beside_trait(SymRef trait, std::string_view name,
                 there.base(row).mixin == Mixin::none ? in.proven_base(row) : std::nullopt;
             const auto members =
                 base ? in.find_member(*base, name, extract::RefContext::call, 0) : std::nullopt;
-            if (members) {
-                out.insert(out.end(), members->begin(), members->end());
+            if (!members || members->empty()) {
+                continue;
+            }
+            // Competing PHP methods in one lookup do not prove a target for this base.
+            const auto target = members->front();
+            if (std::ranges::all_of(*members,
+                                    [target](SymRef member) { return member == target; })) {
+                out.push_back(target);
             }
         }
-        const auto further = beside_trait(user, name, asked); // a trait that uses this one
-        out.insert(out.end(), further.begin(), further.end());
+        if ((there.surface().defs.modifiers[user.def] & extract::modifier::mixin) == 0) {
+            continue;
+        }
+        const auto further = beside_trait(user, name, asked);
+        if (further) {
+            out.insert(out.end(), further->begin(), further->end());
+        } else {
+            // Keep consulting the other branches so edits can invalidate this answer.
+            complete = false;
+        }
+    }
+    if (!complete) {
+        return std::nullopt;
     }
     std::ranges::sort(out, {}, [](SymRef s) { return std::pair(s.file, s.def); });
     const auto twice = std::ranges::unique(out);

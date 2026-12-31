@@ -1,9 +1,3 @@
-// Invalidation, checked whole: random edits to every language's resolve
-// fixture, and the updated graph compared with a fresh one after each. The
-// same seeds give the same edits, so a failure here repeats; the message names
-// the edit and the first answers that differ. Each run is made twice, on a graph extracted
-// and settled in place, and on one restored from what a cache kept (restored.hpp): the
-// state every daemon and every CLI init begins in.
 #include "joined_projects.hpp"
 #include "random_saves.hpp"
 
@@ -11,6 +5,7 @@
 
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -469,11 +464,36 @@ INSTANTIATE_TEST_SUITE_P(
                      testing::Values(1U, 2U, 3U), testing::Values("extracted", "restored")),
     name_seed_start);
 
-// Each failed before an entry held what is around a definition. What takes hundreds of
-// seeds to meet has a row in invalidation_test instead.
+// Each failed before an entry held what is around a definition.
 INSTANTIATE_TEST_SUITE_P(OnceStale, RandomSaves,
                          testing::Combine(testing::Values("swift"), testing::Values(15U, 20U),
                                           testing::Values("extracted", "restored")),
                          name_seed_start);
 
+TEST(SaveEquivalence, VersionedHeadSeeds) {
+    using Saves = test::RandomSaves;
+    const test::Project files{{"helper.ts", "export function help() {}\n"},
+                              {"provider.ts", "export function pay() {}\n"},
+                              {"reader.ts", "import { pay } from './provider';\npay();\n"}};
+    const test::SaveReplay pinned{
+        {{"provider.ts", 16, "pay", "payz"}, {"helper.ts", 16, "help", "helpz"}},
+        {{"provider.ts", 16, "payz", "payzz"}},
+        {{"helper.ts", 16, "helpz", "helpzz"}}};
+    for (const auto start : {test::Start::extracted, test::Start::restored}) {
+        Saves run(files, 7U, start, Saves::Version::v2), replay(files, 0U, start);
+        for (const int edits : {2, 1, 1}) {
+            ASSERT_EQ(run.step(edits), "");
+            ASSERT_EQ(replay.replay_save(run.replay().back()), std::optional<std::string>{""});
+            EXPECT_EQ(run.edges(), replay.edges());
+        }
+        EXPECT_EQ(run.replay(), pinned);
+        EXPECT_EQ(run.text("reader.ts"), files.at("reader.ts"));
+    }
+}
+
+TEST(SaveEquivalence, LegacySeed) {
+    test::RandomSaves legacy({{"a.ts", "function pay() {}\n"}}, 4U, test::Start::extracted);
+    ASSERT_EQ(legacy.step(), "");
+    EXPECT_EQ(legacy.text("a.ts"), "// a remark 773\nfunction pay() {}\n");
+}
 } // namespace

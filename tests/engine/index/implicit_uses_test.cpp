@@ -1,14 +1,19 @@
 // What code runs without writing its name (modifier::implicit), asked for: by a typed name, by
 // what it uses, by who uses it, and whether nothing does.
 #include "engine/index/architecture.hpp"
+#include "engine/index/callers.hpp"
 #include "engine/index/explore_rank.hpp"
 #include "engine/index/export.hpp"
+#include "engine/index/live_index.hpp"
 #include "engine/index/name_uses.hpp"
 #include "engine/index/queries.hpp"
+#include "engine/render/uses.hpp"
+#include "index/scan_misses.hpp"
 #include "index/through_bases.hpp"
 #include "index_fixture.hpp"
 
 #include <algorithm>
+#include <memory>
 #include <set>
 #include <string>
 #include <vector>
@@ -296,6 +301,140 @@ TEST_F(ImplicitUsesOfOthers, NorAreTheyInTheOtherLanguages) {
               Names{"Till.never"});
     EXPECT_EQ(unused("a.ts", "class Till {\n  toString() { return '' }\n  never() {}\n}\n"),
               Names{"Till.never"});
+}
+
+using SaveEquivalence = IndexFixture;
+
+TEST_F(SaveEquivalence, PhpTraitQueryDoesNotCountAPrefix) {
+    // At the query bound: the trait, 128 users and 127 distinct bases make 256 types.
+    constexpr int kBases = 127;
+    fs::remove_all(repo());
+    spit(repo() / "Soft.php", "<?php\ntrait Soft { function perform() {} }\n"
+                              "class Control { function never() {} }\n");
+    Names paths;
+    const auto shard = [&](int begin, int end) {
+        std::string text = "<?php\n";
+        for (int i = begin; i < end; ++i) {
+            const auto name = std::to_string(i);
+            if (i < kBases) {
+                text += "class Base" + name + " { function perform() {} }\n";
+            }
+            text += "class User" + name + " extends Base" + (i < kBases ? name : "0") +
+                    " { use Soft; }\n";
+        }
+        paths.push_back("users" + std::to_string(1000 + begin) + ".php");
+        spit(repo() / paths.back(), text);
+    };
+    shard(0, 1);
+    shard(1, 64);
+    shard(64, 128);
+    shard(128, 192);
+    shard(192, 257);
+    auto fresh = options();
+    fresh.cache_dir.reset();
+    const auto extracted = open(std::move(fresh))->settle().snapshot;
+    const auto check = [&](bool rank, bool reverse, std::size_t shards, const Names& expected,
+                           bool complete) {
+        SCOPED_TRACE(testing::Message() << rank << '/' << reverse << '/' << shards);
+        std::vector<std::shared_ptr<indexer::FileRecord>> upserts;
+        for (const auto& record : extracted->files()) {
+            const auto it = std::ranges::find(paths, record->path);
+            const auto n = static_cast<std::size_t>(it - paths.begin());
+            if (record->path == "Soft.php" || n < shards) {
+                upserts.push_back(std::make_shared<indexer::FileRecord>(*record));
+                if (rank && n < shards) {
+                    upserts.back()->path = paths[paths.size() - 1 - n];
+                }
+            }
+        }
+        std::ranges::sort(upserts, {}, [](const auto& record) { return record->path; });
+        if (reverse) {
+            std::ranges::reverse(upserts);
+        }
+        indexer::LiveIndex live(fs::canonical(repo()).string(), registry_);
+        ASSERT_EQ(live.apply(upserts, {}).upserted, shards + 1);
+        const auto snap = live.publish({}, nullptr);
+        const auto rows = indexer::resolve_symbol(*snap, "Soft::perform");
+        ASSERT_EQ(rows.size(), 1U);
+        const auto node = snap->row_node(rows.front());
+        const auto beside = indexer::overridden_beside(*snap, node);
+        EXPECT_EQ(beside.complete, complete);
+        Names targets;
+        for (const auto target : beside.targets) {
+            targets.push_back(indexer::view(*snap, target).name);
+        }
+        std::ranges::sort(targets);
+        EXPECT_EQ(targets, expected);
+        indexer::NameUses uses;
+        indexer::ThroughBases(*snap).tell(node, uses);
+        EXPECT_EQ(uses.complete, complete);
+        EXPECT_EQ(uses.relationship_limited, !complete);
+        if (!complete) {
+            EXPECT_TRUE(uses.overridden.empty());
+            EXPECT_EQ(uses.through, 0U);
+        }
+        const auto unused = indexer::unreferenced(*snap, snap->languages(), {true, {"Soft.php"}});
+        EXPECT_EQ(std::ranges::find(unused, rows.front()), unused.end());
+        const auto control = indexer::resolve_symbol(*snap, "Control::never");
+        ASSERT_EQ(control.size(), 1U);
+        EXPECT_NE(std::ranges::find(unused, control.front()), unused.end());
+    };
+    check(false, false, 1, {"Base0::perform"}, true);
+    Names at_limit;
+    for (int i = 0; i < kBases; ++i) {
+        at_limit.push_back("Base" + std::to_string(i) + "::perform");
+    }
+    std::ranges::sort(at_limit);
+    for (bool rank : {false, true}) {
+        for (bool reverse : {false, true}) {
+            check(rank, reverse, 3, at_limit, true);
+            check(rank, reverse, paths.size(), {}, false);
+        }
+    }
+}
+
+using PhpRelationshipQuery = IndexFixture;
+
+TEST_F(PhpRelationshipQuery, BesideWalkDoesNotPickAnAmbiguousMethod) {
+    spit(repo() / "Soft.php", "<?php\ntrait Soft { function perform() {} }\n");
+    spit(repo() / "User.php", "<?php\nclass Base {\n"
+                              "  function perform(int $n) {}\n"
+                              "  function perform(string $s) {}\n}\n"
+                              "class User extends Base { use Soft; }\n");
+    const auto snap = open()->settle().snapshot;
+    const auto rows = indexer::resolve_symbol(*snap, "Soft::perform");
+    ASSERT_EQ(rows.size(), 1U);
+    const auto node = snap->row_node(rows.front());
+    EXPECT_TRUE(indexer::overridden_by(*snap, node).empty());
+    const auto result = indexer::overridden_beside(*snap, node);
+    EXPECT_FALSE(result.complete);
+    EXPECT_TRUE(result.targets.empty());
+}
+
+TEST(PhpRelationshipUses, ARelationshipLimitDoesNotMaskFileMisses) {
+    indexer::NameUses uses;
+    uses.complete = false;
+    uses.relationship_limited = true;
+    indexer::ScanMisses budget;
+    budget.left(0, 0);
+    budget.tell(0, uses);
+    EXPECT_TRUE(uses.left);
+    EXPECT_EQ(uses.unread, 1U);
+    EXPECT_EQ(render::cut_short(uses),
+              "the override relationship search did not finish; "
+              "1 file that may use the name was not read: `relations` reads all");
+
+    indexer::ScanMisses deadline;
+    deadline.late(1);
+    deadline.tell(0, uses);
+    indexer::ScanMisses another_budget;
+    another_budget.left(0, 2);
+    another_budget.tell(0, uses);
+    EXPECT_FALSE(uses.left);
+    EXPECT_EQ(uses.unread, 3U);
+    EXPECT_EQ(render::cut_short(uses),
+              "the override relationship search did not finish; "
+              "the deadline stopped the search for the name: 3 files were not read");
 }
 
 } // namespace

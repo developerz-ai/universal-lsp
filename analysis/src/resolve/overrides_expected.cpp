@@ -50,19 +50,29 @@ void Overrides::expected(std::uint32_t def) {
     }
     ws_.jvm_roots(ws_.files.path(file_), self_.language)
         ->restrict(found, [&](SymRef ref) { return ws_.files.path(ref.file); }, false);
+    std::ranges::sort(found, {}, [](SymRef ref) { return std::pair(ref.file, ref.def); });
+    const auto duplicates = std::ranges::unique(found);
+    found.erase(duplicates.begin(), duplicates.end());
+    std::vector<SymRef> exact;
     std::vector<SymRef> maybe;
     for (const auto each : found) {
         const auto alike = same({file_, def}, each);
         if (alike == Tri::yes) {
-            edge(def, each, true);
-            return;
-        }
-        if (alike == Tri::maybe) {
+            exact.push_back(each);
+        } else if (alike == Tri::maybe) {
             maybe.push_back(each);
         }
     }
-    for (const auto each : maybe) { // `actual` says there is one
-        edge(def, each, maybe.size() == 1);
+    const auto& eligible = exact.empty() ? maybe : exact;
+    if (eligible.size() > kCandidateCap) {
+        ++ws_.records[file_].over_cap;
+        return;
+    }
+    const bool sure = exact.size() == 1;
+    const auto count = sure ? std::uint16_t{0} : static_cast<std::uint16_t>(eligible.size());
+    for (const auto each : eligible) {
+        edge(def, each, sure);
+        out_.back().candidates = count;
     }
 }
 

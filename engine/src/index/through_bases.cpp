@@ -11,9 +11,19 @@ namespace ulsp::indexer {
 void ThroughBases::tell(std::uint32_t node, NameUses& out) {
     const auto& g = snap_.graph();
     out.overridden = overridden_by(snap_, node);
-    for (const auto beside : overridden_beside(snap_, node)) {
-        if (std::ranges::find(out.overridden, beside) == out.overridden.end()) {
-            out.overridden.push_back(beside);
+    const auto related = overridden_beside(snap_, node);
+    if (!related.complete) {
+        out.complete = false;
+        out.relationship_limited = true;
+    } else {
+        std::set<std::uint32_t> known;
+        for (const auto base : out.overridden) {
+            known.insert(g.canonical(base));
+        }
+        for (const auto beside : related.targets) {
+            if (known.insert(g.canonical(beside)).second) {
+                out.overridden.push_back(beside);
+            }
         }
     }
     if (!out.overridden.empty()) {

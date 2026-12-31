@@ -5,6 +5,7 @@
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "analysis/parse/ts_handles.hpp"
+#include "capital.hpp"
 #include "doc_comments.hpp"
 
 #include <algorithm>
@@ -251,9 +252,8 @@ HeadAttributes head_attributes(TSNode def, TSNode name, std::string_view source,
         if (!text.empty()) {
             switch (rules.name_visibility) {
             case NameVisibility::capitalized_is_public:
-                out.visibility = std::isupper(static_cast<unsigned char>(text.front())) != 0
-                                     ? Visibility::public_
-                                     : Visibility::private_;
+                out.visibility =
+                    begins_with_capital(text) ? Visibility::public_ : Visibility::private_;
                 break;
             case NameVisibility::underscore_is_private:
                 if (text.starts_with('_') && !text.ends_with("__")) {

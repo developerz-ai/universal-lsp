@@ -34,13 +34,17 @@ protected:
         spit(repo() / "app/till.gen.py", "KEY = 'SECRETVALUE'\n");
         spit(repo() / "app/blob.py", std::string("KEY = 'SECRETVALUE'\0\n", 21));
         spit(repo() / "notes.txt", "SECRETVALUE\n");
-        std::filesystem::create_symlink("till.py", repo() / "app/link.py");
+        std::error_code refused; // by a Windows without its developer mode
+        std::filesystem::create_symlink("till.py", repo() / "app/link.py", refused);
+        linked_ = !refused;
         start();
     }
 
     ToolCall explore(const std::string& query) {
         return call("explore", R"({"query":")" + query + "\"}");
     }
+
+    bool linked_ = false;
 };
 
 TEST_F(EngineMcpAbsentFile, WhatIsNotThereOrLeftOutIsSaidWithTheRule) {
@@ -64,6 +68,12 @@ TEST_F(EngineMcpAbsentFile, WhatIsNotThereOrLeftOutIsSaidWithTheRule) {
                           {"app/link.py", "it is a symbolic link"},
                           {"../else/till.py", "it is outside of the workspace"}}) {
         SCOPED_TRACE(c.asked);
+        if (c.asked == "app/link.py" && !linked_) {
+#if !defined(_WIN32)
+            ADD_FAILURE() << "no link was made";
+#endif
+            continue;
+        }
         const auto r = explore(c.asked);
         EXPECT_TRUE(has(r, "status: not_found\n")) << r.text;
         const auto summary = r.text.find("\nsummary: `" + c.asked + "` is not indexed: ");

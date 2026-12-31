@@ -115,7 +115,8 @@ export function levelSettled(levels: number[], files: number): boolean {
 function liveHeapCheck(m: SoakMeasure): Check {
   const name = `live heap flat (≤ ${SOAK_BUDGET.rssSlopeMibPerMin} MiB/min over the run)`;
   if ('why' in m.heapBefore || 'why' in m.heapAfter) {
-    const none = 'why' in m.heapBefore ? m.heapBefore : (m.heapAfter as NoReading);
+    const unread = [m.heapBefore, m.heapAfter].filter((heap): heap is NoReading => 'why' in heap);
+    const none = unread.find(({ broken }) => broken) ?? (unread[0] as NoReading);
     // A check that cannot see is no check: where all is there that it needs, it has to work.
     return { name, verdict: none.broken ? 'fail' : 'gap', detail: `not readable: ${none.why}` };
   }

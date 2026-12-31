@@ -20,6 +20,9 @@ export const describe = 'a suite has a test on Windows, or is not built there';
 
 const TEST_FILE = /_test\.(?:c|cc|cpp)$/;
 const DIRECTIVE = /^\s*#\s*(ifdef|ifndef|if|elif|else|endif)\b(.*)$/;
+const NAMED = /^\s*_WIN32\b/;
+const ON_WINDOWS = /^\s*defined\s*(?:\(\s*_WIN32\s*\)|_WIN32\b)(?!.*&&)/;
+const OFF_WINDOWS = /^\s*!\s*defined\s*\(?\s*_WIN32\b(?!.*\|\|)/;
 const TEST = /^\s*(?:TYPED_)?TEST(?:_F|_P)?\(/;
 
 /** Whether `text` has tests, and none that Windows compiles. */
@@ -30,18 +33,14 @@ export function noneOnWindows(text: string): boolean {
   for (const line of text.split('\n')) {
     const [, word, rest = ''] = DIRECTIVE.exec(line) ?? [];
     if (word === 'endif') over.pop();
-    else if (word === 'else' || word === 'elif') {
-      const behind = over.at(-1)?.behind === true;
-      over.splice(-1, 1, { here: behind, behind });
-    } else if (word === 'ifdef' || word === 'ifndef') {
-      const windows = /^\s*_WIN32\b/.test(rest);
-      over.push({ here: windows && word === 'ifndef', behind: windows && word === 'ifdef' });
-    } else if (word !== undefined)
-      over.push({
-        here: /^\s*!\s*defined\s*\(?\s*_WIN32\b(?!.*\|\|)/.test(rest),
-        behind: /^\s*defined\s*(?:\(\s*_WIN32\s*\)|_WIN32\b)(?!.*&&)/.test(rest),
-      });
-    else if (TEST.test(line)) {
+    else if (word !== undefined) {
+      const asked = word === 'if' || word === 'elif';
+      const isWindows = asked ? ON_WINDOWS.test(rest) : word === 'ifdef' && NAMED.test(rest);
+      const isNot = asked ? OFF_WINDOWS.test(rest) : word === 'ifndef' && NAMED.test(rest);
+      // Behind a branch that Windows takes it takes no other one.
+      const taken = (word === 'else' || word === 'elif') && over.pop()?.behind === true;
+      over.push({ here: taken || isNot, behind: taken || isWindows });
+    } else if (TEST.test(line)) {
       if (!over.some(({ here }) => here)) return false;
       any = true;
     }
@@ -49,11 +48,12 @@ export function noneOnWindows(text: string): boolean {
   return any;
 }
 
-/** The test files of each suite that one command adds: in a loop, one for each of its words. */
-function suitesOf({ args }: Command): string[][] {
+/** The test files of each suite that one command adds: in a loop, one for each of its names. */
+function suitesOf({ args: [names = [], ...args] }: Command): string[][] {
   const files = args.filter((words) => words.some((word) => TEST_FILE.test(word)));
-  const [only] = files;
-  return files.length === 1 && only ? only.map((file) => [file]) : [files.flat()];
+  return names.map((_, i) =>
+    files.flatMap((words) => (words.length === names.length ? words.slice(i, i + 1) : words)),
+  );
 }
 
 export async function run(root: string = REPO_ROOT): Promise<Finding[]> {

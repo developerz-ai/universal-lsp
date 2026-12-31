@@ -101,6 +101,8 @@ describe('soak verdicts', () => {
     expect(verdict(unread(false), 'live heap')).toBe('gap');
     // It has all that it needs and reads nothing: that was a gap for months, and nobody looked.
     expect(verdict(unread(true), 'live heap')).toBe('fail');
+    const heapBefore = { why: 'needs gdb', broken: false };
+    expect(verdict({ ...unread(true), heapBefore }, 'live heap')).toBe('fail');
   });
 
   it('fails on p99, protocol errors, sync problems and an early exit', () => {

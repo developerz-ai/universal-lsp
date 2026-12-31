@@ -292,6 +292,59 @@ describe.skipIf(clang === undefined && process.platform !== 'linux')(
       expect(done.stderr).toMatch(/does not say what it takes .*exited 1: Segmentation fault: 11/s);
     });
 
+    /** The same of three files: `a.c` ran most, and less than the two others together. */
+    async function askedOfThree(dir: string, laterInA: string, optionsOfB?: string) {
+      if (clang === undefined || profdata === undefined) throw new Error('no clang: see asked()');
+      const must = async (argv: string[], env = {}) => {
+        const done = await run(argv, dir, { ...process.env, ...env });
+        if (done.code !== 0) throw new Error(`${argv.join(' ')}: ${done.stderr}`);
+      };
+      const text = (file: string, functions: number, times: number, more = '') => {
+        const names = Array.from({ length: functions }, (_, i) => `${file}${i}`);
+        const loops = names.map(
+          (name) =>
+            `static __attribute__((noinline)) int ${name}(int n) { int s = 0; ` +
+            `for (int i = 0; i < n; i++) if (i % 3) s += i; ${more} return s; }\n`,
+        );
+        const all = names.map((name) => `${name}(${times})`).join(' + ');
+        return `${loops.join('')}int all_${file}(void) { int s = ${all}; ${more} return s; }\n`;
+      };
+      const main =
+        'int all_a(void);\nint all_b(void);\nint main(void) { return all_a() + all_b() + all_c() == 1; }\n';
+      const files = ['a', 'b', 'c'].map((name) => join(dir, `${name}.c`));
+      const [a = '', b = '', c = ''] = files;
+      await Bun.write(a, text('a', 4, 100));
+      await Bun.write(b, text('b', 14, 26));
+      await Bun.write(c, text('c', 8, 45) + main);
+      await must([clang, '-O2', '-fprofile-generate', ...files, '-o', 'program']);
+      await must(['./program'], { LLVM_PROFILE_FILE: join(dir, 'counts/%p.profraw') });
+      await must([profdata, ...mergeOf(dir)]);
+      await Bun.write(a, text('a', 4, 100, laterInA));
+      const use = `-fprofile-use=${dir}/profdata`;
+      const commands = files.map((file) => {
+        const options = file === b ? (optionsOfB ?? use) : use;
+        return { directory: dir, command: `${clang} -O2 ${options} -o x.o -c ${file}`, file };
+      });
+      await Bun.write(join(dir, 'compile_commands.json'), JSON.stringify(commands));
+      const rules = files.map((file) => `build x.o: C_COMPILER__a_ ${file}\n`);
+      await Bun.write(join(dir, 'build.ninja'), rules.join(''));
+      return run([process.execPath, 'run', join(REPO_ROOT, FIT), basename(dir)], dirname(dir));
+    }
+
+    it('asks what is taken of a file that has something to take', async () => {
+      using scratch = scratchDir('ulsp-profile-fit-');
+      const done = await askedOfThree(scratch.dir, 'while (s > 100) s -= s % 5 > 2 ? 7 : 3;');
+      expect({ code: done.code, stderr: done.stderr }).toMatchObject({ code: 0 });
+      expect(done.stdout).toMatch(/[bc]\.c: counts for [1-9]\d* of its \d+ functions/);
+    });
+
+    it('credits no file that is built without the profile', async () => {
+      using scratch = scratchDir('ulsp-profile-fit-');
+      const done = await askedOfThree(scratch.dir, '', '-g');
+      expect(done.code).toBe(1);
+      expect(done.stderr).toContain(`built without the profile: ${scratch.dir}/b.c`);
+    });
+
     it('says when it is the options of the build that bring no counts', async () => {
       using scratch = scratchDir('ulsp-profile-fit-');
       const { dir } = scratch;

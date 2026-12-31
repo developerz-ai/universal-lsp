@@ -260,26 +260,34 @@ async function main(build: string): Promise<number> {
 
   const now = new Map<bigint, Set<bigint>>();
   const names: string[] = [];
-  const built = files.filter((file) => probes.has(file));
-  const left = built.map((file) => probes.get(file) as Probe);
-  const [hot] = left;
+  // A file that is built without the profile takes nothing from it, however well it would fit.
+  const built = files.filter((file) => probes.get(file)?.profile !== undefined);
+  const left = [...built];
+  /** The files with a function whose shape the profile has. */
+  const fitting = new Set<string>();
+  const shapes = new Map([...counted].map(([name, it]) => [keyOf(name), it.shapes]));
   const worker = async () => {
-    for (let probe = left.shift(); probe !== undefined; probe = left.shift())
+    for (let file = left.shift(); file !== undefined; file = left.shift()) {
+      const probe = probes.get(file) as Probe;
       for (const { name, key, hash } of recordsIn(await output(probe.counting, probe.cwd))) {
         names.push(name);
         now.set(key, (now.get(key) ?? new Set()).add(hash));
+        if (shapes.get(key)?.has(hash)) fitting.add(file);
       }
+    }
   };
-  // Only to say whose fault a bad fit is. Apple's clang crashes as it writes this down, after a build
-  // with the same options that went well: that is no reason to stop a release whose profile fits.
-  const [answer] = await Promise.all([
+  await Promise.all(Array.from({ length: availableParallelism() }, worker));
+  // Whether the options of the build bring the profile in: asked of a file that has counts to take.
+  // Apple's clang crashes as it writes this down, after a build with the same options that went
+  // well: that is no reason to stop a release whose profile fits.
+  const shown = built.find((file) => fitting.has(file)) ?? built[0];
+  const hot = shown === undefined ? undefined : probes.get(shown);
+  const answer =
     hot &&
-      output(hot.using, hot.cwd).then(takenIn, (error: unknown) => {
-        if (error instanceof ToolError) return error;
-        throw error;
-      }),
-    ...Array.from({ length: availableParallelism() }, worker),
-  ]);
+    (await output(hot.using, hot.cwd).then(takenIn, (error: unknown) => {
+      if (error instanceof ToolError) return error;
+      throw error;
+    }));
 
   const fit = fitOf(counted, files, now);
   const said =
@@ -290,7 +298,7 @@ async function main(build: string): Promise<number> {
     warn(`the compiler does not say what it takes of the profile: ${answer.message}`);
   const took =
     taken &&
-    `with the options of the build the compiler has ${built[0]}: counts for ${taken.counts} of its ` +
+    `with the options of the build the compiler has ${shown}: counts for ${taken.counts} of its ` +
       `${taken.functions} functions`;
   const least = Math.min(fit.functions, fit.counts);
   if (least >= LEAST && taken?.counts !== 0) {
@@ -314,6 +322,8 @@ async function main(build: string): Promise<number> {
   else {
     const gone = files.filter((file) => !probes.has(file));
     if (gone.length > 0) console.error(`   not built from there any more: ${gone.join(', ')}`);
+    const without = files.filter((file) => probes.has(file) && !built.includes(file));
+    if (without.length > 0) console.error(`   built without the profile: ${without.join(', ')}`);
     const asked = [...counted.keys()].filter((name) => built.includes(fileOf(name) ?? ''));
     if (fit.known === 0) nothingInCommon('function(s)', asked, 'compiler', names);
     else console.error(`   compared ${fit.asked} function(s): ${fit.known} have the same name`);

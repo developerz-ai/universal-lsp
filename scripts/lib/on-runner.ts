@@ -161,7 +161,7 @@ export async function onRunner(asked: Asked): Promise<Ended> {
   await announce(commit, given?.sha ?? 'HEAD', brings);
 
   // Not by the workflow's name: GitHub knows one by name only once main has it.
-  const runs = ['run', 'list', '--commit', commit];
+  const runs = ['run', 'list', '--commit', commit, '--event', 'push'];
   let over = false;
   let refused = false;
   // However this ends, Ctrl-C included, no branch stays and nothing runs for nobody.
@@ -203,7 +203,8 @@ export async function onRunner(asked: Asked): Promise<Ended> {
   step(`${on}, ${commit.slice(0, 9)}: ${found.url}`);
   while (found.status !== 'completed') {
     await Bun.sleep(POLL_MS);
-    found = (await look()) ?? found;
+    const fields = ['--json', 'databaseId,status,conclusion,url'];
+    found = (await gh<Run>(['run', 'view', `${id}`, ...fields])) ?? found;
   }
   over = true;
 

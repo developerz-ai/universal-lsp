@@ -36,9 +36,11 @@ describe('empty-suites', () => {
     const list =
       // biome-ignore lint/suspicious/noTemplateCurlyInString: CMake's variable
       'foreach(suite a b)\n    ulsp_add_test(x_${suite} SOURCES x_${suite}_test.cpp)\nendforeach()\n';
-    expect(await files(list, { 'x_a_test.cpp': EVERYWHERE, 'x_b_test.cpp': POSIX })).toEqual([
-      'tests/x_b_test.cpp',
-    ]);
+    const each = { 'x_a_test.cpp': EVERYWHERE, 'x_b_test.cpp': POSIX };
+    expect(await files(list, each)).toEqual(['tests/x_b_test.cpp']);
+    // With one more that both have: the tests of the first suite are none of the second one.
+    const shared = list.replace('_test.cpp)', '_test.cpp all_test.cpp)');
+    expect(await files(shared, { ...each, 'all_test.cpp': POSIX })).toEqual(['tests/x_b_test.cpp']);
   });
 
   it('reads which branch a test stands in', () => {
@@ -50,6 +52,9 @@ describe('empty-suites', () => {
     expect(noneOnWindows('#if defined(_WIN32)\nTEST(A, B) {}\n#endif\n')).toBe(false);
     for (const windows of ['#ifdef _WIN32', '#if defined(_WIN32)', '#if defined(_WIN32) || X'])
       expect(noneOnWindows(`${windows}\n#else\nTEST(A, B) {}\n#endif\n`)).toBe(true);
+    const elif = '#if !defined(_WIN32)\nTEST(A, B) {}\n#elif ';
+    expect(noneOnWindows(`${elif}!defined(_WIN32)\nTEST(A, C) {}\n#endif\n`)).toBe(true);
+    expect(noneOnWindows(`${elif}X\nTEST(A, C) {}\n#endif\n`)).toBe(false);
     expect(noneOnWindows('#if defined(_WIN32) && X\n#else\nTEST(A, B) {}\n#endif\n')).toBe(false);
     expect(noneOnWindows('#if !defined(_WIN32) || X\nTEST(A, B) {}\n#endif\n')).toBe(false);
     expect(noneOnWindows(`#if !defined(_WIN32)\n#include <a>\n#endif\n${EVERYWHERE}`)).toBe(false);

@@ -114,6 +114,27 @@ struct Levels {
     std::vector<fs::path> v2;
 };
 
+/// `line` of mountinfo from the root of what is mounted on: that, and where.
+std::string_view from_root(std::string_view line) {
+    for (int skipped = 0; skipped < 3; ++skipped) {
+        next_field(line, ' ');
+    }
+    return line;
+}
+
+/// Whether one of the mounts in `later` lies over `at`: what is mounted last at a place is what is
+/// seen there.
+bool covered(std::string_view at, std::string_view later) {
+    while (!later.empty()) {
+        std::string_view line = from_root(next_field(later, '\n'));
+        next_field(line, ' ');
+        if (next_field(line, ' ') == at) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// Of each mount that has `controller`, the directory of this process's group and each above it. A
 /// level without the file (the root never has one) sets no limit of its own.
 Levels levels(const fs::path& system, std::string_view controller) {
@@ -139,15 +160,14 @@ Levels levels(const fs::path& system, std::string_view controller) {
         if (!group || (!v2 && !lists(filesystem, controller))) {
             continue;
         }
-        for (int skipped = 0; skipped < 3; ++skipped) {
-            next_field(line, ' ');
-        }
+        line = from_root(line);
         const std::string root = unescaped(next_field(line, ' '));
-        const fs::path at = unescaped(next_field(line, ' '));
+        const std::string_view place = next_field(line, ' ');
         const auto way = way_down(root, *group);
-        if (!way) {
+        if (!way || covered(place, rest)) {
             continue;
         }
+        const fs::path at = unescaped(place);
         auto& dirs = v2 ? out.v2 : out.v1;
         dirs.push_back(system / at.relative_path());
         for (const fs::path& part : *way) {

@@ -134,6 +134,16 @@ TEST(EngineCgroup, TheMountMayBeginAnywhereAboveTheGroup) {
     }
 }
 
+// Docker in Docker mounts its own tree over the one it was given: both are listed, one is seen.
+TEST(EngineCgroup, AMountThatLiesUnderAnotherSaysNothing) {
+    const Machine box("0::/tenant/job\n", v2_mount("/tenant") + v2_mount("/other"));
+    box.put("/sys/fs/cgroup/memory.max", "1024\n");
+    EXPECT_EQ(box.memory(), std::nullopt);
+    const Machine seen("0::/tenant/job\n", v2_mount("/other") + v2_mount("/tenant"));
+    seen.put("/sys/fs/cgroup/job/memory.max", "536870912\n");
+    EXPECT_EQ(seen.memory(), 512 * mib);
+}
+
 // The kernel writes the group's name as it is: `/job ` and `/job` are two.
 TEST(EngineCgroup, ASpaceAtTheEndOfItsNameIsOfTheName) {
     const Machine box("0::/job \n", v2_mount("/"));

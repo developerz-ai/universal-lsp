@@ -189,6 +189,30 @@ TEST(RustMoved, TakenUsesOnlyTheLayoutsThatMountTheParent) {
     }
 }
 
+TEST(RustMoved, TakenFindsAChildOfADeepPlainMount) {
+    for (const int depth : {1, 66}) {
+        SCOPED_TRACE(depth);
+        Files files{{"Cargo.toml", test::kEdition2021}};
+        std::string dir = "src";
+        for (int i = 0; i < depth; ++i) {
+            files[dir + (i == 0 ? "/lib.rs" : "/mod.rs")] = "mod m;\n";
+            dir += "/m";
+        }
+        files["src/lib.rs"] += "#[path = \"" + dir.substr(4) + "/parent.rs\"] mod alias;\n";
+        const auto owner = dir + "/mod.rs";
+        files[owner] = "mod parent;\nuse self::parent::child::f;\n";
+        files[dir + "/parent.rs"] = "pub mod child;\n";
+        files[dir + "/child.rs"] = "pub fn other() {}\n";
+        const auto child = dir + "/parent/child.rs";
+        files[child] = kF;
+
+        test::Given given(files);
+        const auto file = given.file(owner);
+        ASSERT_TRUE(file);
+        EXPECT_EQ(given.said(resolve::RustLinks(given).taken(*file, 0, "f")), child + ":f");
+    }
+}
+
 TEST(RustMoved, BesideOwnersDoNotMountChildrenUnderTheirFileStem) {
     for (const std::string owner :
          {"src/lib.rs", "src/main.rs", "src/outer/mod.rs", "src/entry.rs"}) {
@@ -229,6 +253,20 @@ TEST(RustMoved, APathOnlyOwnerDoesNotInventAPlainMount) {
     ASSERT_TRUE(file);
     EXPECT_EQ(given.said(resolve::RustLinks(given).taken(*file, 0, "f")),
               "src/moved/container/child.rs:f");
+}
+
+TEST(RustMoved, ADetachedCycleDoesNotProveAPlainMount) {
+    test::Given given({{"Cargo.toml", test::kEdition2021},
+                       {"src/lib.rs", "#[path = \"parent.rs\"] mod parent;\n"
+                                      "use parent::child::f;\n"},
+                       {"src/a.rs", "#[path = \"b.rs\"] mod b;\nmod parent;\n"},
+                       {"src/b.rs", "#[path = \"a.rs\"] mod a;\n"},
+                       {"src/parent.rs", "pub mod child;\n"},
+                       {"src/child.rs", kF},
+                       {"src/parent/child.rs", kF}});
+    const auto file = given.file("src/lib.rs");
+    ASSERT_TRUE(file);
+    EXPECT_EQ(given.said(resolve::RustLinks(given).taken(*file, 0, "f")), "src/child.rs:f");
 }
 
 // `#[cfg(unix)] #[path = "unix.rs"] mod sys;` beside another for Windows: the build picks.

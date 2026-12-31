@@ -197,7 +197,7 @@ void pass_over_large(const IndexSnapshot& snap, const NameScan& scan, const Pass
     constexpr std::uintmax_t most_searched = std::uintmax_t{64}
                                              << 20; // else it is told unlooked at
     const auto& large = snap.status().too_large;
-    if (large == nullptr || pass.abroad || scan.only) {
+    if (large == nullptr || scan.only) {
         return;
     }
     for (const UnreadFile& file : *large) {

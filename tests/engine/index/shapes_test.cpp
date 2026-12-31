@@ -42,6 +42,11 @@ TEST_F(ShapesTest, WhoCallsATypeMayRunWhateverHasItsMembers) {
         {"a member that need not be there",
          "export interface Door { swing(): number; shut?(): void; width?: number }\n" + kWalk,
          "class Barn { swing() { return 2; } }\n", "Barn.swing"},
+        {"a member that need not be there, behind blanks",
+         "export interface Door { swing(): number; shut ?(): void; width /* cm */ ?: number;\n"
+         "  lock // or not\n  ?(): void }\n" +
+             kWalk,
+         "class Barn { swing() { return 2; } }\n", "Barn.swing"},
         {"what a base has", "export interface Door { swing(): number; shut(): void }\n" + kWalk,
          "class House { shut() {} }\nclass Barn extends House { swing() { return 2; } }\n",
          "Barn.swing"},

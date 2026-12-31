@@ -40,6 +40,21 @@ bool takes_a_shape(const IndexSnapshot& snap, Row row) {
            snap.base_names().names(snap, snap.row_node(row), "Protocol");
 }
 
+/// `code` without the blanks and comments that it begins with.
+std::string_view first_code(std::string_view code) {
+    for (;;) {
+        code = code.substr(std::min(code.find_first_not_of(" \t\r\n"), code.size()));
+        const auto end = code.starts_with("//")   ? code.find('\n')
+                         : code.starts_with("/*") ? code.find("*/", 2)
+                                                  : 0;
+        if (end == 0) {
+            return code;
+        }
+        code = code.substr(std::min(end, code.size()));
+        code.remove_prefix(code.starts_with("*/") ? 2 : 0);
+    }
+}
+
 } // namespace
 
 const Shapes::Type& Shapes::type(std::uint32_t node) {
@@ -105,7 +120,7 @@ bool Shapes::optional(Row member) {
     const auto text = held_->view();
     const bool may_be_missing = name.end <= text.size() &&
                                 text.substr(name.begin, name.end - name.begin) == t.name(member) &&
-                                text.substr(name.end).starts_with('?');
+                                first_code(text.substr(name.end)).starts_with('?');
     optional_.emplace(member, may_be_missing);
     return may_be_missing;
 }

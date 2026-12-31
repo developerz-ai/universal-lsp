@@ -226,6 +226,19 @@ _(2026-12)_
 
 ---
 
+### The published Linux binary is slower than the last one, and no build here is
+
+**Cause:** something copied by a size, or over a distance, that is no multiple of 8. musl's `memmove` and
+`memcpy` go byte by byte then, where glibc's take 32 at a time. One more bit in tree-sitter's `QueryState`
+made it 20 bytes from 16: `init` of Elixir's source took 42% more CPU time in the binary of 1.7's first
+rehearsal, and 2% more in each build with glibc.
+**Fix:** time the binary that ships before the tag: `gh run download` of the rehearsal, and `init` of a few
+big projects by turns with the last release. Where one is slower, `valgrind --tool=callgrind` of both, with
+`ulsp.debug` of their debug archives beside them, and look at `memmove` first.
+_(2026-12)_
+
+---
+
 ### `init` of one repository ends in a segmentation fault in `ts_node_named_child`
 
 **Cause:** Tree-sitter reads through a null node: `ts_node_named_child`, `ts_node_child_by_field_name`,

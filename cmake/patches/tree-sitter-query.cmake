@@ -357,11 +357,26 @@ _ulsp_replace_query([=[
 ]=])
 # `compared`: the state is as it was when all of its pattern and node were compared with each other.
 # One that is deferred never is: whether it is finished is found out by comparing.
+# Its bit is one of the twelve that counted captures for ts_query_cursor_next_capture, which nothing
+# here calls: with a bit more a state had 20 bytes, and musl's memmove goes byte by byte where the
+# distance is no multiple of 8. The states are moved six million times in Elixir's own library: the
+# published binary took 42% longer there, and no build with glibc shows it.
+_ulsp_replace_query([=[
+  uint16_t consumed_capture_count: 12;
+]=] [=[
+  uint16_t consumed_capture_count: 11;
+]=])
 _ulsp_replace_query([=[
   bool needs_parent: 1;
+} QueryState;
 ]=] [=[
   bool needs_parent: 1;
   bool compared: 1;
+} QueryState;
+
+#ifndef _WIN32 // which gives each type of a bit field a unit of its own
+_Static_assert(sizeof(QueryState) == 16, "states are moved by eight bytes at a time");
+#endif
 ]=])
 _ulsp_replace_query([=[
         other_state->dead = true;

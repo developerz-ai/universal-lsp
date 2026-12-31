@@ -23,6 +23,7 @@ describe('the names that tests begin with', () => {
         '  add_test(NAME engine_replay.${name} COMMAND replay)',
         'endfunction()',
         'add_test(NAME engine_cli_smoke.version COMMAND ulsp --version)',
+        'add_test(smoke runner NAME)',
       ].join('\n'),
       'tests/late/CMakeLists.txt': 'ulsp_add_test(late_test SOURCES b_test.cpp)\n',
     });
@@ -43,6 +44,7 @@ describe('the names that tests begin with', () => {
       { name: 'engine_mcp_write_test', goesOn: 'tests' },
       { name: 'engine_replay.', goesOn: 'unknown' },
       { name: 'engine_cli_smoke.version', goesOn: 'no' },
+      { name: 'smoke', goesOn: 'no' },
     ]);
     const refused = [
       '^engine_mpc',
@@ -62,6 +64,7 @@ describe('the names that tests begin with', () => {
       '(^engine_mcp_tools_test)?engine_cli_smoke',
       '^[]e]ngine_mcp',
       '^engine_cli_smoke\\.version$',
+      '^smoke$',
       // It may stand anywhere, or begin with anything: the sources are asked, once there is a tree.
       'engine_mpc',
       '^.*mpc',

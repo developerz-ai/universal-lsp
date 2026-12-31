@@ -1,7 +1,9 @@
 #include "mcp/tools/rename_path.hpp"
 
 #include "engine/core/count.hpp"
+#include "engine/core/one_line.hpp"
 #include "engine/core/path_encoding.hpp"
+#include "engine/edit/closed_places.hpp"
 #include "engine/edit/move_plan.hpp"
 #include "engine/index/path_scope.hpp"
 #include "mcp/tools/bounded_lists.hpp"
@@ -74,9 +76,26 @@ render::Frame path_or_symbol(const ToolEnv& env, const std::string& handle, bool
     return f;
 }
 
-} // namespace
+/// `asked`, as the caller wrote it, is no path of the workspace.
+render::Frame not_below(std::string_view asked) {
+    return move_refused("\"" + core::visible(asked) + "\" " +
+                            std::string(indexer::why_not_below(asked)),
+                        "name a file or a directory of it");
+}
 
-std::optional<render::Frame> rename_path(const ToolEnv& env, const PathRename& asked) {
+/// The refusal of a move from or to where nobody moves anything; nullopt: both are open.
+std::optional<render::Frame> closed(const ToolEnv& env, const std::optional<std::string>& from,
+                                    const std::optional<std::string>& to) {
+    for (const auto* path : {&from, &to}) {
+        if (auto why = *path ? edit::closed_place(env.root, **path) : std::string{}; !why.empty()) {
+            return move_refused(std::move(why), "name a path of the project's own files");
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<render::Frame> path_renamed(const ToolEnv& env, const PathRename& asked,
+                                          LeftStagings& left) {
     if (asked.from.starts_with('#')) {
         return std::nullopt;
     }
@@ -84,10 +103,7 @@ std::optional<render::Frame> rename_path(const ToolEnv& env, const PathRename& a
     const auto from = indexer::path_below(env.root, asked.from);
     const bool slashed = asked.to.find('/') != std::string::npos;
     if (!from) {
-        return slashed
-                   ? std::optional(move_refused("\"" + asked.from + "\" lies outside the workspace",
-                                                "name a file or a directory of it"))
-                   : std::nullopt;
+        return slashed ? std::optional(not_below(asked.from)) : std::nullopt;
     }
     // One word is a symbol's name as well as a path in the root: what is there says which.
     const bool word = !slashed && asked.from.find('/') == std::string::npos;
@@ -101,14 +117,29 @@ std::optional<render::Frame> rename_path(const ToolEnv& env, const PathRename& a
         const bool both = file || (directory && other_spelling(snap, env.root, *from).empty());
         return both ? std::optional(path_or_symbol(env, *from, directory, symbols)) : std::nullopt;
     }
+    auto to = indexer::path_below(env.root, asked.to);
+    // Else it is a symbol's name, as `src/a.ts:open` is.
+    if (file || slashed || kind != fs::file_type::not_found) {
+        if (auto refused = closed(env, from, to)) {
+            return refused;
+        }
+    }
+    left.look_beside(*from);
+    if (to) {
+        left.look_beside(*to);
+    }
     if (!file && !directory) {
-        const auto to = indexer::path_below(env.root, asked.to);
         if (asked.apply && to) {
             const auto now =
                 *to + (asked.to.ends_with('/') ? "/" + std::string(last_name(*from)) : "");
             if (auto ended = end_stopped_call(env, *from, now)) {
                 return ended;
             }
+        }
+        if (const auto aside = left.that_has(*from); !aside.empty()) {
+            return move_refused(*from + " is out of its place: a call that was stopped has it in " +
+                                    aside,
+                                "the same call with apply goes on from there, or puts it back");
         }
         if (!slashed && kind == fs::file_type::not_found) {
             return std::nullopt; // a symbol's name, as `src/a.ts:open` is
@@ -131,10 +162,11 @@ std::optional<render::Frame> rename_path(const ToolEnv& env, const PathRename& a
         !called.empty()) {
         return move_refused("\"" + *from + "\" is called " + called, "write it so");
     }
-    auto to = indexer::path_below(env.root, asked.to);
-    if (!to || from->empty()) {
-        return move_refused("\"" + (to ? asked.from : asked.to) + "\" " +
-                                (to ? "is the workspace itself" : "lies outside the workspace"),
+    if (!to) {
+        return not_below(asked.to);
+    }
+    if (from->empty()) {
+        return move_refused("\"" + asked.from + "\" is the workspace itself",
                             "name a path below its root");
     }
     const auto again = env.call.without("apply");
@@ -161,7 +193,18 @@ std::optional<render::Frame> rename_path(const ToolEnv& env, const PathRename& a
         f.next.push_back(again.with("new_name", render::quote(*to + "/")));
         return f;
     }
-    return move_path(env, asked, *from, *to);
+    return move_path(env, asked, *from, *to, left);
+}
+
+} // namespace
+
+std::optional<render::Frame> rename_path(const ToolEnv& env, const PathRename& asked) {
+    LeftStagings left(env);
+    auto f = path_renamed(env, asked, left);
+    if (f) {
+        left.tell(*f);
+    }
+    return f;
 }
 
 } // namespace ulsp::mcp::detail

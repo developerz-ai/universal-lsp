@@ -641,8 +641,12 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   does so is not looked at, nor in which function or `if` a `require("more")` stands that binds no
   name: such a call is a guess, as is one of a function that only another table of the name has.
   neovim has neither. Pinned, both: `HandedTables`, `resolve_lua_modules_test.cpp`.
-- **Luau: `require("./more")` that binds no name is no import**: `affected` does not go by it, and the
-  file it runs is not known to have run.
+- **Lua and Luau: a `require` that something else calls is no import.** `require("a")` is one wherever
+  a value may stand, and `pcall(require, "a")`, but not `xpcall(require, f, "a")`, `local r = require`
+  with `r("a")`, `package.loaded["a"]`, or a name that is put together (`require("app." .. name)`). Nor
+  is what the module gives known where no `local` has it: of `require("a").open()` and
+  `local ok, a = pcall(require, "a")` the file is imported, and `open()` is a guess. A move names each
+  such place that writes the module's name. Pinned: `LuaRequires`, `EngineMcpMoveTold`.
 - **JavaScript, TypeScript, Zig: a list of modules that is taken apart binds no name.** After
   `const [a, b] = await Promise.all([import("./a"), import("./b")])`, or `[require("./a"), ...]`, both
   files are imported and `b.f()` is a guess, at every `f`; Zig's `const a, const b = .{ @import("a.zig"),
@@ -869,9 +873,18 @@ Each of these breaks the program, and nothing in the answer says so.
 - **TypeScript: a member that `declare global` gives a library's type**, on a value of another type of a
   library that is built on it.
 - **The new name taken in another file**: by a top-level method of Ruby, a function of a header of C, a
-  `from tills import *`. A compiler tells of the second. In Dart, GDScript, Luau, Bash and the others
-  without a query of their scopes (`queries/locals.scm`) a variable of the new name is not seen either.
-  And `textDocument/rename` says nothing of any name that is taken, but for a variable's.
+  `from tills import *`. A compiler tells of the second. What uses the new name of a library in another
+  file is told where that file sees the definition for certain (docs/engine/mcp.md): not of Swift, whose
+  files are one module for the directory of a target, nor of a script of JavaScript that is no module, a
+  namespace of C# below the one that is asked about, or a function of C that a program links in place of the
+  library's. In Dart, GDScript, Luau, Bash and the others without a query of their scopes
+  (`queries/locals.scm`) a variable of the new name is not seen either. And `textDocument/rename` says
+  nothing of any name that is taken, but for a variable's.
+- **The new name in a block of Kotlin that runs on another object** (`with(till) { load() }`), where that has
+  a member of it: the member would win, and the type of what the block runs on is not looked at.
+- **What a name says to code that reads it at run time**: a field of Go that begins with a small letter from
+  then on is left out of its JSON, `from till import *` of Python takes no `_open`, and Rust's
+  `#[derive(Serialize)]` writes the new name. No answer says so.
 - **Rust: one of two files that are built under two conditions** (`#[cfg(unix)] mod unix;`, and `use
   unix as sys;`): the function of the name in the other one is another function, for all that is read
   here. Of two modules that are written out in one file, under a `#[cfg]` each, a rename asks.

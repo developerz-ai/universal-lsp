@@ -94,7 +94,7 @@ public:
                        return file && !snap_.files()[*file]->is_config() ? &facts_of(*file)
                                                                          : nullptr;
                    }},
-          names_(filled(), root, layouts_, request), leads_(layouts_, root, names_),
+          names_(filled(), root, layouts_, request), leads_(layouts_, root, names_, links_),
           respelling_(layouts_, leads_) {}
 
     MovePlan run() {
@@ -110,6 +110,15 @@ public:
                     return std::move(out_);
                 }
             }
+        }
+        WorkspaceLinks links;
+        if (request_.mentions != 0) {
+            links = read_links(root_, sources_.enough_told);
+            out_.links_unread = links.unread;
+            out_.stagings = std::move(links.stagings);
+            std::ranges::copy_if(links.all, std::back_inserter(links_), [&](const auto& link) {
+                return now(link.to) == link.to; // else the link is what has to change
+            });
         }
         for (std::uint32_t f = 0; f < files.size(); ++f) {
             if (sources_.expired && sources_.expired()) {
@@ -133,9 +142,10 @@ public:
         }
         if (!out_.drifted && out_.unread == 0 && request_.mentions != 0) {
             find_mentions(
-                snap_, root_, layouts_, request_,
+                snap_, root_, layouts_, links_, request_,
                 [this](std::uint32_t f) -> const FileFacts& { return facts_of(f); },
                 sources_.enough_told, out_);
+            tell_links(links.all, request_, out_);
         }
         return std::move(out_);
     }
@@ -374,6 +384,7 @@ private:
     ImportFiles after_;
     Layouts layouts_;
     MovedNames names_;
+    std::vector<WorkspaceLink> links_;
     Leads leads_;
     Respelling respelling_;
     MovePlan out_;

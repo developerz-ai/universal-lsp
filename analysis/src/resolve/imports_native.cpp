@@ -31,6 +31,23 @@ constexpr std::array kJsExtensions{
     std::string_view{".cjs"},
 };
 
+/// The `index` of a directory.
+std::optional<FileId> index_file(std::string_view directory, const ModuleFileLookup& lookup) {
+    const auto index = directory.empty() ? std::string("index") : std::string(directory) + "/index";
+    for (const auto e : kJsExtensions) {
+        if (const auto found = lookup(index + std::string(e))) {
+            return found;
+        }
+    }
+    return std::nullopt;
+}
+
+/// `./a/`, `..` and `./` say a directory, whatever file is beside it.
+bool says_directory(std::string_view spec) {
+    const auto name = paths::basename(spec);
+    return name.empty() || name == "." || name == "..";
+}
+
 // The file a module path names: as is, with an extension, as a directory
 // index; TS ESM's `./x.js` that is really `./x.ts` included.
 std::optional<FileId> first_js_file(std::string_view base, const ModuleFileLookup& lookup,
@@ -68,11 +85,8 @@ std::optional<FileId> first_js_file(std::string_view base, const ModuleFileLooku
             return found;
         }
     }
-    const auto index = stripped.empty() ? std::string("index") : stripped + "/index";
-    for (const auto e : kJsExtensions) {
-        if (const auto found = lookup(index + std::string(e))) {
-            return found;
-        }
+    if (const auto found = index_file(stripped, lookup)) {
+        return found;
     }
     return typed ? json() : std::nullopt;
 }
@@ -210,8 +224,11 @@ JsModule js_module(std::string_view importer, std::string_view spec, const Modul
                    const ProjectConfig* config) {
     const auto ext = paths::extension(importer);
     const bool typed = ext == ".ts" || ext == ".tsx" || ext == ".mts" || ext == ".cts";
+    const bool directory = detail::says_directory(spec);
     const auto js_file = [&](std::string_view base) {
-        return detail::first_js_file(base, lookup, typed);
+        return directory
+                   ? detail::index_file(base.substr(0, base.find_last_not_of('/') + 1), lookup)
+                   : detail::first_js_file(base, lookup, typed);
     };
     if (spec.starts_with('.')) {
         if (const auto base = paths::join(paths::dirname(importer), spec)) {

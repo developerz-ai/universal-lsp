@@ -89,7 +89,7 @@ public:
         // A guess can be allowed, what nobody looked at cannot: a part of the uses written breaks
         // the others.
         const bool blocked = !accessors_.empty() || !otherwise_.empty() || !hidden_.empty() ||
-                             taken_.stops != 0 || unread ||
+                             !taken_.reason.empty() || unread ||
                              (!p_.allow_heuristic && (!open.empty() || !family_.outside.empty()));
         notes += renamed_with_it(snap_, family_, proven_family_) +
                  outside_lines(snap_, family_, blocked && !p_.allow_heuristic);
@@ -425,7 +425,7 @@ private:
             add(open_reason(open, uses_.more));
             add(outside_reason(snap_, family_));
         }
-        add(taken_.stops == 0 ? "" : hidden_reason(taken_.stops, p_.new_name));
+        add(taken_.reason);
         if (!out.empty()) {
             return out;
         }
@@ -444,7 +444,7 @@ private:
         if (snap_.status().pending != 0 || snap_.status().unreadable != nullptr) {
             f.next.push_back({"settle", {}});
         }
-        if (taken_.stops != 0) {
+        if (!taken_.reason.empty()) {
             return; // whatever else is said, another name is to be chosen first
         }
         if (accessors_.empty() && otherwise_.empty() && hidden_.empty()) { // `keep` alone passes

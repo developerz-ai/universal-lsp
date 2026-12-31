@@ -87,7 +87,8 @@ protected:
                                       "  const require = run;\n"
                                       "  require('./till');\n"
                                       "}\n"
-                                      "export function real() { require('./till'); }\n");
+                                      "export function real() { require('./till'); }\n"
+                                      "export const lazy = import(/* 'a' */ './till');\n");
         std::string chain = "export class C0 {\n  constructor(n: number) {}\n}\n";
         for (int i = 1; i <= 12; ++i) {
             chain += "export class C" + std::to_string(i) + " extends C" + std::to_string(i - 1) +
@@ -132,6 +133,7 @@ TEST_F(LspImportDefinition, AModuleIsItsFile) {
     EXPECT_EQ(jump(7, "'./till'"), till);
     EXPECT_EQ(jump(7, "'./barrel'", 1, 4), (Locs{{"src/barrel.ts", 0, 0}}));
     EXPECT_EQ(jump(3, "'node:fs'", 1, 7), Locs{});
+    EXPECT_EQ(jump(8, "'./till'", 1, 0, "src/given.ts"), till) << "behind a comment";
 }
 
 TEST_F(LspImportDefinition, AnImportedNameIsWhatTheModuleExports) {

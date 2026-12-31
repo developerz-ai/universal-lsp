@@ -4,13 +4,11 @@
 #include "mcp_fixture.hpp"
 
 #include <gtest/gtest.h>
+#include <unistd.h>
 
 #include <filesystem>
 #include <string>
 #include <string_view>
-
-#if !defined(_WIN32)
-#include <unistd.h>
 
 namespace {
 
@@ -126,4 +124,3 @@ TEST_F(EngineMcpUnreadable, StatusNamesItAndEveryAnswerCountsIt) {
 }
 
 } // namespace
-#endif

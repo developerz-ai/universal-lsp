@@ -727,22 +727,54 @@ nobody says what that is: a question. A method that a type has from outside it (
 services`, `extension` of Swift and Scala) is a question on every value whose type may be, or be built on,
 the type it is written on: where that is a library's, on each value of a library's type.
 
+**The new name may make something else of the definition** (`indexer::new_name`), and is refused for that,
+by `rename` and by an editor:
+
+- a word that the language keeps for itself, `type` in Rust, `await` in JavaScript. The plugin has the list
+  (`completion.keywords`); a word that is one in some places only, Kotlin's `open`, is an ordinary name, and
+  so is any for a member in JavaScript, TypeScript and PHP. Scala, Dart, Zig and the others whose plugin
+  lists none are not asked;
+- the constructor's, `constructor`, `__init__`, `initialize`;
+- one that fewer see: in Go `open` where another package uses `Open`, in Dart `_open` where another file
+  does, in Python `__open`, which is `_Till__open` outside of `Till`. Where the old name of Python was such
+  a one, the places that write `_Till__open` are listed: no rename writes those;
+- one that the language or a library runs by itself, `__len__`, `init` of Go, `toString()` of Java: the file
+  is read as it would be, and the plugin says so of the definition as it does of any other.
+
+A word of the language, a constructor's name and one that a use of Go or Python no longer sees are final.
+For the others `keep` says that it is meant, with the line of the definition, for somebody may want `label`
+to be the `toString` of its type, or with the lines that are listed (`_Till__open`, and Dart's, whose `part`
+sees it). An editor has no `keep`, and refuses.
+
 **The new name may be taken.** Then the answer lists what has it under `` `fetch` is something else there
-too ``, in every language by one rule:
+too ``:
 
 - **`and one of them hides the other`: `apply` is refused**, for a call would mean something else from then
-  on, and no compiler has to say so. It is a parameter, a variable, a definition or an import in sight of
-  a place where the new name is written, `fetch(fetch)`; what uses the name where nothing of the file
-  declares it, `fetch("/till")` of the browser's own beside a `load` that becomes `fetch`; a second
-  `export { fetch } from './b'` (`engine/src/index/taken_names.hpp`); a member of the same type, or of one
-  that is proven to be above or below it, which would override or be overridden; and what another file of
-  the same package has in Go, Java, Kotlin, Scala and C# (`engine/src/index/taken_beside.hpp`). Choose
-  another name, or rename that one first. `allow_heuristic` is about guesses and does not pass it, nor does
-  `keep` of a file or a directory. Its own line does, `keep: ["main.py:4"]`: it says that this is meant.
+  on, and no compiler has to say so. It is a parameter, a variable, a type parameter, a definition or an
+  import in sight of a place where the new name is written, `fetch(fetch)`
+  (`engine/src/index/taken_names.hpp`); a member that a type around that place has from what it is built on,
+  `load()` in a `class Till : Base()` whose `Base` has a `fetch`, or that another place which opens the
+  namespace has (`engine/src/index/far_names.hpp`); a second `export { fetch } from './b'`; a member of the
+  same type, or of one that is proven to be above or below it, which would override or be overridden; what
+  another file of the same package has in Go, Java, Kotlin, Scala and C#; and a member of the type that an
+  extension of Kotlin or C# is written for, which always wins (`engine/src/index/taken_beside.hpp`). And
+  the other way round what uses the name with nothing that declares it, `fetch("/till")` of the browser's
+  own beside a `load` that becomes `fetch`: see below. Choose another name, or rename that one first.
+  `allow_heuristic` is about guesses and does not pass it, nor does `keep` of a file or a directory. Its own
+  line does, `keep: ["main.py:4"]`: it says that this is meant.
 - **`and may stand beside it`: stops nothing.** An overload that takes something else, a variable of Kotlin
   of a type that nobody says (`load()` calls it if it holds a function), a type of the same whole name in
   another directory: a project has the examples and the tests of several programs, and most of these are no
   collision. Read them.
+
+A name that the language or a library gives, `len`, `puts`, `Integer`, `maxOf`, has no definition here: that
+the code uses it is what tells of it, in all code that sees the renamed definition by its bare name. That is
+its file, or the scope that has it; the types that are built on its own, where a bare name may be a member;
+the other places that open its namespace; the files of its package in Go, Java, Kotlin, Scala and C#; every
+file of Ruby for what stands at the top of one; who imports it by name; and who takes all that a file has,
+`from till import *`, `import till.*`, `#include "till.h"`, `using Till;`. A use in a class with a base that
+is not indexed, or in a block of Kotlin or Ruby, may be a member of that: it is one that `may stand beside
+it`. A file that uses the name nowhere says nothing, and nothing is told of it.
 
 A name of another kind is none of these where the language tells the two apart: a type and a function of
 Rust, a field and a method of Java, `$fetch` and `fetch()` of PHP (`engine/src/index/side_by_side.hpp`).
@@ -932,18 +964,45 @@ rename to src/desk/till.ts
   `moduleResolution` is `node16` or later, an `.mjs`, a `.js` of a package with `"type": "module"`), or
   the file's other paths have theirs. A name of `exports` or `imports` has one if it had one before.
 - **TypeScript and JavaScript**, with Vue, Svelte and Astro: `import`, `export from`, `import()`,
-  `require`, the `paths` and `baseUrl` of the tsconfig, `exports` and `imports` of a package.
+  `require`, with a comment before the path too (`import(/* webpackChunkName: "till" */ "./till")`), the
+  `paths` and `baseUrl` of the tsconfig, `exports` and `imports` of a package. `./till/`, `.` and `..`
+  are the directory, whatever file is beside it.
   **Python**: absolute and relative; `from app import till` where `till` is the file, on a line of its
-  own if others stay; `import app.till` with each `app.till.` below it. **C and C++** includes, **Ruby**
+  own if others stay; `import app.till` with each `app.till.` below it. **C and C++** includes, and the
+  `__has_include` that asks for one with the same words, **Ruby**
   `require` and `require_relative`, **PHP** `require` and `include` (up a directory it is
   `__DIR__ . "/../dep.php"`, for PHP looks for `../dep.php` where the program was started), **Lua**
-  `require`, **Sass** (a module keeps its name with `as`), **CSS** and **HTML**.
+  `require` wherever it stands and `pcall(require, "app.till")`, **Sass** (a module keeps its name with
+  `as`), **CSS** and **HTML**.
+- **Python finds a module where it did**: `import config` of a `config.py` in the root is written as
+  `import app.config as config` once that is in `app/`, beside the file that imports it too, for Python
+  looks there only for a file that is run as a script. A package that goes with the directory it is
+  found from (`backend/app` to `services/app`) keeps its own name. Into `src/` a name stays where
+  pyproject.toml, setup.cfg, setup.py, pytest.ini or tox.ini in the root says `src`, and stops the move
+  elsewhere, as one that two files answer to does (`util.py` and `u/util.py` for `import util` in `u/`).
+- **`x.ts` that comes beside an `x.mts` or `x.cts`** is imported as `./x`, which it is to TypeScript. Bun, and
+  Vite by its order of endings, take the `x.mts`: nothing here says so.
 - **What the moved file imports** is written from its new place, a file that is not indexed too
   (`./logo.svg`, `__DIR__ . "/../vendor/autoload.php"`).
 - **What names the path and is no import** is listed and not changed: `jest.mock("./till")`,
-  `patch("app.till.open")`, `import_module(".till", __package__)`, a list in `CMakeLists.txt`, a page, a
-  symbolic link to it (`- pkg/till.ts  a symbolic link to ../src/till.ts`), a path that is made when it
-  runs and may be of it (``import(`./locales/${l}.js`)``).
+  `patch("app.till.open")`, `import_module(".till", __package__)` or with `"app"`, Lua's
+  `package.loaded["app.till"]`, `File.expand_path("../src/till", __FILE__)`, a list in `CMakeLists.txt`, a
+  page, a symbolic link to it (`- pkg/till.ts  a symbolic link to ../src/till.ts`). In Python code also
+  `app.till.open()` below an `import app` or `from app import core as c` with `c.till`. The first 20 have
+  their line, the others are named by path and line; where there are too many for that, the last are a
+  number, and the word that a text search finds them by.
+- **A path that is made when it runs** is listed where a string says the directory of what moves up to its
+  last `/` and goes on with something put in: `${x}` in a script, `#{x}` or `%s` in Ruby, `{x}` or `%s` in
+  Python, `$x` or `{$x}` in PHP, the `*` of a pattern (``import(`./locales/${l}.js`)``, `"src/*.rb"`), or is
+  joined to the next by `+` (`..` in Lua, `.` in PHP, `%` in Python too): `"./src/" + name`,
+  `__dirname + "/src/" + name`. In Python and Lua so is a module's name up to its last `.`
+  (`f"app.{name}"`, `"app." .. name`). What stands behind has to fit, as `.js` does. Not read: a path that is
+  given in parts (`path.join(dir, "src", name)`, `os.path.join("app", "till.py")`), one whose directory is a
+  variable's, `**`, `getattr(app, "till")`, `__import__("app").till`, `pkgutil`, and the name of a module in
+  the root (`"till.open"` for `till.py`).
+- **An import that goes through a symbolic link** to a directory (`./shared/till`, where `shared` leads to
+  `common`) stops the move of `common/till.ts`: no index follows a link, so nothing could check a new text.
+  Not seen: a link in `node_modules`, and one that an alias leads through.
 - **What the moved file names by its old place** and is no import is listed too, and not changed:
   `vi.mock("./dep")`, `new URL("./dep.ts", import.meta.url)`, `require.resolve`, a page's `src` and
   `href`, and what is put behind its directory (`__dirname + "/data.txt"`, `dirname(__DIR__) . "/a.php"`).
@@ -977,6 +1036,16 @@ Refused, with the reason and nothing written:
   the same file, or the new file that a call which was stopped had put there, counts as done, and the
   answer says `there before`. A path outside the workspace, a directory on the way that is a link, and
   two names of one file whose text has to change;
+- what version control keeps, from there or to there: `.git` (a directory, or the file of a worktree) in
+  any case, `.hg`, `.svn`, `.jj`, and a bare repository by any name. A hook that is put there is run by the
+  next commit. So is a directory that has one in it. No other tool writes there either, `edit_symbol`,
+  `rename` of a symbol and `ulsp sg --rewrite`, also where an `ulsp.toml` has it indexed. And a place that
+  no index ever sees: `.ulsp-tmp-*`, `.ulsp`, `src~`;
+- a path with a control character in it, of any tool: the disk reads a name to its zero byte, so the file
+  would be elsewhere than the answer says. On Windows also a name that is another one there (`a.ts:b`,
+  `a.ts.`);
+- a file whose directory this account may take nothing out of, read-only or like `/tmp`: the new one would
+  come, and the old one stay. Windows says that only when it is tried, and there it is under `still there`;
 - a disk that can neither rename a file without replacing another nor give it a second name (exFAT on
   macOS, some mounts): what is saved there meanwhile would be lost;
 - an import whose new path has a sign that means something else there: `#`, `%`, `?` in a script, a style
@@ -1015,7 +1084,12 @@ same call goes on from there.
   no second name (FAT, a directory of OneDrive) such a file that is not indexed stops the move before
   anything is written.
 - **A move that was stopped** names under `still there` what of the new files it could not remove, or did
-  not, for somebody had written to it.
+  not, for somebody had written to it. The summary says `not made, and not all of it is undone` then, and
+  `nothing was written` only where that is so. The same call goes on from such a file.
+- **Somebody else moves or removes the old file while the call is at work**, another server or `git mv`: the
+  summary says so, and the body names each under `moved or removed by somebody else meanwhile`. Where the
+  file is found at another place too, or the new one is gone as well, the status is `error`: which place is
+  wanted, only the two who asked know.
 - **A file whose text changes** is written anew, as by every edit: its other hard links keep the old text.
 - **An old name goes by way of a `.ulsp-tmp-o*` directory** beside it. While it is there the new one is
   read once more, and has to be that same file, or the one that this move made, with the planned text;
@@ -1025,7 +1099,12 @@ same call goes on from there.
 - **What a killed call had staged** is removed by the record in the name of its directory
   ([ADR 0036](../architecture/decisions/0036-a-move-is-a-rename-of-a-path.md#what-is-on-the-disk-when-a-call-is-killed)),
   where the file that it is of is there with one of its two texts. Every other `.ulsp-tmp-*` stays, for what is in it may
-  be the one copy of a save, and the answer names it. No index sees such a directory.
+  be the one copy of a save, and each answer names it, a preview and a refusal too, under `left by a call
+  that was stopped`. No index sees such a directory. Where the new file of such a call is in the way, for
+  the old one was edited since, the refusal says that it is that, and whether somebody has written to it.
+  The name of such a directory ends with the number and the start of the process that made it. While that
+  one runs, nobody else touches it. Without a `/proc` to read (some sandboxes) the number alone counts: if it
+  is that of another program by now, look what is in the directory and remove it, then make the same call.
 - **An apply after a preview is of the same files.** One that came into a directory since, or went from it,
   makes the answer a preview again.
 - `git` sees the rename by the content, and nothing is added to its index.

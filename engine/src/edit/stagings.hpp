@@ -33,6 +33,10 @@ std::optional<std::string> known_text(const fs::path& file);
 std::vector<fs::path> records_of_new(const fs::path& file, std::string_view before,
                                      std::string_view after);
 
+/// Of the file `file`, which a call that was stopped had put in its place, by whatever record:
+/// whether it still holds what was put there. nullopt: no such call says that it did.
+std::optional<bool> is_as_it_was_put(const fs::path& file);
+
 /// Removes `staging` if whoever made it is gone and nobody needs what is in it: the file that it is
 /// of is there, with one of the two texts of the record, and what is held is one of them too, or
 /// the beginning of the new one, or nothing at all. Where the file is not there yet, a text that is

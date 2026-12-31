@@ -1,0 +1,257 @@
+#include "analysis/extract/code_words.hpp"
+#include "analysis/extract/file_facts.hpp"
+#include "analysis/extract/vocabulary.hpp"
+#include "analysis/parse/time_limit.hpp"
+#include "engine/core/hash.hpp"
+#include "engine/index/fixed_names.hpp"
+#include "engine/index/reference_sites.hpp"
+#include "index/contracts.hpp"
+#include "index/file_text.hpp"
+#include "index/name_subject.hpp"
+#include "index/name_syntax.hpp"
+#include "index/parse_budget.hpp"
+#include "index/reserved_words.hpp"
+#include "index/taken_names.hpp"
+#include "index/type_scopes.hpp"
+
+#include <algorithm>
+#include <map>
+#include <memory_resource>
+#include <utility>
+
+namespace ulsp::indexer {
+namespace {
+
+using analysis::extract::FileFacts;
+using analysis::extract::Visibility;
+using analysis::index::Row;
+using analysis::index::SymbolTable;
+namespace modifier = analysis::extract::modifier;
+
+constexpr std::string_view kAnother = "choose another name";
+
+const FileFacts& facts_of(const IndexSnapshot& snap, std::uint32_t file) {
+    return snap.files()[file]->extracted->surface();
+}
+
+/// `__load` of Python, which each class has by another name: `_Till__load`.
+bool is_mangled(std::string_view name) {
+    return name.starts_with("__") && !name.ends_with("__") &&
+           name.find_first_not_of('_') != std::string_view::npos;
+}
+
+/// How code outside of class `type` writes what that calls `name`.
+std::string mangled(std::string_view type, std::string_view name) {
+    type.remove_prefix(std::min(type.find_first_not_of('_'), type.size()));
+    return "_" + std::string(type) + std::string(name);
+}
+
+/// Those of `places` that `is_one` says it of, for a reader.
+template <class IsOne>
+std::vector<NameUse> uses_where(const IndexSnapshot& snap, std::span<const SitePlace> places,
+                                std::size_t length, const NameScan& scan, const IsOne& is_one) {
+    std::vector<NameUse> out;
+    std::map<std::uint32_t, FileText> texts;
+    for (const SitePlace& place : places) {
+        if (!snap.files()[place.file]->is_config() && is_one(place)) {
+            const auto& text =
+                texts.try_emplace(place.file, scan, snap.files()[place.file]->path).first->second;
+            const auto at = std::min<std::size_t>(place.begin, text.view().size());
+            out.push_back(use_at(place.file, text.view(), static_cast<std::uint32_t>(at), length));
+        }
+    }
+    return out;
+}
+
+/// What extraction says of a definition by another name.
+struct Renamed {
+    analysis::extract::Modifiers modifiers = 0;
+    Visibility visibility = Visibility::unspecified;
+};
+
+/// Of `row` once it is called `name` where it stands. Nothing where its file is no longer what was
+/// indexed, or takes too long, or where no definition is read there by that name: then the text
+/// does not parse, which who writes it tells (edit/definition_guard.hpp).
+std::optional<Renamed> renamed(const IndexSnapshot& snap, Row row, std::string_view name,
+                               const NameScan& scan) {
+    const auto& record = *snap.files()[snap.row_file(row)];
+    const FileText held(scan, record.path);
+    const auto text = held.view();
+    const auto* language = snap.languages().find(record.language());
+    if (language == nullptr || !record.extracted->failure.empty() ||
+        core::hash128(text) != record.content) {
+        return std::nullopt;
+    }
+    const auto old = snap.symbols().name(row);
+    const auto& defs = facts_of(snap, snap.row_file(row)).defs;
+    const auto at = identifier_in(text, defs.name_range[snap.row_def(row)].bytes, old);
+    if (text.substr(at.begin, at.end - at.begin) != old) {
+        return std::nullopt;
+    }
+    std::string changed(text.substr(0, at.begin));
+    changed.append(name).append(text.substr(at.end));
+    const analysis::parse::TimeLimit limit(kNamesTime);
+    const auto read =
+        analysis::extract::extract_file_facts(*language, changed,
+                                              {.registry = &snap.languages(),
+                                               .stop = scan.stop,
+                                               .scratch = std::pmr::get_default_resource(),
+                                               .skip = {}});
+    if (!read || read.value().unparsed || limit.over()) {
+        return std::nullopt;
+    }
+    const FileFacts& facts = read.value();
+    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+        const auto& own = facts.defs.name_range[d].bytes;
+        if (own.begin <= at.begin && at.begin < own.end && facts.str(facts.defs.name[d]) == name) {
+            return Renamed{facts.defs.modifiers[d], facts.defs.visibility[d]};
+        }
+    }
+    return std::nullopt;
+}
+
+/// Go, Dart: the first letter says who sees it, and somebody else uses it.
+std::optional<NewName> shut_in(const IndexSnapshot& snap, Row row, const Renamed& now,
+                               std::span<const SitePlace> places, const NameScan& scan) {
+    const auto language = snap.symbols().language(row);
+    const auto file = snap.row_file(row);
+    const auto was = facts_of(snap, file).defs.visibility[snap.row_def(row)];
+    if ((language != "go" && language != "dart") || was == Visibility::private_ ||
+        now.visibility != Visibility::private_) {
+        return std::nullopt;
+    }
+    const auto& path = snap.files()[file]->path;
+    auto uses = uses_where(
+        snap, places, snap.symbols().name(row).size(), scan, [&](const SitePlace& place) {
+            const auto& there = snap.files()[place.file]->path;
+            return language == "go"
+                       ? directory_of(there) != directory_of(path) ||
+                             facts_of(snap, place.file).package != facts_of(snap, file).package
+                       : there != path;
+        });
+    if (uses.empty()) {
+        return std::nullopt;
+    }
+    return NewName{.why =
+                       language == "go"
+                           ? "is seen in its own package alone, for its first letter is no "
+                             "capital, and other packages use it"
+                           : "is seen in its own library alone, for it begins with `_`, and other "
+                             "files use it",
+                   .fix = "choose a name that they see",
+                   .may_be_meant = language == "dart", // a `part` of it is one library with it
+                   .uses = std::move(uses)};
+}
+
+/// Python: what `__load` is in a class, no other one and no module calls so.
+std::optional<NewName> of_a_class(const IndexSnapshot& snap, Row row, std::string_view name,
+                                  std::span<const SitePlace> places, const NameScan& scan) {
+    const auto& t = snap.symbols();
+    const auto old = t.name(row);
+    if (t.language(row) != "python") {
+        return std::nullopt;
+    }
+    const Row type = type_of_member(snap, row);
+    if (is_mangled(name)) {
+        const TypeScopes scopes(snap);
+        const auto own = type == SymbolTable::kNoRow ? std::string() : scopes.key(type);
+        auto uses = uses_where(snap, places, old.size(), scan, [&](const SitePlace& place) {
+            const auto around = scopes.around(place.file, facts_of(snap, place.file), place.begin);
+            const auto in = std::ranges::find_if(around, &TypeScopes::Around::type);
+            return (in == around.end() ? std::string() : in->key) != own;
+        });
+        if (!uses.empty()) {
+            return NewName{.why = type == SymbolTable::kNoRow
+                                      ? "is another name in every class, `_Till" +
+                                            std::string(name) + "`, and one uses it"
+                                      : "is `" + mangled(t.name(type), name) +
+                                            "` to all but the code of " +
+                                            std::string(t.name(type)) + ", and it is used outside",
+                           .fix = "choose a name that they see",
+                           .uses = std::move(uses)};
+        }
+    }
+    if (type == SymbolTable::kNoRow || !is_mangled(old)) {
+        return std::nullopt;
+    }
+    const auto written = mangled(t.name(type), old);
+    std::vector<NameUse> uses;
+    for (std::uint32_t file = 0; file < snap.files().size(); ++file) {
+        const auto& record = *snap.files()[file];
+        if (record.is_config() || record.language() != "python" ||
+            !analysis::extract::may_have(record.extracted->beside().words, written)) {
+            continue;
+        }
+        const FileText held(scan, record.path);
+        const auto text = held.view();
+        for (auto at = text.find(written); at != std::string_view::npos;
+             at = text.find(written, at + 1)) {
+            if (whole_word(text, at, at + written.size())) {
+                uses.push_back(use_at(file, text, static_cast<std::uint32_t>(at), written.size()));
+            }
+        }
+    }
+    if (uses.empty()) {
+        return std::nullopt;
+    }
+    return NewName{.why = "is not what `" + written +
+                          "` means, by which the old name is used from "
+                          "outside of its class, and which no rename writes",
+                   .fix = "edit those lines in the same change",
+                   .may_be_meant = true,
+                   .uses = std::move(uses)};
+}
+
+} // namespace
+
+std::optional<NewName> new_name(const IndexSnapshot& snap, Row row, std::string_view name,
+                                std::span<const SitePlace> places, const NameScan& scan) {
+    const auto& t = snap.symbols();
+    const auto* language = snap.languages().find(t.language(row));
+    if (language == nullptr || snap.files()[snap.row_file(row)]->is_config()) {
+        return std::nullopt;
+    }
+    const auto& defs = facts_of(snap, snap.row_file(row)).defs;
+    const auto kind = defs.kind[snap.row_def(row)];
+    const auto modifiers = defs.modifiers[snap.row_def(row)];
+    if (is_reserved(*language, name, kind)) {
+        return NewName{.why = "is a word of the language itself, and nothing is called so there",
+                       .fix = std::string(kAnother)};
+    }
+    const Row type = type_of_member(snap, row);
+    if (type != SymbolTable::kNoRow && analysis::extract::callable(kind) &&
+        (modifiers & modifier::static_) == 0 && language->constructs(name, t.name(type))) {
+        return NewName{.why = "is the language's name for the constructor of " +
+                              std::string(t.name(type)) + ", which no call of a method runs",
+                       .fix = std::string(kAnother)};
+    }
+    if (auto private_name = of_a_class(snap, row, name, places, scan)) {
+        return private_name;
+    }
+    if (const auto contract = contract_of(snap, row, name);
+        !contract.empty() && contract != contract_of(snap, row)) {
+        return NewName{.why = "is what `" + std::string(contract) +
+                              "` calls a method: code that does not write the name runs it",
+                       .fix = std::string(kAnother),
+                       .may_be_meant = true};
+    }
+    // A module of Elixir is called by the names around it too.
+    const bool module = t.language(row) == "elixir" && analysis::extract::owns_members(kind);
+    const auto now = module ? std::nullopt : renamed(snap, row, name, scan);
+    if (!now) {
+        return std::nullopt;
+    }
+    // Before what `keep` may pass: Go's `Setup` that becomes `init` is both.
+    if (auto shut = shut_in(snap, row, *now, places, scan)) {
+        return shut;
+    }
+    if ((now->modifiers & modifier::implicit) != 0 && (modifiers & modifier::implicit) == 0) {
+        return NewName{.why = "is run by code that does not write its name (as `a == b` does, or "
+                              "what starts a program)",
+                       .fix = std::string(kAnother),
+                       .may_be_meant = true};
+    }
+    return std::nullopt;
+}
+
+} // namespace ulsp::indexer

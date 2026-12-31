@@ -8,7 +8,9 @@
 #include "engine/core/one_line.hpp"
 #include "engine/core/utf8.hpp"
 #include "engine/index/symbol_parts.hpp"
+#include "index/called_variables.hpp"
 #include "index/declared_names.hpp"
+#include "index/far_names.hpp"
 #include "index/file_text.hpp"
 #include "index/name_subject.hpp"
 #include "index/name_syntax.hpp"
@@ -34,6 +36,9 @@ using analysis::extract::names_value;
 using analysis::extract::RefContext;
 using analysis::extract::Span;
 
+/// The uses of a name that nobody is told more of.
+constexpr std::size_t kUsesTold = 60;
+
 bool holds(const Span& span, std::uint32_t at) {
     return at >= span.begin && at < span.end;
 }
@@ -43,37 +48,11 @@ bool inside(const Span& inner, const Span& outer) {
     return inner != outer && outer.begin <= inner.begin && inner.end <= outer.end;
 }
 
-std::string_view after_blanks(std::string_view text) {
-    return text.substr(std::min(text.find_first_not_of(" \t\r\n"), text.size()));
-}
-
-/// Whether a bare name that nothing in its file declares is the language's own or everybody's,
-/// `open(...)` of Python, and is the file's once that declares one. Not in Ruby, where it may be a
-/// method of the class above.
-bool has_names_of_its_own(std::string_view language) {
-    constexpr std::array<std::string_view, 4> those{"python", "go", "php", "lua"};
-    return speech(language) == speech("typescript") ||
-           std::ranges::find(those, language) != those.end();
-}
-
-/// Whether what stands behind the name of a call begins its arguments.
-bool begins_arguments(std::string_view behind, std::string_view language) {
-    behind = after_blanks(behind);
-    return behind.starts_with('(') || (language == "kotlin" && behind.starts_with('{'));
-}
-
-/// The line that `at` is on, for a reader.
-NameUse use_at(std::uint32_t file, std::string_view text, std::uint32_t at, std::size_t length) {
-    constexpr std::size_t longest = 160;
-    const auto before = text.substr(0, at);
-    const auto line = before.rfind('\n') + 1; // npos + 1 is 0
-    const auto from = std::min(text.find_first_not_of(" \t", line), text.size());
-    const auto code = text.substr(from, text.find('\n', at) - from);
-    return {.file = file,
-            .begin = at,
-            .end = at + static_cast<std::uint32_t>(length),
-            .line = static_cast<std::uint32_t>(std::ranges::count(before, '\n')),
-            .code = core::one_line(std::string(core::utf8::head(code, longest)))};
+/// Whether a function and a variable of one name are two things in the language, told apart by
+/// whether one is called.
+bool has_functions_apart(std::string_view language) {
+    constexpr std::array<std::string_view, 4> those{"bash", "java", "perl", "powershell"};
+    return std::ranges::find(those, language) != those.end();
 }
 
 /// The names of the members that the types of a file declare, by where they begin: nobody reads one
@@ -92,12 +71,18 @@ std::vector<Span> members_of(const FileFacts& facts) {
     return out;
 }
 
+/// What a rename asks of one file: the names of the symbol in it, and the code that sees that.
+struct Asked {
+    std::vector<std::uint32_t> begins;
+    std::vector<FarNames::Region> regions;
+};
+
 /// What a rename asks of one file after the other.
 class Search {
 public:
     Search(const IndexSnapshot& snap, std::uint32_t node, std::string_view name,
-           const NameScan& scan)
-        : snap_(snap), name_(name), scan_(scan) {
+           const NameScan& scan, FarNames& names)
+        : snap_(snap), name_(name), scan_(scan), far_(names) {
         const auto row = snap.graph().ref(node).row;
         old_name_ = snap.symbols().name(row);
         length_ = static_cast<std::uint32_t>(old_name_.size());
@@ -107,8 +92,9 @@ public:
 
     bool expired() const { return scan_.expired && scan_.expired(); }
 
-    /// Adds what the names at `begins` of `file` would mean. False: it was not read to its end.
-    bool read(std::uint32_t file, const std::vector<std::uint32_t>& begins, TakenNames& out) const {
+    /// Adds what the names that are `asked` of in `file` would mean. False: it was not read to its
+    /// end.
+    bool read(std::uint32_t file, const Asked& asked, TakenNames& out) const {
         const auto& record = *snap_.files()[file];
         const FileText held(scan_, record.path);
         const auto text = held.view();
@@ -125,7 +111,8 @@ public:
         const auto facts = record.extracted->full();
         const auto size = static_cast<std::uint32_t>(text.size());
         const bool self = language->rules().receivers.implicit_self;
-        File in{.text = text,
+        File in{.file = file,
+                .text = text,
                 .language = *language,
                 .facts = *facts,
                 .syntax = {snap_.read_places(), record.path, *language, snap_.languages(), text,
@@ -133,23 +120,31 @@ public:
                 .taken = {*facts, size, name_, subject_, self},
                 .own = {*facts, size, old_name_, subject_, self},
                 .members = members_of(*facts),
-                .found = {}};
+                .found = {},
+                .elsewhere = {}};
         bool whole = true;
-        for (const auto begin : begins) {
+        for (const auto begin : asked.begins) {
             whole = !expired();
             if (!whole) {
                 break;
             }
             look(in, begin);
         }
+        for (const auto& region : asked.regions) {
+            newly_seen(in, region);
+        }
         for (const auto& [at, one] : in.found) {
             (one ? out.declared : out.beside).push_back(use_at(file, text, at, name_.size()));
+        }
+        for (const auto& [row, one] : in.elsewhere) {
+            out.elsewhere.push_back({.row = row, .one = one});
         }
         return whole && !limit.over() && !scan_.stop.stop_requested();
     }
 
 private:
     struct File {
+        std::uint32_t file = 0;
         std::string_view text;
         const analysis::parse::Language& language;
         const FileFacts& facts;
@@ -159,6 +154,8 @@ private:
         std::vector<Span> members;
         std::map<std::uint32_t, bool>
             found; // where it is declared, and whether one hides the other
+        std::map<analysis::index::Row, bool>
+            elsewhere; // the same of what the text does not declare
     };
 
     /// Adds what the name at `begin`, one of the symbol's, would mean, or who would mean it.
@@ -178,28 +175,89 @@ private:
         const bool alone =
             place.kind == NamePlace::Kind::plain || place.kind == NamePlace::Kind::local;
         const bool behind = !place.receiver.empty() && !place.given;
-        if (!alone || behind || in.taken.gives(old_name_, begin)) {
+        if (in.taken.gives(old_name_, begin)) {
+            return;
+        }
+        const auto here = in.own.declared_at(begin);
+        const bool imported = here && here->at != begin;
+        if (!alone || behind) {
+            if (imported) { // `import shop.load`
+                newly_seen(in, {here->within});
+            }
             return;
         }
         const auto spoken = place.language == nullptr ? in.language.id() : place.language->id();
         const auto other = meant(in, spoken, begin, length_);
         const auto own = in.own.seen_from(begin);
+        const auto member = far_.member_at(in.file, in.facts, begin);
+        if (member && (!other || inside(member->within, other->within)) &&
+            !(own && inside(own->within, member->within))) {
+            add_far(in, *member);
+            return;
+        }
         if (!other) {
-            const auto here = in.own.declared_at(begin);
-            if (here && has_names_of_its_own(spoken)) { // one more thing in sight from then on
-                for (const auto at : users(in, here->within, std::nullopt)) {
-                    in.found.emplace(at, true);
-                }
+            if (imported) { // one more thing in sight from then on
+                newly_seen(in, {here->within});
             }
             return;
         }
         // Declared nearer than the other the symbol stays what its uses mean. Who used that there?
-        if (own && inside(own->within, other->within) &&
-            users(in, own->within, other->at).empty()) {
+        if (own && inside(own->within, other->within) && !is_used(in, own->within, other->at)) {
             return;
         }
         auto& one = in.found.try_emplace(other->at, false).first->second;
         one = one || other->one;
+    }
+
+    static void add_far(File& in, const FarNames::Member& member) {
+        auto& one = in.elsewhere.try_emplace(member.row, false).first->second;
+        one = one || member.one;
+    }
+
+    /// Adds what the new name means now in `region`, which sees the symbol by it from then on, but
+    /// for what is nearer: where that is declared, or where it is used and nothing here declares
+    /// it.
+    void newly_seen(File& in, const FarNames::Region& region) const {
+        const auto& refs = in.facts.refs;
+        const auto length = static_cast<std::uint32_t>(name_.size());
+        std::size_t uses = 0;
+        for (std::uint32_t i = 0; i < refs.size() && uses < kUsesTold; ++i) {
+            const auto at = used_at(in, i);
+            if (!at || !holds(region.within, *at)) {
+                continue;
+            }
+            const auto place = in.syntax.at(*at, *at + length);
+            const bool local = place.kind == NamePlace::Kind::local;
+            if (place.kind != NamePlace::Kind::plain && !local) {
+                continue;
+            }
+            const auto& spoken = place.language == nullptr ? in.language : *place.language;
+            const auto now = meant(in, spoken.id(), *at, length);
+            if (now ? !inside(region.within, now->within) : local) {
+                continue;
+            }
+            const auto member = far_.member_at(in.file, in.facts, *at);
+            if (member && !inside(region.within, member->within)) {
+                if (member->within == region.within) { // two bases of one type have it
+                    add_far(in, *member);
+                }
+                continue;
+            }
+            auto& one = in.found.try_emplace(now ? now->at : *at, false).first->second;
+            one = one || (region.proven && (!now || now->one) &&
+                          !may_be_another(in, spoken, i, *at, region.within));
+            ++uses;
+        }
+    }
+
+    /// Whether reference `ref` at `at` may mean something nearer than `within` that nobody knows
+    /// here: a member of a base of another program or of what a block runs on, or a variable, where
+    /// `spoken` has no query of its scopes.
+    bool may_be_another(File& in, const analysis::parse::Language& spoken, std::uint32_t ref,
+                        std::uint32_t at, const Span& within) const {
+        return (!names_type(kind_) && spoken.scope_query() == nullptr) ||
+               in.facts.refs.receiver_type[ref].length != 0 ||
+               far_.may_be_inherited(in.file, in.facts, at, within) || in.syntax.in_block(at);
     }
 
     /// What the new name means now to code at `begin`, where a name of `length` bytes stands.
@@ -207,7 +265,12 @@ private:
                                std::uint32_t length) const {
         const bool called = begins_arguments(in.text.substr(begin + length), spoken);
         const auto variable = variable_at(in, spoken, begin, called);
-        return variable ? variable : in.taken.seen_from(begin);
+        const auto declared = variable ? variable : in.taken.seen_from(begin);
+        const auto given =
+            names_type(kind_) ? in.syntax.type_parameter(name_, begin) : std::nullopt;
+        return given && !(declared && inside(declared->within, given->within))
+                   ? std::optional(Meant{given->at, given->within})
+                   : declared;
     }
 
     std::optional<Meant> variable_at(File& in, std::string_view spoken, std::uint32_t begin,
@@ -226,103 +289,106 @@ private:
             return known;
         }
         const auto calls = called && spoken == "kotlin"
-                               ? holds_a_function(in.text.substr(seen->at + name_.size()))
+                               ? holds_a_function(snap_, in.text.substr(seen->at + name_.size()))
                                : std::optional(true);
         return calls.value_or(true)
                    ? std::optional(Meant{seen->at, seen->within, calls.has_value()})
                    : std::nullopt;
     }
 
-    /// Whether the variable of Kotlin with `behind` after its name may be called: `: () -> Int` and
-    /// `= { 3 }`, and not `: Int`. Nothing where that is not told.
-    std::optional<bool> holds_a_function(std::string_view behind) const {
-        behind = after_blanks(behind);
-        if (behind.starts_with('=')) {
-            const auto value = after_blanks(behind.substr(1));
-            if (value.starts_with('{') || value.starts_with("::") || value.starts_with("fun")) {
-                return true;
-            }
-            const bool literal = value.find_first_of("\"'0123456789") == 0;
-            return literal ? std::optional(false) : std::nullopt;
-        }
-        if (!behind.starts_with(':')) {
-            return std::nullopt; // `{ fetch -> load() }`, `for (fetch in all)`
-        }
-        const auto type = after_blanks(behind.substr(1));
-        std::size_t end = 0;
-        for (int depth = 0; end < type.size(); ++end) {
-            const char c = type[end];
-            if (depth == 0 && type.substr(end).starts_with("->")) {
-                return true;
-            }
-            if (depth == 0 && std::string_view(",=){}\n").find(c) != std::string_view::npos) {
-                break;
-            }
-            const bool arrow = c == '>' && end != 0 && type[end - 1] == '-';
-            depth += c == '(' || c == '<' ? 1 : 0;
-            depth -= c == ')' || (c == '>' && !arrow) ? 1 : 0;
-        }
-        const auto called =
-            last_part(type.substr(0, std::min(end, type.find_first_of("<? \t\r\n"))));
-        const auto& t = snap_.symbols();
-        const bool other_name = std::ranges::any_of(snap_.exact(called), [&](auto row) {
-            return t.name(row) == called && t.kind[row] == analysis::graph::NodeKind::type;
-        });
-        const bool runs = std::ranges::any_of(snap_.exact("invoke"), [&](auto row) {
-            return owner_part(t.qualified_name(row)) == called;
-        });
-        return other_name || runs ? std::nullopt : std::optional(false);
-    }
-
-    /// Where the new name is used in `within` and means what is declared at `of`; nullopt: nothing
-    /// that the file declares. The first few.
-    std::vector<std::uint32_t> users(File& in, const Span& within,
-                                     std::optional<std::uint32_t> of) const {
-        constexpr std::size_t most = 60;
-        const auto& refs = in.facts.refs;
+    /// Whether the new name is used in `within` and means what is declared at `of`.
+    bool is_used(File& in, const Span& within, std::uint32_t of) const {
         const auto length = static_cast<std::uint32_t>(name_.size());
-        std::vector<std::uint32_t> out;
-        for (std::uint32_t i = 0; i < refs.size() && out.size() < most; ++i) {
-            const auto at = refs.range[i].bytes.begin;
-            if (refs.receiver[i].length != 0 || !holds(within, at) ||
-                in.facts.written(i) != name_ || !of_our_kind(in, i)) {
+        for (std::uint32_t i = 0; i < in.facts.refs.size(); ++i) {
+            const auto at = used_at(in, i);
+            if (!at || !holds(within, *at)) {
                 continue;
             }
-            const auto place = in.syntax.at(at, at + length);
-            if (place.kind != NamePlace::Kind::plain &&
-                (place.kind != NamePlace::Kind::local || !of)) {
+            const auto place = in.syntax.at(*at, *at + length);
+            if (place.kind != NamePlace::Kind::plain && place.kind != NamePlace::Kind::local) {
                 continue;
             }
             const auto spoken = place.language == nullptr ? in.language.id() : place.language->id();
-            const auto now = meant(in, spoken, at, length);
-            if (now ? now->at == of : !of) {
-                out.push_back(at);
+            if (const auto now = meant(in, spoken, *at, length); now && now->at == of) {
+                return true;
             }
         }
-        return out;
+        return false;
     }
 
-    /// Whether reference `ref` may mean a thing of the symbol's kind: a type of TypeScript is no
-    /// value, a function of PHP is what is called, and what a preprocessor or an import names is
-    /// told apart.
+    /// Where reference `ref` writes the new name with nothing before it, for what may be of the
+    /// symbol's kind.
+    std::optional<std::uint32_t> used_at(const File& in, std::uint32_t ref) const {
+        const auto& refs = in.facts.refs;
+        const auto begin = refs.range[ref].bytes.begin;
+        const auto receiver = in.facts.str(refs.receiver[ref]);
+        if (receiver.empty()) {
+            return in.facts.written(ref) == name_ && of_our_kind(in, ref) ? std::optional(begin)
+                                                                          : std::nullopt;
+        }
+        // The package of `fmt.Println()` is no reference of its own. Between the two are a dot and
+        // blanks.
+        constexpr std::size_t most = 256;
+        const auto from = begin - std::min<std::size_t>(begin, name_.size() + most);
+        const auto before = in.text.substr(from, begin - from);
+        const auto package = in.facts.language == "go" && receiver == name_
+                                 ? before.rfind(name_)
+                                 : std::string_view::npos;
+        return package == std::string_view::npos
+                   ? std::nullopt
+                   : std::optional(static_cast<std::uint32_t>(from + package));
+    }
+
+    /// Whether reference `ref` may mean a thing of the symbol's kind: a type is no value in
+    /// TypeScript, and what is called no type or variable where the language has functions apart;
+    /// what a preprocessor or an import names is none of either.
     bool of_our_kind(const File& in, std::uint32_t ref) const {
         const auto context = in.facts.refs.context[ref];
+        const std::string_view language = in.facts.language;
+        const bool runs = analysis::extract::callable(kind_);
+        const bool value = context == RefContext::read || context == RefContext::write;
+        const bool of_a_type = context == RefContext::type || context == RefContext::inherit ||
+                               context == RefContext::instantiate;
         if (context == RefContext::import || context == RefContext::macro ||
             in.facts.refs.keyword_owner(ref) != nullptr) {
             return false;
         }
-        if (in.facts.language == "php") {
-            const bool value = context == RefContext::read || context == RefContext::write;
-            return context == RefContext::call ? analysis::extract::callable(kind_)
-                                               : !value && names_type(kind_);
+        if (language == "php") {
+            return context == RefContext::call ? runs : !value && names_type(kind_);
         }
-        return speech(in.facts.language) != speech("typescript") ||
-               (context == RefContext::type ? names_type(kind_) : names_value(kind_));
+        if (speech(language) == speech("typescript")) {
+            return context == RefContext::type ? names_type(kind_) : names_value(kind_);
+        }
+        if (speech(language) == speech("ruby")) { // what begins with a capital is no method
+            return of_a_type || context == RefContext::constant
+                       ? !runs
+                       : runs && context != RefContext::write;
+        }
+        if (analysis::extract::named_by_arity(language)) {
+            return runs && takes_what_is_passed(in, ref);
+        }
+        if (of_a_type || (context == RefContext::decorate && language != "python")) {
+            return !runs;
+        }
+        return has_functions_apart(language) ? (context == RefContext::call) == runs
+                                             : !runs || context != RefContext::write;
+    }
+
+    /// `length([1])` is no `length/2`; also true where one of the two is not told.
+    bool takes_what_is_passed(const File& in, std::uint32_t ref) const {
+        const auto takes = subject_.facts->arguments_of(subject_.def);
+        const auto passed = in.facts.refs.passed(ref);
+        if (in.facts.refs.context[ref] != RefContext::call) {
+            return takes.starts_with('0'); // a variable, or a call of nothing
+        }
+        return !passed || takes.empty() || takes.find('-') != std::string_view::npos ||
+               takes == std::to_string(*passed);
     }
 
     const IndexSnapshot& snap_;
     std::string_view name_;
     const NameScan& scan_;
+    FarNames& far_;
     std::string_view old_name_;
     std::uint32_t length_ = 0;
     DefinedIn subject_;
@@ -331,26 +397,51 @@ private:
 
 } // namespace
 
+NameUse use_at(std::uint32_t file, std::string_view text, std::uint32_t at, std::size_t length) {
+    constexpr std::size_t longest = 160;
+    const auto before = text.substr(0, at);
+    const auto line = before.rfind('\n') + 1; // npos + 1 is 0
+    const auto from = std::min(text.find_first_not_of(" \t", line), text.size());
+    const auto code = text.substr(from, text.find('\n', at) - from);
+    return {.file = file,
+            .begin = at,
+            .end = at + static_cast<std::uint32_t>(length),
+            .line = static_cast<std::uint32_t>(std::ranges::count(before, '\n')),
+            .code = core::one_line(std::string(core::utf8::head(code, longest)))};
+}
+
 TakenNames taken_names(const IndexSnapshot& snap, std::uint32_t node,
                        std::span<const SitePlace> places, std::string_view name,
-                       const NameScan& scan) {
-    std::map<std::uint32_t, std::vector<std::uint32_t>> files;
-    for (const SitePlace& place : places) {
-        files[place.file].push_back(place.begin);
-    }
-    const Search search(snap, node, name, scan);
+                       const NameScan& scan, std::span<const std::uint32_t> along) {
     TakenNames out;
+    if (places.empty()) {
+        return out;
+    }
+    std::vector<std::uint32_t> nodes{node};
+    nodes.insert(nodes.end(), along.begin(), along.end());
+    FarNames names(snap, nodes, name);
+    std::map<std::uint32_t, Asked> files;
+    for (const SitePlace& place : places) {
+        files[place.file].begins.push_back(place.begin);
+    }
+    for (auto& [file, regions] : names.regions()) {
+        files[file].regions = std::move(regions);
+    }
+    const Search search(snap, node, name, scan, names);
     bool late = false;
-    for (const auto& [file, begins] : files) {
+    for (const auto& [file, asked] : files) {
         const auto& record = *snap.files()[file];
         if (record.is_config()) {
             continue;
         }
+        const bool may = analysis::extract::may_have(record.extracted->beside().words, name);
+        const bool enough = out.declared.size() >= kUsesTold;
+        if (asked.begins.empty() && (!may || enough)) {
+            continue;
+        }
         late = late || search.expired();
         // Of a file that nobody has the time to open, the words that it was indexed with.
-        const bool read = late
-                              ? !analysis::extract::may_have(record.extracted->beside().words, name)
-                              : search.read(file, begins, out);
+        const bool read = late ? !may : search.read(file, asked, out);
         if (!read) {
             out.unread.push_back(file);
         }
@@ -359,6 +450,11 @@ TakenNames taken_names(const IndexSnapshot& snap, std::uint32_t node,
         return snap.files()[file]->path;
     };
     std::ranges::sort(out.unread, {}, path);
+    // The surest of each.
+    std::ranges::sort(out.elsewhere, {},
+                      [](const TakenBeside& each) { return std::pair(each.row, !each.one); });
+    const auto again = std::ranges::unique(out.elsewhere, {}, &TakenBeside::row);
+    out.elsewhere.erase(again.begin(), again.end());
     for (auto* list : {&out.declared, &out.beside}) {
         std::ranges::sort(*list, {},
                           [&](const NameUse& use) { return std::tie(path(use.file), use.begin); });

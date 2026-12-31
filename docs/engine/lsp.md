@@ -246,7 +246,8 @@ here can place and that may be of it (`@/till`), a string of the moved file that
 the old place alone (`vi.mock("./dep")`), a file whose place says what it declares, a `.d.ts` or a `.pyi`
 that stays when the file it is of moves, a file that nobody can read and that has the name in it, a move
 from one workspace folder to another. Places elsewhere that
-write the path and are no import (`jest.mock("./till")`) are not looked for here, as the tool does.
+write the path and are no import (`jest.mock("./till")`) are not looked for here, as the tool does, nor
+is an import that goes through a symbolic link to a directory.
 
 **Locals and parameters** are answered by the language's `locals` query
 ([authoring.md](../plugins/authoring.md#locals-captures)) over the open buffer, the
@@ -333,7 +334,9 @@ a site whose text is no longer the old name, a place asked at that means another
 of the two in `lib.open() + open()`), or a use of the name no edge explains
 ([mcp.md](mcp.md#what-a-zero-says), open buffers read instead of the disk) makes it
 refuse with the sites listed and nothing changed; so does a use by an accessor of another language
-(Java's `getSize()` of Kotlin's `size`), or by a framework's rule (`belongs_to :customer`). The MCP `rename` tool shares both
+(Java's `getSize()` of Kotlin's `size`), or by a framework's rule (`belongs_to :customer`), and a new name
+that makes something else of the definition (`type` in Rust, `__len__`, Go's `open` where another package
+uses `Open`). The MCP `rename` tool shares both
 (`engine/index/reference_sites`, `engine/index/name_uses`) and adds `allow_heuristic` and
 `keep`; the LSP has no such switch. What is renamed with a type, from the type or from one
 of its constructors, is the same in both, and so is what makes several definitions one

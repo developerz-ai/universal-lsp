@@ -6,6 +6,7 @@
 #include "analysis/parse/language_registry.hpp"
 #include "analysis/resolve/import_files.hpp"
 #include "analysis/resolve/project_config.hpp"
+#include "edit/workspace_links.hpp"
 #include "engine/edit/move_plan.hpp"
 
 #include <cstdint>
@@ -117,12 +118,17 @@ bool find_own_paths(const Layouts& layouts, const std::filesystem::path& root,
                     const SearchedFile& file, const std::function<bool()>& expired,
                     std::vector<PathMention>& out);
 
-/// Fills in MovePlan::mentions.
+/// Fills in MovePlan::mentions, for the texts as they are before MovePlan::files are written.
+/// `links`: those that lead after the move to what they lead to now.
 void find_mentions(
     const indexer::IndexSnapshot& snap, const std::filesystem::path& root, const Layouts& layouts,
-    const MoveRequest& request,
+    const std::vector<WorkspaceLink>& links, const MoveRequest& request,
     const std::function<const analysis::extract::FileFacts&(std::uint32_t file)>& facts,
     const std::function<bool()>& expired, MovePlan& plan);
+
+/// Adds those of `links` to them that lead to what moves. git keeps such a link as it is.
+void tell_links(const std::vector<WorkspaceLink>& links, const MoveRequest& request,
+                MovePlan& plan);
 
 /// Whether the package whose `__init__.py` is `file` binds `name` to something of its own, which is
 /// taken from there, and no module is looked for. Not where it takes the module of that name

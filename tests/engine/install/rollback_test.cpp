@@ -5,11 +5,9 @@
 #include "installer_fixture.hpp"
 #include "previous_record.hpp"
 
-#if !defined(_WIN32)
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
-#endif
 
 #include <algorithm>
 #include <fstream>
@@ -37,7 +35,6 @@ protected:
         return plan_client("claude", env_, runner).value();
     }
 
-#if !defined(_WIN32)
     /// Runs `bin/ulsp args...` with only this test's home and state; its exit code.
     int ulsp(const fs::path& binary, std::vector<std::string> args) const {
         std::vector<std::string> env{"HOME=" + env_.home.string(),
@@ -66,12 +63,10 @@ protected:
         EXPECT_EQ(::waitpid(child, &status, 0), child);
         return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
     }
-#endif
 };
 
 INSTANTIATE_TEST_SUITE_P(Umask, RollbackTest, ulsp::test::umasks());
 
-#if !defined(_WIN32)
 /// Whether the file at `path` holds the bytes of `base`, then `suffix`: read a
 /// block at a time, as a debug build's binary is 350 MB (issue #393).
 bool holds(const fs::path& path, const fs::path& base, std::string_view suffix) {
@@ -143,6 +138,5 @@ TEST_P(RollbackTest, ARollbackSettlesAnUpdateKilledAfterItsJournal) {
     ASSERT_EQ(ulsp(bin / "ulsp", {"uninstall", "--client", "claude"}), 0);
     EXPECT_EQ(snapshot(env_.home), before);
 }
-#endif
 
 } // namespace

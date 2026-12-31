@@ -272,8 +272,10 @@ count as changed.
   touching it is dropped from its owner's bookkeeping and owners in other files
   re-resolve: deletion never orphans.
 - **Imports (P1)**: TS/JS relative + index files + `.js`→`.ts`, `./cfg` → `cfg.json` after those (before
-  `cfg/index.js`, but in a TypeScript file after it); `import`, `import()`, and `require` in any
-  place, a bare statement and `module.require` too, of a string or a template string without `${}`; tsconfig
+  `cfg/index.js`, but in a TypeScript file after it), and `./cfg/`, `.` and `..` → the index of the
+  directory alone; `import`, `import()`, and `require` in any
+  place, a bare statement and `module.require` too, of a string or a template string without `${}`,
+  behind comments (`import(/* webpackChunkName: "a" */ "./a")`); tsconfig
   `paths`/`baseUrl`/`extends`, workspace package.json `exports`/`main` (a target
   in build output — `dist/`, `build/`, `lib/`, `out/`, `esm/`, `cjs/` — that the
   checkout does not hold maps to the `src/` file it was built from; an exact name before a
@@ -316,7 +318,8 @@ count as changed.
   then `include/`, then the one workspace header whose path ends in a spec that
   names a directory (`engine/core/error.hpp`), or for a bare quoted `"lib.h"` the one in a
   directory named `include`, unless the system has a header of that name, or it is of a library
-  vendored here (`deps/lib/`) that the includer is not of; Lua dotted `require` over root, `lua/`, `src/`. A spec that
+  vendored here (`deps/lib/`) that the includer is not of; Lua dotted `require` over root, `lua/`, `src/`,
+  wherever the call stands (`require("a").setup()`, `{ a = require("a") }`, `pcall(require, "a")`). A spec that
   names nothing in the workspace is `external`, never parked.
 - **Lookup order**: local scope → (implicit `this` for Java/C++/Ruby, including
   out-of-line `Foo::m` bodies) → imported names (named, then wildcard; in Java

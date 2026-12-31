@@ -1,4 +1,5 @@
-// What a rename says of other things that have the new name, and which of them stop it.
+// What a rename says of the new name: that other things have it, that it makes something else of
+// the definition, and which of that stops it.
 #ifndef ULSP_ENGINE_SRC_MCP_TOOLS_RENAME_TAKEN_HPP
 #define ULSP_ENGINE_SRC_MCP_TOOLS_RENAME_TAKEN_HPP
 
@@ -7,7 +8,6 @@
 #include "mcp/tools/common.hpp"
 #include "mcp/tools/rename_symbol.hpp"
 
-#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string>
@@ -15,17 +15,18 @@
 namespace ulsp::mcp::detail {
 
 struct TakenName {
-    /// How many are proven to hide the symbol or to be hidden by it, and are not on a line that
-    /// `keep` names by itself: the code would mean something else, so nothing is written.
-    std::size_t stops = 0;
-    /// All of them, those that may stand beside it, and the files that were not read for one, with
-    /// what to do; "" for nothing.
+    /// Why nothing is written, for the summary: something is proven to hide the symbol or to be
+    /// hidden by it, or the name says more than what the definition is called (indexer::new_name),
+    /// and no line of `keep` by itself says that this is meant. "" where nothing stops it.
+    std::string reason;
+    /// All of that, what may stand beside the symbol, and the files that were not read for one,
+    /// with what to do; "" for nothing.
     std::string lines;
 };
 
-/// What is called `params.new_name` beside `nodes`, the symbol and what is renamed with it (index/
-/// taken_beside.hpp), and in sight of `places`, where the symbol is to be given it (index/
-/// taken_names.hpp).
+/// What `params.new_name` makes of `nodes.front()`, and what is called so beside `nodes`, the
+/// symbol and what is renamed with it (indexer::taken_beside), and in sight of `places`, where
+/// the symbol is to be given it (indexer::taken_names).
 TakenName taken_name(const ToolEnv& env, const RenameParams& params,
                      std::span<const std::uint32_t> nodes,
                      std::span<const indexer::SitePlace> places);

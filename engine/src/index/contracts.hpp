@@ -11,6 +11,9 @@ namespace ulsp::indexer {
 
 /// Whose contract method `row` is part of, `fmt.Stringer` of Go's `String()`; "" for none.
 std::string_view contract_of(const IndexSnapshot& snap, analysis::index::Row row);
+/// The same of the method once it is called `name`.
+std::string_view contract_of(const IndexSnapshot& snap, analysis::index::Row row,
+                             std::string_view name);
 
 } // namespace ulsp::indexer
 

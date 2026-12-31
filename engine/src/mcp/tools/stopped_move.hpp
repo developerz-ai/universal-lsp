@@ -4,8 +4,11 @@
 
 #include "mcp/tools/common.hpp"
 
+#include <filesystem>
 #include <optional>
+#include <set>
 #include <string>
+#include <string_view>
 
 namespace ulsp::mcp::detail {
 
@@ -14,6 +17,27 @@ namespace ulsp::mcp::detail {
 /// go with a script are gone from their old place too. Both paths are workspace-relative.
 std::optional<render::Frame> end_stopped_call(const ToolEnv& env, const std::string& from,
                                               const std::string& to);
+
+/// The directories that calls which were stopped have left where a move is asked for. What is in
+/// one may be the only copy of a save, so they are named whatever is answered, and first of all
+/// where a file of such a call is what stands in the way.
+class LeftStagings {
+public:
+    explicit LeftStagings(const ToolEnv& env) : env_(env) {}
+
+    void add(std::string_view path);
+    /// Those beside the entry `path`, and in it if it is a directory.
+    void look_beside(std::string_view path);
+    /// The one that has the file `path` out of its place; empty: none has.
+    std::string that_has(std::string_view path) const;
+    /// Names them in `f`, but for those that nobody needs. Those are removed if the move is
+    /// applied.
+    void tell(render::Frame& f) const;
+
+private:
+    const ToolEnv& env_;
+    std::set<std::filesystem::path> found_;
+};
 
 } // namespace ulsp::mcp::detail
 

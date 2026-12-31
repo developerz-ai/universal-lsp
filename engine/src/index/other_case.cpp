@@ -227,9 +227,6 @@ private:
     std::string whole_of(std::string_view before, std::uint32_t ref) const {
         const auto first = before.substr(0, before.find('\\'));
         const auto rest = before.substr(first.size() + 1);
-        if (same_but_for_case(first, "namespace")) {
-            return space_of(ref) + std::string(rest);
-        }
         const auto& imports = facts_.imports;
         for (std::uint32_t i = 0; i < imports.size(); ++i) {
             auto spec = facts_.str(imports.spec[i]);

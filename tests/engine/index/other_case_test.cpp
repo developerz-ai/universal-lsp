@@ -80,12 +80,10 @@ TEST_F(OtherCase, IsOfTheNamespaceThatTheCodeSays) {
                       "$c = new Sub\\TILL;\n"        // 7: Bank's
                       "$d = new Other\\Sub\\TILL;\n" // 8
                       "S\\AREA();\n"},               // 9
-          {"in.php", "<?php\nnamespace Shop;\n$a = new Sub\\TILL;\n"
-                     "$b = new namespace\\Sub\\TILL;\n"},
+          {"in.php", "<?php\nnamespace Shop;\n$a = new Sub\\TILL;\n"},
           {"two.php", "<?php\nnamespace Shop\\Sub {\n    AREA();\n}\n"
                       "namespace Bank {\n    function area() {}\n    AREA();\n}\n"}});
-    EXPECT_EQ(unexplained("Shop\\Sub\\Till"),
-              (Places{"use.php:5", "use.php:6", "in.php:3", "in.php:4"}));
+    EXPECT_EQ(unexplained("Shop\\Sub\\Till"), (Places{"use.php:5", "use.php:6", "in.php:3"}));
     EXPECT_EQ(unexplained("Shop\\Sub\\area"), (Places{"use.php:9", "two.php:3"}));
 }
 

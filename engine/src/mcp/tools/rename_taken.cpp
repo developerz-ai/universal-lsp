@@ -86,8 +86,9 @@ std::string unread_lines(const ToolEnv& env, const std::vector<std::uint32_t>& u
     if (unread.size() > listed) {
         out += "- +" + std::to_string(unread.size() - listed) + " more\n";
     }
-    return out + "fix: ask again: the search for the uses goes on where it stopped, which leaves "
-                 "this one more time; or look for one there, and list the file in keep\n";
+    return out +
+           "fix: ask again: what was read for the uses is kept, and leaves this more time; or "
+           "look for one there, and list the file in keep\n";
 }
 
 /// The nodes of `family`, each by the definition that says how much it takes. In Elixir that is its

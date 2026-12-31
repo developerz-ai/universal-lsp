@@ -35,11 +35,12 @@ OwnFile stopped_by(const indexer::IndexSnapshot& snap, analysis::index::Row row,
                 (its.file ? snap.files()[*its.file]->path +
                                 ", with the folder that is called after it and each other `mod` "
                                 "that declares it, "
-                          : "it, which is not indexed, ") +
+                          : "it, which none here is known to be, ") +
                 "in the same change\n";
     if (!keep.names(path, line)) {
-        out.reason = its.file ? "more than one file has to be renamed with it, which this does not"
-                              : "its file has to be renamed with it, and is not indexed";
+        out.reason = its.file
+                         ? "more than one file has to be renamed with it, which this does not"
+                         : "its file has to be renamed with it, and none here is known to be it";
         out.lines += "fix: list the line of the definition in keep, \"" + path + ":" +
                      std::to_string(line) +
                      "\": then the names are written, and the rest is yours to do\n";

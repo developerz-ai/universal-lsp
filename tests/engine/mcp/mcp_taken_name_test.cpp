@@ -358,16 +358,17 @@ protected:
 // The search comes first, and what it leaves of the time may not do for this one. A rename takes no
 // longer for it: an answer that did not look says so, and nothing is written on it.
 TEST_F(EngineMcpTakenLate, IsNotWrittenBeforeTheFilesAreRead) {
-    std::string use = "from a import load\n\n\ndef go(fetch):\n";
+    std::string use = "from a import load\n\n\ndef all():\n";
     for (int i = 0; i < 300; ++i) { // a look at the clock for each
-        use += "    load(fetch)\n";
+        use += "    load(1)\n";
     }
+    use += "\n\ndef go(fetch):\n    load(fetch)\n"; // which is the last that is looked at
     spit(repo() / "a.py", kPython);
     spit(repo() / "main.py", use);
     spit(repo() / "other.py", "def shut():\n    return 1\n");
     tool_clock_ = &stepping_;
     start(true, std::chrono::minutes{10});
-    const std::string own = "\n- main.py:4  def go(fetch):\n";
+    const std::string own = "\n- main.py:307  def go(fetch):\n";
     const std::string ask = R"({"handle":"a.py:load","new_name":"fetch"})";
     EXPECT_NE(call("rename", ask).text.find(own), std::string::npos);
     int late = 0;

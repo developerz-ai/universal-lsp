@@ -230,13 +230,14 @@ TEST_F(EngineMcpRustRename, AModuleWhoseFileDoesNotGoAloneIsWrittenWhereKeepSays
 }
 
 // A file that a build writes, or one that is too large, is there and in no index.
-TEST_F(EngineMcpRustRename, AModuleWhoseFileIsNotIndexedIsRefused) {
+TEST_F(EngineMcpRustRename, AModuleWhoseFileIsNotKnownIsRefused) {
     with_title("src/title.rs");
     fs::remove(repo() / "src/title.rs");
     start();
     const auto r = rename("src/lib.rs:title", "heading");
     EXPECT_TRUE(r.starts_with("status: refused\n")) << r;
-    EXPECT_NE(r.find("its file has to be renamed with it, and is not indexed"), std::string::npos)
+    EXPECT_NE(r.find("its file has to be renamed with it, and none here is known to be it"),
+              std::string::npos)
         << r;
     EXPECT_TRUE(slurp(repo() / "src/lib.rs").starts_with("pub mod title;\n"));
 }

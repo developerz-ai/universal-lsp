@@ -86,6 +86,15 @@ private:
     std::vector<FileId> owners_in(std::string_view dir);
     /// Whether a `#[path]` of a file beside it, or of one further up, names `file`.
     bool named_by_path(FileId file);
+    enum class Mount : std::uint8_t { plain, path, either };
+    using Need = std::pair<FileId, Mount>;
+
+    struct Incoming {
+        Mount mode;
+        Need owner;
+    };
+
+    bool has_plain_mount(FileId file);
     std::optional<FileId> at(std::string_view dir, std::string_view base);
     /// Those of a file's statements, `rows`; RustUse::conditional too.
     Uses read(const extract::FileFacts& facts, std::span<const std::uint32_t> rows);
@@ -93,6 +102,9 @@ private:
     bool handed_on(const extract::FileFacts& facts, std::uint32_t at);
 
     RustFiles& files_;
+    // Like the other caches, these belong to this immutable file snapshot.
+    std::map<FileId, std::vector<Incoming>> incoming_;
+    std::set<std::string> mount_directories_;
     std::map<FileId, std::vector<FileId>> roots_;
     Declared parents_;
     std::map<FileId, Declared> declared_;                      // declared_in()

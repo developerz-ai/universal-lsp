@@ -57,23 +57,15 @@ private:
     std::vector<std::uint32_t> modules_;
 };
 
-enum class Mount : std::uint8_t { plain, path, either };
-using Need = std::pair<FileId, Mount>;
-
-struct Incoming {
-    Mount mode;
-    Need owner;
-};
+} // namespace
 
 /// Prove the file-stem layout with a plain declaration on a chain from a root. An ordinary
 /// owner's own layout in that chain depends on how it is mounted, not just on its filename.
-bool has_plain_mount(RustTree& tree, RustFiles& files, FileId file) {
-    std::map<FileId, std::vector<Incoming>> incoming;
+bool RustTree::has_plain_mount(FileId file) {
     std::vector<std::string> directories;
-    std::set<std::string> indexed;
     const auto discover = [&](std::string_view path) {
         for (auto dir = paths::dirname(path);; dir = paths::dirname(dir)) {
-            if (!indexed.emplace(dir).second) {
+            if (!mount_directories_.emplace(dir).second) {
                 break;
             }
             directories.emplace_back(dir);
@@ -84,14 +76,14 @@ bool has_plain_mount(RustTree& tree, RustFiles& files, FileId file) {
     };
     // A path declaration can leave its owner's directory. Follow those targets as well
     // as their ancestors, so a chain through a sibling directory is indexed too.
-    discover(files.path(file));
+    discover(files_.path(file));
     while (!directories.empty()) {
         const auto dir = std::move(directories.back());
         directories.pop_back();
-        for (const auto owner : files.crates().sources_in(dir)) {
-            const auto* const facts = files.facts(owner);
-            const auto from = files.path(owner);
-            const bool root = tree.is_root(owner);
+        for (const auto owner : files_.crates().sources_in(dir)) {
+            const auto* const facts = files_.facts(owner);
+            const auto from = files_.path(owner);
+            const bool root = is_root(owner);
             for (std::uint32_t d = 0; facts != nullptr && d < facts->defs.size(); ++d) {
                 if (!rust_out_of_line(*facts, d)) {
                     continue;
@@ -100,8 +92,8 @@ bool has_plain_mount(RustTree& tree, RustFiles& files, FileId file) {
                 const auto mode = declaration.relocated() ? Mount::path : Mount::plain;
                 const auto add = [&](std::string_view base, Mount need) {
                     declaration.targets(base, [&](const std::string& path) {
-                        if (const auto child = files.file(path); child && *child != owner) {
-                            incoming[*child].push_back({mode, {owner, need}});
+                        if (const auto child = files_.file(path); child && *child != owner) {
+                            incoming_[*child].push_back({mode, {owner, need}});
                             discover(path);
                         }
                     });
@@ -122,13 +114,13 @@ bool has_plain_mount(RustTree& tree, RustFiles& files, FileId file) {
     while (!pending.empty()) {
         const auto [child, mode] = pending.back();
         pending.pop_back();
-        if (tree.is_root(child)) {
+        if (is_root(child)) {
             if (mode == Mount::either) {
                 return true;
             }
             continue;
         }
-        if (const auto found = incoming.find(child); found != incoming.end()) {
+        if (const auto found = incoming_.find(child); found != incoming_.end()) {
             for (const auto& edge : found->second) {
                 if ((mode == Mount::either || mode == edge.mode) &&
                     seen.insert(edge.owner).second) {
@@ -139,8 +131,6 @@ bool has_plain_mount(RustTree& tree, RustFiles& files, FileId file) {
     }
     return false;
 }
-
-} // namespace
 
 bool RustTree::named_by_path(FileId file) {
     for (auto dir = paths::dirname(files_.path(file));; dir = paths::dirname(dir)) {
@@ -176,7 +166,7 @@ std::set<RustItem> RustTree::files_of(FileId file, std::uint32_t def) {
             out.emplace(*found, kNone);
         }
     };
-    if (!relocated || has_plain_mount(*this, files_, file)) {
+    if (!relocated || has_plain_mount(file)) {
         declaration.targets(beside ? paths::dirname(path) : paths::without_extension(path), add);
     }
     if (relocated) {

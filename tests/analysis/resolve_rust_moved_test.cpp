@@ -213,6 +213,60 @@ TEST(RustMoved, TakenFindsAChildOfADeepPlainMount) {
     }
 }
 
+TEST(RustMoved, IncomingMountIndexWorkGrowsWithTheFiles) {
+    class Counted final : public resolve::RustFiles {
+    public:
+        explicit Counted(const Files& sources) : given(sources) {}
+
+        const extract::FileFacts* facts(resolve::FileId f) override { return given.facts(f); }
+
+        std::string_view path(resolve::FileId f) override { return given.path(f); }
+
+        std::optional<resolve::FileId> file(std::string_view p) override {
+            ++lookups;
+            return given.file(p);
+        }
+
+        const resolve::RustCrates& crates() override { return given.crates(); }
+
+        std::vector<resolve::SymRef> macros(std::string_view n) override { return given.macros(n); }
+
+        test::Given given;
+        std::size_t lookups = 0;
+    };
+
+    const auto work = [](int depth) {
+        Files files{{"Cargo.toml", test::kEdition2021}};
+        std::vector<std::string> level{"src"};
+        for (int d = 0; d < depth; ++d) {
+            std::vector<std::string> next;
+            for (const auto& dir : level) {
+                files[dir + (d == 0 ? "/lib.rs" : "/mod.rs")] = "mod a; mod b;\n";
+                next.push_back(dir + "/a");
+                next.push_back(dir + "/b");
+            }
+            level = std::move(next);
+        }
+        for (const auto& dir : level) {
+            files[dir + "/mod.rs"] = "mod parent; #[path = \"parent.rs\"] mod alias;\n"
+                                     "use self::parent::child::f;\n";
+            files[dir + "/parent.rs"] = "pub mod child;\n";
+            files[dir + "/parent/child.rs"] = kF;
+        }
+        Counted counted(files);
+        resolve::RustLinks links(counted);
+        for (const auto& dir : level) {
+            const auto file = counted.given.file(dir + "/mod.rs");
+            EXPECT_EQ(counted.given.said(links.taken(*file, 0, "f")), dir + "/parent/child.rs:f");
+        }
+        return counted.lookups;
+    };
+    const auto few = work(3);
+    const auto many = work(6);
+    EXPECT_GT(few, 0U);
+    EXPECT_LE(many, 12 * few);
+}
+
 TEST(RustMoved, TakenFindsAPlainMountThroughSiblingDirectories) {
     for (const std::string entry : {"src/other/entry.rs", "other/entry.rs"}) {
         for (const bool mounted : {false, true}) {

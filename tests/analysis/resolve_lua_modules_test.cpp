@@ -148,9 +148,37 @@ INSTANTIATE_TEST_SUITE_P(
                "Kit.near", "candidate"),
         ending("a function that the table is given", "return { plain = plain }\n", "plain",
                "certain", kTake, "Kit.plain()"),
-        // Known limit: whether some table has a function of no table is no fact.
-        ending("and one that no table has", "return Kit\n", "plain", "certain", kTake,
+        ending("one that it is given later", "Kit.plain = plain\nreturn Kit\n", "plain", "certain",
+               kTake, "Kit.plain()"),
+        ending("one that a table is given under another name", "Kit.go = plain\nreturn Kit\n",
+               "plain", "candidate", kTake, "Kit.plain()"),
+        ending("and one that no table has", "return Kit\n", "plain", "candidate", kTake,
+               "Kit.plain()"),
+        ending("nor where the file calls it", "plain()\nreturn Kit\n", "plain", "candidate", kTake,
                "Kit.plain()")));
+
+const std::string kKitLimit = "local Kit = {}\nlocal LIMIT = 8\n";
+
+INSTANTIATE_TEST_SUITE_P(
+    WhatNoTableOfTheModuleDeclares, HandedTables,
+    ::testing::Values(lua("a constant that the module keeps",
+                          {{"kit.lua", kKitLimit + "return Kit\n"}}, kTake, "return Kit.LIMIT",
+                          "kit.lua:LIMIT", "candidate"),
+                      lua("one that it hands out",
+                          {{"kit.lua", kKitLimit + "return { LIMIT = LIMIT }\n"}}, kTake,
+                          "return Kit.LIMIT", "kit.lua:LIMIT", "certain"),
+                      lua("a global function, which the table has not",
+                          {{"kit.lua", "local Kit = {}\nfunction far() end\nreturn Kit\n"}}, kTake,
+                          "Kit.far()", "kit.lua:far", "candidate"),
+                      lua("one of a file whose globals are the table",
+                          {{"kit.lua", "local _ENV = {}\nfunction far() end\nreturn _ENV\n"}},
+                          kTake, "Kit.far()", "kit.lua:far", "certain"),
+                      lua("what such a file keeps",
+                          {{"kit.lua", "local _ENV = {}\nlocal function far() end\nreturn _ENV\n"}},
+                          kTake, "Kit.far()", "kit.lua:far", "candidate"),
+                      lua("one of a module as Lua 5.1 has them",
+                          {{"kit.lua", "module('kit', package.seeall)\nfunction far() end\n"}},
+                          kTake, "Kit.far()", "kit.lua:far", "certain")));
 
 /// The same of Luau, where no file has a global of another one.
 EdgeCase luau(const char* what, std::map<std::string, std::string> files, const std::string& head,

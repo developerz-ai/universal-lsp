@@ -637,9 +637,11 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   `return d`, `return setmetatable(d, ..)` and `return require("real")` say whose functions
   `data.go()` means after `local data = require 'a'`. Of a module that returns anything else
   (`return make(d)`, one of two in an `if`) or nothing, each function of a table is a guess, that of the
-  table called as the variable is before others. A function of no table is certain where it is the
-  only one of the name, whether the module gives it to a table (`return { go = go }`, `d.go = go`) or
-  not: that is no fact. Each of the 892 such uses in neovim is right.
+  table called as the variable is before others. A function or a value of no table is certain where
+  its file puts it into one under its own name (`return { go = go }`, `d.go = go`), or is a global of
+  a file that sets `_ENV` or calls `module(...)`; whether that table is the one returned is no fact.
+  Any other is a guess, and so is one given among several (`d.go, d.stop = go, stop`). All 213 such
+  uses in neovim and 1,959 in nmap's library are of the certain two.
 - **Lua and Luau: a function that a third file adds to a module's table is certain only where the
   file that calls it requires that one too**, in view of the call. That another module it requires
   does so is not looked at, nor in which function or `if` a `require("more")` stands that binds no

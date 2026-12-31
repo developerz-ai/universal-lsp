@@ -12,6 +12,7 @@
 #include "import_scopes.hpp"
 #include "interner.hpp"
 #include "keyword_owner.hpp"
+#include "lua_handed.hpp"
 #include "python_values.hpp"
 #include "scala_imports.hpp"
 
@@ -238,6 +239,9 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
     hide_untyped_locals(f, intern, rows);
     own_attributes(f, intern, rows);
     drop_local_writes(f, rows);
+    if (f.language == "lua" || f.language == "luau") {
+        mark_handed(f, source_);
+    }
     add_imports(f, intern);
 
     add_tests(f, intern, rows);

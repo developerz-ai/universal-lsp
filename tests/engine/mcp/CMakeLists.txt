@@ -86,6 +86,7 @@ set(_suites
     taken_far
     taken_kept
     taken_name
+    taken_package
     tools
     trusted_rename
     type_rename

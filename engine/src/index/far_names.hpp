@@ -101,6 +101,7 @@ private:
     std::map<std::string, std::vector<Named>> named_; // of the new name, by the same
     std::vector<Row> tops_; // of the new name, what stands at the top of a file in a package
     std::map<std::pair<Row, Row>, bool> joined_;
+    std::map<std::uint32_t, std::optional<Member>> of_package_; // in_package(), by file
 };
 
 } // namespace ulsp::indexer

@@ -785,10 +785,10 @@ too ``:
   import in sight of a place where the new name is written, `fetch(fetch)`
   (`engine/src/index/taken_names.hpp`); a member that a type around that place has from what it is built on,
   `load()` in a `class Till : Base()` whose `Base` has a `fetch`, or that another place which opens the
-  namespace has, and in Java and Kotlin what the file's own package has, which is nearer than an
-  `import till.*`, all of it whether that file writes the name or not (`engine/src/index/far_names.hpp`); a second `export { fetch } from './b'`; a member of the
+  namespace has, and in Java and Kotlin what the file's own package has in any source root that it is compiled with
+  (`engine/src/index/seen_packages.hpp`), which is nearer than an `import till.*`, all of it whether that file writes the name or not (`engine/src/index/far_names.hpp`); a second `export { fetch } from './b'`; a member of the
   same type, or of one that is proven to be above or below it, which would override or be overridden; what
-  another file of the same package has in Go, Java, Kotlin, Scala and C#; and a member of the type that an
+  another file of the same package has in Go, Java, Kotlin, Scala and C#, in `src/test/java` for `src/main/java` too; and a member of the type that an
   extension of Kotlin or C# is written for, which always wins (`engine/src/index/taken_beside.hpp`). And
   the other way round what uses the name with nothing that declares it, `fetch("/till")` of the browser's
   own beside a `load` that becomes `fetch`: see below. Choose another name, or rename that one first.

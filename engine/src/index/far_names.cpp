@@ -6,6 +6,7 @@
 #include "index/name_subject.hpp"
 #include "index/named_files.hpp"
 #include "index/reopened.hpp"
+#include "index/seen_packages.hpp"
 #include "index/workspace_words.hpp"
 
 #include <algorithm>
@@ -236,25 +237,32 @@ std::optional<FarNames::Member> FarNames::member_at(std::uint32_t file, const Fi
 std::optional<FarNames::Member> FarNames::in_package(std::uint32_t file, const FileFacts& facts) {
     const auto& t = snap_.symbols();
     const auto beside = [&](Row row) {
-        return facts_of(row).package == facts.package &&
-               directory_of(t.path(row)) == directory_of(snap_.files()[file]->path);
+        return facts_of(row).package == facts.package
+                   ? seen_in_package(snap_.files()[file]->path, t.path(row), facts.language,
+                                     snap_.languages())
+                   : InPackage::unseen;
     };
-    if (tops_.empty() || !packages_win(facts.language) || beside(rows_.front())) {
-        return std::nullopt; // of its own package index/taken_beside.hpp tells
+    if (tops_.empty() || !packages_win(facts.language)) {
+        return std::nullopt;
+    }
+    const auto [known, fresh] = of_package_.try_emplace(file);
+    if (!fresh || beside(rows_.front()) == InPackage::seen) {
+        return known->second; // of its own package index/taken_beside.hpp tells
     }
     for (const Row row : tops_) {
-        const auto side = side_by_side(defined(rows_.front()), defined(row));
         // No code of Java calls a function of Kotlin by its bare name.
-        const bool seen = t.language(row) == facts.language ||
-                          names_type(facts_of(row).defs.kind[snap_.row_def(row)]);
-        if (seen && snap_.row_file(row) != file && beside(row) && side != SideBySide::apart) {
-            return Member{.row = row,
-                          .within = kWhole,
-                          .one = side == SideBySide::hidden,
-                          .of_package = true};
+        const bool meant = t.language(row) == facts.language ||
+                           names_type(facts_of(row).defs.kind[snap_.row_def(row)]);
+        const auto side = side_by_side(defined(rows_.front()), defined(row));
+        const auto where = meant && side != SideBySide::apart && snap_.row_file(row) != file
+                               ? beside(row)
+                               : InPackage::unseen;
+        const bool one = side == SideBySide::hidden && where != InPackage::elsewhere;
+        if (where != InPackage::unseen && (!known->second || (one && !known->second->one))) {
+            known->second = Member{.row = row, .within = kWhole, .one = one, .of_package = true};
         }
     }
-    return std::nullopt;
+    return known->second;
 }
 
 bool FarNames::may_be_inherited(std::uint32_t file, const FileFacts& facts, std::uint32_t at,
@@ -384,9 +392,11 @@ void FarNames::add_files(Row row, Regions& out) const {
             continue;
         }
         const auto& there = record.extracted->surface();
-        const bool beside = in == SymbolTable::kNoRow && shares_packages(language) &&
-                            there.package == facts.package &&
-                            directory_of(record.path) == directory_of(t.path(row));
+        const auto where =
+            in == SymbolTable::kNoRow && shares_packages(language) && there.package == facts.package
+                ? seen_in_package(record.path, t.path(row), record.language(), snap_.languages())
+                : InPackage::unseen;
+        const bool beside = where == InPackage::seen || where == InPackage::nearest;
         // The top of a file of Ruby is everybody's.
         if (language == "ruby" || beside || takes(there, paths, space)) {
             // `require Shop` of Elixir takes nothing, and reads as `import Shop` does.

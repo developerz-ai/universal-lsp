@@ -4,6 +4,7 @@
 #include "analysis/extract/vocabulary.hpp"
 #include "analysis/graph/vocabulary.hpp"
 #include "index/name_subject.hpp"
+#include "index/seen_packages.hpp"
 #include "index/side_by_side.hpp"
 #include "index/type_scopes.hpp"
 #include "index/workspace_words.hpp"
@@ -237,8 +238,11 @@ private:
             !seen.empty() || !analysis::extract::seen_within(*two.facts, two.def).empty()) {
             return std::nullopt;
         }
-        if (shares_packages(language) &&
-            directory_of(t_.path(row)) == directory_of(t_.path(other))) {
+        const auto sees = [&](Row from, Row of) {
+            return seen_in_package(t_.path(from), t_.path(of), language, snap_.languages()) ==
+                   InPackage::seen;
+        };
+        if (shares_packages(language) && (sees(row, other) || sees(other, row))) {
             return true;
         }
         return shares_types(language) &&

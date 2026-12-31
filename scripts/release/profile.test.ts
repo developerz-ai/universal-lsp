@@ -9,8 +9,12 @@ import { count, merged, packed, SYSTEMS, tarOf, UNFINISHED, WORK_MS } from './pr
 
 setDefaultTimeout(60_000);
 
-/** What is wrong with an `ulsp`: the command that leaves no counts, that hangs, or that ends with 1. */
+/**
+ * What is wrong with an `ulsp`: the command that leaves no counts, that hangs, or that ends with 1, and the
+ * tool that answers with an error.
+ */
 interface Fault {
+  refuses?: string;
   silent?: string;
   hangs?: string;
   fails?: string;
@@ -21,15 +25,16 @@ interface Fault {
  * A served session loads its index first: until it was waited for twice it knows no references, as the
  * real one that counts, which is slower than the one on this machine.
  */
-const program = ({ silent, hangs, fails }: Fault) => `#!${process.execPath}
+const program = ({ refuses, silent, hangs, fails }: Fault) => `#!${process.execPath}
 import { appendFileSync, writeFileSync } from 'node:fs';
 const args = process.argv.slice(2);
 appendFileSync(process.cwd() + '.asked', args.join(' ') + '\\n');
 let waited = 0;
-const text = (said) => ({ content: [{ type: 'text', text: said }], isError: false });
+const text = (said, isError = false) => ({ content: [{ type: 'text', text: said }], isError });
+const wrong = ({ name, arguments: args }) => name === '${refuses}' || (name === 'symbol' && !args.handle);
 const results = {
-  'tools/list': () => ({ tools: [{ name: 'explore', inputSchema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } }] }),
-  'tools/call': ({ name }) => name === 'settle' ? text(++waited < 2 ? 'status: partial\\n' : 'status: ok\\n') : waited < 2 ? undefined : text('status: ok\\n'),
+  'tools/list': () => ({ tools: [{ name: 'explore', inputSchema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } }, { name: 'symbol', inputSchema: { type: 'object', properties: { handle: { type: 'string' } } } }, { name: 'rename', inputSchema: { type: 'object' } }] }),
+  'tools/call': (call) => wrong(call) ? text('problem: ' + call.name + ' cannot', true) : call.name === 'settle' ? text(++waited < 2 ? 'status: partial\\n' : 'status: ok\\n') : waited < 2 ? undefined : text('status: ok\\n'),
   'ulsp/settle': () => ({ settled: ++waited > 1, folders: [] }),
   'textDocument/documentSymbol': () => [{ selectionRange: { start: { line: 0, character: 4 } } }],
   'textDocument/references': () => waited < 2 ? undefined : [],
@@ -120,8 +125,8 @@ describe('the work that a profile is taken from', () => {
       .join('\n')
       .split('serve --')
       .map((session) => session.trimEnd().split('\n  '));
-    // Two waits, then the one question that it has a tool for.
-    expect(agent.filter((method) => method === 'tools/call')).toHaveLength(3);
+    // Two waits, then a question for each of its three tools.
+    expect(agent.filter((method) => method === 'tools/call')).toHaveLength(5);
     const waits = editor.flatMap((method, i) => (method === 'ulsp/settle' ? [i] : []));
     expect(waits).toHaveLength(2);
     expect(editor.indexOf('textDocument/didOpen')).toBeGreaterThan(waits[1] ?? Number.NaN);
@@ -148,6 +153,14 @@ describe('the work that a profile is taken from', () => {
       ]);
     for (const fails of ['explore', 'path', 'affected'])
       expect({ fails, failed: (await counted({ fails })).failed }).toEqual({ fails, failed: [] });
+  });
+
+  it('takes no error of a tool for work: `symbol` answers with one where nothing names the symbol', async () => {
+    expect((await counted({ refuses: 'explore' })).failed).toEqual([
+      'project: explore {"query":"#abc123"} was answered with an error: problem: explore cannot',
+    ]);
+    // Whether a symbol can have that name depends on its language.
+    expect((await counted({ refuses: 'rename' })).failed).toEqual([]);
   });
 
   it('ends by itself where the binary hangs: what was counted is lost with a step that is ended', async () => {

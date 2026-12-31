@@ -37,7 +37,7 @@ import { questionsOf } from '../qa/lib/questions.ts';
 import { QaError } from '../qa/lib/stats.ts';
 import { LspClient } from '../qa/lsp/client.ts';
 import { McpClient } from '../qa/mcp/client.ts';
-import { resultOf, toolsOf } from '../qa/mcp/shapes.ts';
+import { type Obj, resultOf, textOf, toolsOf } from '../qa/mcp/shapes.ts';
 import { settleAll } from '../qa/soak.ts';
 import { profdataOf, toolchain } from './native-build.ts';
 
@@ -45,6 +45,20 @@ import { profdataOf, toolchain } from './native-build.ts';
 const CORPUS = ['fastapi', 'ripgrep', 'hono', 'rack', 'chi', 'javapoet', 'fmt'];
 /** What may end with 1, which says that nothing matches. Of any other command it says that it failed. */
 const MAY_FIND_NOTHING = ['explore', 'search', 'path', 'affected'];
+/**
+ * What a tool is asked beside the arguments that it requires: without these it answers with an error, and
+ * the profile has nothing of its work. `rename` and `edit_symbol` write nothing without `apply`.
+ */
+const alsoAsked = ([symbol = '']: string[], file: string): Record<string, Obj> => ({
+  symbol: { handle: symbol },
+  impact: { handles: [symbol] },
+  structural_search: { pattern: '$F($$$ARGS)', lang: file.split('.').at(-1) ?? '' },
+  edit_symbol: { op: 'delete' },
+  rename: { new_name: 'called_otherwise' },
+  trace_to_symbols: { trace: `  at ${file}:1` },
+});
+/** Of these an error may be the answer: whether the call fits depends on the symbol, or on its language. */
+const MAY_NOT_FIT = ['structural_search', 'edit_symbol', 'rename'];
 /** One question of the binary may take: it counts, and that takes it several times as long. */
 const PATIENCE_MS = 300_000;
 /**
@@ -151,8 +165,15 @@ class Work {
       });
       client.notify('notifications/initialized');
       await settleAll(client);
-      for (const { tool, args } of questionsOf(toolsOf(await ask('tools/list', {})), [about]))
-        await ask('tools/call', { name: tool, arguments: args });
+      const also = alsoAsked(about.symbols, about.files[0] ?? '');
+      for (const { tool, args } of questionsOf(toolsOf(await ask('tools/list', {})), [about])) {
+        const asked = { ...args, ...also[tool] };
+        const said = await ask('tools/call', { name: tool, arguments: asked });
+        if (said?.isError === false || (said?.isError === true && MAY_NOT_FIT.includes(tool)))
+          continue;
+        const call = `${tool} ${JSON.stringify(asked)}`;
+        throw new ProfileError(`${call} was answered with an error: ${textOf(said).trim()}`);
+      }
       const { code } = await client.closeAndTimeExit(this.patienceMs);
       if (code !== 0) throw new ProfileError(`ulsp serve --mcp exited ${code} at its end`);
     });

@@ -136,10 +136,11 @@ std::optional<Symbol> new_member(Asked& ask, const Cursor& cursor) {
     return std::move(member->symbol);
 }
 
-/// What the place at `cursor` means to each of `found`, by its text.
-std::vector<std::vector<indexer::SiteMeaning>> meanings_of(const Asked& ask, const Cursor& cursor,
+/// What the place at `cursor` of the indexed `file` means to each of `found`, by its text.
+std::vector<std::vector<indexer::SiteMeaning>> meanings_of(const Asked& ask, std::uint32_t file,
+                                                           const Cursor& cursor,
                                                            const std::vector<Symbol>& found) {
-    const std::array place{indexer::SitePlace{*ask.ctx.file, cursor.begin, false}};
+    const std::array place{indexer::SitePlace{file, cursor.begin, false}};
     std::vector<indexer::SymbolPlaces> asked;
     asked.reserve(found.size());
     for (const Symbol& each : found) {
@@ -150,8 +151,9 @@ std::vector<std::vector<indexer::SiteMeaning>> meanings_of(const Asked& ask, con
 }
 
 /// `@spec cut(integer)` is said of `cut/1` and not of `cut/2`, and no reference.
-void hold_to_arity(const Asked& ask, const Cursor& cursor, std::vector<Symbol>& found) {
-    const auto meanings = meanings_of(ask, cursor, found);
+void hold_to_arity(const Asked& ask, std::uint32_t file, const Cursor& cursor,
+                   std::vector<Symbol>& found) {
+    const auto meanings = meanings_of(ask, file, cursor, found);
     const auto another = [](const auto& each) {
         return each.front() == indexer::SiteMeaning::other;
     };
@@ -183,7 +185,7 @@ void hold(Asked& ask, const Cursor& cursor, bool alone, std::vector<Symbol>& fou
         return;
     }
     if (ctx.file && !found.empty()) {
-        const auto meanings = meanings_of(ask, cursor, found);
+        const auto meanings = meanings_of(ask, *ctx.file, cursor, found);
         for (std::size_t i = 0; i < found.size(); ++i) {
             if (meanings[i].front() == indexer::SiteMeaning::other) {
                 others.insert(found[i].row);
@@ -460,7 +462,7 @@ void hold_in_sight(Asked& ask, const Cursor& cursor, std::vector<Symbol>& found)
     } else if (cursor.kind == Cursor::Kind::reference) {
         hold(ask, cursor, ask.facts.refs.receiver[cursor.index].length == 0, found);
     } else if (found.size() > 1 && analysis::extract::named_by_arity(ask.facts.language)) {
-        hold_to_arity(ask, cursor, found);
+        hold_to_arity(ask, *ctx.file, cursor, found);
     }
 }
 

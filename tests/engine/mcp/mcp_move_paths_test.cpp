@@ -181,6 +181,16 @@ const MovedFiles kCases[] = {
                 "local ok, t = pcall(require, \"shop.core.till\")\n"
                 "local function f() return require(\"shop.core.till\") end\n"
                 "return m, require(\"shop.core.till\")\n"}}},
+    // Else the include below it is gone with no word.
+    {.test = "AnIncludeThatIsAskedForFirst",
+     .from = "src/till.h",
+     .to = "src/desk/till.h",
+     .files = {{"src/till.h", "int till_open(void);\n"},
+               {"main.c", "#if __has_include(\"src/till.h\") && !__has_include( \"src/lamp.h\")\n"
+                          "#include \"src/till.h\"\n#endif\nint main(void) { return 0; }\n"}},
+     .after = {{"main.c",
+                "#if __has_include(\"src/desk/till.h\") && !__has_include( \"src/lamp.h\")\n"
+                "#include \"src/desk/till.h\"\n#endif\nint main(void) { return 0; }\n"}}},
     // Sass calls a module what its file is called.
     {.test = "Sass",
      .from = "css/theme/colors.scss",

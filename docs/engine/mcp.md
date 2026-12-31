@@ -927,7 +927,8 @@ rename to src/desk/till.ts
   `paths` and `baseUrl` of the tsconfig, `exports` and `imports` of a package. `./till/`, `.` and `..`
   are the directory, whatever file is beside it.
   **Python**: absolute and relative; `from app import till` where `till` is the file, on a line of its
-  own if others stay; `import app.till` with each `app.till.` below it. **C and C++** includes, **Ruby**
+  own if others stay; `import app.till` with each `app.till.` below it. **C and C++** includes, and the
+  `__has_include` that asks for one with the same words, **Ruby**
   `require` and `require_relative`, **PHP** `require` and `include` (up a directory it is
   `__DIR__ . "/../dep.php"`, for PHP looks for `../dep.php` where the program was started), **Lua**
   `require` wherever it stands and `pcall(require, "app.till")`, **Sass** (a module keeps its name with

@@ -670,7 +670,7 @@ well, and `%One{}`, `[One]`, `<One.card />` in a `~H`, `Desk.One` below `alias S
 One}` in braces and `get "/", One, :open` in a `scope "/", Shop.Desk`. A name that `as:` gives stays.
 `new_name` is the whole name of a module whose statement says its whole name: `One` takes it out of
 `Shop.Desk`, and the answer says so. The modules that stand in it go along; `Shop.Desk.Till.Far` with
-a `defmodule` of its own keeps its name. `apply` is refused, with each place listed
+a `defmodule` of its own keeps its name, also below one that goes along. `apply` is refused, with each place listed
 
 - as unproven, which `allow_heuristic` writes: where the name is bound to two modules, where a macro's
   `quote` has the `alias` (there, and in a file that has `use` of a module of the workspace), and in a

@@ -104,7 +104,8 @@ private:
         const auto ours = along(whole, place);
         const bool all = ours == std::max<std::size_t>(place.items.size(), 1);
         const bool through = way.whole == subject_.whole && way.bound;
-        if (!all && (through || ours != 0)) {
+        const bool carried = way.bound && subject_.takes_along(way.whole);
+        if (!all && (carried || ours != 0)) {
             return said(begin, word, How::unwritten, {}); // `Till.Far`, of a module of its own
         }
         if (!all || (through && way.given) || way.whole.size() > subject_.whole.size()) {

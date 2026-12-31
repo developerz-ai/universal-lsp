@@ -252,6 +252,38 @@ TEST_F(EngineMcpModuleRename, TakesWhatStandsInItAlong) {
     EXPECT_EQ(slurp(repo() / "far.ex"), far);
 }
 
+/// One with a statement of its own keeps its name, whatever stands in the renamed one by the name
+/// before its last.
+TEST_F(EngineMcpModuleRename, LeavesAModuleBelowOneThatStandsInIt) {
+    spit(repo() / "shop.ex", "defmodule Shop do\n  defmodule Low do\n    def open(x), do: x\n"
+                             "  end\nend\n");
+    const std::string far = "defmodule Shop.Low.Far do\n  def open(x), do: x\nend\n";
+    spit(repo() / "far.ex", far);
+    const std::string use = "defmodule Use do\n  alias Shop.Low.Far\n"
+                            "  def low, do: $.Low.open(1)\n"
+                            "  def far, do: Shop.Low.Far.open(1) + Far.open(1)\nend\n";
+    spit(repo() / "use.ex", named(use, "Shop"));
+    start();
+    const auto done = rename("Store", "", "shop.ex:Shop");
+    EXPECT_TRUE(done.starts_with("status: applied\n")) << done;
+    EXPECT_EQ(slurp(repo() / "use.ex"), named(use, "Store")) << done;
+    EXPECT_EQ(slurp(repo() / "far.ex"), far);
+}
+
+TEST_F(EngineMcpModuleRename, IsRefusedWhereAModuleIsNamedThroughOneThatStandsInIt) {
+    spit(repo() / "shop.ex", "defmodule Shop do\n  defmodule Low do\n    def open(x), do: x\n"
+                             "  end\nend\n");
+    spit(repo() / "far.ex", "defmodule Shop.Low.Far do\n  def open(x), do: x\nend\n");
+    const std::string use = "defmodule Use do\n  alias Shop.Low\n"
+                            "  def far, do: Low.Far.open(1)\nend\n";
+    spit(repo() / "use.ex", use);
+    start();
+    const auto done = rename("Store", "", "shop.ex:Shop");
+    EXPECT_TRUE(done.starts_with("status: refused\n")) << done;
+    EXPECT_NE(done.find("\n- use.ex:3  def far, do: Low.Far.open(1)\n"), std::string::npos) << done;
+    EXPECT_EQ(slurp(repo() / "use.ex"), use);
+}
+
 TEST_F(EngineMcpModuleRename, IsRefusedWhereAnotherModuleIsNamedThroughIt) {
     const std::string own = "defmodule Shop.Box do\n  alias __MODULE__.Far\n"
                             "  def go, do: Far.open(1)\nend\n";

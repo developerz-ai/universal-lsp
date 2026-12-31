@@ -450,8 +450,12 @@ void find_mentions(
             subjects.push_back(std::move(partial));
         }
     }
-    plan.mention_word =
-        std::ranges::min(subjects, {}, [](const Subject& each) { return each.word.size(); }).word;
+    const auto shortest = std::ranges::min_element(
+        subjects, {}, [](const Subject& each) { return each.word.size(); });
+    if (shortest == subjects.end()) {
+        return; // nothing moves
+    }
+    plan.mention_word = shortest->word;
     Search search(layouts, links, std::move(subjects), request.mentions, expired, plan);
     const auto files = snap.files();
     auto edited = plan.files.begin(); // by file, as those are

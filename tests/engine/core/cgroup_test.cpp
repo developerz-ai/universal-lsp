@@ -144,6 +144,7 @@ TEST(EngineCgroup, AMountThatLiesUnderAnotherSaysNothing) {
     EXPECT_EQ(seen.memory(), 512 * mib);
 }
 
+#if !defined(_WIN32) // which has no groups, nor a directory whose name ends in a space
 // The kernel writes the group's name as it is: `/job ` and `/job` are two.
 TEST(EngineCgroup, ASpaceAtTheEndOfItsNameIsOfTheName) {
     const Machine box("0::/job \n", v2_mount("/"));
@@ -153,6 +154,7 @@ TEST(EngineCgroup, ASpaceAtTheEndOfItsNameIsOfTheName) {
     EXPECT_EQ(box.memory(), 512 * mib);
     EXPECT_EQ(box.cpus(), 1U);
 }
+#endif
 
 TEST(EngineCgroup, AMountThatTheGroupIsNotInSaysNothing) {
     for (const std::string root : {"/tenant", "/other", "/../job"}) {

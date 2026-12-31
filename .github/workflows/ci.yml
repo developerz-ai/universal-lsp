@@ -429,7 +429,9 @@ jobs:
     needs: [detect, guards, scripts]
     if: needs.detect.outputs.asan != '[]'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # A changed header that everything includes takes 14 to 16 of them, and a slow runner more. One
+    # that is cut off hands no objects on: the next push starts from nothing again.
+    timeout-minutes: 40
     permissions:
       contents: read
       actions: read

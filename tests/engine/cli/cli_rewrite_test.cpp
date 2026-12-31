@@ -134,15 +134,21 @@ TEST_F(CliRewrite, SgRewriteThatFailsMidwayPutsBackWhatItWroteOrNamesIt) {
         EXPECT_EQ(slurp(repo() / files[1]), "f(1);\n");
         EXPECT_EQ(slurp(repo() / files[2]), "f(1);\n");
         if (!json) {
+#if defined(_WIN32)
+            const std::string kept = "/old"; // which ReplaceFileW was given to put the old text in
+#else
+            const std::string kept = "/a.ts";
+#endif
             const std::vector<std::string> said =
-                whole ? std::vector<std::string>{"refused: rw/b.ts (cannot replace b.ts; fix: "
-                                                 "injected)\nnothing was written: cannot replace "
-                                                 "b.ts (fix: injected)\n"}
-                      : std::vector<std::string>{
-                            "written: rw/a.ts (cannot replace a.ts; a copy is kept in ",
-                            "/a.ts)\nnot written: rw/b.ts\nnot written: rw/c.ts\nstopped half way, "
-                            "and 1 of 3 files could not be put back: cannot replace b.ts (fix: "
-                            "injected)\n"};
+                whole
+                    ? std::vector<std::string>{"refused: rw/b.ts (cannot replace b.ts; fix: "
+                                               "injected)\nnothing was written: cannot replace "
+                                               "b.ts (fix: injected)\n"}
+                    : std::vector<std::string>{
+                          "written: rw/a.ts (cannot replace a.ts; a copy is kept in ",
+                          kept + ")\nnot written: rw/b.ts\nnot written: rw/c.ts\nstopped half way, "
+                                 "and 1 of 3 files could not be put back: cannot replace b.ts "
+                                 "(fix: injected)\n"};
             for (const auto& each : said) {
                 EXPECT_NE(out.str().find(each), std::string::npos) << out.str();
             }

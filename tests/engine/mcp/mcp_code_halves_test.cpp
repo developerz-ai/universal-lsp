@@ -95,17 +95,6 @@ const std::vector<Renamed>& cases() {
     return kCases;
 }
 
-/// Each case once for each place that it is asked at.
-std::vector<Renamed> asked_everywhere() {
-    std::vector<Renamed> out;
-    for (const Renamed& each : cases()) {
-        for (std::size_t i = 0; i < each.handles.size(); ++i) {
-            out.push_back({each.test + std::to_string(i), {each.handles[i]}, each.files});
-        }
-    }
-    return out;
-}
-
 class EngineMcpCodeHalves : public ulsp::test::McpFixture,
                             public ::testing::WithParamInterface<Renamed> {};
 
@@ -113,19 +102,27 @@ class EngineMcpOpenDeclaration : public ulsp::test::McpFixture {};
 
 TEST_P(EngineMcpCodeHalves, AreRenamedTogether) {
     const Renamed& c = GetParam();
-    for (const auto& [path, text] : c.files) {
-        spit(repo() / path, Renamed::with(text, "cut"));
-    }
+    const auto write = [&] {
+        for (const auto& [path, text] : c.files) {
+            spit(repo() / path, Renamed::with(text, "cut"));
+        }
+    };
+    write();
     start();
-    const auto ask = R"({"handle":")" + c.handles.front() + R"(","new_name":"trim")";
-    const auto told = call("rename", ask + "}").text;
-    EXPECT_NE(told.find("renamed with it, one declares or calls the other by its name ("),
-              std::string::npos)
-        << told;
-    const auto done = call("rename", ask + R"(,"apply":true})").text;
-    EXPECT_TRUE(done.starts_with("status: applied\n")) << done;
-    for (const auto& [path, text] : c.files) {
-        EXPECT_EQ(slurp(repo() / path), Renamed::with(text, "trim")) << path << "\n" << done;
+    for (const auto& handle : c.handles) { // whichever of them is asked
+        SCOPED_TRACE(handle);
+        const auto ask = R"({"handle":")" + handle + R"(","new_name":"trim")";
+        const auto told = call("rename", ask + "}").text;
+        EXPECT_NE(told.find("renamed with it, one declares or calls the other by its name ("),
+                  std::string::npos)
+            << told;
+        const auto done = call("rename", ask + R"(,"apply":true})").text;
+        EXPECT_TRUE(done.starts_with("status: applied\n")) << done;
+        for (const auto& [path, text] : c.files) {
+            EXPECT_EQ(slurp(repo() / path), Renamed::with(text, "trim")) << path << "\n" << done;
+        }
+        write();
+        call("settle");
     }
 }
 
@@ -153,7 +150,7 @@ TEST_F(EngineMcpOpenDeclaration, IsRenamedWithItsOneBody) {
     }
 }
 
-INSTANTIATE_TEST_SUITE_P(Each, EngineMcpCodeHalves, ::testing::ValuesIn(asked_everywhere()),
+INSTANTIATE_TEST_SUITE_P(Each, EngineMcpCodeHalves, ::testing::ValuesIn(cases()),
                          [](const auto& made) { return made.param.test; });
 
 } // namespace

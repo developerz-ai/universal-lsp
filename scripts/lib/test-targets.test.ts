@@ -127,6 +127,16 @@ describe('selectTargets', () => {
     );
   });
 
+  it('reads the list that a function is handed in the text', () => {
+    const listed = suite(
+      'engine_both_test',
+      'TEST_P(Both, Runs) {}\nINSTANTIATE_TEST_SUITE_P(X, Both,\n' +
+        '    ::testing::ValuesIn(both_ways(\n        {{"a default", "n=1"}}, "Box")));\n',
+    );
+    expect(pick('Both.Runs/a default', [...all, listed])).toEqual(targets(listed));
+    expect(pick('private_dir', [...all, listed])).toEqual(targets(DIR));
+  });
+
   it('builds everything for a test that is not gtest', () => {
     expect(pick('smoke')).toMatchObject({ kind: 'all' });
   });

@@ -110,9 +110,11 @@ export function testNames({ target, sources }: Suite, params: Params): string[] 
         }
         const call = /ValuesIn\(\s*(\w+)\(/.exec(generator)?.[1];
         // `cases() { static const std::vector<Case> kCases{ {"TypeScript", ..`: a list in the text.
+        // So is what a function is handed there: `ValuesIn(both_ways({ {"a default", ..`.
         const listed =
           call === undefined ||
-          new RegExp(`\\b${call}\\(\\)\\s*\\{\\s*static const\\b`).test(source);
+          new RegExp(`\\b${call}\\(\\)\\s*\\{\\s*static const\\b`).test(source) ||
+          /ValuesIn\(\s*\w+\(\s*\{/.test(generator);
         if (!listed && !params.generators.includes(call)) return null;
         const tails = listed ? literalTails(source) : params.names;
         for (const tail of tails) names.push(`${target}.${prefix}/${suite}.${name}/${tail}`);

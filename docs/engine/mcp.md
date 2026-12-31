@@ -269,8 +269,10 @@ on every file as it is, one saved a moment ago too. When that is not what the pr
 showed in this session, nothing is written: the answer is `refused` with the diff as it is now, and the
 same call then writes it. What was shown is the edits, where they are, and the files they are in: one of
 those saved since makes it another plan, by a decorator above the method or a line further down too.
-Another use listed, a save of any other file or a longer `keep` do not. An `apply` with no preview before
-it writes what it plans.
+Another use listed, a save of any other file or a longer `keep` do not. A preview holds for the session: the
+same call made again after its write is shown again before it writes a second time. An `apply` that never
+had a preview writes what it plans. In a session that [another daemon began](daemon.md#a-session-outlives-its-daemon)
+nobody knows which had one, and each is shown first.
 
 A C or C++ function, or a C++ class, declared in a header and defined once is one symbol to
 `relations`, `impact`, `explore`, `path`, `trace_to_symbols` and `rename`

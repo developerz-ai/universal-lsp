@@ -143,7 +143,7 @@ protected:
         }
         server_.emplace(harness_.dispatcher,
                         mcp::code_tools(*session_, tool_clock_ ? *tool_clock_ : harness_.clock,
-                                        mcp::CodeToolsOptions{deadline}));
+                                        mcp::CodeToolsOptions{deadline, resumed_}));
         harness_.send(R"({"jsonrpc":"2.0","id":0,"method":"initialize","params":{)"
                       R"("protocolVersion":"2025-06-18","capabilities":{}}})");
         harness_.send(R"({"jsonrpc":"2.0","method":"notifications/initialized"})");
@@ -224,6 +224,8 @@ protected:
     std::function<void(session::HostOptions&)> tune_host_;
     /// What the tools read their deadline from instead of the harness's clock. Set before `start`.
     const core::Clock* tool_clock_ = nullptr;
+    /// The session began at another daemon. Set before `start`.
+    bool resumed_ = false;
     /// Called for each file that is parsed, on the thread that does. Set before the call.
     std::function<void()> on_extract_;
     /// Closed, no file gets parsed.

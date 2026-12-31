@@ -302,9 +302,11 @@ std::string written_in(std::string_view path, std::string_view before,
     return out;
 }
 
-bool is_news(const ToolEnv& env, const WriteRequest& request, std::vector<std::string> writes) {
+std::string_view to_show_first(const ToolEnv& env, const WriteRequest& request,
+                               std::vector<std::string> writes) {
+    using Preview = SessionState::Preview;
     if (env.session == nullptr) {
-        return false;
+        return {};
     }
     std::ranges::sort(writes);
     std::string all;
@@ -316,20 +318,25 @@ bool is_news(const ToolEnv& env, const WriteRequest& request, std::vector<std::s
     const auto call =
         core::hash128(core::path_to_utf8(env.root) + "\n" +
                       render::to_string(request.keeps_edits ? again : again.without("keep")));
-    if (request.apply) {
-        const auto seen = env.session->take_preview(call);
-        if (!seen || *seen == shown) {
-            return false;
-        }
+    const auto known = env.session->preview_of(call, shown);
+    if (request.apply && (known == Preview::none || known == Preview::same)) {
+        return {};
     }
     env.session->note_preview(call, shown);
-    return request.apply;
+    if (!request.apply) {
+        return {};
+    }
+    return known == Preview::other
+               ? "the project changed since the preview, and this would write something else"
+               : "another daemon began this session, and what it showed is not known, so this is "
+                 "shown first";
 }
 
-void refuse_news(render::Frame& preview, const WriteRequest& request, const std::string& what) {
+void refuse_unshown(render::Frame& preview, const WriteRequest& request, std::string_view why,
+                    const std::string& what) {
     preview.status = "refused";
-    preview.summary = request.target + ": the project changed since the preview, and this would " +
-                      "write something else: " + what + "; nothing was written";
+    preview.summary =
+        request.target + ": " + std::string(why) + ": " + what + "; nothing was written";
 }
 
 render::Frame commit(const ToolEnv& env, const WriteRequest& request) {
@@ -348,7 +355,8 @@ render::Frame commit(const ToolEnv& env, const WriteRequest& request) {
         const auto on_disk = env.root / core::path_from_utf8(rec.path);
         auto after = edit::apply_edits(plan.before, plan.edits);
         paths.push_back(rec.path);
-        writes.push_back(written_in(rec.path, plan.before, plan.edits));
+        writes.push_back(written_in(rec.path, plan.before, plan.edits) +
+                         (moves ? "\n" + request.last_to : std::string()));
         edits += plan.edits.size();
         if (refuses(env, request, plan, after, f)) {
             return f;
@@ -386,8 +394,8 @@ render::Frame commit(const ToolEnv& env, const WriteRequest& request) {
     const std::string what =
         core::counted(edits, "edit") + " in " + core::counted(request.files.size(), "file");
     std::string told; // of the file that goes along
-    const bool news = is_news(env, request, std::move(writes));
-    if (request.apply && !news) {
+    const auto unshown = to_show_first(env, request, std::move(writes));
+    if (request.apply && unshown.empty()) {
         if (request.last) {
             const auto at = std::ranges::find(request.files, *request.last, &FilePlan::file) -
                             request.files.begin();
@@ -430,8 +438,8 @@ render::Frame commit(const ToolEnv& env, const WriteRequest& request) {
         f.status = "preview";
         f.summary = request.target + ": " + what + " planned; nothing written";
         offer_apply(f, request.again.without("apply"));
-        if (news) {
-            refuse_news(f, request, what);
+        if (!unshown.empty()) {
+            refuse_unshown(f, request, unshown, what);
         }
     }
     if (moved) {

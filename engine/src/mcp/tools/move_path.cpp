@@ -205,7 +205,7 @@ private:
         BoundedDiff diff(std::max(least, room > taken_up ? room - taken_up : 0));
         std::vector<edit::FileMove> moves; // held for a write alone: a directory is up to 64 MiB
         std::size_t edits = 0;
-        std::vector<std::string> writes; // for is_news
+        std::vector<std::string> writes; // for to_show_first
         std::vector<edit::MoveProblem> ways;
         const auto text_after = [&](std::uint32_t file,
                                     const edit::ImportEdits& its) -> std::optional<std::string> {
@@ -276,13 +276,13 @@ private:
                           core::counted(edits, "edit") + " in " +
                           core::counted(plan_.files.size(), "file");
         const auto look = to_look_at(plan_);
-        const bool news = is_news(env_, request_, std::move(writes));
-        if (!asked_.apply || news) {
+        const auto unshown = to_show_first(env_, request_, std::move(writes));
+        if (!asked_.apply || !unshown.empty()) {
             f.status = "preview";
             f.summary = request_.target + ": " + what + " planned; nothing written";
             offer_apply(f, request_.again);
-            if (news) {
-                refuse_news(f, request_, what);
+            if (!unshown.empty()) {
+                refuse_unshown(f, request_, unshown, what);
             }
         } else {
             const auto done = edit::move_files(env_.root, moves, replacements, carried_.directories,

@@ -21,7 +21,6 @@
 #include <filesystem>
 #include <functional>
 #include <mutex>
-#include <optional>
 #include <set>
 #include <stop_token>
 #include <string>
@@ -86,24 +85,37 @@ public:
     void note_focus(const std::vector<std::string>& items);
     std::vector<std::string> focus() const;
 
-    /// Keeps that a preview of `call` showed the edits `shown`; both are hashes.
+    /// Keeps that an answer to `call` showed the edits `shown`; both are hashes. For as long as the
+    /// session, 32 bytes each: a call whose preview was forgotten would pass for one that had none,
+    /// which writes what it finds.
     void note_preview(core::Hash128 call, core::Hash128 shown);
-    /// What the last preview of `call` showed, once: whoever asks writes it or shows another.
-    std::optional<core::Hash128> take_preview(core::Hash128 call);
+
+    /// What this session was shown of a call that is about to write.
+    enum class Preview : std::uint8_t {
+        none,    // nothing
+        same,    // what it writes
+        other,   // something else
+        unknown, // the daemon that may have shown it is gone
+    };
+    Preview preview_of(core::Hash128 call, core::Hash128 writes) const;
 
     /// Where the last scan for a name stopped: the next call for it goes on from there.
     indexer::ScanProgress& scanned() noexcept { return scanned_; }
 
 private:
     static constexpr std::size_t max_focus = 32;
-    static constexpr std::size_t max_previews = 32;
+
+    struct Shown {
+        core::Hash128 call;
+        core::Hash128 edits;
+    };
 
     const bool resumed_;
     mutable std::mutex mutex_;
     std::set<std::string, std::less<>> sent_;
     std::set<std::pair<std::filesystem::path, std::uint64_t>> epochs_; // resumed: told since
     std::vector<std::string> focus_;
-    std::vector<std::pair<core::Hash128, core::Hash128>> previews_; // newest last
+    std::vector<Shown> previews_; // one of each call
     indexer::ScanProgress scanned_;
 };
 

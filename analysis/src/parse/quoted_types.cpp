@@ -25,37 +25,15 @@ bool part_of_a_name(char c) {
     return byte >= 0x80 || c == '_' || std::isalnum(byte) != 0;
 }
 
-struct Word {
-    std::string_view text;
-    std::size_t end = 0;
-};
-
-/// The one of `source` behind the blanks at `at`; none where there is no blank.
-Word word_behind(std::string_view source, std::size_t at) {
-    const auto begin = std::min(source.find_first_not_of(" \t\\\r\n", at), source.size());
-    auto end = begin;
-    while (begin != at && end < source.size() && part_of_a_name(source[end])) {
-        ++end;
+/// The function or class around `import`, in which alone the names of that are known; null where
+/// there is none.
+TSNode scope_of(TSNode import) {
+    auto around = parent_of(import);
+    while (!ts_node_is_null(around) && type_of(around) != "function_definition" &&
+           type_of(around) != "class_definition") {
+        around = parent_of(around);
     }
-    return {.text = source.substr(begin, end - begin), .end = end};
-}
-
-/// Of `Literal as L`, wherever `source` has it, `L` -> `Literal`; so of `Annotated`.
-std::map<std::string_view, std::string_view> renamed_in(std::string_view source) {
-    std::map<std::string_view, std::string_view> out;
-    for (const auto what : {kLiteral, kAnnotated}) {
-        for (auto at = source.find(what); at != std::string_view::npos;
-             at = source.find(what, at + what.size())) {
-            const auto as = word_behind(source, at + what.size());
-            if (as.text != "as" || (at != 0 && part_of_a_name(source[at - 1]))) {
-                continue;
-            }
-            if (const auto name = word_behind(source, as.end).text; !name.empty()) {
-                out.emplace(name, what);
-            }
-        }
-    }
-    return out;
+    return around;
 }
 
 /// What stands in the quotes of `string`; nothing where something else is to do to read it.
@@ -107,15 +85,55 @@ bool of_a_type(std::string_view kind) {
 
 } // namespace
 
-std::string_view QuotedTypes::meant(std::string_view name) {
-    if (name == kLiteral || name == kAnnotated) {
-        return name;
+void QuotedTypes::enter(TSNode root) {
+    root_ = root;
+    renamed_.reset();
+}
+
+/// By the imports of the tree: a comment or a text may have `Literal as L` too.
+std::vector<QuotedTypes::Renamed> QuotedTypes::renamed_in(TSNode root) const {
+    std::vector<Renamed> out;
+    if (ts_node_is_null(root)) {
+        return out;
+    }
+    const auto text = source_.substr(0, ts_node_end_byte(root));
+    for (const auto what : {kLiteral, kAnnotated}) {
+        for (auto at = text.find(what, ts_node_start_byte(root)); at != std::string_view::npos;
+             at = text.find(what, at + what.size())) {
+            const auto begin = static_cast<std::uint32_t>(at);
+            const auto name = ts_node_named_descendant_for_byte_range(
+                root, begin, begin + static_cast<std::uint32_t>(what.size()));
+            const auto renames = parent_of(parent_of(name)); // `Literal` is a path of one name
+            const auto import = parent_of(renames);
+            if (type_of(renames) != "aliased_import" ||
+                type_of(import) != "import_from_statement" ||
+                node_text(field(renames, "name"), source_) != what) {
+                continue;
+            }
+            const auto scope = scope_of(import);
+            const auto in = ts_node_is_null(scope) ? root : scope;
+            out.push_back({.name = node_text(field(renames, "alias"), source_),
+                           .what = what,
+                           .begin = ts_node_start_byte(in),
+                           .end = ts_node_end_byte(in)});
+        }
+    }
+    return out;
+}
+
+std::string_view QuotedTypes::meant(TSNode name) {
+    const auto written = node_text(name, source_);
+    if (written == kLiteral || written == kAnnotated) {
+        return written;
     }
     if (!renamed_) {
-        renamed_ = renamed_in(source_);
+        renamed_ = renamed_in(root_);
     }
-    const auto found = renamed_->find(name);
-    return found == renamed_->end() ? name : found->second;
+    const auto at = ts_node_start_byte(name);
+    const auto found = std::ranges::find_if(*renamed_, [&](const Renamed& each) {
+        return each.name == written && each.begin <= at && at < each.end;
+    });
+    return found == renamed_->end() ? written : found->what;
 }
 
 std::uint32_t QuotedTypes::types_until(TSNode node) {
@@ -129,7 +147,7 @@ std::uint32_t QuotedTypes::types_until(TSNode node) {
     const auto written = ts_node_named_child(node, 0);
     const auto name = type_of(written) == "attribute" // `typing.List`
                           ? node_text(field(written, "attribute"), source_)
-                          : meant(node_text(written, source_));
+                          : meant(written);
     if (name == kLiteral) {
         return ts_node_start_byte(node);
     }

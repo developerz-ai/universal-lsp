@@ -7,6 +7,7 @@
 #ifndef ULSP_ENGINE_SRC_INDEX_FILE_ANSWERS_HPP
 #define ULSP_ENGINE_SRC_INDEX_FILE_ANSWERS_HPP
 
+#include "engine/index/explore_rank.hpp"
 #include "engine/index/index_snapshot.hpp"
 
 #include <compare>
@@ -41,9 +42,12 @@ public:
     using Row = analysis::index::Row;
 
     /// Reads `files` under `root`, 2 MiB of them and the first whatever its size. One that is not
-    /// on disk what was indexed is passed over: nobody knows which of its lines are whose.
+    /// on disk what was indexed is passed over: nobody knows which of its lines are whose. What
+    /// follows is of those that were read: unsearched() has the others.
     FileAnswers(const IndexSnapshot& snap, const std::filesystem::path& root,
                 std::span<const std::uint32_t> files, AskedText asked);
+
+    const std::vector<UnsearchedFile>& unsearched() const noexcept { return unsearched_; }
 
     struct Answer {
         Row row = 0;
@@ -87,13 +91,14 @@ private:
 
     struct Text;
 
-    static std::vector<Text> read(const IndexSnapshot& snap, const std::filesystem::path& root,
-                                  std::span<const std::uint32_t> files);
+    std::vector<Text> read(const IndexSnapshot& snap, const std::filesystem::path& root,
+                           std::span<const std::uint32_t> files);
     void find_exact(std::span<const Text> texts);
     void find_words(std::span<const Text> texts);
     void weigh(const IndexSnapshot& snap, std::size_t definitions);
 
     AskedText asked_;
+    std::vector<UnsearchedFile> unsearched_;
     std::vector<Hit> hits_;
     std::vector<std::optional<Place>> first_; // of asked_.exact
     std::map<Row, Told> told_;

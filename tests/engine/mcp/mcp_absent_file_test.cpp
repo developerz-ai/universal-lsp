@@ -24,8 +24,9 @@ protected:
         spit(repo() / ".gitignore", "/secrets/\nlocal_settings.py\n");
         spit(repo() / "app/.gitignore", "made.py\n");
         spit(repo() / "ulsp.toml", "[index]\nexclude = [\"private/\", \"vault.py\"]\n");
-        for (const char* path : {"secrets/key.py", "local_settings.py", "app/made.py",
-                                 "private/plan.py", "vault.py", "node_modules/left/pad.js"}) {
+        for (const char* path :
+             {"secrets/key.py", "local_settings.py", "app/made.py", "private/plan.py", "vault.py",
+              "node_modules/left/pad.js", "secrets/my key.py"}) {
             spit(repo() / path, "KEY = 'SECRETVALUE'\n\n\ndef leak():\n    return KEY\n");
         }
         spit(repo() / "app/till.py", "def open_till():\n    return 1\n");
@@ -71,6 +72,17 @@ TEST_F(EngineMcpAbsentFile, WhatIsNotThereOrLeftOutIsSaidWithTheRule) {
                   std::string::npos)
             << r.text;
         EXPECT_FALSE(has(r, "Source Code")) << "of others\n" << r.text;
+        EXPECT_FALSE(has(r, "SECRETVALUE")) << r.text;
+    }
+}
+
+// In quotes a path is one however many words it has, and none of them is looked for.
+TEST_F(EngineMcpAbsentFile, APathWithASpaceIsLeftOutByItsRule) {
+    for (const std::string asked : {R"(\"secrets/my key.py\")", "secrets/my key.py"}) {
+        const auto r = explore(asked);
+        EXPECT_TRUE(has(r, "status: not_found\nsummary: `secrets/my key.py` is not indexed: git "
+                           "ignores `secrets/` (.gitignore)\n"))
+            << r.text;
         EXPECT_FALSE(has(r, "SECRETVALUE")) << r.text;
     }
 }

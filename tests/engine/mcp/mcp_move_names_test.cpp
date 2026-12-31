@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -81,6 +82,12 @@ const MovedFiles kCases[] = {
                {"src/main.js", "require(\"./desk/till\");\nif (1) require('./desk/till');\n"
                                "const a = require(`./desk/till`);\nmodule.require('./desk/till');\n"
                                "import(`./desk/till.js`);\n"}}},
+    {.test = "AFragmentInADirectoryThatMoves",
+     .from = "src/till",
+     .to = "src/desk",
+     .files = {{"src/till/open.js", kTill},
+               {"src/main.js", "import { till } from \"./till/open.js#top\";\n"}},
+     .after = {{"src/main.js", "import { till } from \"./desk/open.js#top\";\n"}}},
     {.test = "JsonWithoutItsEnding",
      .from = "src/cfg.json",
      .to = "src/conf/cfg.json",
@@ -153,6 +160,57 @@ TEST_F(EngineMcpMoveRead, AnImportWithAFragment) {
             "src/till.js", "src/desk.js", "  it names src/till.js by an escape or with a fragment");
 }
 
+// The new name begins as the old path does.
+TEST_F(EngineMcpMoveRead, AnImportWithAFragmentOfAFileThatIsSetAside) {
+    refuses({{"package.json", kModules},
+             {"src/till.js", kTill},
+             {"src/main.js", "import { till } from \"./till.js#desk\";\n"}},
+            "src/till.js", "src/till.js.backup.js",
+            "  it names src/till.js by an escape or with a fragment");
+}
+
+TEST_F(EngineMcpMoveRead, ImportsThatEscapeALetter) {
+    const std::map<std::string, std::string> files{{"package.json", kModules},
+                                                   {"src/till.js", kTill},
+                                                   {"src/main.js", "import './t\\u0069ll.js';\n"
+                                                                   "import './t\\x69ll.js';\n"
+                                                                   "import './t\\u{69}ll.js';\n"}};
+    write_only(files);
+    start();
+    const auto r = move("src/till.js", "src/desk.js", kApply);
+    EXPECT_TRUE(r.text.starts_with("status: refused\n")) << r.text;
+    for (const std::string line : {"1", "2", "3"}) {
+        const auto at = r.text.find("- src/main.js:" + line + "  import './t");
+        ASSERT_NE(at, std::string::npos) << r.text;
+        EXPECT_EQ(r.text.find("\n  it names src/till.js by an escape or with a fragment", at),
+                  r.text.find('\n', at))
+            << r.text;
+    }
+    expect_all(files, r.text);
+}
+
+// The string would end there.
+TEST_F(EngineMcpMoveRead, ANewPathWithTheQuoteOfTheImport) {
+    refuses({{"src/till.js", kTill}, {"src/main.js", "import './till.js';\n"}}, "src/till.js",
+            "src/it's.js", "  its new path has `'`, which an import has to escape");
+}
+
+// And here run what is in the path.
+TEST_F(EngineMcpMoveRead, ANewPathWithCodeForATemplate) {
+    refuses({{"src/till.js", kTill}, {"src/main.js", "import (`./till.js`);\n"}}, "src/till.js",
+            "src/${x}.js", "  its new path has `$`, which an import has to escape");
+}
+
+// What is not written is told: here the first is kept, and the other can say the new path.
+TEST_F(EngineMcpMoveRead, WhatIsBesideAnImportThatIsKept) {
+    write_only(
+        {{"src/till.js", kTill}, {"src/main.js", "import './till.js';\nimport \"./till.js\";\n"}});
+    start();
+    const auto r = move("src/till.js", "src/it's.js", R"(,"keep":["src/main.js:1"],"apply":true)");
+    EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
+    expect_all({{"src/main.js", "import './till.js';\nimport \"./it's.js\";\n"}}, r.text);
+}
+
 // 5,000 characters on one line, an icon: the index leaves such a file out, and Node does not.
 TEST_F(EngineMcpMoveRead, AFileWhoseLineIsTooLongForTheIndex) {
     const std::string icon = "const icon = \"" + std::string(5000, 'M') + "\";\n";
@@ -166,6 +224,19 @@ TEST_F(EngineMcpMoveRead, AFileWhoseLineIsTooLongForTheIndex) {
     expect_all({{"src/desk/till.js", "import { dep } from \"../dep.js\";\n" + icon},
                 {"src/main.js", "import { till } from \"./desk/till.js\";\n" + icon}},
                r.text);
+}
+
+// Of the file's name there is no word in it.
+TEST_F(EngineMcpMoveRead, ABundleThatImportsTheFileByAnAlias) {
+    const std::string icon = "const icon = \"" + std::string(5000, 'M') + "\";\n";
+    write_only(
+        {{"tsconfig.json", R"({"compilerOptions":{"paths":{"@app/register":["./src/till.ts"]}}})"},
+         {"src/till.ts", kTill},
+         {"src/main.ts", "import { open } from '@app/register';\n" + icon}});
+    start();
+    const auto r = move("src/till.ts", "src/desk.ts", kApply);
+    EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
+    expect_all({{"src/main.ts", "import { open } from './desk';\n" + icon}}, r.text);
 }
 
 // One that nobody reads is no file without imports: its name is there, and a person looks.

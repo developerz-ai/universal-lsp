@@ -47,7 +47,8 @@ struct Site {
     std::uint32_t source = 0;
     bool certain = true;
     bool unread = false;
-    std::uint32_t fits = 0; // how many definitions a guess may mean; 0: not known
+    std::uint32_t fits = 0;  // how many definitions a guess may mean; 0: not known
+    std::uint32_t begin = 0; // the byte that the name begins at
 };
 
 /// `, 1 of 3 fits`; "" where it is not known.
@@ -162,7 +163,8 @@ std::string file_lines(const IndexSnapshot& snap, const std::vector<Site>& sites
 }
 
 /// The guesses that a section has listed. One that may mean several of the symbols asked about
-/// would stand in the section of each.
+/// would stand in the section of each. By the name that is written: `x.open() + y.shut()` is a line
+/// with a guess for each, and neither is one of the other.
 class ListedGuesses {
 public:
     /// Takes those that a section before has off the lists: how many, by the section. A few are
@@ -193,7 +195,7 @@ public:
     void add(std::size_t section, std::span<const Site> sites) {
         for (const Site& site : sites) {
             if (is_guess(site)) {
-                section_.try_emplace({site.file, site.line}, section);
+                section_.try_emplace({site.file, site.begin}, section);
             }
         }
     }
@@ -204,11 +206,11 @@ private:
     static bool is_guess(const Site& site) { return !site.certain && !site.unread; }
 
     std::optional<std::size_t> section_of(const Site& site) const {
-        const auto at = is_guess(site) ? section_.find({site.file, site.line}) : section_.end();
+        const auto at = is_guess(site) ? section_.find({site.file, site.begin}) : section_.end();
         return at == section_.end() ? std::nullopt : std::optional(at->second);
     }
 
-    std::map<std::pair<std::uint32_t, std::uint32_t>, std::size_t> section_; // by file and line
+    std::map<std::pair<std::uint32_t, std::uint32_t>, std::size_t> section_; // by file and byte
 };
 
 /// The last line of a list: whether it is all of them, and what else may be one.
@@ -313,7 +315,7 @@ std::string call_sites(const ToolEnv& env, SourceCache& sources, const std::vect
             }
             (test->second ? tests : sites)
                 .push_back({s.file, s.line + 1, s.source, s.certain, s.unread,
-                            fits.contains(s.source) ? fits.at(s.source) : 0});
+                            fits.contains(s.source) ? fits.at(s.source) : 0, s.begin});
         }
         if (sites.empty() && tests.empty()) {
             continue;

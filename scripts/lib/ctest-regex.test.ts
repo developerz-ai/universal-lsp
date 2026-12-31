@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'bun:test';
+import { join } from 'node:path';
 
-import { literalStart, unreadable } from './ctest-regex.ts';
+import { run } from './cmd.ts';
+import { ctestPattern, literalStart, unreadable } from './ctest-regex.ts';
+import { scratchDir } from './scratch.ts';
 
 describe('a regex that ctest reads otherwise', () => {
   it('is told by its part, and by what to write instead', () => {
@@ -21,6 +24,10 @@ describe('a regex that ctest reads otherwise', () => {
       ['(Pool', '(', 'close it with )'],
       ['Pool)', ')', 'write \\)'],
       ['[Pool', '[Pool', 'close it with ]'],
+      ['[z-a]_test', 'z-a', 'write each range from its lower end, and a - last'],
+      ['[a-c-e]', 'a-c', 'write each range from its lower end, and a - last'],
+      ['(_?a*)+x', '(_?a*)+', 'drop the +, or what lets the group be empty'],
+      ['Pool$*', '*', 'write \\*, or drop it'],
     ] as const) {
       const said = unreadable(regex);
       expect(said).toStartWith(`ctest reads '${part}' in '${regex}' as `);
@@ -34,12 +41,92 @@ describe('a regex that ctest reads otherwise', () => {
       'Clients/LspReplay\\.Answers/[0-9]+$',
       '[^.]*\\.(A|B)?',
       '[]x][^]y]',
+      '[a-c-][-a]',
+      '(a*)?(b|)',
       'a\\/b\\-c',
       '\\(\\{\\[',
       'Pool',
       '',
     ])
       expect({ regex, said: unreadable(regex) }).toEqual({ regex, said: undefined });
+  });
+});
+
+describe('a regex in JavaScript', () => {
+  it('takes a ] that comes first in a set for a character, as ctest', () => {
+    // JavaScript has `[]` for a set of nothing and `[^]` for one of everything.
+    expect(ctestPattern('^[]a]_test').test('a_test')).toBe(true);
+    expect(ctestPattern('^[^]a]_test$').test('a_test')).toBe(false);
+    expect(ctestPattern('^[^]a]_test$').test('b_test')).toBe(true);
+    // And a `.` for any character, a new line too: a test may be asked for what it prints.
+    expect(ctestPattern('^a.b$').test('a\nb')).toBe(true);
+    expect(() => ctestPattern('\\w')).toThrow("ctest reads '\\w' in '\\w' as the plain character");
+  });
+
+  it('matches what CMake matches, and begins as is said of it, whatever the regex', async () => {
+    // Of these pieces, by a sequence that is the same each time.
+    const pieces = [
+      'a',
+      'b',
+      '_',
+      '\\.',
+      '.',
+      '^',
+      '$',
+      '|',
+      '(',
+      ')',
+      '*',
+      '+',
+      '?',
+      '[]a]',
+      '[^]b]',
+    ];
+    pieces.push('[a_]', '[^_a-b]', '[b-]', '(^a)?', '(a|b_)', '(^b|a)', '^', 'a', '_');
+    let state = 7;
+    const next = (below: number) => {
+      state = (state * 48271) % 2147483647;
+      return state % below;
+    };
+    const made = Array.from({ length: 3000 }, () =>
+      Array.from({ length: 1 + next(7) }, () => pieces[next(pieces.length)]).join(''),
+    );
+    const regexes = [...new Set(made)].filter((regex) => unreadable(regex) === undefined);
+    expect(regexes.length).toBeGreaterThan(1000);
+    const names = ['a', 'b_', 'a_b.a', 'ab', '_ba', 'aa.b', ']a', 'b-', '.', '__a'];
+
+    using scratch = scratchDir('ulsp-ctest-regex-');
+    const script = join(scratch.dir, 'match.cmake');
+    const asks = (regex: string) =>
+      names.map(
+        (name) =>
+          `if([==[${name}]==] MATCHES [==[${regex}]==])\nstring(APPEND said 1)\nelse()\nstring(APPEND said 0)\nendif()\n`,
+      );
+    await Bun.write(
+      script,
+      `cmake_minimum_required(VERSION 3.20)\n${regexes
+        .map((regex) => `set(said "")\n${asks(regex).join('')}message("\${said}")\n`)
+        .join('')}`,
+    );
+    const done = await run(['cmake', '-P', script]);
+    // CMake stops at one that it does not compile: then it is none that is readable.
+    const said = done.stderr.trim().split('\n');
+    expect({ code: done.code, stopped: regexes[said.length] ?? 'nowhere' }).toEqual({
+      code: 0,
+      stopped: 'nowhere',
+    });
+    const wrong = regexes.flatMap((regex, i) => {
+      const pattern = ctestPattern(regex);
+      const start = regex.includes('|') ? undefined : literalStart(regex);
+      const here = names.map((name) => (pattern.test(name) ? '1' : '0')).join('');
+      const others = names.filter(
+        (name, n) => said[i]?.[n] === '1' && !name.startsWith(start ?? ''),
+      );
+      return here === said[i] && others.length === 0
+        ? []
+        : [{ regex, here, cmake: said[i], start, others }];
+    });
+    expect(wrong).toEqual([]);
   });
 });
 
@@ -58,12 +145,14 @@ describe('what a regex of one branch begins with', () => {
       ['^engines?_', 'engine'],
       ['^engine_mcp$', 'engine_mcp'],
       ['^[ea]ngine', ''],
+      ['(^engine)+_mcp', 'engine'],
+      ['^engine_[]a]', 'engine_'],
     ] as const)
       expect({ branch, start: literalStart(branch) }).toEqual({ branch, start });
   });
 
   it('is nothing where it may stand anywhere', () => {
-    for (const branch of ['engine_mcp', '(engine)', '.*engine'])
+    for (const branch of ['engine_mcp', '(engine)', '.*engine', '(^missing)?a_test', '(^a)*b'])
       expect(literalStart(branch)).toBeUndefined();
   });
 });

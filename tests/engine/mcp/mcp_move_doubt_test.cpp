@@ -102,6 +102,17 @@ const Doubt kStops[] = {
                {"app/main.c", "#include \"till.h\"\nint main(void) { return 0; }\n"}},
      .told = {"- app/main.c:1  #include \"till.h\"\n  it is found in the include directory inc, "
               "which moves"}},
+    // No index has read it, and nothing in it says `hdr`.
+    {.test = "AnIncludeInAFileWithALongLine",
+     .from = "hdr",
+     .to = "headers",
+     .files = {{"compile_commands.json",
+                R"([{"file":"app/icon.c","command":"cc -Ihdr -c app/icon.c"}])"},
+               {"hdr/till.h", "int till_open(void);\n"},
+               {"app/icon.c", "#include \"till.h\"\nstatic const char made[] = \"" +
+                                  std::string(5000, 'M') + "\";\n"}},
+     .told = {"- app/icon.c:1  #include \"till.h\"\n  it is found in the include directory hdr, "
+              "which moves"}},
 };
 
 TEST_P(EngineMcpMoveDoubt, StopsTheMoveAndIsNamed) {
@@ -158,6 +169,19 @@ TEST_F(EngineMcpMoveTold, AWordThatMayBeOfItIsNamed) {
           "tool/debug.js", "tool/lib/debug.js",
           {"imports that nothing here can place, and that may be of it (1):\n"
            "- tool/main.js:1  import debug from 'debug';\n"});
+}
+
+// The first of two importers has a package of the name, and the other has none.
+TEST_F(EngineMcpMoveTold, APackageThatOneOfTwoFilesHas) {
+    moves({{".gitignore", "node_modules/\n"},
+           {"a/node_modules/till/index.js", "module.exports = 1;\n"},
+           {"a/main.js", "import 'till';\n"},
+           {"b/main.js", "import 'till';\n"},
+           {"src/till.js", kTill}},
+          "src/till.js", "src/desk.js",
+          {"imports that nothing here can place, and that may be of it (1):\n"
+           "- b/main.js:1  import 'till';\n"},
+          {"- a/main.js"});
 }
 
 // `rootDirs` lays two directories over another, and is not read here.

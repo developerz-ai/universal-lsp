@@ -40,19 +40,34 @@ std::string sass_name(std::string_view path) {
     return std::string(name == "index" ? name_of(directory_of(path)) : name);
 }
 
-/// The first character of `spelling` that means something else in an import than in a path: a
-/// string takes `\\` for the start of an escape, and what is a URL has `#`, `%` and `?` of its own.
-/// Not one that the import had before, for there it is taken as it is. 0: there is none.
-char to_escape(std::string_view spelling, std::string_view before, std::string_view language) {
-    const bool url = is_url(language);
-    for (std::size_t i = 1; i < spelling.size(); ++i) { // `#till` is a name of a package
+/// The first sign of `spelling` that means something else in an import than in a path, where the
+/// import is of `language` and stands behind `quote`: the end of the string or of its line, the
+/// start of code in it, `\\` for that of an escape, and what is a URL has `#`, `%` and `?` of its
+/// own. Not one that the import had before, for there it is taken as it is. Empty: there is none.
+std::string_view to_escape(std::string_view spelling, std::string_view before,
+                           std::string_view language, char quote) {
+    const auto means_more = [&](std::size_t i) {
         const char c = spelling[i];
-        if ((c == '\\' || (url && (c == '#' || c == '%' || c == '?'))) &&
-            before.find(c) == std::string_view::npos) {
-            return c;
+        const auto rest = spelling.substr(i);
+        const bool inside = i != 0; // `#till` is a name of a package
+        return c == '\\' || (c == '&' && language == "html") ||
+               (inside && is_url(language) && (c == '#' || c == '%' || c == '?')) ||
+               (quote == '`' && rest.starts_with("${")) ||
+               (quote == '"' && language == "php" && c == '$') ||
+               (quote == '"' && language == "ruby" &&
+                (rest.starts_with("#{") || rest.starts_with("#$") || rest.starts_with("#@")));
+    };
+    for (std::size_t i = 0; i < spelling.size(); ++i) {
+        const char c = spelling[i];
+        if (c == '\n' || c == '\r') {
+            return c == '\n' ? "\\n" : "\\r";
+        }
+        if (c == (quote == '<' ? '>' : quote) ||
+            (means_more(i) && before.find(c) == std::string_view::npos)) {
+            return spelling.substr(i, 1);
         }
     }
-    return 0;
+    return {};
 }
 
 } // namespace
@@ -64,16 +79,18 @@ std::string Respelling::moved_include_directory(const StaleImport& import) const
     const auto dir = std::ranges::find_if(dirs, [&](const std::string& each) {
         return joined(each, import.was.spec) == import.target;
     });
-    const bool beside = joined(directory_of(import.was.importer), import.was.spec) == import.target;
+    const bool beside = !import.was.angled &&
+                        joined(directory_of(import.was.importer), import.was.spec) == import.target;
     return dir == dirs.end() || beside || now(*dir) == *dir ? std::string{} : *dir;
 }
 
 /// Whether a compiler finds the header by `spelling` as well as it did: where it was by a
 /// directory it is given, not by a guess of ours.
 bool Respelling::is_included(const StaleImport& import, std::string_view spelling) const {
+    const bool angled = import.was.angled;
     const auto was =
-        include_way(import.was.spec, import.was.importer, import.target, layouts_.project);
-    return include_way(spelling, import.importer, import.now, layouts_.project_after) <=
+        include_way(import.was.spec, angled, import.was.importer, import.target, layouts_.project);
+    return include_way(spelling, angled, import.importer, import.now, layouts_.project_after) <=
            std::max(was, IncludeWay::directory);
 }
 
@@ -117,10 +134,16 @@ std::string Respelling::respell(const FileFacts& facts, const Stale& stale, std:
                     : style == ImportStyle::include ? include_spellings(import, layouts_)
                                                     : path_spellings(import, layouts_);
     }
-    char escaped = 0;
+    const auto skip = from_here ? kHere.size() : 0; // no part of PHP's string
+    const auto at = written(facts, stale.row, text, was.spec.substr(skip));
+    if (!at) {
+        return "its text is not one string";
+    }
+    std::string_view escaped;
     for (const auto& spelling : spellings) {
-        if (const char c = to_escape(spelling, was.spec, facts.language); c != 0) {
-            escaped = c;
+        const auto sign = to_escape(spelling, was.spec, facts.language, text[at->begin - 1]);
+        if (!sign.empty()) {
+            escaped = sign;
             continue;
         }
         const bool here = php && spelling.starts_with(kHere);
@@ -136,11 +159,6 @@ std::string Respelling::respell(const FileFacts& facts, const Stale& stale, std:
              !script_names(spelling, import.now)) ||
             (style == ImportStyle::include && known && !is_included(import, spelling))) {
             continue;
-        }
-        const auto skip = from_here ? kHere.size() : 0; // no part of PHP's string
-        const auto at = written(facts, stale.row, text, was.spec.substr(skip));
-        if (!at) {
-            return "its text is not one string";
         }
         TextEdit edit{at->begin, at->begin + static_cast<std::uint32_t>(path.size() - skip),
                       spelling.substr(here ? kHere.size() : 0)};
@@ -158,9 +176,9 @@ std::string Respelling::respell(const FileFacts& facts, const Stale& stale, std:
         }
         return {};
     }
-    return escaped != 0 ? std::string("its new path has `") + escaped +
-                              "`, which an import has to escape: write it by hand"
-                        : "no path that leads to " + import.now + " from here is certain";
+    return escaped.empty() ? "no path that leads to " + import.now + " from here is certain"
+                           : "its new path has `" + std::string(escaped) +
+                                 "`, which an import has to escape: write it by hand";
 }
 
 } // namespace ulsp::edit::detail

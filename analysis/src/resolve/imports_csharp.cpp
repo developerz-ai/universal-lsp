@@ -88,6 +88,17 @@ std::vector<SymRef> csharp_alias_declarations(Workspace& ws, const FileRecord& i
     }
 }
 
+bool bound_by_import(Workspace& ws, FileId file, std::string_view path, FlatSet<Sid>& consulted) {
+    if (path.empty()) {
+        return false;
+    }
+    const auto first = ws.strings.intern(path.substr(0, path.find('.')));
+    if (file != ws.asking) { // else its own save asks again, and each new part of `Shop` need not
+        consulted.insert(first);
+    }
+    return !ws.records[file].imports_by_name.find(first).empty();
+}
+
 ImportResolution resolve_csharp_alias(Workspace& ws, const FileRecord& importer,
                                       std::uint32_t row) {
     ImportResolution out;

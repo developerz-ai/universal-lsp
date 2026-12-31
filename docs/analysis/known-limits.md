@@ -185,8 +185,10 @@ the behaviour changes, so that change updates it and this page.
   a call on a value of it as well. Pinned: `PinnedTheyAreNotSeenInItsBody`.
 - **PHP: `$user->posts` is a guess of the method `posts()`** but on what is built on Laravel's Eloquent
   `Model`, by its whole name, here or in the library, and in its collections: their `__get` runs the
-  method of the name, and what another does no declaration says. In a trait it is one always, for a
-  class that uses it may declare the property. Pinned: `PhpMagic`.
+  method of the name. A class or a trait here that stands in front of it with a `__get` of its own
+  makes it a guess, also where that calls `parent::__get($name)`: what one does no declaration says. In
+  a trait `$this->posts` is one always, for a class that uses it may declare the property. Not seen is
+  the `__get` of a library's trait (`use Lib\Magic;`). Pinned: `PhpMagic`.
 - **Swift: two methods whose labels are the same are told apart by nothing.** `big.open("x")` is a
   guess where `Big` has `open(_: Int)` and its base, or an extension, `open(_: String)`: types are not
   compared. So is a call that leaves out what only one of the two has a default for, and one of a
@@ -287,9 +289,12 @@ suite that pins it.
   `const open = isOpen(desk) ? desk : other`, and for `typeof`, `in` and a compared `kind`. More than
   64 checks in one function: every member of a value there is a guess. Pinned: `TypeGuards`.
 - **A class that extends a constant** has a base that is not known, and what it inherits is a guess:
-  `const Base = mixin(Till)`, `const Base = Till`. Where the constant's type is written and an interface
-  has its name, `declare const Row: { new (): Row }`, that interface is the base, by convention: the
-  type's `new` is not read. Pinned: `DeclaredConstants`.
+  `const Base = mixin(Till)`, `const Base = Till`. Where the constant's type is written and an
+  interface has its name, `declare const Row: { new (): Row }`, that interface is the base, by
+  convention: the type's `new` is not read. Of 2,735 such constants in vscode, bun and TypeScript's own
+  tests and library 2,707 make what is called so; the others are what a test is about, `Array` and
+  bun's `CString`, which makes a `string`. A constant of a plain type, `const Row: number`, makes
+  nothing. Pinned: `DeclaredConstants`.
 - **What `new Till()` makes beside an interface of that name**: where a function or a callback has its
   own `interface Till {}` and the class is imported, `till.open()` after `const till = new Till()` is a
   guess: the type is looked up by its name, and that is the interface's there. Pinned: `BlockItems`.
@@ -542,6 +547,10 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   Of 691 sheets of six repositories 75 have one of these or another error; with the grammar
   before, which had no `@use ... as`, 457 did. Pinned: `PinnedAMediaRangeWithACallIsAnError`.
   `@import "a", "b"` is one too, the grammar having no list there, but each of the two is an import.
+- **Astro and Svelte: a regex with a lone quote or brace in it, behind a word or a parenthesis**:
+  `return /"/.test(a)`, `if (a) /'/.test(b)`. There the `/` is taken to divide and the quote to open a
+  string, and what stands behind it in the file may be lost. Behind `(`, `=`, `=>`, `,`, `&&`, `?` and
+  their like a regex is read as one. A `<script>` of either is read by its own grammar, which knows.
 - **A template no plugin reads**: Haml, Slim, Twig, Handlebars, Razor, JSP, EJS. Such a file is not
   in the index, so "none found in the indexed files" is not about it.
 - **A name in a data file**: `handler: src/index.run` in YAML names a function. It is not looked for.
@@ -612,11 +621,14 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
 - **Lua and Luau: what a module gives is known where its last line returns a name or a module.**
   `return d`, `return setmetatable(d, ..)` and `return require("real")` say whose functions
   `data.go()` means after `local data = require 'a'`. Of a module that returns anything else
-  (`return { go = go }`, `return make(d)`, one of two in an `if`) its functions are found by their names: the
-  only one, or the one of the table that is called as the variable is, is certain, and of several
-  each is a guess. A function that its table lacks is a guess at one of another file, but where that
-  file has the table from the same module and adds to it. Pinned: `HandedTables`,
-  `resolve_lua_modules_test.cpp`.
+  (`return make(d)`, one of two in an `if`) or nothing, each function of a table is a guess, that of the
+  table called as the variable is before others. A function of no table is certain where it is the
+  only one of the name, whether the module gives it to a table (`return { go = go }`, `d.go = go`) or
+  not: that is no fact. Each of the 892 such uses in neovim is right.
+- **Lua and Luau: a function that a third file adds to a module's table is certain only where the
+  file that calls it requires that one too**, in view of the call. That another module it requires
+  does so is not looked at: such a call is a guess, as is one of a function that only another table
+  of the name has. neovim has neither. Pinned, both: `HandedTables`, `resolve_lua_modules_test.cpp`.
 - **JavaScript, TypeScript, Zig: a list of modules that is taken apart binds no name.** After
   `const [a, b] = await Promise.all([import("./a"), import("./b")])`, or `[require("./a"), ...]`, both
   files are imported and `b.f()` is a guess, at every `f`; Zig's `const a, const b = .{ @import("a.zig"),
@@ -640,6 +652,12 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   `EACH(it, all) { it->port; }` and `auto it = get();`, which the grammar reads as a type `it`, `it` is
   taken for the variable that the file or a header calls so, wrongly, where there is one. Pinned:
   `ANameThatTheFunctionBindsIsNoVariableOfTheFile`, `resolve_c_receivers_test.cpp`.
+- **C: a variable of the file with more blanks behind it than its name is long is not followed.**
+  `it    ->port`: the facts have no use of a variable of the function, so an `it` that far in front
+  may be another one, `use(it); { void *it; it->port; }`. The field is a guess, or an unexplained
+  use; so is that of a chain with blanks inside it, `it . unit->port`. redis and neovim have two
+  such uses among 120,000, neither of a variable of the file. Pinned:
+  `BlanksAroundADotLeaveTheVariable`, `resolve_c_receivers_test.cpp`.
 - **C: a function that has half a block in an `#ifdef` is not read.** neovim's `flush_stream` opens
   an `if` in each branch and closes one: the parser gives up on the function, what is in it stands
   in the file, and a member of its parameter is a guess, from the file.
@@ -696,6 +714,13 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   the `:` is the class and which an interface is not read, so `shut()` in `class Till : Gone(), Mix`
   is a guess at the `shut` of `Mix` also where `Gone` is an interface, and two of them would be an
   error. Pinned: `BaseOrder`, `resolve_base_order_test.cpp`.
+- **Scala: a trait that is not in the index may have the member of a class here again**, and stands in
+  front of it. With `trait Act extends Actor { override def stop() }` and `class Till extends Act with
+  Stash`, `stop()` is a `Stash`'s where that overrides the `Actor`'s as well. What `super.stop()` finds
+  is a guess for it; a bare `stop()` is taken for the one of `Act`. In Spark 4,660 of 216,311 certain
+  uses are such ones, nearly all `test("..")` of a suite with a trait of scalatest that has no `test`,
+  and none of them is wrong; `super` asks for 81. A method that does not say `override` is taken for
+  one that no library has. Pinned: `BaseOrder`, `resolve_base_order_test.cpp`.
 - **C and C++: a value called as a class, whose type nothing says, is a guess at that class.**
   `auto box = open(); box.shut()` leads to the `shut` of a class `box`, which it may be. Where its
   type is told it is of that alone: `node *node`, `struct config { .. } config;`. In C the
@@ -878,6 +903,11 @@ just read by index. Then:
   Till()`), where a framework may put another thing into each object, and for a name that more than 64
   classes write (`few_have`). A write by the class of an object (`type(box).api = x`) in the file of
   the class is not seen.
+- **Python: `self` is the object of the class around it, whatever a method assigns to it.** After
+  `self = other` a `self.run()` still is the class's own `run`. Of 99,421 methods in Django, Home
+  Assistant and Spark six do so, and each gives it another object of its class (`self =
+  self.coalesce(1)`). Three have a `lambda self:` in them, whose `self` is taken for the method's. A
+  `cls` that is given anew is a guess (`extract/called_on.hpp`).
 - **Python: a class held in an attribute is one class only while nobody below holds another.**
   `client_class = Client` and `self.client_class()` make a Client, also for a class below in another
   file, whatever a class beside that one holds. In the class that has the attribute it is a guess once
@@ -903,17 +933,18 @@ just read by index. Then:
   `function`, which that call means; nothing is asked. Rename that name by hand.
 - <a id="typescript-several-signatures"></a>**TypeScript: what a function with several signatures
   gives, where what is written does not say which is meant.** `find('a').run()` goes by the first
-  signature that takes a text, and by the number of arguments. An argument is told by how it is
-  written, or as a `string`, a `number`, a `boolean`, a list or a function by its type. A guess stays:
-  one of a named type (`find(row)` beside `find(at: Desk)`), or one that may be null, where another
-  signature is left that gives something else; `find(on)` of `on?: false` and `on?: boolean`; a
-  call with its own type arguments (`find<Row>()`) or a `...list`; a type with several call signatures
-  and no name for them (`interface Find { (at: string): Row; (at: number): Desk }`); and the
+  signature that takes a text, one that takes `'a'` alone before it, and by the number of arguments. An
+  argument is told by how it is written, or as a `string`, a `number`, a `boolean`, a list or a
+  function by its type. A guess stays: one of a named type (`find(row)` beside `find(at: Desk)`), or
+  one that may be null, where another signature is left that gives something else; `find(on)` of `on?:
+  false` and `on?: boolean`; `find(1)` of `at: 1` and `at: number`, for a number is told as one and not
+  as which; a call with its own type arguments (`find<Row>()`) or a `...list`; a type with several call
+  signatures and no name for them (`interface Find { (at: string): Row; (at: number): Desk }`); and the
   signatures of two interfaces of one name, of which no order is known. In a JavaScript file no call
   tells what it passes. The call itself is a candidate of each signature. In a buffer that is not
-  saved, an edit of a word that a call passes (`const one = find('row')`) is one of what `one` is: until
-  the save the editor reads the names of the file from its text, as after an edit of an import. Pinned:
-  `SeveralSignatures`, `SeveralSignaturesInJavaScript`, `KeptTypes`.
+  saved, an edit of a word that a call passes (`const one = find('row')`) is one of what `one` is:
+  until the save the editor reads the names of the file from its text, as after an edit of an import.
+  Pinned: `SeveralSignatures`, `SeveralSignaturesInJavaScript`, `KeptTypes`.
 - **TypeScript, JavaScript: a value beside another kind of value in a list.** After `[far(), row]`
   nothing knows `row.run()` where `row` is `const row = new Row()`, nor `this.row.run()` in any
   method of the class: a guess, by the name. A parameter or a variable whose type is written keeps
@@ -990,6 +1021,11 @@ just read by index. Then:
 
 What needs macro expansion, or what cargo would evaluate, stays unknown or a candidate:
 
+- **A `fn main()` at the top of a module is taken for a program's.** Which file is the root of a crate
+  no file says, and a rename of the one that starts a program breaks it. So a rename of
+  `cli::main` is refused, though the program calls it by that name: rename it by hand. Of three large
+  projects (rust-analyzer, tokio, bun) three functions are such; `main(args)`, which starts nothing, is
+  none. Pinned: `EntryPoints`.
 - **What a macro makes.** An item a macro writes (a `derive`'s `impl`, `bitflags!`' type) is no
   definition, so a use of it has no answer. In a macro the engine does not know, every use is a
   candidate: `select! { x = size() => x }` may call `size`. The macros it knows to take expressions
@@ -1031,7 +1067,9 @@ What needs macro expansion, or what cargo would evaluate, stays unknown or a can
 - **A `use` in a function that starts at one of several of its block** (`#[cfg(unix)] use sys::a;
   #[cfg(windows)] use win::a; use a::f;`) is read by the resolver from the module: what `a::f` is
   there is a candidate, and nothing where the module has no `a`. So are both where no manifest says
-  which edition it is, and nothing is told of an `a` that a glob of the block shows. A rename, which
+  which edition it is. An `a` that a glob of the block shows is found, but not where that glob starts
+  at what the block binds or shows itself (`use crate::*; use c::*; use a::f;`). Pinned: `RustStarts`,
+  `resolve_rust_starts_test.cpp`. A rename, which
   reads the blocks (`RustLinks`), knows the statement itself.
 
 ## Speed

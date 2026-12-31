@@ -94,12 +94,12 @@ enum class RoleKind : std::uint8_t {
     route,
 };
 
-/// A declared parameter's name, its parameter list, and whether its shape can
-/// take a keyword (`*args` and `**kwargs` cannot).
+/// A declared parameter, and whether its shape takes a keyword (`*args` and `**kwargs` do not).
 struct RawParam {
     TSNode name{};
     TSNode list{};
     bool keyword_shape = false;
+    bool called_on = false; // called_on.hpp
 };
 
 struct Role {

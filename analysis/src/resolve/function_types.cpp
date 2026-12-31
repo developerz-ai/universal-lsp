@@ -51,6 +51,23 @@ std::optional<SymRef> FunctionTypes::definition(const TypeIn& type) {
     return named.targets.size() == 1 ? std::optional(named.targets.front()) : std::nullopt;
 }
 
+bool FunctionTypes::one_module(const TypeIn& a, const TypeIn& b) {
+    const auto module = [&](const TypeIn& in) -> std::optional<std::string_view> {
+        const auto& record = in_.rec(in.file);
+        const auto name = in_.ws_.strings.find(in.type.substr(0, in.type.find('.')));
+        if (!name || record.imports_by_name.find(*name).empty()) {
+            return std::nullopt;
+        }
+        const auto& facts = record.surface();
+        return facts.str(facts.imports.spec[record.imports_by_name.find(*name).front()]);
+    };
+    const auto from = module(a);
+    const auto other = module(b);
+    // Elsewhere `import java.util.*;` may have brought it, or the package.
+    const bool told = in_.rec(a.file).unseen_names == extract::UnseenNames::es_module;
+    return from == other || (!told && (!from || !other));
+}
+
 std::optional<TypeIn> FunctionTypes::same(TypeIn a, const TypeIn& b) {
     if (a.itself != b.itself) {
         return std::nullopt;
@@ -82,8 +99,9 @@ std::optional<TypeIn> FunctionTypes::same(TypeIn a, const TypeIn& b) {
     }
     if (!spelled) {
         const auto one = definition(a);
-        // `String` in two files, neither of which has a type of the name, is the library's.
-        const bool library = !one && a.file != b.file && a.type == b.type;
+        // `String` in two files, neither of which has a type of the name, is the library's. The
+        // `Request` of express is not the one of the browser.
+        const bool library = !one && a.file != b.file && a.type == b.type && one_module(a, b);
         if (one != definition(b) || (!one && !library)) {
             return std::nullopt;
         }

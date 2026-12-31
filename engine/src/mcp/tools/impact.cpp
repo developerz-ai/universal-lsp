@@ -124,14 +124,17 @@ constexpr std::size_t max_handles = 100;
 /// The question again with `name` set to `json`. One asked by a diff is asked by the
 /// symbols it changed, for a diff can be a megabyte; nullopt when they are too many to
 /// name, one is a whole file, or one is some places of a container: its handle asks about all. No
-/// handle is for what the diff takes away (`changed`): with that a short one is asked again whole.
+/// handle is for what the diff takes away (`changed`), or may: with that a short one is asked again
+/// whole.
 std::optional<render::Call> asked_again(const ToolEnv& env, const ImpactParams& p,
                                         const indexer::DiffSeeds& changed,
                                         const std::vector<std::uint32_t>& seeds,
                                         std::string_view name, std::string json) {
     constexpr std::size_t short_diff = 2048;
     render::Call call = env.call.without("cursor");
-    if (std::ranges::any_of(changed.gone, [](const auto& each) { return !each.uses.empty(); })) {
+    if (!changed.gone.whole() ||
+        std::ranges::any_of(changed.gone.definitions,
+                            [](const auto& each) { return !each.uses.empty(); })) {
         return p.diff.size() <= short_diff ? std::optional(call.with(name, std::move(json)))
                                            : std::nullopt;
     }
@@ -165,10 +168,10 @@ std::optional<render::Call> tests_asked_again(const ToolEnv& env, const ImpactPa
 
 /// `gone (2):` and what the diff takes away, which is no symbol of the index.
 std::string taken_away(const ToolEnv& env, const indexer::DiffSeeds& changes, std::size_t cap) {
-    if (changes.gone.empty()) {
+    if (changes.gone.definitions.empty()) {
         return {};
     }
-    return "\ngone (" + std::to_string(changes.gone.size()) + "):\n" +
+    return "\ngone (" + std::to_string(changes.gone.definitions.size()) + "):\n" +
            some_of(render::gone_lines(*env.snap, changes.gone), cap / 6, "",
                    [](const std::string& line) { return line; });
 }
@@ -294,7 +297,7 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
         }
         return std::move(run.frame);
     }
-    if (seeds.empty() && changes.gone.empty()) {
+    if (seeds.empty() && changes.gone.definitions.empty() && changes.gone.whole()) {
         f.status = "not_found";
         f.summary = "the change names nothing indexed";
         for (const auto& u : unknown) {
@@ -308,10 +311,11 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
         }
         return f;
     }
-    const auto im = indexer::impact(snap, indexer::with_every_place(snap, seeds), p.depth,
-                                    p.allow_heuristic, detail::half_the_time(env), changes.gone);
+    const auto im =
+        indexer::impact(snap, indexer::with_every_place(snap, seeds), p.depth, p.allow_heuristic,
+                        detail::half_the_time(env), changes.gone.definitions);
     const auto changed = indexer::by_symbol(snap, im.seeds);
-    if (im.cut) {
+    if (im.cut || changes.gone.cut) {
         f.status = "partial";
         f.retry_after_s = 1;
     }
@@ -375,7 +379,7 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
                          : "; " + std::to_string(unknown.size()) + " not indexed: " +
                                unknown.front() + (unknown.size() > 1 ? ", …" : "")) +
         (misfits == 0 ? "" : "; the diff does not fit " + core::counted(misfits, "file"));
-    if (const auto gone = render::gone_count(changes); !gone.empty()) {
+    if (const auto gone = render::gone_count(changes.gone); !gone.empty()) {
         f.summary += "; " + gone;
     }
     f.summary += changes.cut.empty() ? "" : "; the diff is cut short";

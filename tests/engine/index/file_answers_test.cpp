@@ -1,8 +1,12 @@
 // What a query asks of a file that it names, and which definitions of the file have it.
+#include "core/meddle_with_read.hpp"
+#include "engine/render/source_block.hpp"
 #include "index/file_answers.hpp"
 #include "index_fixture.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -108,6 +112,23 @@ TEST_F(FileAnswersTest, AFileThatChangedSinceIsPassedOver) {
     const auto text = answers("max_reached");
     EXPECT_TRUE(text.best(5).empty());
     EXPECT_FALSE(text.first("max_reached"));
+}
+
+std::atomic<int> chunks{0}; // of files that were read
+
+// A log that somebody writes to is gigabytes by now: that it is not what was indexed its size says,
+// and no byte of it is read, for the question or to be shown.
+TEST_F(FileAnswersTest, AFileThatOutgrewTheIndexIsNotRead) {
+    fs::resize_file(repo() / "server.py", std::uintmax_t{32} << 20);
+    chunks = 0;
+    core::meddle_with_read = [] { ++chunks; };
+    const auto text = answers("max_reached");
+    const auto& record = *snap_->files()[*snap_->file_index("server.py")];
+    const auto source = render::SourceFile::read(repo(), record);
+    core::meddle_with_read = nullptr;
+    EXPECT_EQ(chunks, 0);
+    EXPECT_TRUE(text.best(5).empty());
+    EXPECT_NE(source.state(), render::SourceFile::State::fresh);
 }
 
 } // namespace

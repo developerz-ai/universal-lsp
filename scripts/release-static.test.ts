@@ -8,6 +8,8 @@ import { packed, tarOf } from './release/profile.ts';
 
 /** What never ran is made small. */
 const COLD = '-mllvm -pgo-cold-func-opt=optsize';
+/** And no word of a function that changed (profile-fit.test.ts asks clang what it says without). */
+const QUIET = '-mllvm -no-pgo-warn-mismatch';
 
 const v = (name: string) => `$\{${name}}`;
 
@@ -59,7 +61,9 @@ async function configured(root: string, set: Record<string, string>) {
   if (done.code !== 0) throw new Error(done.stderr.replace(/\s+/g, ' '));
   const [compiled = '', linked = '', lto] = (await Bun.file(`${tree}/out`).text()).split('|');
   const profile = /-fprofile-use=([^;]+)/.exec(compiled)?.[1];
-  const cold = compiled.includes(`SHELL:${COLD}`);
+  const cold = [COLD, QUIET].every((option) => compiled.includes(`SHELL:${option}`));
+  // By that option, and by no group of warnings: another one of LLVM's would be off with it.
+  expect(compiled).not.toContain('-Wno-');
   const counts = `${compiled};${linked}`.match(/-fprofile-generate/g)?.length;
   return { counts, profile, cold, lto };
 }
@@ -91,7 +95,7 @@ describe('the profile of the release binary', () => {
       /Unknown command line argument '-pgo-cold-func-opt=optsize'.* Fix: .*-DULSP_PROFILE=off/,
     );
     // Asked as each source is compiled with it, and never to link: lld does not know it.
-    expect(await Bun.file(`${scratch.dir}/asked`).text()).toStartWith(`${COLD} -c `);
+    expect(await Bun.file(`${scratch.dir}/asked`).text()).toStartWith(`${COLD} ${QUIET} -c `);
   });
 
   it('is there or the build is red, unless somebody says that it goes without', async () => {

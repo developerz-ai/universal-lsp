@@ -396,7 +396,9 @@ std::vector<TraceFrame> parse_trace(std::string_view text) {
         }
         if (frame) {
             frame->trace_line = number_of_line;
-            frame->function = trace_detail::function_of(line, before, frame->path);
+            auto function = trace_detail::function_of(line, before, frame->path);
+            frame->function = std::move(function.name);
+            frame->compiled = std::move(function.compiled);
             out.push_back(std::move(*frame));
         }
         before = line;

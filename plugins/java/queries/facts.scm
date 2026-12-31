@@ -215,22 +215,20 @@
 (field_access field: (identifier) @name) @reference.read
 (assignment_expression left: (field_access field: (identifier) @name)) @reference.write
 
-; What starts a program: `public static void main(String[] args)`, and since Java 25 `void main()`.
+; What starts a program (JLS 25, 12.1.4): a `main` that takes an "array of `String`" or nothing, with
+; "a `void` result, and `public`, `protected` or package access", static or not.
 ((method_declaration
+  (modifiers)? @_access
   type: (void_type)
   name: (identifier) @definition.implicit
-  parameters: (formal_parameters
-    .
-    [
-      (formal_parameter type: (array_type element: (type_identifier) @_s))
-      (formal_parameter type: (type_identifier) @_s dimensions: (dimensions))
-      (spread_parameter (type_identifier) @_s)
-    ]
-    .))
+  parameters: [
+    (formal_parameters "(" . ")")
+    (formal_parameters . [
+      (formal_parameter type: (array_type element: (_) @_of))
+      (formal_parameter type: (_) @_of dimensions: (dimensions))
+      (spread_parameter [(type_identifier) (scoped_type_identifier)] @_of)
+    ] .)
+  ])
   (#eq? @definition.implicit "main")
-  (#eq? @_s "String"))
-((method_declaration
-  type: (void_type)
-  name: (identifier) @definition.implicit
-  parameters: (formal_parameters "(" . ")"))
-  (#eq? @definition.implicit "main"))
+  (#any-of? @_of "String" "java.lang.String")
+  (#not-match? @_access "(^|[^\\w\"])private([^\\w\"]|$)"))

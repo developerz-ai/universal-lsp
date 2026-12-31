@@ -63,7 +63,7 @@ describe('release-build.yml', () => {
     expect(release.build?.secrets).toBeUndefined();
   });
 
-  it('is rehearsed when a file it names changes', () => {
+  it('is rehearsed when a file it names changes', async () => {
     const runs = Object.values(jobs).flatMap(runsOf).join('\n');
     const named = [...runs.matchAll(/(?:scripts|docker|packaging)\/[\w./-]+\.\w+/g)].map(
       ([path]) => path,
@@ -71,15 +71,23 @@ describe('release-build.yml', () => {
     const uploaded = jobs.installers?.steps?.at(-1)?.with?.path?.trim().split('\n') ?? [];
     // What those read that is the release's alone: the image's context, the preset, its flags.
     // Not the version: every push to main writes it anew into the release pull request.
-    // The profile of the compiler, and what asks whether it fits, inside the build of each system.
-    // And what image.ts reads, and what keeps the exceptions of the Windows binary whole.
+    // The profile of the compiler, which is asked inside the build of each system whether it fits.
+    // And what image.ts reads, what keeps the exceptions of the Windows binary whole, and the
+    // templates of the manifests: of the tap's directory the release reads nothing.
     const read =
       '.dockerignore CMakePresets.json cmake/BuildSpeed.cmake cmake/ReleaseStatic.cmake ' +
-      'cmake/profiles/** scripts/release/profile-fit.ts ' +
-      'cmake/windows_pch_exceptions.hpp docker/image.Dockerfile docker/smoke.sh ' +
-      'scripts/lib/windows-throws.ts scripts/release/thread-stack.ts';
+      'cmake/profiles/** cmake/windows_pch_exceptions.hpp docker/image.Dockerfile docker/smoke.sh ' +
+      'scripts/lib/windows-throws.ts scripts/release/thread-stack.ts ' +
+      'packaging/homebrew/ulsp.rb.tmpl packaging/mcp/** packaging/scoop/** packaging/winget/**';
+    // The scripts that go into the image. What else the scripts import is no reason: over three weeks
+    // of main that were 11 rehearsals more, and one for these. Their tests run in each pull request.
+    const recipe = await Bun.file(`${REPO_ROOT}/docker/release.Dockerfile`).text();
+    const copied = [...recipe.matchAll(/^COPY (scripts\/.+) \S+$/gm)].flatMap(([, files = '']) =>
+      files.split(' '),
+    );
+    expect(copied).toContain('scripts/lib/compile-commands.ts');
     expect(on.pull_request?.paths?.sort()).toEqual(
-      [...new Set([FILE, ...named, ...uploaded, ...read.split(' ')])].sort(),
+      [...new Set([FILE, ...named, ...uploaded, ...copied, ...read.split(' ')])].sort(),
     );
   });
 
@@ -172,6 +180,20 @@ describe('release-build.yml', () => {
     expect([jobs.install?.needs].flat().sort()).toEqual(
       ['linux', 'native', 'windows-zip', 'linux-packages'].sort(),
     );
+  });
+
+  it('makes the manifests of the very archives, among the files that are signed', () => {
+    const { needs, if: when, steps = [] } = jobs.manifests ?? {};
+    // Skipped with them, where the recipe was rehearsed.
+    expect({ needs, when }).toEqual({ needs: ['linux', 'native', 'windows-zip'], when: undefined });
+    // `sign` takes what is called so, and `publish` nothing else.
+    expect(steps.at(-1)?.with?.name).toBe('dist-manifests');
+    const [archives] = steps.flatMap((step) => step.with?.pattern ?? []);
+    const glob = new Bun.Glob(archives ?? '');
+    const taken = ['zip', ...TARGETS].filter((name) =>
+      glob.match(name === 'zip' ? 'dist-windows-x64-zip' : `dist-${name}`),
+    );
+    expect(taken).toEqual(['zip', ...TARGETS.filter((target) => target !== 'windows-x64')]);
   });
 
   it('makes the image of its tarballs on both CPUs, by the script that will publish it', () => {

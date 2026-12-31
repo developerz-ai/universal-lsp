@@ -144,6 +144,16 @@ if (unfetched.length > 0 && steps.some((s) => s.id === 'guards')) {
   steps = [{ id: 'deps', label, argv: ['bin/dev', 'deps'], scope: 'always' }, ...steps];
 }
 
+if (deep) {
+  // A release goes by its verdict: green without what this machine lacks would prove nothing. Said
+  // before the hours, not after them. What deep.ts itself leaves out is named at the end.
+  const missing = steps
+    .filter(({ leftOut }) => leftOut === undefined)
+    .flatMap((s) => whyNotRun(s) ?? []);
+  for (const why of missing) fail(why);
+  if (missing.length > 0) process.exit(1);
+}
+
 step(`${selection} ${dim(`${steps.length} steps`)}`);
 console.log(dim(budget));
 
@@ -186,11 +196,6 @@ let holding: string | undefined;
 for (const s of steps) {
   const why = whyNotRun(s);
   if (why !== undefined) {
-    // A job of deep.yml that leaves out what its machine lacks is green and proves nothing.
-    if (group !== undefined && s.leftOut === undefined) {
-      fail(why);
-      process.exit(1);
-    }
     warn(`NOT RUN: ${why}`);
     log.write(`\n== ${stepCommand(s)} (NOT RUN: ${why})`);
     notRun.push(why);

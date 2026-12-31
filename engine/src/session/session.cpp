@@ -4,6 +4,7 @@
 #include "engine/core/path_encoding.hpp"
 #include "engine/core/units.hpp"
 #include "engine/index/index_stats.hpp"
+#include "engine/index/unread_files.hpp"
 #include "engine/render/left_out.hpp"
 #include "engine/render/stats.hpp"
 #include "engine/render/text_frame.hpp"
@@ -66,6 +67,9 @@ std::string index_lines(const indexer::IndexSnapshot& snap,
     if (const auto& left_out = snap.status().left_out; left_out != nullptr && !left_out->empty()) {
         out += "  left_out: (`[index]` lines for ulsp.toml bring one back)\n" +
                render::left_out_lines(*left_out, "    ");
+    }
+    if (const auto& unreadable = snap.status().unreadable; unreadable != nullptr) {
+        out += unread_lines("unreadable_paths", *unreadable);
     }
     return out;
 }

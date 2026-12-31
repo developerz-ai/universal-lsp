@@ -142,6 +142,14 @@ const std::vector<test::Save> kSaves{
       {"src/rules.rs", kOn + kOff}},
      {{"src/net.rs", "on! {\n    fn far() {}\n}\noff! {\n    pub use crate::real::dial;\n}\n"}}},
     // What nobody here has the rules of may write any item beside its call, and none elsewhere.
+    // No file had the name `only`, which the glob shows from now on.
+    {"RustAGlobOfABlockShowsWhereAUseStarts",
+     {{"Cargo.toml", "[package]\nname = \"app\"\nedition = \"2021\"\n"},
+      {"src/lib.rs", "mod c;\nmod user;\nmod x;\n"},
+      {"src/c.rs", "pub fn f() {}\n"},
+      {"src/user.rs", "fn run() {\n    use crate::c::*;\n    use only::go;\n    go();\n}\n"},
+      {"src/x.rs", "pub mod other {\n    pub fn go() {}\n}\n"}},
+     {{"src/c.rs", "pub fn f() {}\npub use crate::x::other as only;\n"}}},
     {"RustACallMovesIntoAnotherModule",
      {{"src/lib.rs", kRustLib},
       {"src/real.rs", ""},

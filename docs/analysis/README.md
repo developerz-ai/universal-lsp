@@ -292,7 +292,8 @@ count as changed.
   `export default function f() {}`, and what an ES module names what its `export * from` have, also
   where that is of no file here) and through a clause with no source (`export { f as run }`, of the module's own
   `f` or one it imports by name); Python
-  package roots (importer dir, root, `src/`) + `__init__.py` + submodules bound
+  package roots (importer dir, root, `src/`) + `__init__.py` (before a module of
+  that name, as Python has it) + submodules bound
   by `from . import x`, and what a module imports at its top it exports (`from pkg import Repo`
   where `pkg/__init__.py` has `from .store import Repo`); Rust: see _Rust paths_ below; Go: the
   module with the longest path that starts the import's (`resolve/go_modules.hpp`): the importer's
@@ -310,7 +311,8 @@ count as changed.
   `use function A\f` and `use const A\F` → the files declaring it; Ruby
   `require_relative` (beside the file and nowhere else, as Ruby has it), `require` over `lib/`, `app/`, root (a constant that no file requires:
   _Ruby constants by their place_ below); C/C++
-  includer directory, then compile_commands.json `-I`/`-iquote`/`-isystem`,
+  includer directory (of `<till.h>` last, and not where the system has a header of that name), then
+  compile_commands.json `-I`/`-iquote`/`-isystem`,
   then `include/`, then the one workspace header whose path ends in a spec that
   names a directory (`engine/core/error.hpp`), or for a bare quoted `"lib.h"` the one in a
   directory named `include`, unless the system has a header of that name, or it is of a library
@@ -371,15 +373,16 @@ count as changed.
   the resolver asks each: they have to say one type, or there is none. The body behind the
   signatures of an overloaded function has no say (`(:-)`), for no call sees it.
 - **Which of several TypeScript signatures a call means** (`resolve/signatures.cpp`): the first, as
-  they are written, that takes what is passed. What each accepts stands behind its list in
-  `Defs::parameters` (`extract/typescript_accepts.hpp`): `(-,)#'row'|n,?b` of
-  `(at: 'row' | number, all?: boolean)`. What a call passes stands in its hint (`extract::kPasses`):
-  `Shop find;'row';t()` is what `shop.find('row', true)` gives, `on;'data';c1(1)` what `on` takes
-  second in `on('data', (row) => ..)`. Of each signature that says yes, no or maybe: `no` leaves it
-  out, `yes` ends the search where all are of one body, and what is left has to give one type. To
-  Tier 3 `find('row')` and `find(1)` have one type until all is solved, for one variable may hold
-  both; then each value's says by which calls it came (`types/called_types.hpp`). A text that is no
-  word (`"ulsp.toml"`) is only told as a text, `s`. A JavaScript file says nothing of its calls: its
+  they are written, that takes what is passed, but that the compiler asks one with a parameter that is
+  one value (`at: 'row'`, `on: true`, no union) before all that have none, wherever it stands. What
+  each accepts stands behind its list in `Defs::parameters` (`extract/typescript_accepts.hpp`):
+  `(-,)#'row'|n,?b` of `(at: 'row' | number, all?: boolean)`. What a call passes stands in its hint
+  (`extract::kPasses`): `Shop find;'row';t()` is what `shop.find('row', true)` gives, `on;'data';c1(1)`
+  what `on` takes second in `on('data', (row) => ..)`. Of each signature that says yes, no or maybe:
+  `no` leaves it out, `yes` ends the search where all are of one body, and what is left has to give one
+  type. To Tier 3 `find('row')` and `find(1)` have one type until all is solved, for one variable may
+  hold both; then each value's says by which calls it came (`types/called_types.hpp`). A text that is
+  no word (`"ulsp.toml"`) is only told as a text, `s`. A JavaScript file says nothing of its calls: its
   hints are `find()`, whatever is passed, and there each signature may be the one.
 - **A TypeScript type that no name says** (`types/unnamed_types.cpp`, `resolve/in_place.cpp`). One
   that is written in place, `{ scene: Scene }`, is a class without a name to Tier 3, whose members
@@ -465,9 +468,10 @@ count as changed.
   itself (`fmt` in `fmt.Println`). `self.side` in a Python class is the `side` that the body of the
   class or of a base here declares, the nearest one's. Where no body does, it is the one that the
   class assigns (`self.side = 1`), or the nearest base that does, also beside a base that is not
-  here: never a guess on an unrelated class. `cls.side` and `cls.make()` are the same of the class
-  that a method is called on, where `cls` is its first parameter (`extract::class_of_cls`); any
-  other `cls` may be any class, and what is written on it any class's.
+  here: never a guess on an unrelated class. `cls.side` and `cls.make()` are the same of what a
+  method is called on, where `cls` is its first parameter and the method gives the name to nothing
+  else (`extract/called_on.hpp`); any other `cls` may be any class, and what is written on it any
+  class's.
   A read of a type (`Color` in `Color.RED`) is a `references` edge where a type is no value (C#,
   Java, Kotlin, Swift). Swift's `.red` with nothing before the dot is a member of whatever type is
   wanted there: any enum's case of the name, a candidate. Elixir's `@limit` is the module's
@@ -504,6 +508,10 @@ count as changed.
   a name that is used, as is `Till` of `export default class extends Till {}`. The type itself is
   marked, for it is no use of it: `unreferenced` lists a type that has nothing but its own blocks,
   and `impact`, `affected` and the tests they name do not go from a type to who loads its file.
+- **C#'s attributes** (`resolve/attribute_names.cpp`, a plugin's `attribute_suffix`): `[Audit]` is the
+  `Audit` or the `AuditAttribute` in sight, whichever is built on `System.Attribute`, for C# refuses it
+  where both are. A base that is not here and is called `..Attribute` says that it is one. Where that
+  tells neither, or both, each is a candidate.
 - **PHP's names** (`Lookup::php_whole`): `Curl\Util` is below the current namespace, or below what
   a `use` of its first part names; `\App\Util` and `namespace\Util` are said whole. That class is
   meant or none, never another called so, in a type, a base, a receiver and a `new`.
@@ -524,6 +532,9 @@ count as changed.
     shop.a import b` in `shop/util/where.py`. `import aiohttp` beside its `aiohttp.py` is the
     library's then, as it is in an `__init__.py` and in that `aiohttp.py` itself. A file that says
     nothing of the kind may be a script.
+  - In a folder that is no package, `import aiohttp` in `aiohttp.py` may be that file, where it takes
+    something that the file has: whoever imports it by that name, or runs it as a script, has it so.
+    A guess, as the library may be meant.
   - In a folder that is no package it is one, but a guess where the root or `src/` has the module as
     well (`python src/tests/t.py` and `python -m tests.t` differ), or where the name is one of
     Python's library. So is `import store` in an `app/main.py` that has `from app.store import Till`
@@ -536,10 +547,10 @@ count as changed.
   (`if`, `try`) may not run. If that leaves one thing the name is that, for certain. If it leaves
   several, or what a module that is not here may have, those that are known are candidates: of
   `try: from lib import run`, `except ImportError: def run()` the definition is a guess.
-  - Code in an arm of an `if` or a `try` runs in no program in which another arm of it did, and what
-    its own arm binds in a statement of its own is as sure as at the top (`extract::PythonArms`,
-    rows of `FileFacts::literals`). What a `try` bound may stand when an `except` runs, and an
-    `except` may bind it again. Who asks for the base of a class in an arm waits for which arm that
+  - Of the arms of an `if` one runs, and of the `except`s and the `else` of a `try`: code in one finds
+    nothing that another binds, and what its own arm binds in a statement of its own is as sure as at
+    the top (`extract::PythonArms`, rows of `FileFacts::literals`). The first arm of a `try` runs with
+    any of the others: what it bound may stand when an `except` runs, and an `except` may bind it again. Who asks for the base of a class in an arm waits for which arm that
     is (`Statements::read_in_arms`).
   - A function runs once the module is read, so all of the module's statements count for it, as for
     another file. Code at the top, in the body of a class or in the head of a function finds what
@@ -747,18 +758,19 @@ count as changed.
   what `run` takes first: it says whose members the keys are of an object that `run` is called with
   (`types/expected.hpp`). A key `run` of an object is no function that `run()` calls. What a framework
   hands over by its name, a factory or a fixture, is no overload: two of a name say nothing.
-- **Which base has it** (`resolve/base_order.hpp`): in the order in which they are written, but for
-  the languages that have another. Scala asks the classes in their linear order: the last trait
-  first, each class behind all that are built on it, one that writes the member (no
-  `modifier::abstract_`) before a trait that only asks for it. Dart asks the mixins of `with`, the
-  last one first, then the class; PHP the traits that a class uses before the one it extends, which
-  is all that `parent::` means. What a trait or a mixin only asks for is no answer while another base
-  has it. A base that is not in the index hides what those behind it have, and
-  the call is a guess at that; not where the language makes the class write its own when two have
-  one: an interface of Java, a protocol of a Swift struct or behind the first name of a class, any
-  base of Scala. A Swift base in another file is most likely the class of its name where no manifest
-  says the module (`detail::swift_likely_bases`): that is a doubt of the class's own method where it
-  has one that takes the call too, and no edge to it.
+- **Which base has it** (`resolve/base_order.hpp`): in the order in which they are written, but for the
+  languages that have another. Scala asks the classes in their linear order: the last trait first, each
+  class behind all that are built on it, one that writes the member (no `modifier::abstract_`) before a
+  trait that only asks for it. Dart asks the mixins of `with`, the last one first, then the class; PHP
+  the traits that a class uses before the one it extends, which is all that `parent::` means. What a
+  trait or a mixin only asks for is no answer while another base has it. A base that is not in the
+  index hides what those behind it have, and the call is a guess at that; not where the language makes
+  the class write its own when two have one: an interface of Java, a protocol of a Swift struct or
+  behind the first name of a class, a trait of Scala. There one that is not here still goes before a
+  class whose member overrides what both have from a library: what `super.stop()` finds in such a class
+  is a guess (`BaseOrder::hidden`). A Swift base in another file is most likely the class of its name
+  where no manifest says the module (`detail::swift_likely_bases`): that is a doubt of the class's own
+  method where it has one that takes the call too, and no edge to it.
 - **Swift's labels** (`extract/swift_labels.hpp`, `resolve/swift_labels.hpp`) are part of a name:
   `buffer(string:)` and `buffer(capacity:)` are two methods, functions or initializers, and what a
   call writes before its arguments says which it means, a block behind the call included. The rules
@@ -966,7 +978,9 @@ count as changed.
   crate's root (2015), by the package's edition; with no manifest the first is certain when the
   module declares `args` and the root has no such `f`, the two together or the second alone are
   candidates (`log` may be crates.io's). In a block it starts at what the block binds, another `use`
-  or an item (`use crate::args; use args::f;`, `resolve/rust_blocks.cpp`). A `pub(super) use` or `pub(in crate::a) use` re-exports to the module it
+  or an item (`use crate::args; use args::f;`, `resolve/rust_blocks.cpp`), else at what a glob of the
+  block shows (`use crate::all::*; use args::f;`). Where the module has an `args` too, another one,
+  rustc refuses the `use` (E0659), and it is a candidate at both. A `pub(super) use` or `pub(in crate::a) use` re-exports to the module it
   names and those inside it (`Imports::restriction`); `pub(self) use` to none. A module is its
   crate roots and its path below them (`RustLayout::module_of`): the caller is inside when it
   shares the crate root and the restriction's whole path is a prefix of its own. The same model

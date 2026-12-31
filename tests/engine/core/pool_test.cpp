@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <condition_variable>
 #include <future>
 #include <latch>
@@ -185,18 +186,24 @@ TEST(EnginePool, BackgroundThreadsRunTenNiceStepsLowerAtTheLowestBestEffortIoPri
 // Who pushes starts the thread, which begins with that one's priority: here a lowered worker.
 TEST(EnginePool, ABackgroundThreadThatAnotherOneStartsIsNoLowerThanThat) {
     const int caller = this_thread_priority().nice;
-    ulsp::core::BackgroundPool pool(2, ulsp::core::Priority::background);
     int first = 0;
     int second = 0;
+    bool started = false;
+    std::promise<void> ran;
+    ulsp::core::BackgroundPool pool(2, ulsp::core::Priority::background); // joined before those go
     pool.submit(0,
                 [&](const std::stop_token&) {
                     first = this_thread_priority().nice;
-                    pool.submit(
-                            0,
-                            [&](const std::stop_token&) { second = this_thread_priority().nice; })
-                        .wait(); // so another thread runs it
+                    pool.submit(0, [&](const std::stop_token&) {
+                        second = this_thread_priority().nice;
+                        ran.set_value();
+                    });
+                    // Held here, so another thread runs it, unless the system gives none.
+                    started = ran.get_future().wait_for(std::chrono::seconds{30}) ==
+                              std::future_status::ready;
                 })
         .wait();
+    ASSERT_TRUE(started) << "no second thread came";
     EXPECT_EQ(first, std::min(caller + 10, 19));
     EXPECT_EQ(second, first);
 }

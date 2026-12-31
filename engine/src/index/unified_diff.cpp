@@ -125,10 +125,12 @@ public:
         return true;
     }
 
-    DiffHunk take() && {
+    /// `broken_off`: DiffHunk::broken_off, where it is still open.
+    DiffHunk take(bool broken_off) && {
         if (!hunk_.lines.empty()) { // a header alone stands for all its lines
             hunk_.missing_before = before_left_;
             hunk_.missing_after = after_left_;
+            hunk_.broken_off = broken_off && open();
         }
         return std::move(hunk_);
     }
@@ -162,6 +164,73 @@ std::string first_path(std::string_view sides) {
     return before;
 }
 
+/// What the head of a file says of the lines after it, a line at a time.
+class FileHead {
+public:
+    /// Whether more has to follow, so that a diff that ends here was cut.
+    bool goes_on() const noexcept { return goes_on_; }
+
+    void read(std::string_view line) {
+        constexpr std::string_view similar = "similarity index ";
+        constexpr std::string_view index = "index ";
+        const auto begins = [&](std::string_view with) { return line.starts_with(with); };
+        if (begins("diff --git ")) {
+            goes_on_ = true;
+            changed_ = false;
+        } else if (begins("--- ") || begins("+++ ") || begins("old mode ")) {
+            goes_on_ = true;
+        } else if (begins(similar)) {
+            changed_ = line.substr(similar.size()) != "100%";
+            goes_on_ = true;
+        } else if (begins("rename to ") || begins("copy to ")) {
+            goes_on_ = changed_;
+        } else if (begins(index)) {
+            goes_on_ = !of_an_empty_file(line.substr(index.size()));
+        } else if (begins("new mode ") || begins("new file mode ") ||
+                   begins("deleted file mode ") || begins("Binary files ") ||
+                   begins("GIT binary patch") || begins("@@")) {
+            goes_on_ = false;
+        }
+    }
+
+private:
+    /// Whether `0000000..e69de29`, or that turned round, is all there is to say: a file came, or
+    /// went, that had nothing in it. By git's names of the empty blob, of SHA-1 and of SHA-256.
+    static bool of_an_empty_file(std::string_view blobs) {
+        const auto dots = blobs.find("..");
+        if (dots == std::string_view::npos) {
+            return false;
+        }
+        const auto before = blobs.substr(0, dots);
+        const auto after = blobs.substr(dots + 2);
+        const auto none = [](std::string_view blob) {
+            return blob.find_first_not_of('0') == std::string_view::npos;
+        };
+        const auto empty = [](std::string_view blob) {
+            return blob.starts_with("e69de29") || blob.starts_with("473a0f4");
+        };
+        return (none(before) && empty(after)) || (empty(before) && none(after));
+    }
+
+    bool goes_on_ = false;
+    bool changed_ = false; // the file is renamed, and is not what it was
+};
+
+/// The path of a `--- a/x` that the diff ends in; "" for a line that is no such head, but words.
+std::string cut_head(std::string_view line) {
+    constexpr std::string_view mark = "--- ";
+    if (!line.starts_with(mark)) {
+        return {};
+    }
+    std::string before = read_path(line.substr(mark.size()));
+    const std::string written = before;
+    std::string after(nowhere);
+    strip_prefixes(before, after);
+    return before == nowhere || (before == written && written.find(' ') != std::string::npos)
+               ? std::string()
+               : before;
+}
+
 /// A header without lines stands for all that it covers where the diff has headers alone, and is
 /// where it was cut where others have theirs.
 void find_cut_headers(UnifiedDiff& diff) {
@@ -191,15 +260,18 @@ UnifiedDiff parse_unified_diff(std::string_view diff) {
     std::string headless; // named by `diff --git`, no `+++` line yet
     std::string from;     // of `rename from`
     std::string unnamed;  // by `diff --git`, whose sides are not the same
+    std::string_view last;
+    const bool line_ended = diff.ends_with('\n');
+    FileHead head;
     std::optional<OpenHunk> hunk;
-    const auto end_hunk = [&] {
+    const auto end_hunk = [&](bool broken_off = false) {
         if (hunk) {
-            out[current].hunks.push_back(std::move(*hunk).take());
+            out[current].hunks.push_back(std::move(*hunk).take(broken_off));
             hunk.reset();
         }
     };
-    const auto end_file = [&] {
-        end_hunk();
+    const auto end_file = [&](bool broken_off = false) {
+        end_hunk(broken_off);
         if (!headless.empty()) { // binary, renamed, or its mode alone changed
             out[headless].whole = true;
             out[headless].from = from;
@@ -224,6 +296,8 @@ UnifiedDiff parse_unified_diff(std::string_view diff) {
             continue;
         }
         const std::string_view line = raw.ends_with('\r') ? raw.substr(0, raw.size() - 1) : raw;
+        head.read(line);
+        last = line.empty() ? last : line;
         if (line.starts_with("diff --git ")) {
             end_file();
             headless = same_path(line.substr(11));
@@ -267,7 +341,17 @@ UnifiedDiff parse_unified_diff(std::string_view diff) {
             end_hunk(); // what follows is no part of it: the next commit of `git log -p`
         }
     }
-    end_file();
+    if (head.goes_on()) {
+        // The head of a plain diff is two lines: with no more after them, one of those is the last.
+        const std::string cut = !headless.empty()          ? headless
+                                : last.starts_with("+++ ") ? current
+                                                           : cut_head(last);
+        if (!cut.empty()) { // else end_file() has the two names that `diff --git` says
+            out[cut].cut = true;
+            out[cut].whole = out[cut].whole || out[cut].hunks.empty();
+        }
+    }
+    end_file(line_ended);
     find_cut_headers(out);
     return out;
 }

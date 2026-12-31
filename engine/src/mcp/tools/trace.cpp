@@ -105,7 +105,8 @@ render::Frame trace_to_symbols(const ToolEnv& env, std::string_view trace) {
     const auto frames = indexer::parse_trace(trace);
     const auto resolved =
         indexer::resolve_trace(snap, env.root, frames, [&] { return env.deadline.passed(); });
-    if (resolved.size() < frames.size()) {
+    const std::size_t late = frames.size() - resolved.size(); // nobody knows where these are
+    if (late != 0) {
         f.status = "partial";
         f.retry_after_s = 1;
     }
@@ -196,6 +197,10 @@ render::Frame trace_to_symbols(const ToolEnv& env, std::string_view trace) {
     if (outside != 0) {
         f.body += std::to_string(outside) + " frames outside the workspace (runtime, libraries)\n";
     }
+    if (late != 0) {
+        f.body += "the deadline came before the last " + core::counted(late, "frame") +
+                  ": where they are was not looked for\n";
+    }
     if (frames.empty()) {
         f.status = "not_found";
         f.summary = "no stack frames found (looked for `path:line`, `File \"path\", line N` "
@@ -209,7 +214,8 @@ render::Frame trace_to_symbols(const ToolEnv& env, std::string_view trace) {
         std::to_string(frames.size()) + " frames, " + std::to_string(in_workspace) +
         " in the workspace, " + std::to_string(symbols.size()) + " distinct definitions" +
         (unindexed.empty() ? "" : ", " + std::to_string(unindexed.size()) + " not indexed") +
-        (misfits == 0 ? "" : ", " + std::to_string(misfits) + " not of its file as it is");
+        (misfits == 0 ? "" : ", " + std::to_string(misfits) + " not of its file as it is") +
+        (late == 0 ? "" : ", " + std::to_string(late) + " not looked at in time");
     if (!first_handle.empty()) {
         f.next.push_back({"explore", {{"query", render::quote(first_handle)}}});
     }

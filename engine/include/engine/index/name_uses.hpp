@@ -99,6 +99,10 @@ struct NameUses {
     /// The files that may use the name and that nobody judged, by path: a bundle that writes it and
     /// was not parsed, and source over the size limit, which is in no index. `rename` leaves them.
     std::vector<UnreadFile> passed_over;
+    /// What cannot be read and may use it (IndexStatus::unreadable): every directory, and the
+    /// files of its languages; none for a name that only its own file sees. It stops what writes.
+    /// Of every name the same is true, so an answer says it once (render::freshness).
+    std::vector<UnreadFile> unreadable;
     /// The methods it overrides (overridden_by, callers.hpp), as dense nodes, and how many
     /// definitions and files use those: each may run this one, and none says so.
     std::vector<std::uint32_t> overridden;

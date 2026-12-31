@@ -302,10 +302,11 @@ Exit 1: no such symbol, or `not_indexed` or `cut` is not empty. The rest of the 
 | `gone[].kind`              | string                      | `function`, `method`, ...                                                                                              |
 | `gone[].path`              | string                      | the file that had it                                                                                                   |
 | `gone[].line`              | integer                     | where it stood before the diff, 1-based; 0 where the diff does not say                                                 |
+| `gone[].certain`           | boolean                     | false: the diff shows too little of the file to say that it is not the one of that name which is still there           |
 | `gone[].uses`              | array                       | where code still writes its name, and nothing proves that it means something else                                      |
 | `gone[].uses[].path`       | string                      | a path                                                                                                                 |
 | `gone[].uses[].line`       | integer                     | a line                                                                                                                 |
-| `gone_unread`              | integer                     | files of the diff that took too long to read for that                                                                  |
+| `gone_unread`              | integer                     | files of the diff that took too long to read for that: what is gone from them is not in `gone`                         |
 | `unexplained_uses`         | array                       | what the symbols without a proven dependent leave open                                                                 |
 | `unexplained_uses[]`       | [unexplained](#unexplained) | -                                                                                                                      |
 | `names_not_checked`        | integer                     | changed symbols with one, whose names were looked for in tests alone: `relations` has their `unexplained_uses`         |
@@ -316,8 +317,8 @@ Exit 1: no such symbol, or `not_indexed` or `cut` is not empty. The rest of the 
 ## `affected`
 
 Exit 1: a test may be missing from `paths` ([cli.md](cli.md#test-selection-in-ci)). `truncated` is
-true, `deeper` is and `all` is not, `tests_not_indexed` or `cut` is not empty, `index.pending_files` or
-`gone_unread` is not 0, or `all` is true and `total` 0.
+true, `deeper` is and `all` is not, `tests_not_indexed`, `too_large` or `cut` is not empty,
+`index.pending_files` is not 0, or `all` is true and `total` 0.
 
 | Field                 | Type              | Meaning                                                                                                          |
 | --------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------- |
@@ -342,12 +343,15 @@ true, `deeper` is and `all` is not, `tests_not_indexed` or `cut` is not empty, `
 | `gone[].kind`         | string            | `function`, `method`, ...                                                                                        |
 | `gone[].path`         | string            | the file that had it                                                                                             |
 | `gone[].line`         | integer           | where it stood before the diff, 1-based; 0 where the diff does not say                                           |
+| `gone[].certain`      | boolean           | false: the diff shows too little of the file to say that it is not the one of that name which is still there     |
 | `gone[].uses`         | array             | where code still writes its name, and nothing proves that it means something else                                |
 | `gone[].uses[].path`  | string            | a path                                                                                                           |
 | `gone[].uses[].line`  | integer           | a line                                                                                                           |
-| `gone_unread`         | integer           | files of the diff that took too long to read for that: with some a test may be missing                           |
+| `gone_unread`         | integer           | files of the diff that took too long to read for that: with one `all` is true                                    |
 | `tests_not_indexed`   | array             | those of them that are on disk and may be a test: none of them is in `paths`                                     |
 | `tests_not_indexed[]` | string            | a path                                                                                                           |
+| `too_large`           | array             | source over the size limit that has the name of something the change reaches: a test there is not in `paths`     |
+| `too_large[]`         | string            | a path                                                                                                           |
 | `unlisted`            | array             | programs beside the tests that no runner is given (a `run.sh`), and that are not in `paths`                      |
 | `unlisted[]`          | string            | a path                                                                                                           |
 | `documents`           | array             | changed Markdown files: a test that reads one is in `paths` only when `all` is true                              |
@@ -440,8 +444,10 @@ These answer in text for a model, laid out as [mcp.md](mcp.md) says.
 | `refused`                                               | array?          | `--rewrite`: files left alone; any is exit 1, or 4 when a file cannot be written |
 | `refused[].path`, `refused[].reason`                    | string          | the file; why, and what to do about it                                           |
 | `dry_run`                                               | boolean?        | `--rewrite`: nothing was written                                                 |
-| `not_written`                                           | array?          | `--rewrite` stopped half way, `files` not put back: the others, as they were     |
+| `not_written`                                           | array?          | `--rewrite` failed half way: the files it did not reach                          |
 | `not_written[]`                                         | string          | a path                                                                           |
+| `restored`                                              | array?          | `--rewrite` failed half way: the files it had written and put back as they were  |
+| `restored[]`                                            | string          | a path                                                                           |
 | `index`                                                 | [index](#index) | the index the answer is from                                                     |
 
 ## `export`

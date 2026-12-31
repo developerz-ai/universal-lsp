@@ -11,8 +11,8 @@
 //
 // Where nothing was found a line says what that is worth, for a zero is read as a fact:
 //
-//   no edge leads to a test, and no code of a test file writes a changed name. A test of what
-//   depends on it may still run it
+//   no edge leads to a test, and no code of a test file in the index writes a changed name. A test
+//   of what depends on it may still run it
 //
 // And the last one where more are: proven edges lead to under half of the tests that run a
 // function. The list there has nearly all, and is not said to have every one

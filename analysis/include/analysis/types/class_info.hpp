@@ -46,12 +46,23 @@ struct ClassInfo {
     /// Type parameters, in order: a member read through `C<A, B>` sees them
     /// replaced by A and B. Unknown for a bounded one.
     std::vector<TermId> params;
-    /// TypeScript: the methods with a parameter that is no one place of a call (`...rest`, `this`).
+    /// TypeScript: the methods of an object with a parameter that is no one place of a call
+    /// (`...rest`, `this`).
     FlatSet<Sym> uncounted;
     /// The names that several of its methods have, where which one a call means, and so what it
     /// gives, the resolver says. Java, C#, Kotlin, Swift: every such name. TypeScript: one whose
     /// signatures give different types.
     FlatSet<Sym> several;
+    /// TypeScript: the same of the class itself, whose `static get()` is no signature of the
+    /// `get()` that an object has. In the other languages a call may mean either, and `several` has
+    /// both.
+    FlatSet<Sym> several_statics;
+
+    /// TypeScript: whether the class itself, or an object of it, has several of `method`.
+    bool has_several(Sym method, bool is_static) const {
+        return (is_static ? several_statics : several).contains(method);
+    }
+
     /// Python: the members that its objects alone are given, `self.api = Api()`: read of the class
     /// itself, `api` is what a base has.
     FlatSet<Sym> of_objects;

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { chmodSync } from 'node:fs';
+import { basename } from 'node:path';
 
 import { run } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
@@ -263,7 +264,7 @@ describe('release + image workflows', () => {
         step.uses?.startsWith('actions/upload-artifact@') && step.with?.name?.startsWith('dist-'),
     );
   const needsOf = (job: Job | undefined) => [job?.needs ?? []].flat();
-  it('sign waits for every job that uploads a release asset, and refuses to sign without one', () => {
+  it('sign waits for every job that uploads a release asset, and refuses to sign without one', async () => {
     // An asset uploaded after `sign` ran is not in SHA256SUMS, so no installer can check it.
     // A whole workflow may upload one too, unless it only starts when the release is public.
     const isPublic = (job: Job | undefined): boolean =>
@@ -275,7 +276,13 @@ describe('release + image workflows', () => {
     expect(producers).toEqual(['build', 'graph-lite']);
     expect(producers.filter((id) => !needsOf(release.sign).includes(id))).toEqual([]);
     const presence = release.sign?.steps.find((step) => step.run?.includes('for target in'))?.run;
+    // The manifests too: who takes one from the release page checks it against the signature.
+    const { MANIFEST_DIRS } = await import('./release/manifests.ts');
+    const templates = new Bun.Glob(`packaging/{${MANIFEST_DIRS.join(',')}}/*.tmpl`);
+    const manifests = [...templates.scanSync(REPO_ROOT)].map((path) => basename(path, '.tmpl'));
+    expect(manifests).toHaveLength(6);
     for (const asset of [
+      ...manifests,
       'ulsp-windows-x64.zip',
       'install.sh',
       'install.ps1',
@@ -358,11 +365,15 @@ describe('release + image workflows', () => {
     expect(needsOf(release.npm)).toContain('npm-packages');
   });
 
-  it('publish attaches the rendered manifests, and an engine release needs them', () => {
-    expect(needsOf(release.publish)).toEqual(['sign', 'manifests', 'notes']);
-    const run = release.publish?.steps.map((step) => step.run ?? '').join('\n') ?? '';
-    expect(run).toContain('assets+=(manifests/*/*)');
-    expect(needsOf(release.manifests)).toEqual(['sign']);
+  it('publish attaches what was signed, and no file beside it', () => {
+    expect(needsOf(release.publish)).toEqual(['sign', 'notes']);
+    const steps = release.publish?.steps ?? [];
+    const taken = steps.flatMap(({ with: input }) => input?.pattern ?? input?.name ?? []);
+    expect(taken).toEqual(['dist-*', 'release-notes']);
+    const run = steps.map((step) => step.run ?? '').join('\n');
+    expect(run).toContain('sha256sum --check --strict SHA256SUMS');
+    expect(run).toContain('assets=(dist/*)\n');
+    expect(run).not.toContain('assets+=');
   });
 
   const imageSteps = (release.image as Job).steps;

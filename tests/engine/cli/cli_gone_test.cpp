@@ -244,5 +244,120 @@ TEST_F(CliGone, NothingIsGoneWhereTheIndexIsOfTheTextBefore) {
               Paths{});
 }
 
+// The file is not the text of the diff, so only the lines of the hunks say what went. They name the
+// class, and another class of the file has a method of that name: it was taken for the one that
+// went.
+TEST_F(CliGone, OfAFewLinesTheClassSaysWhichMethodWent) {
+    index({{"app/__init__.py", ""},
+           {"app/till.py", "class Till:\n    def shut(self):\n        return 10\n\n\n"
+                           "class Desk:\n    def open(self):\n        return 2\n"},
+           {"tests/test_till.py", "def test_t(row):\n    assert row.desk().open()\n"}});
+    const std::string head = "--- a/app/till.py\n+++ b/app/till.py\n";
+    EXPECT_EQ(still_written(head + "@@ -1,5 +1,3 @@\n class Till:\n-    def open(self):\n"
+                                   "-        return 1\n     def shut(self):\n         return 9\n"),
+              Paths{"Till.open tests/test_till.py:2"});
+
+    // Without the class the `open` that is there may be this one.
+    const std::string alone = head + "@@ -2,4 +2,2 @@\n-    def open(self):\n-        return 1\n"
+                                     "     def lock(self):\n         return 9\n";
+    EXPECT_EQ(still_written(alone), Paths{"open tests/test_till.py:2"});
+    const auto told = run({"impact", "--diff", "-"}, alone);
+    EXPECT_NE(told.out.find("; 1 definition may be gone, still written in 1 file\n"),
+              std::string::npos)
+        << told.out;
+    EXPECT_NE(
+        told.out.find("  gone: function open (app/till.py before the diff; one of the name is "
+                      "still there, and may be it), still written at tests/test_till.py:2\n"),
+        std::string::npos)
+        << told.out;
+    const auto json = run({"impact", "--diff", "-", "--json"}, alone).json();
+    EXPECT_FALSE(
+        json.root().require("data").require("gone").elements()[0].require("certain").as_bool());
+
+    // What the diff has again, or leaves where it is, does not go.
+    for (const std::string hunk :
+         {"@@ -2,4 +2,4 @@\n-    def open(self):\n-        return 1\n+    def open(self, n):\n"
+          "+        return n\n     def lock(self):\n         return 9\n",
+          "@@ -5,3 +5,3 @@\n def slug():\n-    x\n+    y\n \n"}) {
+        const auto r = run({"impact", "--diff", "-"}, head + hunk);
+        EXPECT_EQ(r.out.find("gone"), std::string::npos) << r.out;
+    }
+}
+
+const std::string kMoved = "similarity index 90%\nrename from ";
+
+// The file has another name, and what is in it is where it was for who does not go by that name.
+TEST_F(CliGone, OfAMovedFileNothingIsGoneFromWhoDoesNotNameIt) {
+    // One package of Go, of Kotlin, and the one program that C is.
+    index(
+        {{"go.mod", "module shop\ngo 1.22\n"},
+         {"till/b.go", "package till\n\ntype Till struct{}\n\n"
+                       "func (t *Till) Open() int { return 1 }\n\nfunc Alpha() int { return 1 }\n"},
+         {"till/use.go", "package till\n\nfunc use(x interface{ Open() int }) int {\n"
+                         "\treturn x.Open() + Alpha()\n}\n"},
+         {"src/B.kt",
+          "package shop\n\nfun alpha(): Int { return 1 }\nfun beta(): Int { return 1 }\n"},
+         {"src/C.kt", "package shop\n\nfun alpha(x: Int): Int { return 1 }\n"},
+         {"src/U.kt", "package mall\n\nimport shop.alpha\n\nfun use() { alpha() }\n"},
+         {"lib/b.c", "int helper(void) { return 1; }\nint two(void) { return 2; }\n"},
+         {"lib/c.c", "int helper(void) { return 7; }\n"},
+         {"lib/use.c", "int run(void) { return helper(); }\n"}});
+    EXPECT_EQ(still_written("diff --git a/till/a.go b/till/b.go\n" + kMoved +
+                            "till/a.go\nrename to till/b.go\n--- a/till/a.go\n+++ b/till/b.go\n"
+                            "@@ -7 +7 @@\n-func Alpha() int { return 0 }\n"
+                            "+func Alpha() int { return 1 }\n"
+                            "diff --git a/src/A.kt b/src/B.kt\n" +
+                            kMoved +
+                            "src/A.kt\nrename to src/B.kt\n--- a/src/A.kt\n+++ b/src/B.kt\n"
+                            "@@ -4 +4 @@\n-fun beta(): Int { return 0 }\n"
+                            "+fun beta(): Int { return 1 }\n"
+                            "diff --git a/lib/a.c b/lib/b.c\n" +
+                            kMoved +
+                            "lib/a.c\nrename to lib/b.c\n--- a/lib/a.c\n+++ b/lib/b.c\n"
+                            "@@ -2 +2 @@\n-int two(void) { return 1; }\n"
+                            "+int two(void) { return 2; }\n"),
+              Paths{});
+}
+
+// Who imports it by the old name breaks, whatever else was done to the file. One that it lost on
+// the way is gone for who names it by the new one, and for the file itself, as well.
+TEST_F(CliGone, OfAMovedFileWhoNamesItIsToldWhereItIsNow) {
+    index({{"app/__init__.py", ""},
+           {"app/desk.py", "import os\n\n\ndef alpha():\n    return beta()\n\n\nclass Till:\n"
+                           "    def open(self):\n        return 1\n"},
+           {"tests/test_a.py", "from app.till import alpha\n\n\ndef test_a(row):\n    alpha()\n"
+                               "    row.open()\n"},
+           {"tests/test_b.py", "from app.desk import beta\n\n\ndef test_b():\n    beta()\n"}});
+    const std::string diff = "diff --git a/app/till.py b/app/desk.py\n" + kMoved +
+                             "app/till.py\nrename to app/desk.py\n--- a/app/till.py\n"
+                             "+++ b/app/desk.py\n@@ -1,5 +1,4 @@\n-def beta():\n-    return 0\n"
+                             "+import os\n \n \n def alpha():\n";
+    EXPECT_EQ(still_written(diff),
+              (Paths{"beta app/desk.py:5", "beta tests/test_b.py:1", "beta tests/test_b.py:5",
+                     "alpha tests/test_a.py:1", "alpha tests/test_a.py:5"}));
+    const auto told = run({"impact", "--diff", "-"}, diff);
+    EXPECT_NE(told.out.find("  gone: function alpha (app/till.py:5 before the diff, in app/desk.py "
+                            "now), still written at tests/test_a.py:1, 5\n"),
+              std::string::npos)
+        << told.out;
+}
+
+// Whoever has a Till wrote `Till` to get it, so the tests that reach the class were taken for all
+// there are. `impact` named one that calls the method on what nobody knows, and `affected` did not.
+TEST_F(CliGone, AMethodThatWentIsLookedForBesideItsClass) {
+    index({{"app/__init__.py", ""},
+           {"app/till.py", "class Till:\n    def shut(self):\n        return 1\n"},
+           {"app/make.py", "from app.till import Till\n\n\ndef make():\n    return Till()\n"},
+           {"tests/test_make.py",
+            "from app.make import make\n\n\ndef test_m():\n    assert make().shut()\n"},
+           {"tests/test_row.py", "def test_t(row):\n    assert row.open()\n"},
+           {"tests/test_none.py", "def test_z():\n    assert 1\n"}});
+    const std::string diff = "--- a/app/till.py\n+++ b/app/till.py\n@@ -1,5 +1,3 @@\n class Till:\n"
+                             "-    def open(self):\n-        return 1\n     def shut(self):\n"
+                             "         return 1\n";
+    EXPECT_EQ(still_written(diff), Paths{"Till.open tests/test_row.py:2"});
+    EXPECT_EQ(affected(diff), (Paths{"tests/test_make.py", "tests/test_row.py"}));
+}
+
 } // namespace
 } // namespace ulsp::test

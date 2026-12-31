@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { REPO_ROOT } from './lib/git.ts';
 import { scratchDir } from './lib/scratch.ts';
+import { holds } from './lib/workflow-if.ts';
 
 /**
  * How a release is cut, end to end, asserted because it runs unattended and a
@@ -15,6 +16,7 @@ import { scratchDir } from './lib/scratch.ts';
  */
 interface Step {
   id?: string;
+  if?: string;
   name?: string;
   uses?: string;
   run?: string;
@@ -85,21 +87,76 @@ describe('release PR workflow', () => {
     expect(await read('.github/workflows/release-please.yml')).not.toContain('secrets.');
   });
 
-  it('starts what GITHUB_TOKEN cannot: release.yml at each tag, and what it waits for', () => {
+  /** What the job starts at these tags, where GitHub refuses each of `refused`, and how it ends. */
+  async function dispatched(tags: { ulsp?: string; graphLite?: string }, ...refused: string[]) {
+    using scratch = scratchDir('ulsp-dispatch-');
+    const { dir } = scratch;
+    writeFileSync(
+      join(dir, 'gh'),
+      `#!/bin/sh\necho "$*" >> '${dir}/calls'\ncase "$3" in ${[...refused, 'none'].join('|')}) exit 1 ;; esac\n`,
+    );
+    chmodSync(join(dir, 'gh'), 0o755);
+    let red = false;
+    let said = '';
+    for (const { run = 'exit 99', if: when } of dispatch?.steps ?? []) {
+      const context = { env: { ULSP_TAG: tags.ulsp ?? '' } };
+      if ((red && !when?.includes('cancelled()')) || !holds(when, context)) continue;
+      const shell = Bun.spawn(['bash', '-e', '-c', run], {
+        env: {
+          PATH: `${dir}:${process.env.PATH}`,
+          ULSP_TAG: tags.ulsp ?? '',
+          GRAPH_LITE_TAG: tags.graphLite ?? '',
+        },
+        stdout: 'pipe',
+      });
+      said += await new Response(shell.stdout).text();
+      red ||= (await shell.exited) !== 0;
+    }
+    const calls = readFileSync(join(dir, 'calls'), 'utf8').trim().split('\n');
+    const errors = said.split('\n').filter((line) => line.startsWith('::error::'));
+    return { red, errors, started: calls.map((call) => call.replace(/^workflow run /, '')) };
+  }
+
+  it('starts what GITHUB_TOKEN cannot: release.yml at each tag, and what it waits for', async () => {
     // A tag made by GITHUB_TOKEN fires no workflow; a dispatch is the documented
     // exception. Without these the tag never becomes a release.
     expect(dispatch?.steps.every((s) => s.uses === undefined)).toBe(true);
-    const run = dispatch?.steps.map((s) => s.run ?? '').join('\n') ?? '';
-    // A dispatched CI run never attaches to the release PR: its `Aggregate CI` is
-    // not the PR's. The PR's own pull_request run is the one, approved below.
-    expect(run).not.toContain('gh workflow run ci.yml');
-    expect(run).toContain('gh workflow run release.yml --ref "$tag" -f tag="$tag"');
-    expect(run).toContain('for check in rust-truth.yml deep.yml; do');
-    expect(run).toContain('gh workflow run "$check" --ref "$ULSP_TAG"');
-    expect(run).toContain('for bench in micro.yml perf.yml; do');
-    expect(run).toContain('gh workflow run "$bench" --ref "$ULSP_TAG"');
+    const graphLite = 'release.yml --ref graph-lite-v0.3.0 -f tag=graph-lite-v0.3.0';
+    // No ci.yml: a dispatched run never attaches to the release PR, whose `Aggregate CI` is
+    // that of its own pull_request run, approved below.
+    expect(await dispatched({ ulsp: 'v1.2.3', graphLite: 'graph-lite-v0.3.0' })).toEqual({
+      red: false,
+      errors: [],
+      started: [
+        'rust-truth.yml --ref v1.2.3',
+        'deep.yml --ref v1.2.3',
+        'release.yml --ref v1.2.3 -f tag=v1.2.3',
+        graphLite,
+        'micro.yml --ref v1.2.3',
+        'perf.yml --ref v1.2.3',
+      ],
+    });
+    const library = await dispatched({ graphLite: 'graph-lite-v0.3.0' });
+    expect(library).toEqual({ red: false, errors: [], started: [graphLite] });
     const needs = (j: Job | undefined) => (j as { needs?: string } | undefined)?.needs;
     expect(needs(dispatch)).toBe('release-please');
+  });
+
+  it('starts the rest when one is refused, says how to start that one, and is red', async () => {
+    const tags = { ulsp: 'v1.2.3', graphLite: 'graph-lite-v0.3.0' };
+    const all = (await dispatched(tags)).started;
+    for (const refused of ['deep.yml', 'micro.yml']) {
+      const done = await dispatched(tags, refused);
+      expect(done).toMatchObject({ red: true, started: all });
+      expect(done.errors).toHaveLength(1);
+      expect(done.errors[0]).toContain(`by hand: gh workflow run ${refused} --ref v1.2.3`);
+    }
+    const none = await dispatched(tags, 'release.yml');
+    expect(none.errors.map((line) => line.split('by hand: ')[1])).toEqual(
+      ['v1.2.3', 'graph-lite-v0.3.0'].map(
+        (tag) => `gh workflow run release.yml --ref ${tag} -f tag=${tag}`,
+      ),
+    );
   });
 
   it('dispatch targets exist: each accepts workflow_dispatch', async () => {

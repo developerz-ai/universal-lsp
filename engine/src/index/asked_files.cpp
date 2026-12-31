@@ -34,6 +34,33 @@ std::vector<Word> words_of(std::string_view query) {
     return out;
 }
 
+/// What is in quotes, or all of a query that has none: from `begin` to `end`, with them.
+struct Phrase {
+    std::size_t begin = 0;
+    std::size_t end = 0;
+    std::string_view text;
+};
+
+std::vector<Phrase> phrases_of(std::string_view query) {
+    constexpr std::string_view quotes = "\"'`";
+    constexpr std::size_t most = 32; // each may be asked of every file
+    std::vector<Phrase> out;
+    for (auto at = query.find_first_of(quotes); at != std::string_view::npos && out.size() < most;
+         at = query.find_first_of(quotes, at + 1)) {
+        const auto close = query.find(query[at], at + 1);
+        if (close == std::string_view::npos) {
+            continue; // an apostrophe
+        }
+        out.push_back({at, close + 1, query.substr(at + 1, close - at - 1)});
+    }
+    if (query.find_first_of(quotes) == std::string_view::npos) {
+        const auto first = std::min(query.find_first_not_of(" \t\r\n"), query.size());
+        const auto last = query.find_last_not_of(" \t\r\n") + 1; // npos + 1 is 0
+        out.push_back({0, query.size(), query.substr(first, last - std::min(first, last))});
+    }
+    return out;
+}
+
 /// `src/till.py` of `src/till.py:12`, of `src/till.py:open` and of `src/till.py?`.
 std::string_view path_of(std::string_view word) {
     while (!word.empty() &&
@@ -63,6 +90,15 @@ public:
         std::ranges::replace(with_slashes, '\\', '/');
         auto below = path_below(root_, with_slashes);
         return below && *below != text && snap_.file_index(*below) ? below : std::nullopt;
+    }
+
+    /// Whether there is a file or a directory at `text`.
+    bool there(std::string_view text) const {
+        const auto below = path_below(root_, text);
+        std::error_code ec;
+        return below && !below->empty() &&
+               std::filesystem::exists(
+                   std::filesystem::symlink_status(root_ / core::path_from_utf8(*below), ec));
     }
 
     /// Why the file `text` is not in the index; nullopt where it is, or where that is no file.
@@ -148,11 +184,44 @@ std::vector<std::uint32_t> files_called(const IndexSnapshot& snap, std::string_v
     return out;
 }
 
+/// Takes the paths with a space in them out of `query`, into `out`: what is left of it. What stands
+/// behind one is asked for in it: `open` of `"app/my tools.py:open"`.
+static std::string without_spaced(const IndexSnapshot& snap, const Asked& asked,
+                                  std::string_view query, bool question, AskedFiles& out) {
+    std::string rest;
+    std::size_t taken = 0;
+    for (const Phrase& phrase : phrases_of(query)) {
+        const auto path = path_of(phrase.text);
+        if (phrase.begin < taken || path.find(' ') == std::string_view::npos ||
+            path.find_first_of("/\\.") == std::string_view::npos) {
+            continue;
+        }
+        auto spelled = asked.spelled(path).value_or(std::string(path));
+        if (!files_called(snap, spelled).empty()) {
+            out.spaced.push_back(std::move(spelled));
+        } else if (auto absent = asked.there(path) ? asked.absent(path, question) : std::nullopt) {
+            out.absent.push_back(std::move(*absent));
+        } else {
+            continue; // a message, a question with a file in it, or two files
+        }
+        rest += query.substr(taken, phrase.begin - taken);
+        const auto behind = phrase.text.substr(path.size());
+        const bool names = behind.starts_with(':') &&
+                           behind.find_first_not_of("0123456789:-") != std::string_view::npos;
+        rest += names ? " " + std::string(behind.substr(1)) : " ";
+        taken = phrase.end;
+    }
+    rest += query.substr(taken);
+    return rest;
+}
+
 AskedFiles asked_files(const IndexSnapshot& snap, const std::filesystem::path& root,
                        std::string_view query, bool question) {
     const Asked asked(snap, root);
-    const auto words = words_of(query);
     AskedFiles out;
+    const std::string unspaced = without_spaced(snap, asked, query, question, out);
+    query = unspaced;
+    const auto words = words_of(query);
     std::size_t taken = 0;
     std::string_view before;
     for (const Word& word : words) {

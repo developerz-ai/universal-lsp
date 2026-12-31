@@ -232,6 +232,22 @@ TEST_F(EngineMcpCallSites, AGuessThatMayMeanSeveralOfTheSymbolsIsListedOnce) {
     EXPECT_FALSE(has(few, "each may mean this one too")) << few.text;
 }
 
+// Two guesses in one line are two: the line is listed for each of the names, and no `sizzle` may
+// mean a `wash`.
+TEST_F(EngineMcpCallSites, TwoNamesInOneLineAreNotOneGuess) {
+    write_file("pans/pans.py", "class Wok:\n    def sizzle(self):\n        return 1\n\n\n"
+                               "class Sink:\n    def wash(self):\n        return 1\n\n\n"
+                               "class Pan:\n    def sizzle(self):\n        return 2\n\n"
+                               "    def wash(self):\n        return 2\n");
+    for (const std::string n : {"1", "2", "3", "4"}) {
+        write_file("pans/cook" + n + ".py", "def cook(x, y):\n    return x.sizzle() + y.wash()\n");
+    }
+    ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
+    const auto r = call("explore", R"({"query":"Wok.sizzle Sink.wash"})");
+    EXPECT_FALSE(has(r, "each may mean this one too")) << r.text;
+    EXPECT_EQ(count(r, "- pans/cook1.py:2 in `cook` (uncertain)"), 2U) << r.text;
+}
+
 TEST_F(EngineMcpCallSites, RelationsSaysWhenItsListIsWhole) {
     const auto whole =
         call("relations", R"({"handle":"Lid.seal","direction":"callers","allow_heuristic":true})");

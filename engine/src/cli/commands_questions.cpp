@@ -136,7 +136,7 @@ std::vector<Command> question_commands() {
                              "--diff -`")}),
          .verdict = "a test may be missing from the list, stderr says which: files changed since "
                     "the last sync, a cut by --limit or --depth, a changed test that is not "
-                    "indexed, a diff that is cut short",
+                    "indexed, a path that cannot be read, a diff that is cut short",
          .examples = {"git diff main... | ulsp affected --diff -",
                       "git diff --name-only main... | ulsp affected --stdin",
                       "git diff | ulsp affected --diff - --sure"}},

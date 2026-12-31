@@ -1,5 +1,6 @@
 #include "lsp/rename_refusals.hpp"
 
+#include "engine/index/unread_files.hpp"
 #include "engine/render/uses.hpp"
 
 #include <algorithm>
@@ -152,6 +153,17 @@ void refuse_unexplained(const Symbol& symbol, const indexer::NameUses& uses) {
                    (uses.again.size() > uses_named ? ", ..." : "") + "); nothing was changed",
                "use the MCP rename tool, whose allow_heuristic and keep say which of them to "
                "rename");
+    }
+    if (const auto& shut = uses.unreadable; uses.unexplained.empty() && !shut.empty()) {
+        std::string list;
+        for (std::size_t i = 0; i < shut.size() && i < uses_named; ++i) {
+            list += (i == 0 ? "" : ", ") + shut[i].path + ": " + shut[i].reason;
+        }
+        refuse("rename of `" + symbol.name + "` refused: " + std::to_string(shut.size()) +
+                   " path(s) cannot be read, and may use the name (" + list +
+                   (shut.size() > uses_named ? ", ..." : "") + "); nothing was changed",
+               "make it readable, or leave it out (`exclude` under [index] in ulsp.toml); or use "
+               "the MCP rename tool, whose keep passes it");
     }
     if (uses.unexplained.empty() && !uses.complete) {
         refuse("rename of `" + symbol.name +

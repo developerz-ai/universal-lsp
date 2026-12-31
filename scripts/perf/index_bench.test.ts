@@ -8,6 +8,7 @@ import { checkTakenIn, commentFor, jsonLine, run, searchMetrics } from '../../be
 import { REPO_ROOT } from '../lib/git.ts';
 import { scratchDir } from '../lib/scratch.ts';
 import { importClosure } from '../lib/script-imports.ts';
+import { holds } from '../lib/workflow-if.ts';
 
 describe('index bench readers', () => {
   it('reads a bench json line and names the bench that printed none', () => {
@@ -75,11 +76,23 @@ describe('index bench readers', () => {
       on: { pull_request: { paths: string[] } };
       jobs: Record<
         string,
-        { env: { CORPORA: string }; steps: Array<{ if?: string; run?: string }> }
+        { env: { CORPORA: string }; steps: Array<{ id?: string; if?: string; run?: string }> }
       >;
     };
     const { env, steps } = jobs.indexer as (typeof jobs)[string];
-    const onPulls = steps.filter((step) => step.if === undefined).map((step) => step.run ?? '');
+    /** The steps that run at `event` where the benches went well and the trend ended so. */
+    const ran = (event: string, trend: string) => {
+      const context = { github: { event_name: event }, steps: { bench: { outcome: 'success' } } };
+      const goesOn = ({ if: when }: { if?: string }) =>
+        // GitHub's own "nothing failed", unless the condition asks for a status itself.
+        (trend === 'success' || /\b(?:always|cancelled|failure)\(\)/.test(when ?? '')) &&
+        holds(when, context);
+      return steps.filter(goesOn).map((step) => step.run ?? '');
+    };
+    // The API that the trend asks failed at a release, and nobody compared its numbers.
+    expect(steps.some(({ id }) => id === 'bench')).toBe(true);
+    expect(ran('workflow_dispatch', 'failure').join('\n')).toContain('scripts/perf/gate.ts');
+    const onPulls = ran('pull_request', 'success');
     const scripts = onPulls.flatMap((run) =>
       [...run.matchAll(/bun run ((?:bench|scripts\/perf)\/\S+\.ts)/g)].map((m) => m[1] ?? ''),
     );

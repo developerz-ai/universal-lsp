@@ -43,9 +43,9 @@ const FILES = 16;
 const FEWEST = 4;
 
 export interface Counted {
-  /** One for each shape it was seen in: a function of a header may be several. */
-  hashes: Set<bigint>;
-  /** How often its blocks ran, all together. */
+  /** How often its blocks ran, by the hash of each shape it was seen in: a function of a header may have several. */
+  shapes: Map<bigint, number>;
+  /** All of them together. */
   count: number;
 }
 
@@ -57,9 +57,14 @@ export function countedIn(text: string): Map<string, Counted> {
   for (const [, name = '', hash = '', values = ''] of `${text}\n`
     .replaceAll('\r\n', '\n')
     .matchAll(record)) {
-    const seen = counted.get(name) ?? { hashes: new Set<bigint>(), count: 0 };
-    seen.hashes.add(BigInt(hash));
-    for (const value of values.trimEnd().split('\n')) seen.count += Number(value);
+    const seen = counted.get(name) ?? { shapes: new Map<bigint, number>(), count: 0 };
+    const ran = values
+      .trimEnd()
+      .split('\n')
+      .reduce((sum, value) => sum + Number(value), 0);
+    const shape = BigInt(hash);
+    seen.shapes.set(shape, (seen.shapes.get(shape) ?? 0) + ran);
+    seen.count += ran;
     counted.set(name, seen);
   }
   return counted;
@@ -169,7 +174,7 @@ export function fitOf(
   const asked = { functions: 0, counts: 0 };
   const found = { functions: 0, counts: 0 };
   let known = 0;
-  for (const [name, { hashes, count }] of counted) {
+  for (const [name, { shapes, count }] of counted) {
     const file = fileOf(name);
     const have = now.get(keyOf(name));
     // A static function that is gone counts as one that found nothing. Of any other nobody knows
@@ -179,9 +184,10 @@ export function fitOf(
     asked.counts += count;
     if (have === undefined) continue;
     known++;
-    if (hashes.isDisjointFrom(have)) continue;
-    found.functions++;
-    found.counts += count;
+    // What was counted in a shape that the compiler has no more is lost, also where it has another one.
+    const kept = [...shapes].filter(([hash]) => have.has(hash));
+    if (kept.length > 0) found.functions++;
+    for (const [, ran] of kept) found.counts += ran;
   }
   return {
     functions: found.functions / Math.max(1, asked.functions),

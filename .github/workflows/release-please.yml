@@ -178,33 +178,38 @@ jobs:
       - name: release.yml at each new tag
         run: |
           set -euo pipefail
-          # First: release.yml waits for their checks and signs nothing without them.
+          # Two releases, and one that does not start is no reason to hold the other back: each says
+          # what it lacks, and the job is red at the end.
+          failed=0
+          start() {
+            local tag="$1" workflow="$2"
+            shift 2
+            if gh workflow run "$workflow" --ref "$tag" "$@"; then
+              echo "started ${workflow} at ${tag}"
+            else
+              echo "::error::${workflow} was not started at ${tag}, which is tagged and drafted. Start it by hand: gh workflow run ${workflow} --ref ${tag} $*"
+              failed=1
+            fi
+          }
           if [ -n "$ULSP_TAG" ]; then
-            for check in rust-truth.yml deep.yml; do
-              gh workflow run "$check" --ref "$ULSP_TAG" || {
-                echo "::error::${ULSP_TAG} has no ${check} run, and release.yml was not started. Start what is missing by hand: gh workflow run rust-truth.yml --ref ${ULSP_TAG}; gh workflow run deep.yml --ref ${ULSP_TAG}; gh workflow run release.yml --ref ${ULSP_TAG} -f tag=${ULSP_TAG}"
-                exit 1
-              }
-              echo "started ${check} at ${ULSP_TAG}"
-            done
+            # First: release.yml waits for their checks and signs nothing without them.
+            for check in rust-truth.yml deep.yml; do start "$ULSP_TAG" "$check"; done
           fi
-          for tag in $ULSP_TAG $GRAPH_LITE_TAG; do
-            gh workflow run release.yml --ref "$tag" -f tag="$tag" || {
-              echo "::error::${tag} is tagged and drafted but release.yml was not started. Start it by hand: gh workflow run release.yml --ref ${tag} -f tag=${tag}"
-              exit 1
-            }
-            echo "started release.yml at ${tag}"
-          done
+          for tag in $ULSP_TAG $GRAPH_LITE_TAG; do start "$tag" release.yml -f tag="$tag"; done
+          exit "$failed"
       # The benches of the tagged engine: every micro kernel, and the macro numbers the
       # release trend is made of. Reports beside the release, which does not wait for them.
       - name: The benches at each new engine tag
-        if: env.ULSP_TAG != ''
+        if: ${{ !cancelled() && env.ULSP_TAG != '' }}
         run: |
           set -euo pipefail
+          failed=0
           for bench in micro.yml perf.yml; do
-            gh workflow run "$bench" --ref "$ULSP_TAG" || {
+            if gh workflow run "$bench" --ref "$ULSP_TAG"; then
+              echo "started ${bench} at ${ULSP_TAG}"
+            else
               echo "::error::${ULSP_TAG} has no ${bench} run. Start it by hand: gh workflow run ${bench} --ref ${ULSP_TAG}"
-              exit 1
-            }
-            echo "started ${bench} at ${ULSP_TAG}"
+              failed=1
+            fi
           done
+          exit "$failed"

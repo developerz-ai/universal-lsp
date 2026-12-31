@@ -65,8 +65,8 @@ struct Asked {
     const ModuleFileLookup& files;
     std::string module; // as a path
     std::string_view first;
-    /// It is what the importer is called itself, which nobody imports into itself: the library's,
-    /// or one of a folder further up.
+    /// The importer, which is called so itself: mostly the library's is meant, or one of a folder
+    /// further up (means_itself).
     std::optional<FileId> itself;
 };
 
@@ -76,16 +76,19 @@ void add(std::optional<FileId> id, Files& out) {
     }
 }
 
+/// The file of the module at `path`. Beside a package of its name Python never gets to a till.py.
+std::optional<FileId> module_at(const ModuleFileLookup& files, const std::string& path) {
+    const auto package = files(path + "/__init__.py");
+    return package ? package : files(path + ".py");
+}
+
 /// The files that `from <base> import <members>` may mean, `base` as a path.
 Files at(const ModuleFileLookup& files, const std::string& base,
          std::span<const std::string_view> members) {
     Files out;
-    add(files(base + ".py"), out);
-    add(files(base + "/__init__.py"), out);
+    add(module_at(files, base), out);
     for (const auto name : members) {
-        const auto module = (base.empty() ? "" : base + "/") + std::string(name);
-        add(files(module + ".py"), out);
-        add(files(module + "/__init__.py"), out);
+        add(module_at(files, (base.empty() ? "" : base + "/") + std::string(name)), out);
     }
     return out;
 }
@@ -203,6 +206,38 @@ Own own_folder(const Asked& asked) {
     return library ? (part ? Own::no : Own::perhaps) : part ? Own::perhaps : Own::yes;
 }
 
+/// Whether `import aiohttp` in an aiohttp.py may be that very file: Python has it by that name once
+/// another file has imported it so, or as soon as it asks for it where it runs as a script. In a
+/// package it is another name's, `shop.aiohttp`. And who takes a name that the file has not means
+/// the library.
+bool means_itself(const Asked& asked) {
+    const auto& r = asked.request;
+    if (!asked.itself || is_package(asked.files, paths::dirname(r.importer)) ||
+        own_folder(asked) == Own::no) {
+        return false;
+    }
+    const auto& facts = *r.facts;
+    const auto has = [&](std::string_view name) {
+        for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+            if (facts.defs.parent[d] == extract::kNone && facts.str(facts.defs.name[d]) == name) {
+                return true;
+            }
+        }
+        return false;
+    };
+    const auto& im = facts.imports;
+    for (std::uint32_t i = 0; i < im.size(); ++i) {
+        for (auto k = im.first_bound[i];
+             facts.str(im.spec[i]) == r.spec && k < im.first_bound[i] + im.bound_count[i]; ++k) {
+            const auto taken = facts.str(im.exported_names[k]);
+            if (taken.empty() || has(taken)) { // `import aiohttp`, `from aiohttp import get`
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 PythonLead lead(const ImportRequest& r, const ModuleFileLookup& files) {
     PythonLead out;
     const auto place = [&](Files found) {
@@ -266,6 +301,13 @@ PythonLead lead(const ImportRequest& r, const ModuleFileLookup& files) {
     }
     place(std::move(root));
     out.outside = out.outside || out.places.empty();
+    if (alone && r.facts != nullptr) {
+        watch_packages(r);
+        if (means_itself(asked)) {
+            place({*asked.itself});
+            out.outside = true;
+        }
+    }
     return out;
 }
 

@@ -95,8 +95,8 @@ ToolSpec rename_tool(const ToolContext& ctx) {
         .name = "rename",
         .description = "Renames a symbol with every proven use of it, a method with its overrides; "
                        "or moves a file or directory (`handle`, `new_name`: paths) with every "
-                       "import of it. An unproven use stops it and is listed: `keep` leaves it, "
-                       "allow_heuristic renames it. Returns the diff; writes only with "
+                       "proven import. An unproven use is listed and may stop it: `keep` leaves "
+                       "it, allow_heuristic renames it. Returns the diff; writes only with "
                        "apply:true.",
         .arguments = {detail::handle_argument(), arg::required(arg::text("new_name", {}, max_name)),
                       detail::heuristic_argument("Also rename the uses not proven"),

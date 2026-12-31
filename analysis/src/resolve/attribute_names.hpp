@@ -12,8 +12,9 @@ namespace ulsp::analysis::resolve {
 
 class Lookup;
 
-/// What the attribute written `text` from `enclosing` is: the type `text` and `suffix`, before one
-/// that is called `text` itself, which is seldom an attribute. An alias of the first is one.
+/// What the attribute written `text` from `enclosing` is: of the types `text` and `text` with
+/// `suffix` the one that is built on System.Attribute, for C# refuses it where both are. Where
+/// that does not tell them apart, either.
 Outcome named_attribute(Lookup& lookup, Workspace& ws, std::string_view text,
                         std::string_view suffix, std::uint32_t enclosing);
 

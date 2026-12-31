@@ -117,8 +117,9 @@ bool takes_default(const extract::FileFacts& facts, std::uint32_t i, std::string
 std::optional<std::uint32_t> constant_beside(const FileRecord& r, std::uint32_t def);
 
 /// ES modules: the interface or alias that says what constant `def` makes, where both are declared:
-/// `interface Row {}` beside `const Row: { new (): Row }`. Nothing where the constant's type is not
-/// written: what the class of `const Row = mixin(Base)` makes may be another type.
+/// `interface Row {}` beside `const Row: { new (): Row }`, by convention: no fact has the `new`.
+/// Nothing where the constant's type is not written or is a plain one, `const Row: number`: what
+/// the class of `const Row = mixin(Base)` makes may be another type.
 std::optional<std::uint32_t> made_by(const FileRecord& r, std::uint32_t def);
 
 /// The import that place `at` of Imports::bound_names is of.

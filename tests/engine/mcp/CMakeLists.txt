@@ -52,6 +52,7 @@ set(_suites
     move_python
     move_refusals
     move_script
+    move_stopped
     named_file
     naming
     next
@@ -79,6 +80,7 @@ set(_suites
     type_rename
     unfinished
     unread_file
+    unreadable
     unsaid_owner
     unseen_write
     verdicts

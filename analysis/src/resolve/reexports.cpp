@@ -131,7 +131,7 @@ const Workspace::ExportWalk& Lookup::exported(std::span<const FileId> of, Sid na
         if (self_.language == "python") {
             walk = python_exports(ws_, of, name, at);
         } else {
-            std::vector<std::pair<FileId, Sid>> visited;
+            FlatSet<std::pair<FileId, Sid>> visited;
             walk_exports(of, name, 0, visited, walk);
         }
         it = ws_.export_walks.emplace(WalkKey(key), std::move(walk)).first;
@@ -201,18 +201,16 @@ const std::vector<FileId>& Lookup::leads_to(FileId file, std::uint32_t import) {
 }
 
 void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::uint32_t depth,
-                          std::vector<std::pair<FileId, Sid>>& visited,
-                          Workspace::ExportWalk& out) {
+                          FlatSet<std::pair<FileId, Sid>>& visited, Workspace::ExportWalk& out) {
     const auto name = ws_.strings.str(sid);
     // A chain of barrels deeper than this is a cycle the visited set missed
     // or a pathological tree: past it the name stays unresolved, never guessed.
     constexpr std::uint32_t max_reexport_depth = 8;
     for (const auto f : files) {
         ws_.candidates_examined.step();
-        if (std::ranges::find(visited, std::pair{f, sid}) != visited.end()) {
+        if (!visited.emplace(f, sid).second) {
             continue;
         }
-        visited.emplace_back(f, sid);
         const auto& r = rec(f);
         if (!r.live) {
             continue;
@@ -341,7 +339,7 @@ void reexported_names(Workspace& ws, std::string_view importer, std::string_view
         return; // who asks for what an import there binds says of which module (binding_of)
     }
     const auto own = but.empty() ? std::vector<std::string>{} : reexport_lines(facts);
-    std::vector<FileId> visited;
+    FlatSet<FileId> visited;
     const auto walk = [&](const auto& self, std::string_view path, std::string_view lang,
                           const extract::FileFacts& f, std::uint32_t depth) -> void {
         const auto& im = f.imports;
@@ -360,10 +358,9 @@ void reexported_names(Workspace& ws, std::string_view importer, std::string_view
                 {.language = lang, .importer = path, .spec = f.str(im.spec[i]), .bound = {}}, ws);
             for (const auto t : res.targets) {
                 const auto& target = ws.records[t];
-                if (!target.live || std::ranges::find(visited, t) != visited.end()) {
+                if (!target.live || !visited.insert(t).second) {
                     continue;
                 }
-                visited.push_back(t);
                 target.exports.for_each_name([&](Sid name) { out.insert(name); });
                 target.exported_as.for_each_name([&](Sid name) { out.insert(name); });
                 self(self, ws.files.path(t), target.language, target.surface(), depth + 1);

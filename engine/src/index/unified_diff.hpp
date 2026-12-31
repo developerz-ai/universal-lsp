@@ -39,6 +39,9 @@ struct DiffHunk {
     /// How many lines of each side its header counts, and the hunk has not.
     std::uint32_t missing_before = 0;
     std::uint32_t missing_after = 0;
+    /// The diff ends in it, behind the end of a line, as `| head` leaves one: what is missing may
+    /// be anything. Without that line end it may be the space that somebody cut off.
+    bool broken_off = false;
 };
 
 struct DiffFile {
@@ -46,8 +49,9 @@ struct DiffFile {
     bool whole = false;
     /// A hunk has no numbers, or more lines than its header counts: some of it was not read.
     bool torn = false;
-    /// The diff ends in the head of the file, or of a hunk. Within one that is
-    /// DiffHunk::missing_before (`cut_short`, index/diff_lines.hpp).
+    /// The diff ends in the head of the file, or of a hunk: `--- a/x` with nothing after it, an
+    /// `index 1..2` that no hunk follows. Within one that is DiffHunk::missing_before (`cut_short`,
+    /// index/diff_lines.hpp).
     bool cut = false;
     /// What it was called before, where the diff renames it; "" where it does not.
     std::string from;

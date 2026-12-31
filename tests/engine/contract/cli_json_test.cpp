@@ -195,6 +195,11 @@ void CliJson::question_commands() {
     const std::string cut = renames.substr(0, renames.find("     return")); // `cut`
     answers("impact", {"impact", "--diff", "-"}, Exit::verdict_false, cut);
     answers("affected", {"affected", "--diff", "-"}, Exit::verdict_false, cut);
+    // `too_large`: what no index has, with the name of what changed in it.
+    spit(repo() / "tests/test_large.py", "flip()\n" + std::string(std::size_t{5} << 20, '\n'));
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    answers("affected", {"affected", "pkg/coin.py"}, Exit::verdict_false);
+    fs::remove(repo() / "tests/test_large.py");
     answers("path", {"path", "src/main.ts:main", "defaults"});
     answers("path", {"path", "src/main.ts:main", "defaults", "--k", "3"});
     answers("path", {"path", "defaults", "src/main.ts:main"}, Exit::verdict_false);
@@ -418,7 +423,7 @@ TEST_F(CliJson, EveryAnswerIsTheTableOfItsCommand) {
         // either happen (workspace_index_test and cli_rewrite_test inject them). The client
         // adds the daemon's `crash` (daemon_process_test). Two fields are Linux's alone.
         const bool injected = field.ends_with("failures[]") || field == "sg: not_written" ||
-                              field == "daemon status: crash";
+                              field == "sg: restored" || field == "daemon status: crash";
 #if defined(__linux__)
         const bool of_linux = false;
 #else

@@ -99,7 +99,7 @@ std::optional<Outcome> Lookup::namesake(std::string_view of, std::string_view ba
     }
     constexpr auto context = extract::RefContext::type;
     const auto name = consult(base);
-    const bool named = !self_.imports_by_name.find(name).empty(); // by an import
+    const bool named = detail::bound_by_import(ws_, file_, of.empty() ? base : of, consulted_);
     const auto around = facts_.defs.parent[cls];
     if (!csharp) {
         return named && of.empty() ? std::optional(imported(name, base, context, around))
@@ -138,7 +138,7 @@ std::optional<Outcome> Lookup::namesake(std::string_view of, std::string_view ba
         return Outcome::park(); // a library's
     }
     if (named) {
-        o.demote(); // `using Till = Lib.Till;` may be nearer
+        o.demote(); // `using Till = Lib.Till;` may be nearer, or `using A = B;`, of `A.Till`
     }
     return o;
 }
@@ -196,6 +196,9 @@ std::optional<SymRef> Lookup::named_base(const BaseRef& ref) {
     if (self_.language == "csharp") {
         // `Lib.Base(0)`: each enclosing namespace outward, as a short name is.
         consult(name);
+        if (detail::bound_by_import(ws_, file_, qualifier, consulted_)) {
+            return std::nullopt; // `using Lib = Other;` may be nearer
+        }
         const auto o = detail::csharp_visible_type(ws_, file_,
                                                    std::string(qualifier) + "." + std::string(name),
                                                    extract::RefContext::type, enclosing);

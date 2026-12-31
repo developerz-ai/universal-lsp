@@ -28,7 +28,7 @@ import {
   type Test,
   testsOf,
 } from './lib/ctest-list.ts';
-import { unreadable } from './lib/ctest-regex.ts';
+import { CtestRegexError, ctestPattern, unreadable } from './lib/ctest-regex.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { fail, ok, step, warn } from './lib/log.ts';
 import { PresetError, testPreset } from './lib/presets.ts';
@@ -110,7 +110,7 @@ function reporter(tests: readonly Test[], note = '') {
 function deadBranch(regex: string, tests: readonly Test[]): string | undefined {
   const branches = alternativesOf(regex);
   return branches.find((branch) => {
-    const one = new RegExp(branch);
+    const one = ctestPattern(branch);
     return branches.length > 1 && !tests.some(({ name }) => one.test(name));
   });
 }
@@ -239,7 +239,7 @@ async function main(): Promise<number> {
 try {
   process.exit(await main());
 } catch (error) {
-  const known = [CtestListError, PresetError, TestRecordError, TestRunError].some(
+  const known = [CtestListError, CtestRegexError, PresetError, TestRecordError, TestRunError].some(
     (type) => error instanceof type,
   );
   if (!known) throw error;

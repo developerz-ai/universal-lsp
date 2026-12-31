@@ -345,7 +345,18 @@
         arguments: (argument_list . (comment)* . (argument (string_literal) @route.path)))
       name: (identifier) @_o (#not-eq? @_o "MapGroup")))) @route.prefix
 
-; What starts a program.
-((method_declaration (modifier) @_static name: (identifier) @definition.implicit)
+; What starts a program: a static `Main`, `private` or not, that gives `void`, `int`, `Task` or
+; `Task<int>`, "with or without a `string[]` parameter".
+((method_declaration
+  (modifier) @_static
+  returns: (_) @_gives
+  name: (identifier) @definition.implicit
+  parameters: [
+    (parameter_list "(" . ")")
+    (parameter_list . (parameter type: (array_type type: (_) @_of)) .)
+    (parameter_list "(" . "params" . type: (array_type type: (_) @_of))
+  ])
+  (#eq? @definition.implicit "Main")
   (#eq? @_static "static")
-  (#eq? @definition.implicit "Main"))
+  (#any-of? @_of "string" "String")
+  (#match? @_gives "^(void|int|([\\w.]+\\.)?Task(<int>)?)$"))

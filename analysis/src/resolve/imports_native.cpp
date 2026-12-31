@@ -425,27 +425,37 @@ ImportResolution resolve_c(const ImportRequest& r, const FileSet& files,
                            const ProjectConfig& config) {
     ImportResolution out;
     out.wildcard = true;
-    // The quote form searches the includer's directory first; the angle form
-    // skips it. Both search it here: a workspace header shadowing a system one
-    // is the rarer case.
-    if (const auto p = paths::join(paths::dirname(r.importer), r.spec)) {
-        add_if(files, *p, out.targets);
+    const auto look_in = [&](std::string_view dir) {
+        if (const auto p = paths::join(dir, r.spec)) {
+            add_if(files, *p, out.targets);
+        }
+    };
+    if (!r.angled) {
+        look_in(paths::dirname(r.importer));
     }
     if (out.targets.empty()) {
         for (const auto& dir : config.include_dirs_for(r.importer)) {
-            if (const auto p = paths::join(dir, r.spec)) {
-                add_if(files, *p, out.targets);
-                if (!out.targets.empty()) {
-                    break;
-                }
+            look_in(dir);
+            if (!out.targets.empty()) {
+                break;
             }
         }
     }
     if (out.targets.empty()) {
-        for (const std::string_view dir : {"include", ""}) {
-            if (const auto p = paths::join(dir, r.spec)) {
-                add_if(files, *p, out.targets);
+        look_in("include");
+        look_in("");
+        if (r.angled) {
+            // No compiler looks beside the file for `<till.h>`, but a build we do not read may name
+            // that directory. It does not where the system has the header, `<math.h>` in neovim's
+            // directory with a math.h, nor does a file mean itself.
+            if (out.targets.empty()) {
+                look_in(paths::dirname(r.importer));
             }
+            const bool systems = !out.targets.empty() && system_header(r.spec);
+            std::erase_if(out.targets, [&](FileId id) {
+                const auto path = files.path(id);
+                return path == r.importer || (systems && !path.starts_with("include/"));
+            });
         }
     }
     // With a compile command, what no directory of it holds is not indexed.

@@ -121,7 +121,7 @@ TEST_F(CheckpointOnAFullDisk, LeavesTheIndexBeforeWhereverItFills) {
         index->settle();
         auto full = std::make_unique<const FullDisk>(limit);
         try {
-            index->checkpoint();
+            ASSERT_TRUE(index->checkpoint().has_value()) << "one that failed says so";
             break;
         } catch (const core::IoError& e) {
             ++failed;

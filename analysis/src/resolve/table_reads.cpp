@@ -3,24 +3,37 @@
 #include "engine/core/error.hpp"
 
 #include <algorithm>
+#include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 
 namespace ulsp::analysis::resolve {
 namespace {
 
+constexpr std::string_view kBetweenParts = ".:\\#/";
+
+/// No part of a name stands behind another in `text`: `open`, `/`, `operator /`, not `Till.open`.
+bool one_part(std::string_view text) {
+    const auto cut = text.find_first_of(kBetweenParts, text.find_first_not_of(kBetweenParts));
+    return cut == std::string_view::npos ||
+           text.find_first_not_of(kBetweenParts, cut) == std::string_view::npos;
+}
+
 /// Whether whoever asked for `consulted` is told when `name` comes or goes: by it, or by the last
-/// part of it (`open` of `Shop::Till.open`).
+/// part of it (`open` of `Shop::Till.open`, and not `Till.open`).
 bool is_told(std::string_view name, std::span<const Sid> consulted, StringPool& strings) {
-    for (;;) {
-        const auto sid = strings.find(name);
+    for (auto part = name;;) {
+        const auto sid =
+            part.size() == name.size() || one_part(part) ? strings.find(part) : std::nullopt;
         if (sid && std::ranges::binary_search(consulted, *sid)) {
             return true;
         }
-        const auto cut = name.find_first_of(".:\\#/");
+        const auto cut = part.find_first_of(kBetweenParts);
         if (cut == std::string_view::npos) {
             return false;
         }
-        name.remove_prefix(cut + 1);
+        part.remove_prefix(cut + 1);
     }
 }
 

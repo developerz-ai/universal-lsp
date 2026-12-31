@@ -77,6 +77,59 @@ TEST(DiffLines, AHunkThatLacksLinesIsCutShort) {
     EXPECT_FALSE(cut(next)) << "of which x is none";
 }
 
+// Blank lines where the hunk was cut are not those that it lacks: it may have gone on with code
+// that they replace, or that replaces them.
+TEST(DiffLines, BlankLinesInTheFileDoNotSayThatNothingWasCutOff) {
+    const auto cut = [](const std::string& hunks, std::string_view now) {
+        return indexer::cut_short(parse_unified_diff(kHead + hunks).at("x"), now);
+    };
+    const std::string begins = "@@ -1,4 +1,4 @@\n a\n-b\n+c";
+    const std::string_view now = "a\nc\n\n\n\n\n\n\n\n\n";
+    EXPECT_FALSE(cut(begins, now)) << "the space at the end is gone, its last line end too";
+    EXPECT_TRUE(cut(begins + "\n", now)) << "`| head` leaves whole lines";
+    const std::string longer = "@@ -1,10 +1,10 @@\n a\n-b\n+c";
+    EXPECT_TRUE(cut(longer, now)) << "no hunk has eight lines of context at its end";
+    const std::string two = "\n a\n-b\n+c\n \n ";
+    EXPECT_FALSE(cut("@@ -1,5 +1,5 @@" + two, now)) << "the third of three";
+    EXPECT_TRUE(cut("@@ -1,6 +1,6 @@" + two, now)) << "the fourth";
+}
+
+// `| head` after a line of the head: nothing was missed, and what came after was on no list.
+TEST(UnifiedDiff, AHeadThatNoHunkFollowsIsCut) {
+    const std::string git = "diff --git a/x b/x\n";
+    for (const std::string& head : std::vector<std::string>{
+             git, git + "index 1a2b3c4..5d6e7f8 100644\n", git + "old mode 100644\n",
+             git + "index 1a2b3c4..5d6e7f8 100644\n--- a/x\n", git + "--- a/x\n", git + "--- a/x",
+             git + "index 1a2b3c4..5d6e7f8 100644\n--- a/x\n+++ b/x\n", kHead, "--- a/x\n",
+             "diff --git a/y b/x\nsimilarity index 90%\nrename from y\nrename to x\n",
+             git + "new file mode 100644\nindex 0000000..5d6e7f8\n"}) {
+        for (const std::string& before :
+             {std::string(), std::string("--- a/w\n+++ b/w\n@@ -1 +1 @@\n-a\n+b\n")}) {
+            const std::string text = before + head;
+            SCOPED_TRACE(text);
+            const auto diff = parse_unified_diff(text);
+            ASSERT_TRUE(diff.contains("x"));
+            EXPECT_TRUE(diff.at("x").cut);
+            EXPECT_TRUE(diff.at("x").whole || diff.at("x").hunks.empty());
+            EXPECT_TRUE(before.empty() || !diff.at("w").cut) << "that one is all there";
+        }
+    }
+    for (const std::string& head : std::vector<std::string>{
+             git + "old mode 100644\nnew mode 100755\n",
+             git + "index 1a2b3c4..5d6e7f8 100644\nBinary files a/x and b/x differ\n",
+             "diff --git a/y b/x\nsimilarity index 100%\nrename from y\nrename to x\n",
+             git + "new file mode 100644\nindex 0000000..e69de29\n",
+             git + "deleted file mode 100644\nindex e69de29bb2d1..000000000000\n"}) {
+        SCOPED_TRACE(head);
+        const auto diff = parse_unified_diff(head);
+        ASSERT_TRUE(diff.contains("x"));
+        EXPECT_FALSE(diff.at("x").cut) << "git says no more of it";
+    }
+    const std::string whole = kHead + "@@ -1 +1 @@\n-a\n+b\n";
+    EXPECT_EQ(parse_unified_diff(whole + "--- the end of it ---\n").size(), 1U) << "words";
+    EXPECT_EQ(parse_unified_diff(whole + "--- a/y\nSee you\n").size(), 1U) << "words as well";
+}
+
 // The index of the text after a diff has nothing of what it took out: only the diff tells that.
 TEST(DiffLines, TheTextBeforeIsPutTogetherWhereTheIndexHasTheOneAfter) {
     const auto before = [](const std::string& hunks, std::string_view now,
@@ -199,6 +252,22 @@ TEST(DiffLines, ThatStandElsewhereAreFoundInTheirOnlyPlace) {
     EXPECT_EQ(changed("@@ -40,2 +40,2 @@\n old\n-a\n+is\n", text), std::nullopt) << "past the end";
     // One hunk is where it says, and that proves nothing for it: the other one is not.
     EXPECT_EQ(changed("@@ -1 +1 @@\n-a\n+is\n@@ -40 +40 @@\n-old\n+is\n", text), std::nullopt);
+}
+
+// Neither side says more than the other: `return 2` stands in one function, and the `return 1` that
+// it is to replace in another. Which of them the diff is about nobody knows.
+TEST(DiffLines, WhoseSidesStandInTwoPlacesAreOfNeither) {
+    const std::string text = "def one():\n    return 1\n\ndef two():\n    return 2\n";
+    const std::string change = "-    return 1\n+    return 2\n";
+    EXPECT_EQ(changed("@@ -12 +12 @@\n" + change, text), std::nullopt);
+    EXPECT_EQ(changed("@@ -2 +5 @@\n" + change, text), std::nullopt) << "both at their numbers";
+    EXPECT_EQ(changed("@@ -2 +2 @@\n" + change, text), (Ranges{{2, 2}})) << "not applied";
+    EXPECT_EQ(changed("@@ -5 +5 @@\n" + change, text), (Ranges{{5, 5}})) << "applied";
+    EXPECT_EQ(changed("@@ -12 +12 @@\n-    return 0\n+    return 2\n", text), (Ranges{{5, 5}}));
+    EXPECT_EQ(changed("@@ -12 +12 @@\n-    return 1\n+    return 0\n", text), (Ranges{{2, 2}}));
+    // What only comes, or only goes, has the lines around it on both sides.
+    EXPECT_EQ(changed("@@ -12 +12,2 @@\n def two():\n+    return 2\n", text), (Ranges{{5, 5}}));
+    EXPECT_EQ(changed("@@ -12,2 +12 @@\n def one():\n-    return 1\n", text), (Ranges{{2, 2}}));
 }
 
 // Above the first line there is no line to name. The first one itself changed where nothing blank

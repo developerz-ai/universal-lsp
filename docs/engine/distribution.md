@@ -68,9 +68,9 @@ manage software; the channel decides how you update.
   another user gets "cannot create cache directory": `docker volume rm ulsp-cache`, it holds only an index.
 
 - **Scoop** and **winget** manifests are rendered per release over
-  `ulsp-windows-x64.zip` and attached to the release; winget-pkgs submission is manual.
+  `ulsp-windows-x64.zip` and attached to the release, signed with it from 1.7.0 on; winget-pkgs submission is manual.
 - **Homebrew is not a channel yet**: on macOS use the install script. Each release renders
-  the formula ([`packaging/homebrew/`](../../packaging/homebrew/ulsp.rb.tmpl)) and attaches it as
+  the formula ([`packaging/homebrew/`](../../packaging/homebrew/ulsp.rb.tmpl)) and attaches it, signed, as
   `ulsp.rb`; `brew install developerz-ai/tap/ulsp` works once the tap exists, which fetches it from there
   ([releasing.md](releasing.md#what-only-the-owner-can-do)). A binary found in a Homebrew
   prefix is left to `brew upgrade`.
@@ -274,6 +274,11 @@ overrides), and a redirect out of it is refused. TLS is not what makes the updat
 
 `--rollback` runs the previous binary once too, before it swaps the two: one that does not start or
 prints no version is not put back.
+
+Killed at any step, either leaves a whole `ulsp` under its name; on Windows, where the one that runs
+has to move first, it may be beside it (`.ulsp.previous.exe`), and is
+[put back by hand](stability.md#going-back). The next update or rollback removes what is left over. A
+binary that a rollback had taken out and not put away is what the next one goes back to.
 
 A binary that a package manager owns (npm, Homebrew, Scoop, winget, or a distro
 package under `/usr`) refuses to replace itself and prints the command that updates it. For

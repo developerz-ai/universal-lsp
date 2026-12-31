@@ -182,6 +182,13 @@ std::vector<std::optional<NameSubject>> subjects_of(const IndexSnapshot& snap,
     return out;
 }
 
+/// Whether code of another file than its own can name it.
+bool seen_in_other_files(const NameSubject& subject) {
+    constexpr auto none = analysis::index::SymbolTable::kNoRow;
+    return !subject.file_only && subject.enclosing == none && subject.blocked == none &&
+           subject.quoted == none && subject.grouped == none;
+}
+
 /// NameUses::passed_over by the source that is over the size limit.
 void pass_over_large(const IndexSnapshot& snap, const NameScan& scan, const Pass& pass,
                      const FileJudge& judge, std::span<const std::size_t> members, ScanTime& time,
@@ -416,6 +423,13 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
             }
         }
         pass_over_large(snap, scan, pass, judge, members, time, misses, out);
+        if (const auto shut = unreadable_for(snap, pass); !shut.empty()) {
+            for (const auto i : members) {
+                if (seen_in_other_files(*subjects[i])) {
+                    out[i].unreadable = shut;
+                }
+            }
+        }
         std::map<std::uint32_t, std::vector<Asking>> by_file;
         for (const auto i : members) {
             const NameSubject& subject = *subjects[i];

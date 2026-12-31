@@ -5,7 +5,8 @@
  * one CMake never opens.
  *
  * Every branch of an `if` is taken for one that runs. What only a configure knows, a generator
- * expression, a variable of another file, or an argument of a function, stays as it is written.
+ * expression, a variable of another file, or an argument of a function, stays as it is written. The
+ * body of a loop over nothing does not run: that is a list which is empty here for certain.
  */
 import { posix } from 'node:path';
 
@@ -26,6 +27,9 @@ export interface Command {
 /** What the variables of a CMakeLists.txt hold where it is read to. */
 type Values = Map<string, string[] | undefined>;
 
+/** `set(x)` and `set(x "")`: a list of nothing. One that is not known is no such list. */
+const isEmpty = (list: readonly string[] | undefined) => list?.join('') === '';
+
 /** `word` once for each value of a variable in it; one that is not known stays as it is written. */
 function filled(word: string, values: Values): string[] {
   const variable = /\$\{(\w+)\}/.exec(word);
@@ -38,8 +42,11 @@ function filled(word: string, values: Values): string[] {
   );
 }
 
-/** What `foreach(x a b)` and `foreach(x IN LISTS all ITEMS c)` go through, after the `x`. */
-function itemsOf(words: string[], values: Values): string[] {
+/**
+ * What `foreach(x a b)` and `foreach(x IN LISTS all ITEMS c)` go through, after the `x`. A list that is
+ * not known is one item, `${x}` as the body writes it, so it is never taken for an empty one.
+ */
+function itemsOf([variable = '', ...words]: string[], values: Values): string[] {
   if (words[0] !== 'IN') return words;
   let lists = false;
   return words.slice(1).flatMap((word) => {
@@ -47,7 +54,9 @@ function itemsOf(words: string[], values: Values): string[] {
       lists = word === 'LISTS';
       return [];
     }
-    return lists ? (values.get(word) ?? []) : [word];
+    if (!lists) return [word];
+    const all = values.get(word) ?? [`\${${variable}}`];
+    return isEmpty(all) ? [] : all;
   });
 }
 
@@ -57,7 +66,15 @@ export function commandsOf(text: string): Command[] {
   const loops: Array<{ variable: string; outside: string[] | undefined }> = [];
   const commands: Command[] = [];
   let called = 0;
+  let branches = 0;
+  /** Loops that are open, from one over nothing on. */
+  let skipped = 0;
   for (const { name, args } of callsOf(text)) {
+    if (skipped > 0) {
+      if (name === 'foreach') skipped++;
+      else if (name === 'endforeach') skipped--;
+      continue;
+    }
     if (/^(?:function|macro)$/i.test(name)) called++;
     else if (/^end(?:function|macro)$/i.test(name)) called--;
     const written = args
@@ -69,17 +86,31 @@ export function commandsOf(text: string): Command[] {
     }
     const each = written.map((word) => filled(word, values));
     commands.push({ name, args: each, called: false });
-    const [first = '', ...rest] = each.flat();
-    if (name === 'set') values.set(first, rest);
+    const words = each.flat();
+    const [first = '', ...rest] = words;
+    if (name === 'if') branches++;
+    else if (name === 'endif') branches--;
+    // Empty in one branch, and maybe not in the other.
+    else if (name === 'set' && isEmpty(rest) && branches > 0)
+      values.set(first, isEmpty(values.get(first)) ? undefined : values.get(first));
+    else if (name === 'set') values.set(first, rest);
     else if (name === 'list' && first === 'APPEND') {
       const [list = '', ...more] = rest;
       values.set(list, [...(values.get(list) ?? []), ...more]);
     } else if (name === 'foreach') {
+      const items = itemsOf(words, values);
+      if (items.length === 0) {
+        skipped = 1;
+        continue;
+      }
       loops.push({ variable: first, outside: values.get(first) });
-      values.set(first, itemsOf(rest, values));
+      values.set(first, items);
     } else if (name === 'endforeach') {
       const loop = loops.pop();
       if (loop) values.set(loop.variable, loop.outside);
+    } else {
+      // `file(GLOB parts ..)`, or a function of ours: whoever is given the name may fill the list.
+      for (const word of words) if (isEmpty(values.get(word))) values.set(word, undefined);
     }
   }
   return commands;

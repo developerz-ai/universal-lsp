@@ -26,7 +26,7 @@ EdgeCase block(const char* what, const std::string& body, const std::string& to,
     std::map<std::string, std::string> files{
         {"src/lib.rs", "pub mod a;\npub mod c;\npub mod user;\n"},
         {"src/a.rs", "pub fn f() {}\npub struct Till;\nimpl Till { pub fn open() {} }\n"},
-        {"src/c.rs", "pub mod a {\n    pub fn f() {}\n}\n"},
+        {"src/c.rs", "pub mod a {\n    pub fn f() {}\n}\npub mod only {\n    pub fn f() {}\n}\n"},
         {"src/user.rs", "mod a {\n    pub fn f() {}\n}\npub fn run() { " + body + " }\n"}};
     if (!manifest.empty()) {
         files["Cargo.toml"] = manifest;
@@ -62,6 +62,37 @@ INSTANTIATE_TEST_SUITE_P(
               "[package]\nname = \"app\"\nedition = \"2015\"\n"),
         block("at either, where no manifest says", "use crate::a; use a::f; f();", kCrates,
               "candidate", "")));
+
+const std::string kGlob = "use crate::c::*; ";
+const std::string kShown = "src/c.rs:only::f";
+
+INSTANTIATE_TEST_SUITE_P(
+    AtAGlobOfTheBlock, RustStarts,
+    ::testing::Values(
+        block("that shows it", kGlob + "use only::f; f();", kShown, "certain"),
+        block("below", "use only::f; use crate::c::*; f();", kShown, "certain"),
+        block("of the block around", kGlob + "{ use only::f; f(); }", kShown, "certain"),
+        block("of a block beside", "{ " + kGlob + "} use only::f; f();", kShown, "none"),
+        block("all of the path", kGlob + "use only as z; z::f();", kShown, "certain"),
+        block("for a glob", kGlob + "use only::*; f();", kShown, "certain"),
+        block("that has no such name", "use crate::a::*; use a::f; f();", kModules, "certain"),
+        block("of a crate that is not here", "use std::io::*; use a::f; f();", kModules, "certain"),
+        block("that some builds have", "#[cfg(unix)] use crate::c::*; use only::f; f();", kShown,
+              "certain"),
+        // rustc refuses it: `a` is ambiguous (E0659), the glob's or the module's.
+        block("or at the module, where both have it", kGlob + "use a::f; f();", kModules,
+              "candidate"),
+        block("the glob's then", kGlob + "use a::f; f();", "src/c.rs:a::f", "candidate"),
+        // Known limit: what starts at one glob is not asked for the start of another.
+        block("through another glob", "use crate::*; use c::*; use only::f; f();", kShown, "none"),
+        block("at the root in 2015", "use c::*; use only::f; f();", kShown, "none",
+              "[package]\nname = \"app\"\nedition = \"2015\"\n")));
+
+TEST(RustGlobOfABlock, SaysWhichFileAUseBesideItNames) {
+    auto asked = block("", "use crate::*; use c::only::f; f();", "src/c.rs", "certain");
+    asked.from = "src/user.rs";
+    EXPECT_EQ(test::edge(asked), "certain");
+}
 
 /// `body` in a module of a crate whose manifest has `kit` and `other`, both with a `far()`, and
 /// whose root begins with `root`.

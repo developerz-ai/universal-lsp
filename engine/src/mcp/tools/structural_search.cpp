@@ -100,7 +100,8 @@ StructuralAnswer structural_search(const ToolEnv& env, const StructuralParams& p
         }
         ++scanned;
         const auto src = render::SourceFile::read(env.root, rec);
-        if (src.state() == render::SourceFile::State::missing) {
+        if (src.state() == render::SourceFile::State::missing ||
+            src.state() == render::SourceFile::State::outgrown) { // the index drops it as well
             continue;
         }
         // One more than is listed: only then is it known that the limit cut something.

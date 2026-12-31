@@ -420,7 +420,7 @@ render::Frame commit(const ToolEnv& env, const WriteRequest& request) {
             }
         }
         const auto outcome = moved ? write_and_move(env, *moved, files, request.fault, stays)
-                                   : edit::replace_files(files, request.fault);
+                                   : edit::replace_files(files, request.fault, env.root);
         if (outcome.written != paths.size()) {
             f = unfinished(request, paths, outcome);
             f.body += stays;

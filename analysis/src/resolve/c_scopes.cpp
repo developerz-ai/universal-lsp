@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace ulsp::analysis::resolve {
@@ -120,21 +121,37 @@ Outcome CppLookup::c_name(std::string_view name, RefContext context, Site site, 
                : out;
 }
 
-bool CppLookup::read_at(std::string_view name, std::uint32_t offset) const {
+bool CppLookup::starts_outside(std::string_view receiver, std::uint32_t offset) const {
     const auto& facts = lookup_.facts_; // the record may have a surface, which holds no read
     const auto& refs = facts.refs;
     const auto begin = [](const extract::Range& range) { return range.bytes.begin; };
-    const auto rows = std::ranges::equal_range(refs.range, offset, {}, begin);
-    return std::ranges::any_of(rows, [&](const extract::Range& range) {
-        const auto row = static_cast<std::size_t>(&range - refs.range.data());
-        return refs.receiver[row].length == 0 && facts.str(refs.name[row]) == name;
-    });
+    const auto member = std::ranges::lower_bound(refs.range, offset, {}, begin);
+    // Every name of it but a variable of the function has a row, right in front of the member's.
+    for (auto row = member - refs.range.begin(); row-- > 0;) {
+        const auto cut = receiver.find_last_of(".>") + 1; // npos + 1 is 0
+        const auto name = receiver.substr(cut);
+        receiver = receiver.substr(0, cut);
+        receiver = receiver.substr(0, receiver.find_last_not_of(".->") + 1);
+        const auto at = static_cast<std::size_t>(row);
+        if (facts.str(refs.name[at]) != name || facts.str(refs.receiver[at]) != receiver) {
+            return false;
+        }
+        if (receiver.empty()) {
+            // Or this one is of `use(it)`, and the function's `it` stands in between.
+            return offset - begin(refs.range[at]) < 2 * (name.size() + 1);
+        }
+        offset = begin(refs.range[at]);
+    }
+    return false;
 }
 
 Outcome CppLookup::c_member(std::string_view receiver, std::string_view name, RefContext context,
                             Site site) {
-    // `receiver` is as the file has it, in front of `.` or `->`.
-    const auto dot = site.offset - static_cast<std::uint32_t>(receiver.size()) - 1;
+    // Of a parameter or a variable of the function, whoever knows its type or not, the facts have
+    // no read (extract/cpp_locals.cpp): `it` of `it->port` is that one, whatever a header calls so.
+    if (!starts_outside(receiver, site.offset)) {
+        return {};
+    }
     const auto next = [&receiver] {
         const auto end = std::min(receiver.find_first_of(".-"), receiver.size());
         const auto out = receiver.substr(0, end);
@@ -142,11 +159,6 @@ Outcome CppLookup::c_member(std::string_view receiver, std::string_view name, Re
         return out;
     };
     const auto first = next();
-    // Of a parameter or a variable of the function, whoever knows its type or not, the facts have
-    // no read (extract/cpp_locals.cpp): `it` of `it->port` is that one, whatever a header calls so.
-    if (!read_at(first, dot) && !read_at(first, dot - 1)) {
-        return {};
-    }
     if (macros(lookup_.consult(first), RefContext::read, site).expands) {
         return {}; // `#define server (*srv)`: another expression stands there
     }

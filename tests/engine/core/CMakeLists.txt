@@ -45,7 +45,7 @@ ulsp_add_test(engine_stdio_test
     LINK    ulsp::engine)
 
 ulsp_add_test(engine_pool_test
-    SOURCES pool_test.cpp interactive_pool_test.cpp sizing_test.cpp
+    SOURCES pool_test.cpp interactive_pool_test.cpp sizing_test.cpp cgroup_test.cpp
     LINK    ulsp::engine
     LABELS  concurrency)
 

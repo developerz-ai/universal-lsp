@@ -34,6 +34,9 @@ struct TraceFrame {
     bool v8_column = false;
     /// The function the trace says it is in, by the last part of its name; "" where it says none.
     std::string function{};
+    /// What the trace has for it where a compiler makes that of another name: the `get_Total` of a
+    /// property `Total`. "" where it makes none. A method may be called so as well.
+    std::string compiled{};
 };
 
 /// Every frame of `text`, in order. Lines without a frame are skipped;

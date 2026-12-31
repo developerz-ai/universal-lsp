@@ -6,9 +6,9 @@ name: Deep checks
 # `bin/check --deep --group <job>`, and this file names none of them.
 #
 # Before the release PR is merged: gh workflow run deep.yml --ref main. release-please.yml starts it
-# at each engine tag too, and release.yml signs nothing before the check "Deep checks" is green
-# there: at once, when main's run was green on the same code (scripts/release/deep-plan.ts), and in
-# about an hour when nobody ran it.
+# at each engine tag too, and release.yml signs that release only when the check "Deep checks" is green
+# there: at once, when main's run was green and the release PR's own commit is all there is on top of
+# it (scripts/release/deep-plan.ts), and in about an hour otherwise.
 #
 # It reads, holds no secret and saves no cache: main's hold only what ci.yml made there.
 on:
@@ -111,7 +111,8 @@ jobs:
         env:
           GROUP: ${{ matrix.group }}
         run: bin/check --deep --group "$GROUP"
-      # Also of a job that ran out of time. What a fuzzer found is in no other place.
+      # Also of a job that ran out of time. What a fuzzer found is in no other place. A job that is run
+      # again uploads the same name again, and GitHub keeps both: one attempt has a name once.
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

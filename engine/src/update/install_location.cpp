@@ -1,5 +1,7 @@
 #include "engine/update/install_location.hpp"
 
+#include "engine/update/replace.hpp"
+
 #include <cctype>
 #include <cstdint>
 #include <string>
@@ -120,6 +122,9 @@ Manager detect_manager(const std::filesystem::path& executable) {
 }
 
 bool replaceable(const std::filesystem::path& executable) {
+    if (executable.filename() == previous_path(executable).filename()) {
+        return false; // the copy to go back to, run in place of one that does not start
+    }
     const std::filesystem::path dir = executable.parent_path();
 #if defined(_WIN32)
     // Opened for what a replacement does to them, and closed again: a rename needs DELETE. A

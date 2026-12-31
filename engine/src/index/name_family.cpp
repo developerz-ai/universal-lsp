@@ -339,6 +339,9 @@ NameUses family_uses(const IndexSnapshot& snap, const NameFamily& family, const 
             out.complete = false;
         }
         out.unread = std::max(out.unread, each[i].unread);
+        if (each[i].unreadable.size() > out.unreadable.size()) { // the same, but for the languages
+            out.unreadable = std::move(each[i].unreadable);
+        }
         out.accessors = out.accessors || each[i].accessors;
     }
     leave_renamed(snap, family, scan, out.taken, [](const NameUse&) { return true; });

@@ -27,7 +27,7 @@
   .
   (selector (unconditional_assignable_selector (index_selector (string_literal) @literal.env_var))))
 
-; A program starts with it.
+; A program starts with it; one of a library that takes what no program is given does not compile.
 (program
   (function_signature name: (identifier) @definition.implicit)
   (#eq? @definition.implicit "main"))

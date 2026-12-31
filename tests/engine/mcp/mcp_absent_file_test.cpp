@@ -160,6 +160,17 @@ TEST_F(EngineMcpAbsentFile, AFileThatIsThereIsFoundHoweverItIsWritten) {
         EXPECT_FALSE(has(r, "not indexed")) << r.text;
         EXPECT_FALSE(has(r, "no exact match")) << r.text;
     }
+    // A directory is its files: no term is left that nothing here is called.
+    for (const std::string& asked :
+         {std::string("app/"), std::string("./app"), std::string("app//"),
+          std::string("secrets/../app"),
+          (std::filesystem::canonical(repo()) / "app").generic_string()}) {
+        SCOPED_TRACE(asked);
+        const auto r = explore(asked);
+        EXPECT_TRUE(has(r, "status: ok\n")) << r.text;
+        EXPECT_TRUE(has(r, "\n1\tdef open_till():\n")) << r.text;
+        EXPECT_FALSE(has(r, "no exact match")) << r.text;
+    }
     EXPECT_TRUE(has(explore("app/TILL.py"), "Files called so: app/till.py\n"));
     for (const std::string asked :
          {"till/open", "Till.go", "how does node.js open a till", "GET /till/open.py"}) {

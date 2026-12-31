@@ -20,7 +20,8 @@ namespace ulsp::indexer {
 std::vector<std::uint32_t> files_called(const IndexSnapshot& snap, std::string_view text);
 
 struct AskedFiles {
-    /// The query, with each file that the index has spelled as it does, and without `spaced`.
+    /// The query, with each file and directory that the index has spelled as it does, and without
+    /// `spaced`.
     std::string query;
     /// The paths with a space in them that lead to files of the index, spelled as it does: in
     /// quotes

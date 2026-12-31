@@ -275,6 +275,11 @@ overrides), and a redirect out of it is refused. TLS is not what makes the updat
 `--rollback` runs the previous binary once too, before it swaps the two: one that does not start or
 prints no version is not put back.
 
+Killed at any step, either leaves a whole `ulsp` under its name; on Windows, where the one that runs
+has to move first, it may be beside it (`.ulsp.previous.exe`), and is
+[put back by hand](stability.md#going-back). The next update or rollback removes what is left over. A
+binary that a rollback had taken out and not put away is what the next one goes back to.
+
 A binary that a package manager owns (npm, Homebrew, Scoop, winget, or a distro
 package under `/usr`) refuses to replace itself and prints the command that updates it. For
 winget and a distro package, which no repository carries yet, it looks up the release first and

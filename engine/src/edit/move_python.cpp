@@ -323,11 +323,34 @@ private:
         }
     }
 
-    /// `text` has the dotted `name` at `at`, whole.
-    bool has(std::size_t at, std::string_view name) const {
-        const auto end = at + name.size();
-        return text_.substr(at).starts_with(name) &&
-               (end == text_.size() || !name_char(text_[end]));
+    /// Where the dotted `name` ends that the code at `at` says, whole: around its dots Python takes
+    /// blanks, line breaks and comments (`app . till`). nullopt: it says another.
+    std::optional<std::size_t> end_of(std::size_t at, std::string_view name) const {
+        const auto to_next = [&] {
+            while (at < text_.size() &&
+                   std::string_view(" \t\r\n\f\\#").find(text_[at]) != std::string_view::npos) {
+                at = text_[at] == '#' ? std::min(text_.find('\n', at), text_.size()) : at + 1;
+            }
+        };
+        while (true) {
+            const auto part = name.substr(0, name.find('.'));
+            const auto end = at + part.size();
+            if (!text_.substr(at).starts_with(part) ||
+                (end < text_.size() && name_char(text_[end]))) {
+                return std::nullopt;
+            }
+            if (part.size() == name.size()) {
+                return end;
+            }
+            name.remove_prefix(part.size() + 1);
+            at = end;
+            to_next();
+            if (at == text_.size() || text_[at] != '.') {
+                return std::nullopt;
+            }
+            ++at;
+            to_next();
+        }
     }
 
     /// Every `app.till` that is this import's is written as `to`. The rest of what the code says
@@ -380,12 +403,17 @@ private:
             }
             const bool here = use.variable == own->variable;
             const bool another = std::ranges::any_of(others, [&](std::string_view other) {
-                return other.size() > spec_.size() && has(at, other);
+                return other.size() > spec_.size() && end_of(at, other);
             });
-            const bool module = has(at, spec_) && !another;
-            if (module && (here || same_first)) {
-                out_.edits.push_back({at, at + static_cast<std::uint32_t>(spec_.size()), to});
-            } else if (module || (here && (use.write || (others.empty() && !same_first)))) {
+            const auto end = another ? std::nullopt : end_of(at, spec_);
+            if (end && (here || same_first)) {
+                const Span whole{at, static_cast<std::uint32_t>(*end)};
+                if (said(whole).find('#') != std::string_view::npos) {
+                    out_.why = "`" + std::string(spec_) + "` is used with a comment in its name";
+                    return;
+                }
+                out_.edits.push_back({whole.begin, whole.end, to});
+            } else if (end || (here && (use.write || (others.empty() && !same_first)))) {
                 out_.why = "`" + std::string(first) + "` is used here for more than this module";
                 return;
             }

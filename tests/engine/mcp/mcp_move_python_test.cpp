@@ -292,6 +292,15 @@ const MovedFiles kCases[] = {
                 "from ...lamp import open as lit\n\n\ndef open():\n    lit()\n"},
                {"main.py", "from app.shop import desk\nfrom app.shop.desk import till\n"
                            "from app.shop.desk.till import open\n"}}},
+    {.test = "BlanksAroundTheDotsOfAUse",
+     .from = "app/till.py",
+     .to = "app/desk.py",
+     .files = {{"app/__init__.py", ""},
+               {"app/till.py", kTill},
+               {"main.py", "import app.till\n\napp . till.open()\n"
+                           "x = (app\n     .till\n     .open())\n"}},
+     .after = {{"main.py", "import app.desk\n\napp.desk.open()\nx = (app.desk\n     .open())\n"}},
+     .back = false},
     // `time` alone is Python's own. Behind a package's name it is that package's.
     {.test = "ANameOfPythonsLibraryInAPackage",
      .from = "app/till.py",
@@ -420,6 +429,14 @@ TEST_F(EngineMcpMovePythonOpen, AModuleBelowOneThatIsNoPackage) {
         "- by_name.py:1  import app.till as t\n  Python would find app/core.py by that name, and "
         "not app/core/till.py\n- main.py:1  from app import till\n  Python would find "
         "app/core.py");
+}
+
+TEST_F(EngineMcpMovePythonOpen, AUseWithACommentInItsName) {
+    refuses({{"app/__init__.py", ""},
+             {"app/till.py", kTill},
+             {"main.py", "import app.till\n\nx = (app  # ours\n     .till.open())\n"}},
+            "app/till.py", "app/desk.py",
+            "- main.py:1  import app.till\n  `app.till` is used with a comment in its name\n");
 }
 
 TEST_F(EngineMcpMovePythonOpen, AStatementWithBlanksInItsName) {

@@ -200,7 +200,8 @@ Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::st
 
     Answer a;
     a.exit = refused.empty() ? Exit::ok : Exit::verdict_false;
-    const auto outcome = dry_run ? edit::ReplaceOutcome{} : edit::replace_files(files, fault);
+    const auto outcome =
+        dry_run ? edit::ReplaceOutcome{} : edit::replace_files(files, fault, s.root());
     for (const auto& b : outcome.blocked) {
         refused.push_back({plan[b.file].path, b.problem + "; fix: " + b.fix});
         if (!b.drifted) {
@@ -255,16 +256,21 @@ Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::st
                     core::counted(plan.size(), "file") +
                     " could not be put back: " + outcome.failed->problem +
                     " (fix: " + outcome.failed->fix + ")";
-        const auto not_written = d.array();
+        const auto not_written = d.array(); // from the one that stopped it on
+        const auto restored = d.array();    // before it: written, and put back
         for (std::size_t i = 0, next = 0; i < plan.size(); ++i) {
             if (next < done.size() && done[next] == i) {
                 split += "written: " + plan[i].path + " (" + outcome.left[next++].problem + ")\n";
+            } else if (i < outcome.failed->file) {
+                split += "written, and put back: " + plan[i].path + "\n";
+                d.push(restored, d.string(plan[i].path));
             } else {
                 split += "not written: " + plan[i].path + "\n";
                 d.push(not_written, d.string(plan[i].path));
             }
         }
         d.set(s.data(), "not_written", not_written);
+        d.set(s.data(), "restored", restored);
     }
     a.text = diff + refused_text + split + a.summary + "\n";
     if (dry_run && replaced != 0) {

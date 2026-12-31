@@ -337,7 +337,9 @@ add_library(ulsp_index
     src/edit/python_items.cpp
     src/edit/python_package.cpp
     src/edit/reindent.cpp
+    src/edit/staging_record.cpp
     src/edit/stagings.cpp
+    src/edit/stopped_moves.cpp
     src/edit/structural_rewrite.cpp
     src/export/sqlite_export.cpp
     src/edit/text_edit.cpp
@@ -564,6 +566,7 @@ add_library(ulsp_index
     src/mcp/tools/impact.cpp
     src/mcp/tools/impact_lists.cpp
     src/mcp/tools/impact_tests.cpp
+    src/mcp/tools/kept_edits.cpp
     src/mcp/tools/map.cpp
     src/mcp/tools/move_notes.cpp
     src/mcp/tools/move_path.cpp

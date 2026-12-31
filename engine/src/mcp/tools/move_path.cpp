@@ -9,6 +9,7 @@
 #include "mcp/tools/bounded_lists.hpp"
 #include "mcp/tools/carried_files.hpp"
 #include "mcp/tools/common.hpp"
+#include "mcp/tools/kept_edits.hpp"
 #include "mcp/tools/move_notes.hpp"
 #include "mcp/tools/stopped_move.hpp"
 
@@ -76,7 +77,7 @@ public:
                 open.push_back(&each);
             }
         }
-        const auto left = leave_kept();
+        const auto left = leave_kept(snap_, asked_.keep, plan_);
         request_.keeps_edits = left != 0;
         if (plan_.unread == 0 && pending == 0) {
             ask_of_what_stays();
@@ -113,23 +114,6 @@ public:
 private:
     bool keeps(const edit::OpenImport& each) const {
         return asked_.keep.covers(snap_.files()[each.file]->path, each.line);
-    }
-
-    /// Takes the edits out of the plan that are where `keep` names a place, and says how many.
-    std::size_t leave_kept() {
-        std::size_t left = 0;
-        if (asked_.keep.empty()) {
-            return left;
-        }
-        for (auto& each : plan_.files) {
-            const auto& path = snap_.files()[each.file]->path;
-            left += std::erase_if(each.edits, [&](const edit::TextEdit& e) {
-                const auto line = 1 + std::ranges::count(each.text.substr(0, e.begin), '\n');
-                return asked_.keep.covers(path, static_cast<std::uint32_t>(line));
-            });
-        }
-        std::erase_if(plan_.files, [](const auto& each) { return each.edits.empty(); });
-        return left;
     }
 
     /// An entry of `keep` may name what the answer lists and no move writes.
@@ -208,6 +192,7 @@ private:
         std::vector<edit::FileMove> moves; // held for a write alone: a directory is up to 64 MiB
         std::size_t edits = 0;
         std::vector<std::string> writes; // for is_news
+        std::vector<edit::MoveProblem> ways;
         const auto text_after = [&](std::uint32_t file,
                                     const edit::ImportEdits& its) -> std::optional<std::string> {
             const FilePlan of_file{file, its.text, its.edits};
@@ -219,6 +204,7 @@ private:
         };
         for (const auto& each : carried_.files) {
             const auto to = edit::path_after(carried_.moves, each.from);
+            writes.push_back(each.from + "\n" + to); // one more, or one less, is another move
             const auto its = edited.find(each.file);
             edit::FileMove move{on_disk(each.from), on_disk(to), std::nullopt, std::nullopt};
             if (its != edited.end()) {
@@ -240,14 +226,18 @@ private:
                     return false;
                 }
             } // else nothing was planned on what is in it, and a process may be writing to it
-            if (const auto way = edit::in_the_way(env_.root, move)) {
-                f = move_refused(way->problem, way->fix);
-                audit(env_, request_, "refused");
-                return false;
-            }
-            if (asked_.apply) {
+            if (auto way = edit::in_the_way(env_.root, move)) {
+                ways.push_back(std::move(*way));
+            } else if (asked_.apply) {
                 moves.push_back(std::move(move));
             }
+        }
+        if (!ways.empty()) {
+            f = move_refused(ways.front().problem, ways.front().fix);
+            f.body += listed("in the way too", ways.size() - 1,
+                             [&](std::size_t i) { return ways[i + 1].problem; });
+            audit(env_, request_, "refused");
+            return false;
         }
         std::vector<edit::Replacement> replacements;
         std::vector<std::string> paths;
@@ -268,9 +258,6 @@ private:
                           core::counted(edits, "edit") + " in " +
                           core::counted(plan_.files.size(), "file");
         const auto look = to_look_at(plan_);
-        for (const auto& [from, to] : carried_.moves) {
-            writes.push_back(std::string(from).append("\n").append(to));
-        }
         const bool news = is_news(env_, request_, std::move(writes));
         if (!asked_.apply || news) {
             f.status = "preview";
@@ -344,10 +331,11 @@ private:
         list("there before, with the text it was to have, and the old one is gone",
              done.there.size(),
              [&](std::size_t i) { return below_root(env_, moves[done.there[i]].to); });
-        list("copied, for it is on another file system there: a process that has the old one open "
-             "goes on writing to that",
-             done.copied.size(),
-             [&](std::size_t i) { return below_root(env_, moves[done.copied[i]].to); });
+        list(
+            "copied, for it is on another file system there, or can have no second name: a process "
+            "that has the old one open goes on writing to that",
+            done.copied.size(),
+            [&](std::size_t i) { return below_root(env_, moves[done.copied[i]].to); });
         std::vector<fs::path> stagings;
         stagings.reserve(plan_.stagings.size());
         for (const auto& path : plan_.stagings) {

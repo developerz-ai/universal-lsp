@@ -5,7 +5,9 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <map>
 #include <regex>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -131,9 +133,37 @@ TEST_F(EngineMcpMoveRefusals, NotWhereItSaysTheSameThere) {
     }
 }
 
+// go/build reads the end of the name, `_test` left out, and nothing before the first `_`
+// (goodOSArchFile); one that begins with `_` it leaves out.
 TEST_F(EngineMcpMoveRefusals, AGoFileThatWouldBeInOtherBuilds) {
-    begin({{"shop/till.go", "package shop\n\nfunc Open() {}\n"}});
-    refuses("shop/till.go", "shop/till_test.go", "change its `package` clause");
+    const std::vector<std::pair<std::string, std::string>> others{
+        {"till.go", "till_test.go"},
+        {"till_linux_helper.go", "till_helper_linux.go"},
+        {"store_linux_impl.go", "store_linux.go"},
+        {"linux.go", "a_linux.go"},
+        {"a_linux.go", "a_linux_amd64.go"},
+        {"a_arm64_linux.go", "a_linux_arm64.go"},
+        {"b_windows_test.go", "b_test.go"},
+        {"b.go", "_b.go"}};
+    const std::vector<std::pair<std::string, std::string>> same{
+        {"c_linux_a.go", "c_linux_b.go"},
+        {"d_arm64_linux.go", "d_linux.go"},
+        {"e_linux_arm64_test.go", "f_linux_arm64_test.go"},
+        {"windows.go", "darwin.go"}};
+    std::map<std::string, std::string> files;
+    for (const auto* list : {&others, &same}) {
+        for (const auto& [from, to] : *list) {
+            files["shop/" + from] = "package shop\n";
+        }
+    }
+    begin(files);
+    for (const auto& [from, to] : others) {
+        refuses("shop/" + from, "shop/" + to, "change its `package` clause");
+    }
+    for (const auto& [from, to] : same) {
+        const auto r = move("shop/" + from, "shop/" + to);
+        EXPECT_TRUE(r.text.starts_with("status: preview\n")) << r.text;
+    }
 }
 
 // The one import is listed, and `keep` says that it is edited in the same change.

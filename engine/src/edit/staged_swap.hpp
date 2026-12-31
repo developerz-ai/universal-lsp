@@ -2,6 +2,7 @@
 #ifndef ULSP_ENGINE_SRC_EDIT_STAGED_SWAP_HPP
 #define ULSP_ENGINE_SRC_EDIT_STAGED_SWAP_HPP
 
+#include "engine/core/beneath.hpp"
 #include "engine/core/error.hpp"
 #include "engine/core/path_encoding.hpp"
 
@@ -27,12 +28,39 @@ inline constexpr const char* space_fix = "check the directory is writable and th
 inline constexpr const char* replace_fix = "check the file is writable";
 inline constexpr const char* writable_fix =
     "it is read-only: make it writable first, if it is to be edited";
+inline constexpr const char* way_fix = "check that it is there, and is reached from the "
+                                       "workspace's root by directories, not by a link";
+
+/// For a disk that renames nothing without taking what has the name, and gives no second name
+/// either: exFAT on macOS, some mounts. What comes there between a look and the rename would be
+/// lost, so nothing is done.
+[[noreturn]] inline void cannot_keep(const fs::path& path) {
+    throw core::IoError("edit::atomic_write",
+                        core::path_to_utf8(path) +
+                            " cannot be given its name for certain: this disk can neither rename a "
+                            "file without replacing another nor give it a second name, and what is "
+                            "saved there meanwhile would be lost",
+                        "do it by hand while nothing else writes there (`git mv`, then edit what "
+                        "names the file), or on another disk");
+}
+
+/// Throws IoError where `path` is not reached from `root` by directories alone; an empty `root`
+/// asks nothing.
+inline void require_beneath(const fs::path& root, const fs::path& path) {
+    if (!root.empty() && !core::stays_beneath(root, path.lexically_relative(root))) {
+        throw core::IoError("edit::atomic_write",
+                            core::path_to_utf8(path) + " is reached through a link by now",
+                            way_fix);
+    }
+}
 
 /// Starts every staging directory's name, so that one a crash left behind is
 /// recognised; engine/src/workspace/defaults.cpp keeps them out of the index.
 inline constexpr const char* staging_prefix = ".ulsp-tmp-";
 
-/// What Windows calls the file that is replaced, for as long as it is in the staging directory.
+/// What Windows calls the two files in a staging directory: the text that is to be written, and the
+/// file that it replaces. The others have the name of the file itself there.
+inline constexpr const char* staged_name = "new";
 inline constexpr const char* replaced_name = "old";
 
 /// Which file it is, on which disk, by whatever path it is reached. Windows has 128 bits for the

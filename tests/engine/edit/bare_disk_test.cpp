@@ -1,0 +1,253 @@
+// A move where the disk can do less: give no second name, or rename nothing without replacing what
+// is there. The kernel is told to refuse the call, as it does for FAT and for exFAT on macOS. And
+// one below a directory that somebody replaces by a link while it is made.
+#include "edit_files.hpp"
+#include "engine/edit/move_files.hpp"
+#include "linux_process.hpp"
+#include "stopped_calls.hpp"
+
+#include <gtest/gtest.h>
+
+#if !defined(_WIN32)
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include <cerrno>
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace {
+
+namespace fs = std::filesystem;
+using ulsp::edit::FileMove;
+using ulsp::edit::move_files;
+using ulsp::edit::MoveOutcome;
+using ulsp::edit::Replacement;
+using ulsp::test::slurp;
+using ulsp::test::TempDir;
+
+class EngineBareDisk : public ::testing::Test {
+protected:
+    void SetUp() override {
+        dir_.write("src/till.ts", "export {}\n");
+        dir_.write("src/dev.log", "one\n");
+        dir_.write("src/art.svg", "<svg/>\n");
+        dir_.write("app/main.ts", kUser);
+    }
+
+    fs::path at(const std::string& path) const { return dir_.path() / path; }
+
+    FileMove till() const {
+        return {at("src/till.ts"), at("lib/till.ts"), "export {}\n", std::nullopt};
+    }
+
+    /// Nothing was planned on what is in it.
+    FileMove loose(const std::string& name) const {
+        return {at("src/" + name), at("lib/" + name), std::nullopt, std::nullopt};
+    }
+
+    std::vector<Replacement> user(const std::string& more = {}) const {
+        return {{at("app/main.ts"), kUser, "import '../lib/till'\n" + more}};
+    }
+
+    void expect_untouched() const {
+        EXPECT_EQ(slurp(at("src/till.ts")), "export {}\n");
+        EXPECT_EQ(slurp(at("src/dev.log")), "one\n");
+        EXPECT_EQ(slurp(at("src/art.svg")), "<svg/>\n");
+        EXPECT_EQ(slurp(at("app/main.ts")), kUser);
+        EXPECT_FALSE(fs::exists(at("lib")));
+        EXPECT_TRUE(ulsp::test::stagings_below(dir_.path()).empty());
+    }
+
+    const std::string kUser = "import '../src/till'\n";
+    TempDir dir_;
+};
+
+// By a step at a time where the kernel has no openat2: the same answers.
+TEST_F(EngineBareDisk, ADirectoryThatBecomesALinkLeadsNothingOutside) {
+    const TempDir outside;
+    for (const auto& move :
+         {till(), FileMove{at("src/till.ts"), at("lib/till.ts"), "export {}\n", "export { }\n"}}) {
+        const std::vector<FileMove> one{move};
+        const auto out = move_files(dir_.path(), one, user(), {}, [&](const fs::path& path) {
+            if (path == at("lib/till.ts") && !fs::is_symlink(at("lib"))) {
+                fs::rename(at("lib"), at("was-lib"));
+                fs::create_directory_symlink(outside.path(), at("lib"));
+            }
+        });
+        EXPECT_FALSE(out.moved);
+        EXPECT_FALSE(out.blocked.empty());
+        EXPECT_TRUE(fs::is_empty(outside.path()));
+        EXPECT_EQ(slurp(at("src/till.ts")), "export {}\n");
+        EXPECT_EQ(slurp(at("app/main.ts")), kUser);
+        fs::remove(at("lib"));
+        fs::remove_all(at("was-lib"));
+    }
+}
+
+// The whole directory goes elsewhere, with the text that was staged in it, and a link has its name.
+TEST_F(EngineBareDisk, AnImporterWhoseDirectoryIsElsewhereByNowIsNotWritten) {
+    const TempDir outside;
+    const std::vector<FileMove> one{till()};
+    const auto out = move_files(dir_.path(), one, user(), {}, [&](const fs::path& path) {
+        if (path == at("app/main.ts") && !fs::is_symlink(at("app"))) {
+            fs::rename(at("app"), outside.path() / "app");
+            fs::create_directory_symlink(outside.path() / "app", at("app"));
+        }
+    });
+    EXPECT_FALSE(out.moved);
+    EXPECT_EQ(slurp(outside.path() / "app/main.ts"), kUser);
+    EXPECT_EQ(slurp(at("src/till.ts")), "export {}\n");
+    EXPECT_FALSE(fs::exists(at("lib")));
+}
+
+TEST_F(EngineBareDisk, AnOldFileWhoseDirectoryIsElsewhereByNowStays) {
+    const TempDir outside;
+    const std::vector<FileMove> one{till()};
+    const auto out = move_files(dir_.path(), one, user(), {}, [&](const fs::path& path) {
+        if (path == at("app/main.ts")) {
+            fs::rename(at("src"), outside.path() / "src");
+            fs::create_directory_symlink(outside.path() / "src", at("src"));
+        }
+    });
+    EXPECT_TRUE(out.moved);
+    ASSERT_EQ(out.left.size(), 1U);
+    EXPECT_EQ(out.left[0].path, at("src/till.ts"));
+    EXPECT_EQ(slurp(outside.path() / "src/till.ts"), "export {}\n");
+    EXPECT_EQ(slurp(at("lib/till.ts")), "export {}\n");
+}
+
+#if defined(__linux__)
+
+/// What a disk cannot do.
+enum class Lacks : std::uint8_t { links, exclusive_renames, both };
+
+/// Runs `body` in a process of its own whose kernel says that the disk cannot do it: what `body`
+/// answers, or nullopt where that cannot be had.
+std::optional<bool> where(Lacks lacks, const std::function<bool()>& body) {
+    constexpr int cannot = 77;
+    const auto child = ::fork();
+    if (child == 0) {
+        const bool ready =
+            (lacks == Lacks::exclusive_renames || ulsp::test::refuse(SYS_linkat, EPERM)) &&
+            (lacks == Lacks::links || ulsp::test::refuse(SYS_renameat2, EINVAL));
+        ::_exit(!ready ? cannot : body() ? 0 : 1);
+    }
+    int status = 0;
+    EXPECT_EQ(::waitpid(child, &status, 0), child);
+    EXPECT_TRUE(WIFEXITED(status));
+    return WEXITSTATUS(status) == cannot ? std::nullopt : std::optional(WEXITSTATUS(status) == 0);
+}
+
+/// Whether it was refused in words that say what to do.
+bool is_refused(const MoveOutcome& out, const std::string& problem, const std::string& fix) {
+    return !out.moved && out.left.empty() && out.blocked.size() == 1 &&
+           out.blocked[0].problem.find(problem) != std::string::npos &&
+           out.blocked[0].fix.find(fix) != std::string::npos;
+}
+
+#define SKIP_IF_NOT_HAD(answer)                                                                    \
+    if (!(answer)) {                                                                               \
+        GTEST_SKIP() << "this system refuses no call for a process";                               \
+    }
+
+// A look and a plain rename would take what comes between them.
+TEST_F(EngineBareDisk, WithNeitherNothingIsMoved) {
+    const FileMove changed{at("src/till.ts"), at("lib/till.ts"), "export {}\n", "export { }\n"};
+    for (const auto& move : {till(), changed, loose("dev.log")}) {
+        const auto refused = where(Lacks::both, [&] {
+            const std::vector<FileMove> one{move};
+            return is_refused(move_files(dir_.path(), one, user()),
+                              "this disk can neither rename a file without replacing another nor "
+                              "give it a second name",
+                              "git mv");
+        });
+        SKIP_IF_NOT_HAD(refused);
+        EXPECT_TRUE(*refused) << move.from;
+        expect_untouched();
+    }
+}
+
+TEST_F(EngineBareDisk, WithSecondNamesAloneItIsMoved) {
+    const auto id = fs::hard_link_count(at("src/dev.log"));
+    fs::create_hard_link(at("src/dev.log"), at("other.log"));
+    const auto moved = where(Lacks::exclusive_renames, [&] {
+        const std::vector<FileMove> two{till(), loose("dev.log")};
+        const auto out = move_files(dir_.path(), two, user());
+        return out.moved && out.left.empty() && out.copied.empty();
+    });
+    SKIP_IF_NOT_HAD(moved);
+    EXPECT_TRUE(*moved);
+    EXPECT_FALSE(fs::exists(at("src/till.ts")));
+    EXPECT_EQ(slurp(at("lib/till.ts")), "export {}\n");
+    EXPECT_TRUE(fs::equivalent(at("lib/dev.log"), at("other.log")));
+    EXPECT_EQ(fs::hard_link_count(at("other.log")), id + 1);
+    EXPECT_TRUE(ulsp::test::stagings_below(dir_.path()).empty());
+}
+
+// The new file is there before anybody imports it, as everywhere: as a copy.
+TEST_F(EngineBareDisk, WithoutSecondNamesTheNewFileComesBeforeItsImporters) {
+    const auto moved = where(Lacks::links, [&] {
+        bool there = false;
+        const std::vector<FileMove> one{till()};
+        const auto out = move_files(dir_.path(), one, user(), {}, [&](const fs::path& path) {
+            there = there || (path == at("app/main.ts") && fs::exists(at("lib/till.ts")) &&
+                              fs::exists(at("src/till.ts")));
+        });
+        return there && out.moved && out.left.empty() && out.copied.size() == 1;
+    });
+    SKIP_IF_NOT_HAD(moved);
+    EXPECT_TRUE(*moved);
+    EXPECT_FALSE(fs::exists(at("src/till.ts")));
+    EXPECT_EQ(slurp(at("lib/till.ts")), "export {}\n");
+    EXPECT_EQ(slurp(at("app/main.ts")), "import '../lib/till'\n");
+}
+
+// Of a log that is written to a copy would be the end; an import of a picture must find one.
+TEST_F(EngineBareDisk, WithoutSecondNamesALooseFileIsRenamedOrNotMoved) {
+    fs::create_hard_link(at("src/dev.log"), at("other.log"));
+    const auto renamed = where(Lacks::links, [&] {
+        const std::vector<FileMove> two{loose("dev.log"), till()};
+        const auto out = move_files(dir_.path(), two, user());
+        return out.moved && out.left.empty() && out.copied.size() == 1;
+    });
+    SKIP_IF_NOT_HAD(renamed);
+    EXPECT_TRUE(*renamed);
+    EXPECT_TRUE(fs::equivalent(at("lib/dev.log"), at("other.log")));
+    EXPECT_FALSE(fs::exists(at("src/dev.log")));
+
+    fs::remove_all(at("lib"));
+    SetUp();
+    const auto refused = where(Lacks::links, [&] {
+        const std::vector<FileMove> two{till(), loose("art.svg")};
+        return is_refused(move_files(dir_.path(), two, user("import '../lib/art.svg'\n")),
+                          "app/main.ts may import it",
+                          "move src/art.svg to lib/art.svg by hand first");
+    });
+    EXPECT_EQ(refused, true);
+    expect_untouched();
+}
+
+// A later importer cannot be written: what was renamed goes back to where it was.
+TEST_F(EngineBareDisk, WhatWasRenamedGoesBack) {
+    fs::create_hard_link(at("src/dev.log"), at("other.log"));
+    const auto back = where(Lacks::links, [&] {
+        const std::vector<FileMove> two{loose("dev.log"), till()};
+        const std::vector<Replacement> late{{at("app/main.ts"), "as it was once\n", "x\n"}};
+        const auto out = move_files(dir_.path(), two, late);
+        return !out.moved && out.left.empty() && out.blocked.size() == 1;
+    });
+    SKIP_IF_NOT_HAD(back);
+    EXPECT_TRUE(*back);
+    EXPECT_TRUE(fs::equivalent(at("src/dev.log"), at("other.log")));
+    expect_untouched();
+}
+
+#endif
+
+} // namespace
+#endif

@@ -3,6 +3,7 @@
 #include "edit_files.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/edit/move_files.hpp"
+#include "stopped_calls.hpp"
 
 #include <gtest/gtest.h>
 
@@ -245,13 +246,14 @@ TEST_F(EngineMoveOpenFiles, AStopByAProgramThatNeverStopsSavingNamesTheCopyItKee
 #endif
 
 // Two servers that share no daemon are asked for the same move. The one that finds its importer
-// written gives up and takes its new file back, on which the other one relied.
+// written gives up and takes its new files back, on which the other one relied.
 TEST_F(EngineMoveOpenFiles, ANewFileThatAnotherCallTakesBackIsThereAgain) {
     std::vector<FileMove> both = util();
     both.push_back(log().front());
     const auto out = move_files(dir_.path(), both, main(), {}, [&](const fs::path& path) {
         if (path == at("main.ts")) {
-            fs::remove_all(at("lib"));
+            fs::remove(at("lib/util.ts"));
+            fs::remove(at("lib/dev.log"));
         }
     });
     EXPECT_TRUE(out.moved);
@@ -295,6 +297,7 @@ TEST_F(EngineMoveOpenFiles, KilledBeforeTheImporterIsWritten) {
     EXPECT_TRUE(out.moved);
     EXPECT_TRUE(out.left.empty());
     EXPECT_EQ(entries(dir_), 2) << "main.ts, lib: what the dead one had staged is gone";
+    EXPECT_TRUE(ulsp::test::stagings_below(dir_.path()).empty());
     EXPECT_EQ(slurp(at("lib/dev.log")), "one\n");
 }
 

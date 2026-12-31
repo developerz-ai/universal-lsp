@@ -914,9 +914,12 @@ Refused, with the reason and nothing written:
 
 - an import that no spelling keeps for certain (`keep` says that you edit it yourself; `allow_heuristic`
   says nothing here), files that are not indexed yet, and one that changed since it was;
-- a file at the new path (one with the same text, or another name of the same file, counts as done: the
-  answer says `there before`), a path outside the workspace, a directory on the way that is a link, and
+- a file at the new path, also one with the same text: all that are in the way are listed. Another name of
+  the same file, or the new file that a call which was stopped had put there, counts as done, and the
+  answer says `there before`. A path outside the workspace, a directory on the way that is a link, and
   two names of one file whose text has to change;
+- a disk that can neither rename a file without replacing another nor give it a second name (exFAT on
+  macOS, some mounts): what is saved there meanwhile would be lost;
 - an import whose new path has a sign that means something else there: `#`, `%`, `?` in a script, a style
   or a page, whose paths are URLs, `\` and the quote around it anywhere, and what a string would run
   (`${x}`). And one that names the moved file so already (`./a%20b.js`, `./till.js#top`, `./t\u0069ll`);
@@ -940,24 +943,32 @@ same call goes on from there.
 
 - **A file whose text stays is the same file under its new name** (a hard link, then the old name goes):
   a process that has it open, a database or a log, goes on writing to it, and its other names, times,
-  owner and attributes stay. Where the file system has no links, or refuses this one, it is renamed at
-  the end, never onto a file that is there. On another file system it is a copy, and the answer says so:
-  what a process that has the old one open writes from then on is in neither.
+  owner and attributes stay. On another file system it is a copy, and so it is where the file system has no
+  links, or refuses this one. The answer says so: what a process that has the old one open writes from
+  then on is in neither. Without links a file that is not indexed is renamed instead, never onto one that
+  is there. If a file that moves or is written has its name in it, the move is refused, and says to move
+  that one by hand first.
 - **On Windows a file that somebody has open may keep both names.** A program that does not share the
   removal of its file (SQLite, Python, Go, a stream of C++; Node and Rust do share it) lets nobody take a
   name away. The move is made all the same, status `applied`, and the summary says `1 path could not
   go`: the old name is under `still there` with the reason. The two are one file, so what is written
   goes into both. The same call takes the old name away once the program is done. Where the disk gives
-  no second name (FAT, a directory of OneDrive) such a file stops the move before anything is written.
+  no second name (FAT, a directory of OneDrive) such a file that is not indexed stops the move before
+  anything is written.
 - **A move that was stopped** names under `still there` what of the new files it could not remove, or did
   not, for somebody had written to it.
 - **A file whose text changes** is written anew, as by every edit: its other hard links keep the old text.
-- **An old name goes by way of a `.ulsp-tmp-*` directory** beside it. While it is there the new one is
-  read once more, and has to be that same file, or another with the planned text; else the old one goes
-  back, and the answer lists it under `still there` with the reason. Of a process killed at that moment
-  the same call finishes the file or puts it back, and clears what a dead process had staged. A directory
-  that holds an old text stays, for that may be the one copy of a save, and the answer names it. No index
-  sees such a directory.
+- **An old name goes by way of a `.ulsp-tmp-o*` directory** beside it. While it is there the new one is
+  read once more, and has to be that same file, or the one that this move made, with the planned text;
+  else the old one goes back, and the answer lists it under `still there` with the reason. Of a process
+  killed at that moment the same call finishes the file or puts it back. A script whose declarations
+  could not follow it is an error that names them, not `applied`.
+- **What a killed call had staged** is removed by the record in the name of its directory
+  ([ADR 0036](../architecture/decisions/0036-a-move-is-a-rename-of-a-path.md#what-is-on-the-disk-when-a-call-is-killed)),
+  where the file that it is of is there with one of its two texts. Every other `.ulsp-tmp-*` stays, for what is in it may
+  be the one copy of a save, and the answer names it. No index sees such a directory.
+- **An apply after a preview is of the same files.** One that came into a directory since, or went from it,
+  makes the answer a preview again.
 - `git` sees the rename by the content, and nothing is added to its index.
 
 A name that differs in its case alone, or in what the disk takes for the same (`É` and `é`), is renamed

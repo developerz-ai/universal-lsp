@@ -440,8 +440,10 @@ These answer in text for a model, laid out as [mcp.md](mcp.md) says.
 | `refused`                                               | array?          | `--rewrite`: files left alone; any is exit 1, or 4 when a file cannot be written |
 | `refused[].path`, `refused[].reason`                    | string          | the file; why, and what to do about it                                           |
 | `dry_run`                                               | boolean?        | `--rewrite`: nothing was written                                                 |
-| `not_written`                                           | array?          | `--rewrite` stopped half way, `files` not put back: the others, as they were     |
+| `not_written`                                           | array?          | `--rewrite` failed half way: the files it did not reach                          |
 | `not_written[]`                                         | string          | a path                                                                           |
+| `restored`                                              | array?          | `--rewrite` failed half way: the files it had written and put back as they were  |
+| `restored[]`                                            | string          | a path                                                                           |
 | `index`                                                 | [index](#index) | the index the answer is from                                                     |
 
 ## `export`

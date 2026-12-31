@@ -3,7 +3,7 @@
 #include "analysis/parse/parser_pool.hpp"
 #include "analysis/parse/ts_handles.hpp"
 #include "staged_write.hpp"
-#include "stagings.hpp"
+#include "staging_record.hpp"
 #include "workspace/read_text.hpp"
 
 #include <algorithm>
@@ -257,7 +257,8 @@ std::vector<ReplaceOutcome::Problem> take_back(std::span<const Replacement> file
 
 } // namespace
 
-ReplaceOutcome replace_files(std::span<const Replacement> files, const ReplaceFault& fault) {
+ReplaceOutcome replace_files(std::span<const Replacement> files, const ReplaceFault& fault,
+                             const fs::path& root) {
     ReplaceOutcome out;
     Staged staged(files.size()); // null: blocked
     // core::Error below, not IoError: a read that fails throws its base (Result).
@@ -266,7 +267,9 @@ ReplaceOutcome replace_files(std::span<const Replacement> files, const ReplaceFa
             detail::require_writable(files[i].path);
             staged[i] = std::make_unique<detail::StagedWrite>(
                 files[i].path, files[i].after,
-                detail::written_tag(files[i].before, files[i].after));
+                detail::staging_tag(detail::Staged::written, files[i].before, files[i].after,
+                                    files[i].path),
+                root);
         } catch (const core::Error& e) {
             out.blocked.push_back({i, e.problem(), e.fix()});
         }

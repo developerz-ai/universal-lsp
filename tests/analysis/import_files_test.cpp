@@ -251,6 +251,32 @@ TEST_F(ImportFilesTest, OfAScriptMayBeJsonWithoutItsEnding) {
     EXPECT_EQ(with("src/a.ts", {"src/cfg.json", "src/cfg/index.ts"}), Paths{"src/cfg/index.ts"});
 }
 
+// `./a/` and `..` are a directory, for Node, a bundler and a compiler alike, whatever stands
+// beside.
+TEST_F(ImportFilesTest, OfAScriptThatSaysADirectoryAreItsIndex) {
+    ASSERT_TRUE(
+        project_.set("tsconfig.json", R"({"compilerOptions":{"paths":{"@/*":["./src/*"]}}})"));
+    resolve::ImportFiles files(parse::LanguageRegistry::builtin(), project_);
+    for (const char* path : {"src/a.ts", "src/a.json", "src/a/index.ts", "src/b.ts", "index.ts"}) {
+        files.add(path);
+    }
+    for (const char* language : {"typescript", "javascript", "tsx"}) {
+        for (const auto& [importer, spec] :
+             std::vector<std::pair<const char*, const char*>>{{"src/main.ts", "./a/"},
+                                                              {"src/main.ts", "@/a/"},
+                                                              {"src/a/x.ts", "."},
+                                                              {"src/a/x.ts", "./"},
+                                                              {"src/a/q/x.ts", ".."},
+                                                              {"src/a/q/x.ts", "../"},
+                                                              {"src/a/q/x.ts", "../../a/"}}) {
+            EXPECT_EQ(named(files, language, importer, spec), Paths{"src/a/index.ts"}) << spec;
+        }
+        EXPECT_EQ(named(files, language, "src/main.ts", "./a"), Paths{"src/a.ts"});
+        EXPECT_EQ(named(files, language, "src/main.ts", ".."), Paths{"index.ts"});
+        EXPECT_EQ(named(files, language, "src/main.ts", "./b/"), Paths{}) << "it has no directory";
+    }
+}
+
 TEST_F(ImportFilesTest, OfPythonHaveTheModulesThatAreTaken) {
     resolve::ImportFiles files(parse::LanguageRegistry::builtin(), project_);
     for (const char* path : {"app/__init__.py", "app/till.py", "main.py"}) {

@@ -272,7 +272,8 @@ count as changed.
   touching it is dropped from its owner's bookkeeping and owners in other files
   re-resolve: deletion never orphans.
 - **Imports (P1)**: TS/JS relative + index files + `.js`→`.ts`, `./cfg` → `cfg.json` after those (before
-  `cfg/index.js`, but in a TypeScript file after it); `import`, `import()`, and `require` in any
+  `cfg/index.js`, but in a TypeScript file after it), and `./cfg/`, `.` and `..` → the index of the
+  directory alone; `import`, `import()`, and `require` in any
   place, a bare statement and `module.require` too, of a string or a template string without `${}`; tsconfig
   `paths`/`baseUrl`/`extends`, workspace package.json `exports`/`main` (a target
   in build output — `dist/`, `build/`, `lib/`, `out/`, `esm/`, `cjs/` — that the

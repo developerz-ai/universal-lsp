@@ -3,6 +3,8 @@
 #ifndef ULSP_ENGINE_SRC_INDEX_PLACE_VERDICT_HPP
 #define ULSP_ENGINE_SRC_INDEX_PLACE_VERDICT_HPP
 
+#include "analysis/graph/vocabulary.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
@@ -69,6 +71,17 @@ bool self_word(std::string_view word, std::string_view language);
 
 /// Those of them that mean what the type is built on, and never that type: `super`, `parent`.
 bool base_word(std::string_view word, std::string_view language);
+
+/// The receivers a script reads its own globals and exports through.
+bool module_word(std::string_view word);
+
+/// Whether a module is a value like any other there, which a call may be handed. A
+/// script's is too, but `x.run` there reads a plain object unless `x` is a loaded module.
+bool module_is_value(std::string_view language);
+
+/// Whether what stands in no type is read of a value there: a file of GDScript is a class, and a
+/// package of Perl. A function of Scala that is in none is an extension.
+bool had_by_values(std::string_view language, analysis::graph::NodeKind kind);
 
 } // namespace ulsp::indexer
 

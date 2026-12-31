@@ -3,9 +3,12 @@
 #include "analysis/extract/code_words.hpp"
 #include "analysis/extract/vocabulary.hpp"
 #include "engine/index/symbol_parts.hpp"
+#include "index/name_kin.hpp"
+#include "index/name_subject.hpp"
 #include "index/name_syntax.hpp"
 #include "lsp/asked.hpp"
 #include "lsp/ends.hpp"
+#include "lsp/imported.hpp"
 #include "lsp/owners.hpp"
 
 #include <algorithm>
@@ -17,6 +20,7 @@
 namespace ulsp::lsp::detail {
 namespace {
 
+using analysis::extract::DefKind;
 using analysis::extract::name_byte;
 using analysis::extract::names_type;
 using analysis::extract::Visibility;
@@ -122,23 +126,47 @@ bool own_to_its_file(const Def& of) {
     return fixed(of) || of.facts->defs.visibility[of.def] == Visibility::file;
 }
 
+/// `Shape` of `const o: Shape = { area() {} }`, where a name says it; else "".
+std::string_view written_for(const Def& of) {
+    const auto type = script(of.language()) && of_unnamed_object(of) ? of.facts->receiver_of(of.def)
+                                                                     : std::string_view{};
+    return std::ranges::all_of(type, name_byte) ? type : std::string_view{};
+}
+
+/// The component of a Java record, which has a method of its name: `record Desk(int area)`.
+bool component(const Def& of) {
+    return of.language() == "java" && of.kind() == DefKind::field &&
+           std::ranges::binary_search(of.facts->arity->function, of.def);
+}
+
 /// The type around `of`, or the one that stands before its name: `void Till::run() {}`,
-/// `func (t *Till) Run() {}`.
+/// `func (t *Till) Run() {}`. Of what the body of an enum's constant has it is the enum, of an
+/// object that is written out the type that it is written for, and of a mixin's of Ruby the module.
 std::optional<Symbol> owner_of(Service& service, const indexer::SnapshotPtr& snap, const Def& of,
                                const Asked* ask, const std::stop_token& stop) {
     const Symbol& symbol = of.symbol;
+    const auto owns = [&](DefKind kind) {
+        return names_type(kind) || (of.language() == "ruby" && kind == DefKind::module);
+    };
     if (ask == nullptr) {
-        const Row row = snap->symbols().parent[symbol.row];
-        const auto kind =
-            row == kNoRow ? std::nullopt : analysis::graph::def_kind(snap->symbols().kind[row]);
-        return kind && names_type(*kind)
+        const auto& t = snap->symbols();
+        const Row its_enum = indexer::enum_around(t, symbol.row);
+        const Row row = its_enum != kNoRow ? its_enum : t.parent[symbol.row];
+        const auto kind = row == kNoRow ? std::nullopt : analysis::graph::def_kind(t.kind[row]);
+        return kind && owns(*kind)
                    ? std::optional(symbol_for_row(service, symbol.folder, snap, row, true, stop))
                    : std::nullopt;
     }
     const auto& defs = of.facts->defs;
-    const auto parent = defs.parent[of.def];
-    if (parent != kNone && names_type(defs.kind[parent])) {
+    const auto around = defs.parent[of.def];
+    const auto parent = constant_around(of) != kNone ? defs.parent[around] : around;
+    if (parent != kNone && owns(defs.kind[parent])) {
         return ask->symbol(parent, true, std::string(of.facts->str(defs.name[parent])));
+    }
+    if (const auto type = written_for(of); !type.empty()) {
+        Owners owners(service, ask->view, ask->ctx, stop);
+        const auto its = owners.named(type, owners.here());
+        return its && names_type(its->kind()) ? std::optional(owners.symbol(*its)) : std::nullopt;
     }
     const auto own = of.facts->str(defs.name[of.def]);
     auto path = of.qualified();
@@ -155,6 +183,27 @@ std::optional<Symbol> owner_of(Service& service, const indexer::SnapshotPtr& sna
 }
 
 } // namespace
+
+bool of_unnamed_object(const Def& of) {
+    const auto& defs = of.facts->defs;
+    const auto kind = of.kind();
+    if (of.owner || (kind != DefKind::method && kind != DefKind::field)) {
+        return false;
+    }
+    const auto parent = defs.parent[of.def];
+    if (parent == kNone) { // Ruby's `def run` of no class is a method too, no object's
+        const bool extends = of.language() == "swift"; // `extension Int: Shape`, of a library
+        return extends || (of.language() != "ruby" && indexer::owner_part(of.qualified()).empty());
+    }
+    return analysis::extract::callable(defs.kind[parent]) || defs.kind[parent] == DefKind::field ||
+           defs.kind[parent] == DefKind::constant || defs.kind[parent] == DefKind::variable;
+}
+
+std::uint32_t constant_around(const Def& of) {
+    const auto& defs = of.facts->defs;
+    const auto parent = defs.parent[of.def];
+    return parent != kNone && defs.kind[parent] == DefKind::enum_member ? parent : kNone;
+}
 
 Fit weaker(Fit a, Fit b) {
     return std::max(a, b);
@@ -179,7 +228,9 @@ std::optional<Def> def_of(Service& service, Places& places, const indexer::Snaps
     } else {
         out.path = snap->files()[snap->row_file(symbol.row)]->path;
     }
+    const bool object = !written_for(out).empty();
     out.owner = owner_of(service, snap, out, ask ? &*ask : nullptr, stop);
+    out.written_out = object && out.owner;
     const auto around = out.owner ? place(places, *out.owner, stop) : std::nullopt;
     if (around && around->facts != nullptr && around->def != kNone) {
         out.owner_signature = signature_of(*around);
@@ -213,14 +264,19 @@ Fit in_one_type(const Def& a, const Def& b) {
 
 Fit overrides(const Def& a, const Def& b) {
     const auto language = b.language();
-    constexpr std::array<std::string_view, 6> closed{"java",  "csharp", "kotlin",
-                                                     "scala", "swift",  "php"};
+    constexpr std::array<std::string_view, 8> closed{"java",  "csharp", "kotlin",     "scala",
+                                                     "swift", "php",    "typescript", "tsx"};
     if (fixed(a) != fixed(b) || (one_of(language, closed) && (hidden(a) || hidden(b)))) {
         return Fit::another;
     }
     const bool calls = analysis::extract::callable(a.kind());
     if (calls != analysis::extract::callable(b.kind())) {
-        return indexer::overloads(language) ? Fit::another : Fit::perhaps;
+        const Def& method = calls ? a : b;
+        if (component(calls ? b : a)) {
+            return method.facts->parameters_of(method.def) == "()" ? Fit::same : Fit::another;
+        }
+        // Scala's `case class Desk(area: Int)` is what `def area: Int` asks for.
+        return indexer::overloads(language) && language != "scala" ? Fit::another : Fit::perhaps;
     }
     if (!calls) { // a field of Java hides the other's
         return language == "java" || language == "cpp" ? Fit::another : Fit::same;

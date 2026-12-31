@@ -54,6 +54,15 @@ void refuse_accessors(const Symbol& symbol, const indexer::NameFamily& family,
 /// editor move none.
 void refuse_module_file(const Symbol& symbol);
 
+/// While `new_name` is a word that the language keeps for itself, where such a thing as `symbol` is
+/// called so. `view`: the document that it was asked for in.
+void refuse_reserved(const Symbol& symbol, const DocView& view, const std::string& new_name);
+
+/// While `new_name` makes something else of the definition that stands with its uses at `places`
+/// (indexer::new_name).
+void refuse_new_name(const Symbol& symbol, const std::vector<indexer::SitePlace>& places,
+                     const std::string& new_name, const indexer::NameScan& scan);
+
 /// When the reference at `cursor` of document `uri` is none of `sites`: an edge is of a whole
 /// function, and in `lib.open() + open()` one of the two is another's.
 void refuse_another(const Cursor& cursor, const Symbol& symbol, std::string_view uri,

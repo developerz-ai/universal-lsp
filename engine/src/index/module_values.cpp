@@ -44,8 +44,8 @@ std::vector<std::string_view> bound_whole(const IndexSnapshot& snap, std::uint32
     return out;
 }
 
-/// Whether `text` has `name` as a value by itself, outside `statements`: nothing is read of it
-/// there, and it is no member.
+} // namespace
+
 bool has_value(std::string_view text, std::string_view name,
                const std::vector<analysis::extract::Range>& statements) {
     constexpr std::string_view space = " \t\r\n";
@@ -71,8 +71,6 @@ bool has_value(std::string_view text, std::string_view name,
     }
     return false;
 }
-
-} // namespace
 
 bool WorkspaceWords::handed_on_by(std::uint32_t importer, const analysis::extract::FileFacts& facts,
                                   std::string_view text, std::uint32_t file) const {

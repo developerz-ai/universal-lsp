@@ -3,6 +3,7 @@
 #include "engine/index/callers.hpp"
 #include "engine/index/fixed_names.hpp"
 #include "engine/index/name_uses.hpp"
+#include "engine/index/queries.hpp"
 #include "lsp/asked.hpp"
 #include "lsp/members.hpp"
 #include "lsp/rename_local.hpp"
@@ -37,6 +38,31 @@ void name_types(Service& service, std::vector<Symbol>& symbols, Cursor& cursor,
         }
     }
     symbols = std::move(out);
+}
+
+/// Where to rename instead of at `cursor` of `here`: at one of `symbols`, each with its place, for
+/// who asks at a declaration takes that for the definition.
+std::string at_the_definition(Service& service, const std::vector<Symbol>& symbols,
+                              const Cursor& cursor, const DocView& here) {
+    constexpr std::size_t named = 3;
+    std::string places;
+    std::size_t count = 0;
+    for (const Symbol& each : symbols) {
+        if (!each.snap || each.row == kNoRow) {
+            continue;
+        }
+        const auto& snap = *each.snap;
+        const auto its = indexer::view(snap, snap.row_node(each.row));
+        const auto& defs = snap.files()[snap.row_file(each.row)]->extracted->surface().defs;
+        const bool asked = defs.name_range[snap.row_def(each.row)].bytes.begin == cursor.begin &&
+                           service.uri_for(*each.folder, its.path) == here.uri();
+        if (!asked && ++count <= named) {
+            places += (count == 1 ? "" : ", ") + its.path + ":" + std::to_string(its.line);
+        }
+    }
+    return count == 0
+               ? "use the MCP rename tool, whose allow_heuristic and keep say what to rename"
+               : "rename at the definition itself, " + places + (count > named ? ", ..." : "");
 }
 
 bool is_route(const Symbol& symbol, const std::stop_token& stop) {
@@ -102,12 +128,12 @@ RenameTarget rename_target(Service& service, const rpc::RequestContext& context,
                    std::to_string(symbols.size()) +
                    " definition(s) only through candidate edges the index did not prove; "
                    "nothing was changed",
-               "rename from the definition itself");
+               at_the_definition(service, symbols, *cursor, *view));
     }
     if (symbols.size() > 1 && symbols[1].certain) {
         refuse("rename of `" + cursor->name + "` refused: it means " +
                    std::to_string(symbols.size()) + " definitions; nothing was changed",
-               "rename from the definition itself");
+               at_the_definition(service, symbols, *cursor, *view));
     }
     const bool defined = !first.local || first.local->shared; // which a method of Python is too
     if (first.row == kNoRow && defined && first.view && first.def != kNone &&

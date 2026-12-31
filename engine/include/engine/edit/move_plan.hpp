@@ -114,6 +114,8 @@ struct MovePlan {
     std::vector<PathMention> own;
     std::vector<PathMention> mentions;
     std::size_t more_mentions = 0;
+    /// What each of them has in it, but for a link and a path that is made at run time.
+    std::string mention_word;
     /// Files that no index reads and that have its name in them, with the reason as `code`.
     std::vector<PathMention> not_read;
     /// Files not searched for them when the time was up.

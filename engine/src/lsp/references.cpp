@@ -4,6 +4,7 @@
 #include "engine/index/name_uses.hpp"
 #include "engine/index/reference_sites.hpp"
 #include "lsp/ends.hpp"
+#include "lsp/led_files.hpp"
 #include "lsp/navigation.hpp"
 #include "lsp/renamed_defs.hpp"
 #include "lsp/type_imports.hpp"
@@ -135,6 +136,9 @@ void indexed_sites(Service& service, Places& places, const Symbol& symbol,
     auto files = changed_files(service, symbol);
     for (const auto& site : sites) {
         files.insert(site.file);
+    }
+    for (const auto file : led_files(service, symbol, symbol.snap, stop)) {
+        files.erase(file); // unsaved_uses() asks its text
     }
     for (const auto file : files) {
         const std::string& path = snap.files()[file]->path;

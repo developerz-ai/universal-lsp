@@ -373,8 +373,27 @@ const std::vector<Parts>& cases() {
                        "  def open(0), do: 1\n"
                        "  def open(n), do: n\n"
                        "end\n"}},
+         {"lib/a.ex:3"},
+         {}},
+        {"ElixirArities",
+         "Till.open",
+         {{"lib/a.ex", "defmodule Till do\n"
+                       "  def open(n), do: open(n, 1)\n"
+                       "  def open(n, m), do: n + m\n"
+                       "end\n"}},
          {},
-         {"lib/a.ex:3"}},
+         {}},
+        {"ElixirUnderAnIf",
+         "Till.open",
+         {{"lib/a.ex", "defmodule Till do\n"
+                       "  if Mix.env() == :test do\n"
+                       "    def open(n), do: n\n"
+                       "  else\n"
+                       "    def open(n), do: n + 1\n"
+                       "  end\n"
+                       "end\n"}},
+         {},
+         {"lib/a.ex:5"}},
         {"ScalaCompanion",
          "Till",
          {{"src/a.scala", "package shop\n"

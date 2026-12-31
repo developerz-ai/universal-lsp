@@ -2,10 +2,12 @@
 
 #include "analysis/extract/vocabulary.hpp"
 #include "engine/core/count.hpp"
+#include "engine/index/fixed_names.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/render/uses.hpp"
 #include "index/taken_beside.hpp"
 #include "index/taken_names.hpp"
+#include "mcp/tools/rename_modules.hpp"
 
 #include <algorithm>
 #include <iterator>
@@ -79,6 +81,38 @@ std::string unread_lines(const ToolEnv& env, const std::vector<std::uint32_t>& u
     return out + "fix: look for one there: one of the two hides the other\n";
 }
 
+/// What the name makes of the definition `row`, where that is more than how it is called.
+TakenName made_by_name(const ToolEnv& env, const RenameParams& params, indexer::Row row,
+                       std::span<const indexer::SitePlace> places, const indexer::NameScan& scan) {
+    const auto& snap = *env.snap;
+    auto made = indexer::new_name(snap, row, params.new_name, places, scan);
+    if (!made) {
+        return {};
+    }
+    const bool itself = made->uses.empty();
+    if (itself) {
+        made->uses.push_back(as_use(snap, {.row = row}));
+    }
+    const auto what = "`" + params.new_name + "` " + made->why;
+    auto left = made->uses;
+    if (made->may_be_meant) {
+        std::erase_if(left, [&](const NameUse& use) {
+            return params.keep.names(snap.files()[use.file]->path, use.line + 1);
+        });
+    }
+    if (left.empty()) {
+        return {.reason = {},
+                .lines = list(env, made->uses, what + ", as keep says that it may", "")};
+    }
+    const std::string keep = itself ? ". The line of the definition in keep, \"path:line\", says "
+                                      "that this is meant"
+                                    : ", and list them in keep, \"path:line\"";
+    return {.reason = what,
+            .lines =
+                list(env, left, what,
+                     "fix: " + made->fix + (made->may_be_meant ? keep : std::string()) + "\n")};
+}
+
 } // namespace
 
 TakenName taken_name(const ToolEnv& env, const RenameParams& params,
@@ -94,11 +128,17 @@ TakenName taken_name(const ToolEnv& env, const RenameParams& params,
     // Of a module of Elixir each place was read for that already (rename_modules.hpp).
     const bool told =
         snap.symbols().language(row) == "elixir" && analysis::extract::owns_members(kind);
-    auto found = indexer::taken_names(
-        snap, nodes.front(), told ? std::span<const indexer::SitePlace>{} : places, name, scan);
+    auto found = indexer::taken_names(snap, nodes.front(),
+                                      told ? std::span<const indexer::SitePlace>{} : places, name,
+                                      scan, nodes.subspan(1));
+    auto others = indexer::taken_beside(snap, nodes, name);
+    std::erase_if(found.elsewhere, [&](const TakenBeside& each) {
+        return std::ranges::find(others, each.row, &TakenBeside::row) != others.end();
+    });
+    others.insert(others.end(), found.elsewhere.begin(), found.elsewhere.end());
     std::vector<NameUse> hidden;
     std::vector<NameUse> beside;
-    for (const auto& each : indexer::taken_beside(snap, nodes, name)) {
+    for (const auto& each : others) {
         (each.one ? hidden : beside).push_back(as_use(snap, each));
     }
     add(snap, found.declared, std::move(hidden));
@@ -112,9 +152,13 @@ TakenName taken_name(const ToolEnv& env, const RenameParams& params,
         }
         return said;
     });
+    const auto made = made_by_name(env, params, row, places, scan);
     const auto title = "`" + name + "` is something else there too";
-    return {.stops = found.declared.size(),
+    return {.reason = !made.reason.empty()     ? made.reason
+                      : found.declared.empty() ? std::string()
+                                               : hidden_reason(found.declared.size(), name),
             .lines =
+                made.lines +
                 list(env, found.declared, title + ", and one of them hides the other",
                      "fix: choose another name, or rename those first. The line of one in keep, "
                      "\"path:line\", says that this is meant\n") +

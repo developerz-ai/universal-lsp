@@ -23,8 +23,14 @@ public:
 };
 
 /// `given`, relative to `root` or absolute, as the index spells paths: `./src/` is `src`,
-/// and `.` is "", the root. Nullopt: it lies outside `root`.
+/// and `.` is "", the root. Nullopt: it lies outside `root`, or no file is asked for so.
 std::optional<std::string> path_below(const std::filesystem::path& root, std::string_view given);
+
+/// Why path_below() has nothing for `given`, to go behind it in an answer: it "lies outside the
+/// workspace"; it has a control character, and behind a zero byte the disk reads no further, so
+/// what is done would be done to another file than the answer says; or, on Windows, a sign or an
+/// end that makes it one more name of another file: `a.ts:b`, `a.ts.`.
+std::string_view why_not_below(std::string_view given);
 
 /// Whether `path` is `scope` or lies in that directory: `src/a.py` is in `src`, not in `sr`.
 bool is_within(std::string_view path, std::string_view scope);

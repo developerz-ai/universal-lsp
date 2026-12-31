@@ -44,7 +44,6 @@ struct RustTaken;
 
 namespace ulsp::indexer {
 
-class GivenMethods;
 class IndexedRust;
 class ModuleMeanings;
 
@@ -132,7 +131,6 @@ public:
 
 private:
     friend class GivenMethods; // name_given.hpp
-
     using Row = analysis::index::Row;
     using Place = NamePlace;
     using Reach = ScopeReach;
@@ -377,9 +375,12 @@ private:
 
     // name_elixir.cpp
     ModuleMeanings& modules() const; // of the file as it is now
-    /// The statement that takes the function whose name is at [begin, end), or all but that one:
-    /// `import Shop.Till, only: [open: 1]`.
+    /// The `import Shop.Till, only: [open: 1]` that takes, or leaves, the function at [begin, end).
     std::optional<std::uint32_t> import_of_key(std::uint32_t begin, std::uint32_t end) const;
+    /// Whether what a statement says of the function at [begin, end), by its name and how many it
+    /// takes, `@spec open(integer) :: atom`, is said of the subject; nothing for any other place.
+    std::optional<bool> by_arity(const NameSubject& subject, std::uint32_t begin,
+                                 std::uint32_t end);
     /// What a reference in an Elixir file means to the key of a struct, and one behind a module's
     /// name to a function; nothing of any other.
     std::optional<SiteMeaning> elixir_meaning(const NameSubject& subject, std::uint32_t ref) const;
@@ -462,9 +463,8 @@ private:
     std::vector<std::uint32_t> next_;
     /// handed_on(), by where the name stands.
     std::optional<std::map<std::uint32_t, std::uint32_t>> handed_on_;
-    std::optional<std::set<std::string_view>> written_; // the names assigned to, bare
-    /// Of the import statements, by row: a file may call what one brings ten thousand times.
-    std::map<std::uint32_t, std::vector<std::uint32_t>> named_files_;
+    std::optional<std::set<std::string_view>> written_;               // the names assigned to, bare
+    std::map<std::uint32_t, std::vector<std::uint32_t>> named_files_; // targets(), by import
     std::map<std::string, bool> outside_;
     NamedFiles files_;
     std::unique_ptr<PythonFiles> python_;

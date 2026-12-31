@@ -44,13 +44,13 @@
      name: (identifier) @import.name
      value: (call_expression
        function: (identifier) @_req
-       arguments: (arguments . [(string) @import.source (template_string . (string_fragment) @import.source .)]))))
+       arguments: (arguments . (comment)* . [(string) @import.source (template_string . (string_fragment) @import.source .)]))))
   (variable_declaration
    (variable_declarator
      name: (identifier) @import.name
      value: (call_expression
        function: (identifier) @_req
-       arguments: (arguments . [(string) @import.source (template_string . (string_fragment) @import.source .)]))))] @import
+       arguments: (arguments . (comment)* . [(string) @import.source (template_string . (string_fragment) @import.source .)]))))] @import
   (#eq? @_req "require") (#is-not? local @_req))
 (assignment_expression left: (identifier) @name) @reference.write
 ; `count = 2` with a parameter or local `count` around it writes that, not an outer `count`.
@@ -96,13 +96,13 @@
 ; file. What `require(path)` gives is one, and in a TypeScript namespace it is both: `N.fs`.
 ((program [
   (lexical_declaration (variable_declarator name: (identifier)
-    value: (call_expression function: (identifier) @_req arguments: (arguments . [(string) (template_string . (string_fragment) .)]))) @definition.skip)
+    value: (call_expression function: (identifier) @_req arguments: (arguments . (comment)* . [(string) (template_string . (string_fragment) .)]))) @definition.skip)
   (variable_declaration (variable_declarator name: (identifier)
-    value: (call_expression function: (identifier) @_req arguments: (arguments . [(string) (template_string . (string_fragment) .)]))) @definition.skip)
+    value: (call_expression function: (identifier) @_req arguments: (arguments . (comment)* . [(string) (template_string . (string_fragment) .)]))) @definition.skip)
   (export_statement (lexical_declaration (variable_declarator name: (identifier)
-    value: (call_expression function: (identifier) @_req arguments: (arguments . [(string) (template_string . (string_fragment) .)]))) @definition.skip))
+    value: (call_expression function: (identifier) @_req arguments: (arguments . (comment)* . [(string) (template_string . (string_fragment) .)]))) @definition.skip))
   (export_statement (variable_declaration (variable_declarator name: (identifier)
-    value: (call_expression function: (identifier) @_req arguments: (arguments . [(string) (template_string . (string_fragment) .)]))) @definition.skip))])
+    value: (call_expression function: (identifier) @_req arguments: (arguments . (comment)* . [(string) (template_string . (string_fragment) .)]))) @definition.skip))])
   (#eq? @_req "require"))
 
 ; `const Square = class extends Shape { ... }` declares a class.
@@ -253,13 +253,13 @@
      name: (object_pattern)
      value: (call_expression
        function: (identifier) @_req
-       arguments: (arguments . [(string) @import.source (template_string . (string_fragment) @import.source .)]))) @import.part @definition.skip)
+       arguments: (arguments . (comment)* . [(string) @import.source (template_string . (string_fragment) @import.source .)]))) @import.part @definition.skip)
   (variable_declaration
    (variable_declarator
      name: (object_pattern)
      value: (call_expression
        function: (identifier) @_req
-       arguments: (arguments . [(string) @import.source (template_string . (string_fragment) @import.source .)]))) @import.part @definition.skip)] @import
+       arguments: (arguments . (comment)* . [(string) @import.source (template_string . (string_fragment) @import.source .)]))) @import.part @definition.skip)] @import
   (#eq? @_req "require") (#is-not? local @_req))
 (variable_declarator name: (object_pattern [
   (shorthand_property_identifier_pattern) @import.name
@@ -270,27 +270,27 @@
      name: (object_pattern)
      value: (await_expression (call_expression
        function: (import)
-       arguments: (arguments . [(string) @import.source (template_string . (string_fragment) @import.source .)])))) @import.part @definition.skip)
+       arguments: (arguments . (comment)* . [(string) @import.source (template_string . (string_fragment) @import.source .)])))) @import.part @definition.skip)
   (variable_declaration
    (variable_declarator
      name: (object_pattern)
      value: (await_expression (call_expression
        function: (import)
-       arguments: (arguments . [(string) @import.source (template_string . (string_fragment) @import.source .)])))) @import.part @definition.skip)] @import)
+       arguments: (arguments . (comment)* . [(string) @import.source (template_string . (string_fragment) @import.source .)])))) @import.part @definition.skip)] @import)
 ; `import("./lazy")`: the module is loaded when the call runs.
-(call_expression function: (import) arguments: (arguments . [(string) @import.source (template_string . (string_fragment) @import.source .)])) @import
+(call_expression function: (import) arguments: (arguments . (comment)* . [(string) @import.source (template_string . (string_fragment) @import.source .)])) @import
 ; `require("./till")(1)`, `app.use(require("./till"))`, and `require("./till");`, which runs the
 ; module: it has no name here. A declarator's is above, but for one of `module.require`.
 ((call_expression
   function: (identifier) @_req
-  arguments: (arguments . [(string) @import.source (template_string . (string_fragment) @import.source .)])) @import
+  arguments: (arguments . (comment)* . [(string) @import.source (template_string . (string_fragment) @import.source .)])) @import
   (#eq? @_req "require") (#is-not? local @_req)
   (#not-has-parent? @import variable_declarator))
 ((call_expression
   function: (member_expression
     object: (identifier) @_module
     property: (property_identifier) @_req)
-  arguments: (arguments . [(string) @import.source (template_string . (string_fragment) @import.source .)])) @import
+  arguments: (arguments . (comment)* . [(string) @import.source (template_string . (string_fragment) @import.source .)])) @import
   (#eq? @_module "module") (#is-not? local @_module) (#eq? @_req "require"))
 
 ; Routes. Express, Koa, Fastify, Hono: app.get("/users/:id", auth, show), on

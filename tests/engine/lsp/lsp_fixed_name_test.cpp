@@ -68,6 +68,59 @@ TEST_F(LspFixedName, IsRefusedBothWhenAskedAndWhenSent) {
     }
 }
 
+// The name that is sent makes something else of it: a constructor, what Python runs, a word that
+// nothing can be called by. It has no `keep` that says so, and the program was broken in silence.
+TEST_F(LspFixedName, ANewNameThatSaysMoreIsRefused) {
+    struct Sent {
+        Pointed at;
+        std::string now;
+    };
+
+    const std::string word = "is a word of the language itself";
+    const std::vector<Sent> all{
+        {{"till/d.rs", "rust", "pub fn load(by: i32) -> i32 { by }\n", 0, 7, word}, "type"},
+        {{"till/d.rs", "rust", "pub fn load(by: i32) -> i32 { by }\n", 0, 12, word}, "type"},
+        {{"till/d.js", "javascript", "export class Desk {\n  load() { return 1; }\n}\n", 1, 3,
+          "is the language's name for the constructor of Desk"},
+         "constructor"},
+        {{"till/d.py", "python", "class Desk:\n    def count(self):\n        return 1\n", 1, 9,
+          "is run by code that does not write its name"},
+         "__len__"},
+        {{"till/d.java", "java", "class Desk {\n  public String label() { return \"\"; }\n}\n", 1,
+          17, "is what `Object` calls a method"},
+         "toString"},
+    };
+    std::vector<Pointed> files;
+    for (const auto& each : all) {
+        if (files.empty() || files.back().path != each.at.path) {
+            files.push_back(each.at);
+        }
+    }
+    index(files);
+    for (const auto& [at, now] : all) {
+        EXPECT_EQ(ask("prepareRename", at).error(), 0) << at.path;
+        EXPECT_EQ(ask("rename", at, R"(,"newName":"zork")").error(), 0) << at.path;
+        const auto sent = ask("rename", at, R"(,"newName":")" + now + '"');
+        EXPECT_NE(sent.error(), 0) << at.path;
+        EXPECT_NE(std::string(sent.message()).find("`" + now + "` " + at.said), std::string::npos)
+            << at.path << ": " << sent.message();
+    }
+}
+
+// Go tells by the first letter who sees a name.
+TEST_F(LspFixedName, ANewNameThatAnotherPackageDoesNotSeeIsRefused) {
+    const Pointed at{"shop/shop.go", "go", "package shop\n\nfunc Open() int { return 1 }\n", 2, 5,
+                     "(main.go:5)"};
+    spit(repo() / "go.mod", "module m\n");
+    spit(repo() / "main.go", "package main\n\nimport \"m/shop\"\n\n"
+                             "func run() int { return shop.Open() }\n");
+    index({at});
+    const auto sent = ask("rename", at, R"(,"newName":"open")");
+    EXPECT_NE(sent.error(), 0);
+    EXPECT_NE(std::string(sent.message()).find(at.said), std::string::npos) << sent.message();
+    EXPECT_EQ(ask("rename", at, R"(,"newName":"Shut")").error(), 0);
+}
+
 TEST_F(LspFixedName, WhatIsMerelyCalledSoIsRenamed) {
     const std::vector<Pointed> all{
         {"till/b.py", "python", "class Desk:\n    def init(self):\n        return 1\n", 1, 9, ""},

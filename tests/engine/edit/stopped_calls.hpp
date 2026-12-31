@@ -17,7 +17,8 @@ namespace ulsp::test {
 inline constexpr long nobody = 2147483646;
 
 /// The directory in which a file called `file` is staged, as the writer names it
-/// (engine/src/edit/staging_record.hpp): 'w' written, 'n' new, 'o' old.
+/// (engine/src/edit/staging_record.hpp) where the system does not say when a process was started:
+/// 'w' written, 'n' new, 'o' old.
 inline std::string staging_name(char what, std::string_view before, std::string_view after,
                                 std::string_view file, long process = nobody) {
     return std::format(".ulsp-tmp-{}{:016x}-{:016x}-{:08x}-p{}-1", what, core::hash64(before),

@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <set>
@@ -204,17 +205,25 @@ bool spells_one(std::string_view code, const Names& names) {
     return false;
 }
 
-/// `called`, and what this file imports one of them as: `from cart import total as sum`.
-Names names_here(const FileFacts& facts, const Names& called) {
-    Names out = called;
-    const auto& imports = facts.imports;
-    for (std::size_t k = 0; k < imports.exported_names.size() && k < imports.bound_names.size();
-         ++k) {
-        if (called.contains(facts.str(imports.exported_names[k]))) {
-            out.emplace(facts.str(imports.bound_names[k]));
+/// Ruby's `area(w:)` hands on the variable `w` by the label of its name. LocalNames::labels() has
+/// those with a value of their own.
+std::vector<LocalNames::Name> short_labels(const DocView& view, const LocalNames& names) {
+    std::vector<LocalNames::Name> out;
+    if (view.language() == nullptr || view.language()->id() != "ruby") {
+        return out;
+    }
+    const auto tree = view.tree();
+    const std::string_view text = view.text();
+    for (const auto& each : names.unsure()) {
+        const auto end = each.position + static_cast<std::uint32_t>(each.name.size());
+        const TSNode pair = ts_node_parent(ts_node_named_descendant_for_byte_range(
+            ts_tree_root_node(tree.get()), each.position, end));
+        if (!ts_node_is_null(pair) && std::string_view(ts_node_type(pair)) == "pair" &&
+            std::string_view(ts_node_type(ts_node_parent(pair))) == "argument_list" &&
+            text.substr(end).starts_with(':')) {
+            out.push_back(each);
         }
     }
-    out.erase("");
     return out;
 }
 
@@ -270,6 +279,8 @@ void label_edits(Service& service, Places& places, const Symbol& symbol, std::st
     }
     const Context ctx = context_of(service, own, stop);
     ask_index(ctx, own, function, stop);
+    function.called =
+        names_anywhere(service, ctx, facts.language, std::move(function.called), stop);
 
     std::optional<Holders> holds;
     if (ctx.snap && facts.language == "python") {
@@ -297,6 +308,23 @@ void label_edits(Service& service, Places& places, const Symbol& symbol, std::st
             return Meaning::unproven;
         }
         return is_own(targets.front()) ? Meaning::own : Meaning::another;
+    };
+    // `from till import run`, of a `run = open` there: a call of what that holds.
+    const auto imports_a_value = [&](const ViewPtr& view, const LocalNames& names,
+                                     std::uint32_t at) {
+        const auto* use = names.at(at);
+        if (use == nullptr || use->position != at || use->variable == LocalNames::kNoVariable ||
+            !view->declared(stop).imports(names.variables()[use->variable].position)) {
+            return false;
+        }
+        const auto cursor = cursor_at(*view, view->facts(stop), at);
+        const auto targets = cursor ? resolve(service, view, *cursor, stop) : std::vector<Symbol>{};
+        return std::ranges::any_of(targets, [&](const Symbol& target) {
+            const auto def = place(places, target, stop);
+            return def && def->facts != nullptr && def->def != kNone &&
+                   !analysis::extract::callable(def->facts->defs.kind[def->def]) &&
+                   !names_type(def->facts->defs.kind[def->def]);
+        });
     };
     SpelledBefore spelled_before;
     const auto meaning = [&](const ViewPtr& view, const LocalNames& names, const Names& called,
@@ -328,7 +356,8 @@ void label_edits(Service& service, Places& places, const Symbol& symbol, std::st
             // `kind(size=1)` of a parameter `kind`. A delegate, a closure and a
             // lambda have labels of their own, or none.
             (call.name && !table_token(facts.language).empty() &&
-             holds_a_value(view->facts(stop), view->declared(stop), names, call.name->begin)) ||
+             (holds_a_value(view->facts(stop), view->declared(stop), names, call.name->begin) ||
+              imports_a_value(view, names, call.name->begin))) ||
             // `self.form_class(size=1)`
             (call.name && holds && call.name->begin > 0 && text[call.name->begin - 1] == '.' &&
              (*holds)(word)) ||
@@ -338,7 +367,7 @@ void label_edits(Service& service, Places& places, const Symbol& symbol, std::st
     };
 
     std::vector<ViewPtr> views{symbol.view};
-    for (ViewPtr& caller : callers(service, ctx, facts, function, parameter)) {
+    for (ViewPtr& caller : callers(service, ctx, facts, function, parameter, stop)) {
         views.push_back(std::move(caller));
     }
     std::vector<std::string> unproven;
@@ -353,7 +382,11 @@ void label_edits(Service& service, Places& places, const Symbol& symbol, std::st
         }
         const auto called = names_here(view->facts(stop), function.called);
         const auto tree = view->tree();
-        for (const auto& label : names->labels()) {
+        auto labels = std::vector(names->labels().begin(), names->labels().end());
+        const auto valued = labels.size();
+        std::ranges::copy(short_labels(*view, *names), std::back_inserter(labels));
+        for (std::size_t l = 0; l < labels.size(); ++l) {
+            const auto& label = labels[l];
             const auto name = bare_name(label.name);
             if (name != parameter) {
                 continue;
@@ -368,6 +401,10 @@ void label_edits(Service& service, Places& places, const Symbol& symbol, std::st
             const auto means = meaning(view, *names, called, *call, label.position);
             if (means == Meaning::unproven || (means == Meaning::own && function.ambiguous)) {
                 unproven.push_back(line_in(places.doc(view), label.position));
+            } else if (means == Meaning::own && l >= valued) {
+                edits.push_back({places.doc(view),
+                                 {label.position, end + 1}, // with the colon
+                                 std::string(new_name) + ": " + std::string(name)});
             } else if (means == Meaning::own) {
                 const auto sigil = label.name.substr(0, label.name.size() - name.size());
                 edits.push_back({places.doc(view),

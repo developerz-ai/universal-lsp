@@ -142,6 +142,12 @@ ulsp_add_test(analysis_invalidation_test
             awaited_files_saves_test.cpp
     LINK    ulsp::analysis)
 
+# Who sees the names that a class of Python binds in its body.
+ulsp_add_test(analysis_python_class_scopes_test
+    LISTED_CASES
+    SOURCES resolve_python_class_scopes_test.cpp
+    LINK    ulsp::analysis)
+
 ulsp_add_test(analysis_routes_test
     SOURCES routes_test.cpp routes_edges_test.cpp routes_forms_test.cpp route_patterns_test.cpp
             rails_routes_test.cpp routes_reads_test.cpp routes_frameworks_test.cpp

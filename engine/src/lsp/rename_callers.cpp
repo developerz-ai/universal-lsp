@@ -2,6 +2,9 @@
 
 #include "analysis/extract/code_words.hpp"
 #include "analysis/resolve/family.hpp"
+#include "index/name_syntax.hpp"
+#include "index/place_verdict.hpp"
+#include "lsp/unsaved_documents.hpp"
 
 #include <algorithm>
 #include <array>
@@ -50,6 +53,70 @@ std::vector<std::uint32_t> tables_given(const DocView& view, std::string_view la
     return out;
 }
 
+Names names_here(const FileFacts& facts, const Names& called) {
+    Names out = called;
+    const auto& imports = facts.imports;
+    for (std::uint32_t i = 0; i < imports.size(); ++i) {
+        for (std::uint32_t k = 0; k < imports.bound_count[i]; ++k) {
+            const auto at = imports.first_bound[i] + k;
+            const auto bound = facts.str(imports.bound_names[at]);
+            auto there = at < imports.exported_names.size() ? facts.str(imports.exported_names[at])
+                                                            : std::string_view{};
+            // Of `import shop.total as sum` in Kotlin the path says it. In Python that is a module.
+            if (there.empty() && facts.language != "python") {
+                there = indexer::taken_from(facts.str(imports.spec[i]), bound);
+            }
+            if (called.contains(there)) {
+                out.emplace(bound);
+            }
+        }
+    }
+    out.erase("");
+    return out;
+}
+
+Names names_anywhere(Service& service, const Context& ctx, std::string_view language, Names called,
+                     const std::stop_token& stop) {
+    const auto speech = analysis::resolve::program_of(language);
+    if (!ctx.snap || speech == "ruby" || speech == "swift") {
+        return called; // which have no other name for what they import
+    }
+    const auto& languages = ctx.snap->languages();
+    const auto documents = unsaved_documents(service, ctx.folder, *ctx.snap, language);
+    Names fresh = called;
+    std::erase_if(fresh, constructor_name);
+    while (!fresh.empty()) {
+        Names found;
+        const auto read = [&](const FileFacts& facts) {
+            for (const auto& name : names_here(facts, fresh)) {
+                if (!called.contains(name)) {
+                    found.insert(name);
+                }
+            }
+        };
+        for (std::uint32_t f = 0; f < ctx.snap->files().size(); ++f) {
+            const auto& record = *ctx.snap->files()[f];
+            if (record.is_config() || shown_otherwise(documents, f) ||
+                languages.family(record.extracted->summary().language) !=
+                    languages.family(language)) {
+                continue;
+            }
+            const auto words = record.extracted->beside().words;
+            if (std::ranges::any_of(fresh, [&](const std::string& name) {
+                    return analysis::extract::may_have(words, name);
+                })) {
+                read(record.extracted->surface());
+            }
+        }
+        for (const auto& document : documents) {
+            read(document.view->facts(stop));
+        }
+        called.insert(found.begin(), found.end());
+        fresh = std::move(found);
+    }
+    return called;
+}
+
 bool Holders::operator()(std::string_view name) {
     const auto [it, fresh] = known_.try_emplace(std::string(name), false);
     if (fresh) {
@@ -89,7 +156,7 @@ bool calls_a_value(std::string_view language, std::string_view code, bool constr
 }
 
 /// Python: the same, `kind(size=1)`, `kinds[name](size=1)`, `self.form_class(size=1)`, told by
-/// the facts: what the label's call names is no function, class or import of the file.
+/// the facts: what the label's call names is no function or class of the file, nor imported as one.
 bool labels_a_value(const FileFacts& facts, std::string_view parameter, Holders& holds) {
     const auto& refs = facts.refs;
     std::optional<std::set<std::string_view>> named; // read for the first call that asks
@@ -103,8 +170,16 @@ bool labels_a_value(const FileFacts& facts, std::string_view parameter, Holders&
                     named->insert(facts.str(defs.name[d]));
                 }
             }
-            for (const auto& bound : facts.imports.bound_names) {
-                named->insert(facts.str(bound));
+            // `from till import run as go`, of a `run = open` there, is a value too.
+            const auto& imports = facts.imports;
+            for (std::size_t k = 0; k < imports.bound_names.size(); ++k) {
+                const auto bound = facts.str(imports.bound_names[k]);
+                const auto there = k < imports.exported_names.size()
+                                       ? facts.str(imports.exported_names[k])
+                                       : std::string_view{};
+                if (!holds(there.empty() ? bound : there)) {
+                    named->insert(bound);
+                }
             }
         }
         return named->contains(name);
@@ -126,17 +201,37 @@ bool labels_a_value(const FileFacts& facts, std::string_view parameter, Holders&
 } // namespace
 
 std::vector<ViewPtr> callers(Service& service, const Context& ctx, const FileFacts& facts,
-                             const Function& function, std::string_view parameter) {
+                             const Function& function, std::string_view parameter,
+                             const std::stop_token& stop) {
     std::vector<ViewPtr> views;
     if (!ctx.snap) {
         return views;
+    }
+    const auto documents = unsaved_documents(service, ctx.folder, *ctx.snap, facts.language);
+    for (const auto& document : documents) {
+        const std::string_view text = document.view->text();
+        const auto writes_one = [&](const Names& names) {
+            return std::ranges::any_of(names, [&](const std::string& name) {
+                return !constructor_name(name) && indexer::has_word(text, name);
+            });
+        };
+        const auto token = table_token(facts.language);
+        const bool named = writes_one(function.called) || writes_one(function.heirs);
+        // Of one with no scopes, a template, nothing more is asked than whether it has both words.
+        const bool labels =
+            indexer::has_word(text, parameter) && (named || document.view->names(stop) != nullptr);
+        const bool table = named && !token.empty() && text.find(token) != std::string_view::npos;
+        if (document.relative != ctx.relative && (labels || table)) {
+            views.push_back(document.view);
+        }
     }
     Holders holds(*ctx.snap, facts.language);
     const auto family = [&languages = ctx.snap->languages()](std::string_view language) {
         return languages.family(analysis::resolve::program_of(language));
     };
-    for (const auto& record : ctx.snap->files()) {
-        if (record->is_config() || record->path == ctx.relative ||
+    for (std::uint32_t f = 0; f < ctx.snap->files().size(); ++f) {
+        const auto& record = ctx.snap->files()[f];
+        if (record->is_config() || record->path == ctx.relative || shown_otherwise(documents, f) ||
             family(record->extracted->summary().language) != family(facts.language)) {
             continue;
         }

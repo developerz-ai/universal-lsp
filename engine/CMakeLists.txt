@@ -321,7 +321,9 @@ add_library(ulsp_index
     src/cli/verbs_query.cpp
     src/cli/verbs_report.cpp
     src/cli/verbs_sg.cpp
+    src/edit/closed_places.cpp
     src/edit/definition_guard.cpp
+    src/edit/made_paths.cpp
     src/edit/move_doubts.cpp
     src/edit/move_entries.cpp
     src/edit/move_files.cpp
@@ -335,7 +337,9 @@ add_library(ulsp_index
     src/edit/move_respell.cpp
     src/edit/move_script.cpp
     src/edit/python_items.cpp
+    src/edit/python_names.cpp
     src/edit/python_package.cpp
+    src/edit/python_roots.cpp
     src/edit/reindent.cpp
     src/edit/staging_record.cpp
     src/edit/stagings.cpp
@@ -344,6 +348,7 @@ add_library(ulsp_index
     src/export/sqlite_export.cpp
     src/edit/text_edit.cpp
     src/edit/unread_imports.cpp
+    src/edit/workspace_links.cpp
     src/index/affected.cpp
     src/index/affected_walk.cpp
     src/index/outside_tests.cpp
@@ -390,10 +395,13 @@ add_library(ulsp_index
     src/index/short_names.cpp
     src/index/taken_names.cpp
     src/index/taken_beside.cpp
+    src/index/far_names.cpp
+    src/index/type_scopes.cpp
     src/index/declared_names.cpp
     src/index/side_by_side.cpp
     src/index/asked_arity.cpp
     src/index/base_names.cpp
+    src/index/called_variables.cpp
     src/index/callers.cpp
     src/index/contracts.cpp
     src/index/own_blocks.cpp
@@ -406,6 +414,8 @@ add_library(ulsp_index
     src/index/index_layout.cpp
     src/index/indexed_rust.cpp
     src/index/fixed_names.cpp
+    src/index/new_names.cpp
+    src/index/reserved_words.cpp
     src/index/index_snapshot.cpp
     src/index/index_stats.cpp
     src/index/held_files.cpp
@@ -423,6 +433,8 @@ add_library(ulsp_index
     src/index/module_values.cpp
     src/index/name_family.cpp
     src/index/name_kin.cpp
+    src/index/code_halves.cpp
+    src/index/delegates.cpp
     src/index/name_handed_on.cpp
     src/index/python_files.cpp
     src/index/name_attributes.cpp
@@ -443,6 +455,7 @@ add_library(ulsp_index
     src/index/named_files.cpp
     src/index/script_exports.cpp
     src/index/added_definitions.cpp
+    src/index/name_type_parameters.cpp
     src/index/name_types.cpp
     src/index/name_owners.cpp
     src/index/name_elixir.cpp
@@ -527,9 +540,11 @@ add_library(ulsp_index
     src/lsp/implementations.cpp
     src/lsp/index_backend.cpp
     src/lsp/kinds.cpp
+    src/lsp/led_files.cpp
     src/lsp/links.cpp
     src/lsp/locals.cpp
     src/lsp/looks.cpp
+    src/lsp/may_mean.cpp
     src/lsp/members.cpp
     src/lsp/module_exports.cpp
     src/lsp/navigation.cpp
@@ -585,6 +600,7 @@ add_library(ulsp_index
     src/mcp/tools/kept_edits.cpp
     src/mcp/tools/map.cpp
     src/mcp/tools/move_notes.cpp
+    src/mcp/tools/move_outcome.cpp
     src/mcp/tools/move_path.cpp
     src/mcp/tools/path.cpp
     src/mcp/tools/relations.cpp

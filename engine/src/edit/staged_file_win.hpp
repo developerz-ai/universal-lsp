@@ -77,18 +77,6 @@ inline bool has_other_name(const fs::path& path) {
     return info && info->nNumberOfLinks > 1;
 }
 
-/// Whose staging directory it is, by its name.
-inline long own_process() {
-    return static_cast<long>(::GetCurrentProcessId());
-}
-
-inline bool runs(long process) {
-    const auto held =
-        core::own_handle(::OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(process)));
-    return held ? ::WaitForSingleObject(held.get(), 0) == WAIT_TIMEOUT
-                : ::GetLastError() == ERROR_ACCESS_DENIED;
-}
-
 /// Refuses a file that is marked read-only, and says so: a system call would name no more than the
 /// access it was denied.
 inline void require_writable(const fs::path& path) {
@@ -195,6 +183,12 @@ inline Link link_new(const fs::path& root, const fs::path& from, const fs::path&
     default: // no links on FAT, some shares and in OneDrive's directories, each by its own error
         return Link::none;
     }
+}
+
+/// Nothing: only to take the name away says there whether that is allowed, and of a file that
+/// somebody has open it is not for now, which keeps no move from being made. It is told afterwards.
+inline std::error_code leave_refused(const fs::path& /*path*/) {
+    return {};
 }
 
 /// Windows writes a name when it is made, or never says so.

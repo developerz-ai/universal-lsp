@@ -24,6 +24,10 @@ enum class SideBySide : std::uint8_t {
 /// Of two in one language.
 SideBySide side_by_side(const DefinedIn& a, const DefinedIn& b);
 
+/// The same of an extension of Kotlin or C#, `fun Till.load()`, `Load(this Till t)`, and a member
+/// of the type that it is written for: that wins wherever it takes what is passed.
+SideBySide beside_a_member(const DefinedIn& extension, const DefinedIn& member);
+
 } // namespace ulsp::indexer
 
 #endif // ULSP_ENGINE_SRC_INDEX_SIDE_BY_SIDE_HPP

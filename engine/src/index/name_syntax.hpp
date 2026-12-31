@@ -159,6 +159,14 @@ public:
     /// language's query of its scopes has them.
     std::optional<InSight> in_sight(std::string_view name, std::uint32_t at);
 
+    /// The type parameter `name` of the innermost declaration around byte `at` that has one, `T` in
+    /// `class Box<T>`, and all of that declaration. Read from the tree each time.
+    std::optional<InSight> type_parameter(std::string_view name, std::uint32_t at);
+
+    /// Whether byte `at` is in a block that may run on another object, whose members a bare name
+    /// means first: Kotlin's `with(till) { }`, Ruby's `till.instance_eval { }`. Read each time too.
+    bool in_block(std::uint32_t at);
+
     /// The scope that has the definition at bytes [begin, end), not one it opens itself;
     /// nothing where no tree describes it.
     std::optional<SyntaxScope> scope_of(std::uint32_t begin, std::uint32_t end);

@@ -93,7 +93,7 @@ public:
               !indexer::overridden_by(*method.snap, method.snap->row_node(method.row)).empty()) {
         if (base_ && base_->language() == "rust") {
             add_impls(); // whose trait says it
-        } else if (base_ && base_->owner && !constructs()) {
+        } else if (base_ && base_->owner && !base_->written_out && !constructs()) {
             walk(*base_->owner);
         }
     }
@@ -148,7 +148,7 @@ private:
                 continue;
             }
             const auto its = def_of(service_, places_, snap_, each, stop_);
-            const auto fit = its ? implements(*base_, *its, through_) : Fit::another;
+            const auto fit = its && base_ ? implements(*base_, *its, through_) : Fit::another;
             if (fit != Fit::another) {
                 any = true;
                 each.certain = type.certain && fit == Fit::same;
@@ -172,7 +172,7 @@ private:
                 Symbol each = ask.symbol(d, true, method_.name);
                 const auto its =
                     told(each) ? std::nullopt : def_of(service_, places_, snap_, each, stop_);
-                const auto fit = its ? traits.implements(*base_, *its) : Fit::another;
+                const auto fit = its && base_ ? traits.implements(*base_, *its) : Fit::another;
                 if (fit != Fit::another) {
                     each.certain = fit == Fit::same;
                     found_.push_back(std::move(each));
@@ -183,13 +183,16 @@ private:
 
     /// Whether the method makes an object of its type: no other type has that one.
     bool constructs() const {
-        const auto* language = snap_ ? snap_->languages().find(base_->language()) : nullptr;
+        if (!snap_ || !base_ || !base_->owner) {
+            return false;
+        }
+        const auto* language = snap_->languages().find(base_->language());
         return language != nullptr && language->constructs(method_.name, base_->owner->name);
     }
 
     /// Whether the index has `type` built on the one with the method.
     bool in_line(Row type) const {
-        return type != kNoRow && base_->owner && base_->owner->row != kNoRow &&
+        return type != kNoRow && base_ && base_->owner && base_->owner->row != kNoRow &&
                was_built_on(*snap_, type, base_->owner->row);
     }
 

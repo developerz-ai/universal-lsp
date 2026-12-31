@@ -2,11 +2,13 @@
 
 #include "analysis/extract/code_words.hpp"
 #include "engine/index/queries.hpp"
-#include "index/name_syntax.hpp"
 #include "index/place_verdict.hpp"
 #include "index/single_refs.hpp"
+#include "lsp/alike_defs.hpp"
 #include "lsp/ends.hpp"
 #include "lsp/imported.hpp"
+#include "lsp/led_files.hpp"
+#include "lsp/may_mean.hpp"
 #include "lsp/members.hpp"
 #include "lsp/owners.hpp"
 #include "lsp/receivers.hpp"
@@ -14,7 +16,9 @@
 #include "lsp/unsaved_documents.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <optional>
 #include <set>
 #include <string>
@@ -26,7 +30,6 @@ namespace ulsp::lsp::detail {
 namespace {
 
 using analysis::extract::RefContext;
-using analysis::extract::UnseenNames;
 using How = Spelled::How;
 
 enum class Means : std::uint8_t { it, perhaps, another };
@@ -65,79 +68,23 @@ bool lacks(Owners& owners, std::uint32_t def, std::string_view name) {
     return around.has_value();
 }
 
-/// The statements of a document that bind `name`, or all that a module has.
-struct Bound {
-    bool name = false;
-    bool star = false;
-    std::vector<std::string_view> from; // the modules that `name` is taken from
-};
-
-Bound bound_in(const FileFacts& facts, std::string_view name) {
-    Bound out;
-    const auto& imports = facts.imports;
-    for (std::uint32_t i = 0; i < imports.size(); ++i) {
-        const auto spec = facts.str(imports.spec[i]);
-        out.star = out.star || spec.ends_with('*');
-        for (std::uint32_t k = 0; k < imports.bound_count[i]; ++k) {
-            const auto bound = facts.str(imports.bound_names[imports.first_bound[i] + k]);
-            out.star = out.star || bound == "*" || bound == ".";
-            if (bound == name) {
-                out.name = true;
-                out.from.push_back(spec);
-            }
-        }
-    }
-    return out;
-}
-
-std::string_view directory(std::string_view path) {
-    const auto slash = path.rfind('/');
-    return slash == std::string_view::npos ? std::string_view{} : path.substr(0, slash);
-}
-
-/// What an import calls the file `path` by: `new` for `bay/new.ts`, `bay` for `bay/index.ts`.
-std::string module_name(std::string_view path) {
-    const auto file = path.substr(path.rfind('/') + 1); // npos + 1 is 0
-    const auto stem = file.substr(0, file.find('.'));
-    const bool whole = stem == "index" || stem == "__init__" || stem == "mod";
-    const auto around = directory(path);
-    return std::string(whole ? around.substr(around.rfind('/') + 1) : stem);
-}
-
-/// The first name of what a member is called on, `shop` of `shop.till`.
-std::string_view first_name(std::string_view receiver) {
-    return receiver.substr(0, receiver.find_first_of(".:\\-"));
+Writer text_of(const Asked& ask) {
+    return {ask.facts, ask.ctx, ask.view->text(), ask.view->language()->rules()};
 }
 
 /// What the places of its name may mean of one symbol.
 class Uses {
 public:
-    Uses(Service& service, const Symbol& symbol, const std::stop_token& stop)
-        : service_(service), symbol_(symbol), stop_(stop) {
-        const FileFacts* facts = nullptr;
-        std::uint32_t def = symbol.def;
-        if (symbol.view && def != kNone) {
-            facts = &symbol.view->facts(stop);
-            const auto& path = symbol.view->path();
-            const auto hit = path ? service.folders().locate(*path) : std::nullopt;
-            path_ = hit ? hit->relative : std::string();
-        } else if (symbol.snap && symbol.row != kNoRow) {
-            const auto& record = *symbol.snap->files()[symbol.snap->row_file(symbol.row)];
-            facts = &record.extracted->facts();
-            def = symbol.snap->row_def(symbol.row);
-            path_ = record.path;
-        }
-        if (facts != nullptr) {
-            language_ = facts->language;
-            member_ = analysis::extract::is_member(*facts, def);
-            nested_ = facts->defs.parent[def] != kNone;
-            type_ = analysis::extract::names_type(facts->defs.kind[def]);
-        }
-    }
+    /// Of the texts of the folder of `symbol`, whose index is `snap`.
+    Uses(Service& service, const Symbol& symbol, const indexer::IndexSnapshot& snap,
+         const std::stop_token& stop)
+        : service_(service), symbol_(symbol), stop_(stop), may_(service, symbol, snap, stop) {}
 
-    const std::string& language() const { return language_; }
+    const std::string& language() const { return may_.language(); }
 
-    Means at(Asked& ask, const Spelled& place) const {
+    MayMean& may() { return may_; }
+
+    Means at(Asked& ask, const Spelled& place) {
         const Cursor& cursor = place.cursor;
         if (cursor.kind == Cursor::Kind::definition) {
             return Means::another; // a definition is no use
@@ -146,12 +93,13 @@ public:
             const auto type = type_in_a_string(ask, cursor);
             return !type || type->empty() ? Means::perhaps : of(type->front());
         }
-        if (member_ && place.shorthand) {
+        if (may_.member() && place.shorthand) {
             return Means::perhaps; // of what the braces make, or take apart
         }
         if (place.how == How::key) {
             // `const { run } = require('./run')`
-            const bool may = member_ || is_its_file(bound_in(ask.facts, cursor.name).from);
+            const bool may =
+                may_.member() || may_.names_its_file(modules_of(ask.facts, cursor.name));
             return may ? Means::perhaps : Means::another;
         }
         if (const auto jump = reaches(ask, cursor, symbol_); jump != Reaches::nothing) {
@@ -163,7 +111,7 @@ public:
             return of(member->symbol);
         }
         const bool member = place.how == How::member;
-        if (type_ && !member) { // the only type of the name, where a file needs no import
+        if (may_.type() && !member) { // the only type of the name, where a file needs no import
             Owners owners(service_, ask.view, ask.ctx, stop_);
             if (const auto type = owners.named(cursor.name, owners.here())) {
                 return of(owners.symbol(*type));
@@ -175,6 +123,10 @@ public:
                 *taken, [&](const Symbol& each) { return of(each) == Means::it; });
             return may || from_its_file(ask.facts, cursor) ? Means::perhaps : Means::another;
         }
+        const Writer text = text_of(ask);
+        if (!may_.member() && member && !may_.behind(text, place.behind)) {
+            return Means::another;
+        }
         const auto receiver = cursor.kind == Cursor::Kind::reference
                                   ? ask.facts.str(ask.facts.refs.receiver[cursor.index])
                                   : std::string_view{};
@@ -183,32 +135,28 @@ public:
             Owners owners(service_, ask.view, ask.ctx, stop_);
             return lacks(owners, cursor.enclosing, cursor.name) ? Means::another : Means::perhaps;
         }
-        return may_mean(ask.facts, ask.ctx.relative, ask.view->language()->rules(), member,
-                        receiver, cursor.name)
-                   ? Means::perhaps
-                   : Means::another;
+        return member || may_.bare(text) ? Means::perhaps : Means::another;
     }
 
-    /// Whether a name that nothing explains may be the symbol's, in the file `path` with `facts`:
-    /// by how it stands there, and by what its language lets a file see.
-    bool may_mean(const FileFacts& facts, std::string_view path,
-                  const analysis::extract::ExtractionRules& rules, bool member,
-                  std::string_view receiver, std::string_view name) const {
-        if (member) {
-            return member_ || nested_ || bound_in(facts, first_name(receiver)).name;
-        }
-        const auto& receivers = rules.receivers;
-        if (member_) {
-            return receivers.implicit_self; // of a base that is not known
-        }
-        const auto unseen = receivers.unseen_names;
-        if (!script(facts.language) && unseen != UnseenNames::es_module &&
-            unseen != UnseenNames::module) {
-            return true;
-        }
-        const auto bound = bound_in(facts, name);
-        return bound.star || is_its_file(bound.from) || (facts.language == "rust" && bound.name) ||
-               (receivers.directory_package && directory(path) == directory(path_));
+    /// Whether the place defines what an object has that no type here names (alike_defs.hpp): it
+    /// may be given as the type that the symbol is a member of. Of a text that nobody typed
+    /// typed_kin() does not say so.
+    bool may_implement(const Asked& ask, const Spelled& place) const {
+        Def def;
+        def.facts = &ask.facts;
+        def.def = place.cursor.index;
+        return may_.member() && place.cursor.kind == Cursor::Kind::definition &&
+               of_unnamed_object(def);
+    }
+
+    /// Whether reference `ref` of `text`, which nothing explains, may mean it.
+    bool may_mean(const Writer& text, std::uint32_t ref) {
+        const auto& refs = text.facts.refs;
+        const auto receiver = text.facts.str(refs.receiver[ref]);
+        return receiver.empty()
+                   ? may_.bare(text)
+                   : may_.member() ||
+                         may_.behind(text, {receiver, refs.receiver_is_path[ref] != 0});
     }
 
 private:
@@ -216,30 +164,19 @@ private:
         return same_definition(other, symbol_) ? Means::it : Means::another;
     }
 
-    /// One of `modules` is called what the symbol's file is.
-    bool is_its_file(const std::vector<std::string_view>& modules) const {
-        const auto file = module_name(path_);
-        return std::ranges::any_of(modules, [&](std::string_view module) {
-            return !file.empty() && indexer::has_word(module, file);
-        });
-    }
-
     bool from_its_file(const FileFacts& facts, const Cursor& cursor) const {
         const auto receiver = cursor.kind == Cursor::Kind::reference
                                   ? facts.str(facts.refs.receiver[cursor.index])
                                   : std::string_view{};
-        const auto name = receiver.empty() ? std::string_view(cursor.name) : first_name(receiver);
-        return symbol_.row == kNoRow && is_its_file(bound_in(facts, name).from);
+        const auto name = receiver.empty() ? std::string_view(cursor.name)
+                                           : receiver.substr(0, receiver.find_first_of(".:\\-"));
+        return symbol_.row == kNoRow && may_.names_its_file(modules_of(facts, name));
     }
 
     Service& service_;
     const Symbol& symbol_;
     std::stop_token stop_;
-    std::string language_;
-    std::string path_; // of the symbol's file in its folder
-    bool member_ = false;
-    bool nested_ = false;
-    bool type_ = false;
+    MayMean may_;
 };
 
 } // namespace
@@ -253,14 +190,21 @@ std::vector<Site> unsaved_uses(Service& service, Places& places, const Symbol& s
     if (!snap || symbol.module != kNone) {
         return out;
     }
-    const Uses uses(service, symbol, stop);
-    for (const auto& document : unsaved_documents(service, symbol.folder, *snap, uses.language())) {
-        if (document.file && symbol.row != kNoRow) {
-            continue; // the index has a text of it to go by (live_uses)
-        }
+    Uses uses(service, symbol, *snap, stop);
+    const auto led = led_files(service, symbol, snap, stop);
+    auto documents = unsaved_documents(service, symbol.folder, *snap, uses.language());
+    std::erase_if(documents, [&](const Unsaved& each) {
+        // The index has a text of it to go by (live_uses).
+        return each.file && (symbol.row != kNoRow || led.contains(*each.file));
+    });
+    const auto typed = documents.size();
+    std::ranges::move(as_new(service, symbol.folder, snap, led), std::back_inserter(documents));
+    for (std::size_t d = 0; d < documents.size(); ++d) {
+        const Unsaved& document = documents[d];
         Asked ask = asked_of(service, symbol.folder, snap, document, stop);
         for (const Spelled& place : spelled_in(ask, symbol.name)) {
-            const auto means = uses.at(ask, place);
+            const auto means =
+                d >= typed && uses.may_implement(ask, place) ? Means::perhaps : uses.at(ask, place);
             if (means == Means::another) {
                 continue;
             }
@@ -284,12 +228,15 @@ std::vector<Site> uses_ahead(Service& service, Places& places, const Symbol& sym
     if (!snap || symbol.row != kNoRow) {
         return out;
     }
-    const Uses uses(service, symbol, stop);
-    std::set<std::uint32_t> changed;
+    Uses uses(service, symbol, *snap, stop);
+    auto changed = led_files(service, symbol, snap, stop); // those are unsaved_uses()'s
+    bool held = uses.may().held_by_a_file();
     for (const auto& document : unsaved_documents(service, symbol.folder, *snap, uses.language())) {
         if (document.file) {
             changed.insert(*document.file);
         }
+        const Asked ask = asked_of(service, symbol.folder, snap, document, stop);
+        held = held || uses.may().holds_the_module(text_of(ask));
     }
     const auto& languages = snap->languages();
     const auto family = languages.family(uses.language());
@@ -309,22 +256,23 @@ std::vector<Site> uses_ahead(Service& service, Places& places, const Symbol& sym
         if (language == nullptr) {
             continue;
         }
+        const Context ctx{symbol.folder, record.path, snap, f};
         indexer::ProvenOf proven(*snap, f, symbol.name);
         std::optional<Places::Text> text;
         for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
-            const auto receiver = facts.str(facts.refs.receiver[r]);
             if (facts.written(r) != symbol.name || facts.refs.keyword_owner(r) != nullptr ||
-                !uses.may_mean(facts, record.path, language->rules(), !receiver.empty(), receiver,
-                               symbol.name) ||
                 !proven.of(r, facts.refs.enclosing[r]).empty()) {
                 continue;
             }
             text = text ? text : places.file(*symbol.folder, record.path);
-            if (text) {
-                out.push_back(
-                    {*text,
-                     identifier_in(text->locator->text(), facts.refs.range[r].bytes, symbol.name),
-                     false, facts.refs.context[r] == RefContext::write, false});
+            if (!text) {
+                break; // it is gone from the disk
+            }
+            const std::string_view written = text->locator->text();
+            if (uses.may_mean({facts, ctx, written, language->rules(), !held}, r)) {
+                out.push_back({*text,
+                               identifier_in(written, facts.refs.range[r].bytes, symbol.name),
+                               false, facts.refs.context[r] == RefContext::write, false});
             }
         }
     }

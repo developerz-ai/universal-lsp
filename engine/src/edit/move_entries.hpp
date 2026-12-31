@@ -3,6 +3,7 @@
 #define ULSP_ENGINE_SRC_EDIT_MOVE_ENTRIES_HPP
 
 #include "engine/edit/move_files.hpp"
+#include "staged_swap.hpp"
 
 #include <cstdint>
 #include <filesystem>
@@ -48,9 +49,9 @@ std::string respell(const Respelling& name);
 struct Target {
     enum class Is : std::uint8_t {
         nothing,
-        done,      // the old file by a name of its own, or the new one of a call that was stopped
-        respelled, // the old file itself, by another spelling
-        in_the_way,
+        done,       // the old file by a name of its own, or the new one of a call that was stopped
+        respelled,  // the old file itself, by another spelling
+        in_the_way, // or the old file cannot leave its place
     };
 
     Is is = Is::nothing;
@@ -60,22 +61,32 @@ struct Target {
 
 Target target_of(const fs::path& root, const FileMove& move);
 
+/// Says in each of `gone` where the file is now, if it is below `root` by another name than its new
+/// one: two processes that move one file to two places take each other for done, and it is at both
+/// then, as one where neither wrote to it. `alone`: by move, which file the old one was, if it had
+/// no other name. Of a workspace with more entries than anybody waits for not all are looked at.
+void find_gone(const fs::path& root, std::span<const FileMove> moves,
+               std::span<const std::optional<FileId>> alone, std::vector<MoveOutcome::Gone>& gone);
+
 struct FileText {
     const fs::path& path;
     std::optional<std::string_view> text; // nullopt: whatever it is
 };
 
+struct TakenAway {
+    std::optional<MoveOutcome::Left> left; // nullopt: the old name is gone
+    bool by_somebody = false;              // and was before its turn
+};
+
 /// Removes the name `old` once `kept` is proven to be there without it: reached from `root` by
 /// directories alone, and either the same file, by a name that is there while the old one is not,
 /// or another one with the text it is to hold, where `old` holds its own still. Else `old` stays or
-/// goes back. nullopt: it is gone. `proven` is called in between: the record of `old`, out of its
+/// goes back. `proven` is called in between: the record of `old`, out of its
 /// place, says all from then on. Windows lets nobody move a file that a process has open, unless
 /// that shares its removal: with `wait` it is tried for a second, and `wait` is false once that was
 /// in vain, for one process may have all of a directory open.
-std::optional<MoveOutcome::Left> take_away(const fs::path& root, const FileText& old,
-                                           const FileText& kept, bool& wait,
-                                           const ReplaceFault& fault = {},
-                                           const std::function<void()>& proven = {});
+TakenAway take_away(const fs::path& root, const FileText& old, const FileText& kept, bool& wait,
+                    const ReplaceFault& fault = {}, const std::function<void()>& proven = {});
 
 /// The directories that a move makes, and those that it leaves.
 class MovedDirectories {

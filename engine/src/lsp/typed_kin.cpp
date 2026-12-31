@@ -7,13 +7,16 @@
 #include "lsp/ends.hpp"
 #include "lsp/imported.hpp"
 #include "lsp/included_files.hpp"
+#include "lsp/led_files.hpp"
 #include "lsp/rust_traits.hpp"
 #include "lsp/unsaved_documents.hpp"
 
 #include <algorithm>
 #include <cstdint>
+#include <iterator>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <string>
 #include <string_view>
@@ -55,6 +58,10 @@ public:
         }
         if (!members_.empty()) {
             read_documents(members_.front().language());
+            // What the index has of a type below may be built on another since.
+            typed_bases_ = typed_bases_ || std::ranges::any_of(members_, [&](const Def& member) {
+                               return !led_files(service_, member.symbol, snap_, stop_).empty();
+                           });
         }
         const bool fresh = std::ranges::any_of(
             members_, [](const Def& member) { return member.symbol.row == kNoRow; });
@@ -69,6 +76,14 @@ public:
 private:
     using Types = std::map<EndKey, Fit>;
 
+    /// What the type of a member has around it.
+    struct Line {
+        Types types;               // what it is built on, and what is on it, and how sure that is
+        std::vector<Symbol> below; // of those, what is built on it
+        std::set<EndKey> beside;   // what else one of `below` is built on
+        std::set<Row> indexed;     // indexed_line()
+    };
+
     /// The definitions of the name in the documents that the index has not, but for what a function
     /// has for itself, and whether one of them says other bases of its types than were indexed.
     void read_documents(std::string_view language) {
@@ -80,7 +95,10 @@ private:
                 const auto local =
                     local_at(ask.view, ask.facts, ask.facts.defs.name_range[d].bytes.begin, stop_);
                 Symbol symbol = ask.symbol(d, true, name_);
-                if ((local && !local->shared) || known_.contains(key_of(symbol))) {
+                // `$area` of PHP's `__construct(private $area)` is a parameter and a member.
+                const bool own =
+                    local && !local->shared && !analysis::extract::is_member(ask.facts, d);
+                if (own || known_.contains(key_of(symbol))) {
                     continue;
                 }
                 if (auto def = def_of(service_, places_, snap_, symbol, stop_)) {
@@ -93,15 +111,10 @@ private:
     /// Takes what goes with `member` out of the candidates, and of the index what does so since a
     /// base was typed.
     void look_around(const Def& member) {
-        Types types;
-        if (member.owner && !names_type(member.kind())) {
-            walk(*member.owner, bases_of, types);
-            walk(*member.owner, built_on, types);
-        }
-        const auto indexed = indexed_line(member);
+        const auto line = line_of(member);
         std::vector<Def> left;
         for (Def& each : std::exchange(candidates_, {})) {
-            const auto fit = fits(member, each, types, indexed);
+            const auto fit = fits(member, each, line);
             if (fit == Fit::another) {
                 left.push_back(std::move(each));
             } else {
@@ -112,16 +125,19 @@ private:
         // Of one that the index has, that says what it is another part of. Of one that was typed
         // nothing does: a header may declare it, or the type it is a member of have it already.
         const bool typed = member.symbol.row == kNoRow;
-        if (types.empty() && !typed) {
+        if (line.types.empty() && !typed) {
             return;
         }
+        const Row own = typed && member.owner ? member.owner->row : kNoRow;
+        const bool of_any = typed && of_unnamed_object(member);
         std::vector<Row> rows;
         for_same_name_rows(*snap_, name_, member.language(), [&](Row row) {
             const auto& t = snap_->symbols();
             const Row type = t.parent[row];
             if ((typed && t.qualified_name(row) == member.qualified()) ||
-                (type != kNoRow && !indexed.contains(type) &&
-                 (!types.empty() || RustTraits::may_implement(member, t.name(type))))) {
+                (type != kNoRow && !line.indexed.contains(type) &&
+                 (of_any || type == own || !line.types.empty() ||
+                  RustTraits::may_implement(member, t.name(type))))) {
                 rows.push_back(row);
             }
             return true;
@@ -131,7 +147,7 @@ private:
             auto def = known_.contains(key_of(symbol))
                            ? std::nullopt
                            : def_of(service_, places_, snap_, symbol, stop_);
-            const auto fit = def ? fits(member, *def, types, indexed) : Fit::another;
+            const auto fit = def ? fits(member, *def, line) : Fit::another;
             if (fit != Fit::another) {
                 take(std::move(*def), fit);
             }
@@ -146,8 +162,53 @@ private:
         }
     }
 
+    Line line_of(const Def& member) {
+        Line out;
+        out.indexed = indexed_line(member);
+        if (!member.owner || names_type(member.kind())) {
+            return out;
+        }
+        walk(*member.owner, bases_of, out.types);
+        out.below = walk(*member.owner, built_on, out.types);
+        // `class S < Shape; prepend M; end` ties what M has to what Shape has. The index knows it
+        // of what it has: this is for a text that says so, or that has one of the two.
+        for (const Symbol& type : out.below) {
+            if (typed(type) || typed(member.symbol)) {
+                Types bases;
+                walk(type, bases_of, bases);
+                std::ranges::copy(bases | std::views::keys,
+                                  std::inserter(out.beside, out.beside.end()));
+            }
+        }
+        return out;
+    }
+
+    /// Whether the index has not got `symbol`, or not as its document shows it.
+    bool typed(const Symbol& symbol) const {
+        return symbol.row == kNoRow ||
+               (symbol.view &&
+                symbol.view->content() != snap_->files()[snap_->row_file(symbol.row)]->content);
+    }
+
+    /// Whether a type that is built on the one of `member` is built on `owner` too, which has
+    /// `other`.
+    bool tied(const Line& member, const Symbol& other, const Symbol& owner) {
+        if (member.beside.contains(key_of(owner))) {
+            return true;
+        }
+        if (member.below.empty() || !typed(other)) {
+            return false;
+        }
+        Types below;
+        walk(owner, built_on, below);
+        return std::ranges::any_of(
+            member.below, [&](const Symbol& type) { return below.contains(key_of(type)); });
+    }
+
     /// Adds the types that `next` leads to from `type`, and from there on, and how sure it is.
-    void walk(const Symbol& type, const auto& next, Types& out) {
+    /// Those types.
+    std::vector<Symbol> walk(const Symbol& type, const auto& next, Types& out) {
+        std::vector<Symbol> all;
         std::vector<std::pair<Symbol, Fit>> open{{type, Fit::same}};
         std::set<EndKey> seen{key_of(type)};
         while (!open.empty()) {
@@ -157,10 +218,12 @@ private:
                 const auto fit = weaker(sure, each.certain ? Fit::same : Fit::perhaps);
                 if (seen.insert(key_of(each)).second) {
                     out.emplace(key_of(each), fit);
+                    all.push_back(each);
                     open.emplace_back(std::move(each), fit);
                 }
             }
         }
+        return all;
     }
 
     /// The types that the index has in a line with the one of `member`, and that one: of what they
@@ -191,9 +254,8 @@ private:
         return out;
     }
 
-    /// Whether `other` goes with `member`, which has `types` around it and `indexed` in the index.
-    Fit fits(const Def& member, const Def& other, const Types& types,
-             const std::set<Row>& indexed) {
+    /// Whether `other` goes with `member`, which has `line` around it.
+    Fit fits(const Def& member, const Def& other, const Line& line) {
         const auto language = other.language();
         const bool both_indexed = other.symbol.row != kNoRow && member.symbol.row != kNoRow;
         if (names_type(member.kind())) {
@@ -222,21 +284,29 @@ private:
                    : language == "c" || language == "cpp" ? declared_twice(member, other, included_)
                                                           : Fit::another;
         }
-        if (!member.owner || !other.owner) {
-            return as_part(); // whose type is not told
+        if (!member.owner || !other.owner) { // whose type is not told
+            const bool given = !both_indexed && (member.owner || other.owner) &&
+                               of_unnamed_object(member.owner ? other : member);
+            return given ? weaker(Fit::perhaps, overrides(member, other)) : as_part();
         }
-        if (language == "rust" || (both_indexed && indexed.contains(other.owner->row))) {
+        if (language == "rust" || (both_indexed && line.indexed.contains(other.owner->row))) {
             return Fit::another; // its trait says it, or the index has
         }
         if (same_definition(*member.owner, *other.owner)) {
-            return in_one_type(member, other);
+            const auto one = constant_around(member);
+            const auto its = constant_around(other);
+            const bool apart = one != kNone && its != kNone && one != its;
+            return apart ? Fit::another : in_one_type(member, other);
         }
         if (const auto fit = as_part(); fit != Fit::another) {
             return fit;
         }
-        const auto type = types.find(key_of(*other.owner));
-        if (type != types.end()) {
+        const auto type = line.types.find(key_of(*other.owner));
+        if (type != line.types.end()) {
             return weaker(type->second, overrides(member, other));
+        }
+        if (tied(line, other.symbol, *other.owner)) {
+            return weaker(Fit::perhaps, overrides(member, other));
         }
         return both_indexed ? Fit::another : by_shape(*member.owner, *other.owner, language);
     }

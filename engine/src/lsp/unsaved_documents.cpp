@@ -166,6 +166,13 @@ std::vector<Spelled> spelled_in(Asked& ask, std::string_view name) {
                          *stands);
         }
         if (added != nullptr) {
+            const auto ref =
+                added->cursor.kind == Cursor::Kind::reference ? added->cursor.index : kNone;
+            added->behind = {place.receiver.empty() && ref != kNone
+                                 ? facts.str(facts.refs.receiver[ref])
+                                 : place.receiver,
+                             place.kind == NamePlace::Kind::path ||
+                                 (ref != kNone && facts.refs.receiver_is_path[ref] != 0)};
             added->shorthand = place.shorthand;
             added->handed_out = handed_out(begin, end);
         }

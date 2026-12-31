@@ -16,6 +16,7 @@
 #include "index/module_spellings.hpp"
 #include "lsp/ends.hpp"
 #include "lsp/features.hpp"
+#include "lsp/led_files.hpp"
 #include "lsp/navigation.hpp"
 #include "lsp/other_folders.hpp"
 #include "lsp/rename_family.hpp"
@@ -55,11 +56,14 @@ std::vector<std::string> new_texts(Service& service, const FilesByUri& files, co
                                    const std::vector<Site>& sites, const std::string& new_name,
                                    const std::stop_token& stop) {
     std::vector<std::string> out(sites.size(), new_name);
+    std::map<std::string_view, ViewPtr> views;
     for (std::size_t i = 0; i < sites.size(); ++i) {
-        // `{ run }` of a document that the index has not is a key as well.
-        const auto view = files.contains(sites[i].text.uri)
-                              ? nullptr
-                              : service.documents().find(sites[i].text.uri);
+        // `{ run }` of a text that the index does not answer for is a key as well.
+        const auto [known, fresh] = views.try_emplace(sites[i].text.uri);
+        if (fresh && !files.contains(sites[i].text.uri)) {
+            known->second = service.documents().view(sites[i].text.uri);
+        }
+        const ViewPtr& view = known->second;
         const auto* names = view ? view->names(stop) : nullptr;
         const auto* use = names ? names->at(sites[i].span.begin) : nullptr;
         if (use != nullptr && use->position == sites[i].span.begin) {
@@ -133,8 +137,9 @@ std::vector<Site> family_references(Service& service, Places& places, const File
 
 /// What the text says of the name beside the index (index/name_uses.hpp). The scopes have
 /// placed the uses of `own`, and of an open document its text those of `sites`, which no edge
-/// explains where they were typed.
-indexer::NameUses text_uses(Service& service, const Symbol& symbol, const std::optional<Local>& own,
+/// explains where they were typed, and in the files `led` all of them (led_files.hpp).
+indexer::NameUses text_uses(Service& service, const Symbol& symbol,
+                            const std::set<std::uint32_t>& led, const std::optional<Local>& own,
                             const indexer::NameFamily& family, const std::vector<Site>& sites,
                             const std::stop_token& stop) {
     if (!symbol.snap || symbol.row == kNoRow) {
@@ -150,6 +155,9 @@ indexer::NameUses text_uses(Service& service, const Symbol& symbol, const std::o
     auto scan = name_scan(service, symbol, uses_named + scoped + placed.size(), stop);
     scan.again = true;
     scan.modules_told = true; // module_edits()
+    if (!led.empty()) {
+        scan.settled = [&led](std::uint32_t file, std::uint32_t) { return led.contains(file); };
+    }
     auto uses = indexer::family_uses(*symbol.snap, family, scan);
     std::erase_if(uses.unexplained, [&](const indexer::NameUse& use) {
         const auto uri = service.uri_for(*symbol.folder, symbol.snap->files()[use.file]->path);
@@ -271,11 +279,13 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
     const auto module = target.snap && target.row != kNoRow
                             ? indexer::module_may_be_called(*target.snap, target.row, new_name)
                             : std::nullopt; // `Shop.Desk.Till`, of Elixir
-    if (!module.value_or(identifier(new_name)) || new_name == cursor.name) {
+    const bool word = identifier(indexer::less_its_mark(cursor.name, new_name));
+    if (!module.value_or(word) || new_name == cursor.name) {
         throw core::ProtocolError(std::string(seam),
                                   "newName \"" + new_name + "\" is not a new identifier",
                                   "send an identifier different from \"" + cursor.name + "\"");
     }
+    refuse_reserved(target, *view, new_name);
     Places places(service);
     if (target.local && !target.local->shared) {
         return workspace_edit(service, context.out(),
@@ -285,12 +295,22 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
     const Symbol& symbol = all.symbol;
     const auto& family = all.indexed;
     const auto own = own_local(service, symbol, stop);
-    const auto files = files_by_uri(service, symbol);
+    const auto renamed = all.all(service, stop);
+    auto files = files_by_uri(service, symbol);
+    std::set<std::uint32_t> led;
+    if (!files.empty()) {
+        for (const Symbol& each : renamed) {
+            led.merge(led_files(service, each, symbol.snap, stop));
+        }
+    }
+    for (const auto file : led) { // the index is not asked about those
+        files.erase(service.uri_for(*symbol.folder, symbol.snap->files()[file]->path));
+    }
     std::vector<Site> sites = family_references(service, places, files, all, own, stop);
     for (Site& site : sites) { // the name in `class_name: "Shop::Customer"`
         site.span = indexer::identifier_in(site.text.locator->text(), site.span, cursor.name);
     }
-    auto uses = text_uses(service, symbol, own, family, sites, stop);
+    auto uses = text_uses(service, symbol, led, own, family, sites, stop);
     add_along(places, symbol, uses, sites);
     const auto keys = hand_out(service, places, files, symbol, sites, uses, stop);
     leave_supers(service, places, symbol, family, sites, stop);
@@ -306,6 +326,8 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
         !writes(edits, view->uri(), cursor.begin)) {
         refuse_another(cursor, symbol, view->uri(), sites);
     }
+    refuse_new_name(symbol, indexed_places(files, symbol, sites).places, new_name,
+                    name_scan(service, symbol, 0, stop));
     const auto names = new_texts(service, files, symbol, sites, new_name, stop);
     edits.reserve(edits.size() + sites.size());
     for (std::size_t i = 0; i < sites.size(); ++i) {
@@ -316,7 +338,6 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
                                           : written(use->rename, cursor.name, new_name).text});
     }
     add_short(service, places, symbol, family, new_name, edits, stop);
-    const auto renamed = all.all(service, stop);
     for (const Symbol& each : renamed) {
         const auto stay = [&](const std::string& uri, std::uint32_t begin) {
             return keys.stay.contains({uri, begin});

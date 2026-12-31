@@ -61,6 +61,9 @@ struct Binding {
     /// Python: where the first statement ends that declares it, a class or a function of the
     /// block; 0 of anything else.
     std::uint32_t ends = 0;
+    /// Python: the class of which it is an attribute, for the statements of its body. Each reads it
+    /// anew, as `Till.size` is read elsewhere: what holds the value of one is not one with it.
+    TermId attribute_of = kNoId;
     /// What a read gives where that is not this variable: of Python's `self`, and of a name with a
     /// written type in TypeScript (as_written). Whatever else a name or a list is given that held
     /// it says nothing of it.
@@ -113,12 +116,46 @@ struct Scope {
     /// A class's, holding its members' names, and where those begin.
     bool members = false;
     std::uint32_t begins = kNoId;
+    /// The head of its function or class is being read, which is not in it: Python's defaults,
+    /// annotations and bases.
+    bool head = false;
     /// `self` is another object here: no member around it is meant.
     bool rebound = false;
     /// The instance of a class with a base, whose methods read its members
     /// by name: what it inherits hides the members of a class around it.
     TermId inherits = kNoId;
 };
+
+/// Which scopes code sees, asked of each from the inside out: in Python nothing in a class's body
+/// but its own statements sees the names that the body binds, no method, lambda, comprehension or
+/// class.
+class Seen {
+public:
+    explicit Seen(const TypeRules& rules) : python_(rules.style == Style::python) {}
+
+    bool operator()(const Scope& scope) {
+        const bool hidden = python_ && inside_ && scope.members;
+        inside_ = inside_ || !scope.head;
+        return !hidden;
+    }
+
+private:
+    bool python_;
+    bool inside_ = false;
+};
+
+/// The class that `name` is where it is declared in a scope that code sees.
+inline std::optional<Sym> nominal_seen(const std::vector<Scope>& scopes, const TypeRules& rules,
+                                       std::string_view name) {
+    Seen seen(rules);
+    for (auto scope = scopes.rbegin(); scope != scopes.rend(); ++scope) {
+        const auto known = scope->nominals.find(name);
+        if (seen(*scope) && known != scope->nominals.end()) {
+            return known->second;
+        }
+    }
+    return std::nullopt;
+}
 
 /// Python: whether code at `at` runs before the module declares `name`, and below a star: what it
 /// finds there is the star's. The body of a function runs later.

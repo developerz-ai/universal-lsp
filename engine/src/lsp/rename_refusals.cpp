@@ -1,8 +1,10 @@
 #include "lsp/rename_refusals.hpp"
 
+#include "engine/index/fixed_names.hpp"
 #include "engine/index/unread_files.hpp"
 #include "engine/render/uses.hpp"
 #include "index/module_file.hpp"
+#include "index/reserved_words.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -222,6 +224,49 @@ void refuse_module_file(const Symbol& symbol) {
                           : "rename the file, its folder and the `mod` by hand, or use the MCP "
                             "rename tool for the names and move the file in the same change");
     }
+}
+
+void refuse_reserved(const Symbol& symbol, const DocView& view, const std::string& new_name) {
+    using analysis::extract::DefKind;
+    auto kind = DefKind::variable;
+    const auto* language = view.language();
+    if (symbol.snap && symbol.row != kNoRow) {
+        const auto& file = *symbol.snap->files()[symbol.snap->row_file(symbol.row)];
+        kind = file.extracted->surface().defs.kind[symbol.snap->row_def(symbol.row)];
+        language = symbol.snap->languages().find(symbol.snap->symbols().language(symbol.row));
+    } else if (symbol.view && symbol.def != kNone) {
+        kind = symbol.view->facts({}).defs.kind[symbol.def];
+        language = symbol.view->language();
+    }
+    if (language != nullptr && indexer::is_reserved(*language, new_name, kind)) {
+        refuse(
+            "rename of `" + symbol.name + "` refused: `" + new_name +
+                "` is a word of the language itself, and nothing is called so there; nothing was "
+                "changed",
+            "choose another name");
+    }
+}
+
+void refuse_new_name(const Symbol& symbol, const std::vector<indexer::SitePlace>& places,
+                     const std::string& new_name, const indexer::NameScan& scan) {
+    const auto made = symbol.snap && symbol.row != kNoRow
+                          ? indexer::new_name(*symbol.snap, symbol.row, new_name, places, scan)
+                          : std::nullopt;
+    if (!made) {
+        return;
+    }
+    std::string list;
+    for (std::size_t i = 0; i < made->uses.size() && i < uses_named; ++i) {
+        const auto& use = made->uses[i];
+        list += (i == 0 ? " (" : ", ") + symbol.snap->files()[use.file]->path + ":" +
+                std::to_string(use.line + 1);
+    }
+    list += made->uses.size() > uses_named ? ", ...)" : list.empty() ? "" : ")";
+    refuse("rename of `" + symbol.name + "` refused: `" + new_name + "` " + made->why + list +
+               "; nothing was changed",
+           made->fix + (made->may_be_meant
+                            ? ", or use the MCP rename tool, whose keep says that this is meant"
+                            : ""));
 }
 
 void refuse_another(const Cursor& cursor, const Symbol& symbol, std::string_view uri,

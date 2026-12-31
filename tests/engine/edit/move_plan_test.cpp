@@ -14,7 +14,6 @@
 namespace ulsp::test {
 namespace {
 
-#if !defined(_WIN32)
 class MovePlanLinks : public IndexFixture {
 protected:
     static constexpr std::size_t links = 40;
@@ -69,14 +68,12 @@ TEST_F(MovePlanLinks, AreNotAllReadWhenTheTimeIsUp) {
         ++asked;
         return false;
     }));
-    const auto all = asked;
-    EXPECT_GE(all, links) << "each is a file to ask the disk for";
+    EXPECT_GE(asked, links) << "each is a file to ask the disk for";
     asked = 0;
-    const auto out = plan([&] { return ++asked == all; }); // at the last
+    const auto out = plan([&] { return ++asked == links; }); // the links are read first
     EXPECT_TRUE(out.links_unread);
     EXPECT_EQ(out.unsearched, 0U) << "every file had its turn";
 }
-#endif
 
 } // namespace
 } // namespace ulsp::test

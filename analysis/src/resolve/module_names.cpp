@@ -73,10 +73,10 @@ bool Lookup::unimported(SymRef target) const {
 }
 
 /// `class C: from a import f` is seen in the body of C, not in its functions nor in
-/// the classes nested in it.
+/// the classes nested in it, nor where the code is `past` its names (python_past_class).
 static bool hidden_in_class(const extract::Defs& defs, extract::Span import,
-                            std::uint32_t enclosing) {
-    return python_class_skipped(defs, enclosing, [&](std::uint32_t p) {
+                            std::uint32_t enclosing, bool past) {
+    return python_class_skipped(defs, enclosing, past, [&](std::uint32_t p) {
         const auto around = defs.range[p].bytes;
         return around.begin < import.begin && import.end <= around.end;
     });
@@ -91,12 +91,14 @@ std::span<const std::uint32_t> Lookup::imports_in_view(Sid name, std::uint32_t e
         return self_.imports_by_name.find(name);
     }
     extract::Span innermost;
+    const bool python = self_.language == "python";
+    const bool past = python && python_past_class(ws_, self_, at_, enclosing);
     self_.scoped_imports.around(name, place(enclosing), [&](const auto& entry) {
         const extract::Span span{entry.begin, entry.end};
         if (!held.empty() && span != innermost) {
             return false;
         }
-        if (self_.language != "python" || !hidden_in_class(facts_.defs, span, enclosing)) {
+        if (!python || !hidden_in_class(facts_.defs, span, enclosing, past)) {
             innermost = span;
             held.push_back(entry.row);
         }

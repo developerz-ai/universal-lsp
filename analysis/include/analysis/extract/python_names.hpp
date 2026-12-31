@@ -76,6 +76,11 @@ inline constexpr std::string_view kOnlyTyped = "declared";
 inline constexpr std::string_view kReadBetween = "read.between";
 /// What a kGivenValue is where a function gives it, by `global run`.
 inline constexpr std::string_view kGivenLater = "assigned.later";
+/// Not of the module: code of a class's body that does not see the names the body binds, in a
+/// `lambda` or a comprehension (extract/past_class.hpp). None is in another. All have one value,
+/// which no name is spelled as.
+inline constexpr std::string_view kPastClass = "past.class";
+inline constexpr std::string_view kInClassBody = "?class";
 bool says_of_a_module(std::string_view label) noexcept;
 /// kGivenValue or kGivenLater.
 bool gives_a_value(std::string_view label) noexcept;
@@ -164,6 +169,14 @@ bool bound_by_others_too(const FileFacts& facts, std::string_view name);
 /// By which place of the module the code at `at`, in definition `enclosing`, finds its names bound:
 /// kNone, all of it, for the body of a function, which runs once the module is read.
 std::uint32_t runs_at(const FileFacts& facts, std::uint32_t at, std::uint32_t enclosing);
+
+/// The class or function in whose body the code at `at`, in definition `enclosing`, looks its names
+/// up; kNone: the module. What the head of a function or a class has, a default, an annotation, a
+/// base, is read around it. Of code that is kPastClass it is the class all the same, unseen.
+std::uint32_t read_in(const FileFacts& facts, std::uint32_t at, std::uint32_t enclosing);
+
+/// The same where that is a class whose names the code sees bare, else kNone.
+std::uint32_t class_seen_from(const FileFacts& facts, std::uint32_t at, std::uint32_t enclosing);
 
 /// Each name that not one statement alone binds, a star above it counted, or one that may not run,
 /// by name, with those that can be the last in words: where these are the same in two versions of a

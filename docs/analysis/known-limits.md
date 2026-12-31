@@ -90,6 +90,16 @@ the behaviour changes, so that change updates it and this page.
   arguments is seen (`int n GUARDED_BY(mu);`), and so is one behind a function's parameters.
   One in redis, neovim and godot together. Pinned:
   `PinnedABareMacroBehindAVariableIsTakenForIt`, `resolve_c_misread_test.cpp`.
+- **C and C++: a function that two programs have, by what no `#include` says.** Two bodies are joined
+  to no declaration, so `relations` and `impact` of the one in the header do not lead on to the code.
+  A rename takes the code whose file includes the header for certain (`EngineMcpCodeHalves`); one that
+  declares it for itself, or includes it by a name that two headers have, is left behind.
+- **C++: a `.h` is read as C until something in it can be nothing else** (`content_markers` in
+  `plugins/cpp/plugin.lua`). `struct Till { int open(int n); };` alone is not: its method is a
+  field of no known type, and a rename of `Till::open` asks about each use. `virtual int`, a
+  `const` behind the parameters, `= default` or a reference in the file is enough. `noexcept` and
+  `override` are not: a header may define them away for C. With `[languages]` in `ulsp.toml` a
+  repository says that its `.h` are C++.
 - **C++: a name between `LIB_BEGIN` and `LIB_END` is called without its `lib::`**, in every
   answer. `lib::f()` finds it; a bare `f()` in a file outside `lib` does too, as if it were in no
   namespace.
@@ -618,6 +628,11 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   the name has functions that differ in that: `apply(Shop, :load, all)`, `{Shop, :load, [1]}`,
   which something may put more before, an operator of a library (`x ~> load(1)`). Erlang's
   `fun load/2` and `-export([load/2])` are no uses. Pinned: `FunctionArity`.
+- **Elixir: what a rename of a function still asks about.** Its clauses, `@spec` and delegates go
+  along; a bare `open(1)` below `import Till` is a candidate, as is a clause under an `if` of the
+  module, and `[open: 1]` that no `import`, `defoverridable`, `@compile` or `@dialyzer` holds is
+  listed. A `defdelegate` to a module that is not indexed is refused: it would call a name that is
+  not there. Pinned: `EngineMcpElixirClauses`, `EngineMcpElixirDoubt`, `SymbolPartsOf`.
 - **Lua and Luau: what a module gives is known where its last line returns a name or a module.**
   `return d`, `return setmetatable(d, ..)` and `return require("real")` say whose functions
   `data.go()` means after `local data = require 'a'`. Of a module that returns anything else
@@ -630,8 +645,12 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   does so is not looked at, nor in which function or `if` a `require("more")` stands that binds no
   name: such a call is a guess, as is one of a function that only another table of the name has.
   neovim has neither. Pinned, both: `HandedTables`, `resolve_lua_modules_test.cpp`.
-- **Luau: `require("./more")` that binds no name is no import**: `affected` does not go by it, and the
-  file it runs is not known to have run.
+- **Lua and Luau: a `require` that something else calls is no import.** `require("a")` is one wherever
+  a value may stand, and `pcall(require, "a")`, but not `xpcall(require, f, "a")`, `local r = require`
+  with `r("a")`, `package.loaded["a"]`, or a name that is put together (`require("app." .. name)`). Nor
+  is what the module gives known where no `local` has it: of `require("a").open()` and
+  `local ok, a = pcall(require, "a")` the file is imported, and `open()` is a guess. A move names each
+  such place that writes the module's name. Pinned: `LuaRequires`, `EngineMcpMoveTold`.
 - **JavaScript, TypeScript, Zig: a list of modules that is taken apart binds no name.** After
   `const [a, b] = await Promise.all([import("./a"), import("./b")])`, or `[require("./a"), ...]`, both
   files are imported and `b.f()` is a guess, at every `f`; Zig's `const a, const b = .{ @import("a.zig"),
@@ -849,6 +868,14 @@ Each of these breaks the program, and nothing in the answer says so.
   that uses it. A macro of the workspace stops the rename (`lsp/rename_macros.cpp`).
 - **C#: a table of labels.** Arguments given by reflection (`Activator.CreateInstance`) name no
   parameter. In Python, Ruby and PHP a call that hands on a table (`total(**opts)`) stops the rename.
+- **Ruby: a label in quotes**, `area('w': 1)`, where the parameter `w:` is renamed. Of `area(w: 1)`,
+  `area(:w => 1)` and `area(w:)` each is written or asked about.
+- **Python: a class that a call makes**, `type("Small", (Shape,), {"area": area})`. Its `area` is the
+  text of a key.
+- **C: `void setup();` in a header**, which leaves the parameters open where the header is read as C. It
+  is tied to no definition: a rename from `void setup() {}` leaves the header and all callers, one from
+  the header leaves the definition. The MCP `rename` lists both where it is given the name. With
+  `(void)`, with a parameter, or in a header that is read as C++, the two are one.
 - **C#: `new { till.Level }`** makes a member called `Level`. A rename writes `new { till.Drawer }`,
   and who reads the member finds none. `new { Level }` keeps its own, as `new { Level = Drawer }`.
 - **C#: `[Shop.Audit]`**, an attribute by its short name behind its namespace. `[Audit]` is renamed, and
@@ -861,9 +888,18 @@ Each of these breaks the program, and nothing in the answer says so.
 - **TypeScript: a member that `declare global` gives a library's type**, on a value of another type of a
   library that is built on it.
 - **The new name taken in another file**: by a top-level method of Ruby, a function of a header of C, a
-  `from tills import *`. A compiler tells of the second. In Dart, GDScript, Luau, Bash and the others
-  without a query of their scopes (`queries/locals.scm`) a variable of the new name is not seen either.
-  And `textDocument/rename` says nothing of any name that is taken, but for a variable's.
+  `from tills import *`. A compiler tells of the second. What uses the new name of a library in another
+  file is told where that file sees the definition for certain (docs/engine/mcp.md): not of Swift, whose
+  files are one module for the directory of a target, nor of a script of JavaScript that is no module, a
+  namespace of C# below the one that is asked about, or a function of C that a program links in place of the
+  library's. In Dart, GDScript, Luau, Bash and the others without a query of their scopes
+  (`queries/locals.scm`) a variable of the new name is not seen either. And `textDocument/rename` says
+  nothing of any name that is taken, but for a variable's.
+- **The new name in a block of Kotlin that runs on another object** (`with(till) { load() }`), where that has
+  a member of it: the member would win, and the type of what the block runs on is not looked at.
+- **What a name says to code that reads it at run time**: a field of Go that begins with a small letter from
+  then on is left out of its JSON, `from till import *` of Python takes no `_open`, and Rust's
+  `#[derive(Serialize)]` writes the new name. No answer says so.
 - **Rust: one of two files that are built under two conditions** (`#[cfg(unix)] mod unix;`, and `use
   unix as sys;`): the function of the name in the other one is another function, for all that is read
   here. Of two modules that are written out in one file, under a `#[cfg]` each, a rename asks.
@@ -916,6 +952,11 @@ just read by index. Then:
   Till()`), where a framework may put another thing into each object, and for a name that more than 64
   classes write (`few_have`). A write by the class of an object (`type(box).api = x`) in the file of
   the class is not seen.
+- **Python: an annotation in a class is read once the class is whole, where it names a type.** `def
+  row(self) -> Row` above a `class Row` of the same body means that one, as from Python 3.14 on and
+  with `from __future__ import annotations`; an older Python without it finds the module's `Row`. An
+  attribute of the class is what an annotation means only below it. In Django, Home Assistant and
+  Spark no annotation stands above a class of its body that the module has as well (2026-12-31).
 - **Python: `self` is the object of the class around it, whatever a method assigns to it.** After
   `self = other` a `self.run()` still is the class's own `run`. Of 99,421 methods in Django, Home
   Assistant and Spark six do so, and each gives it another object of its class (`self =

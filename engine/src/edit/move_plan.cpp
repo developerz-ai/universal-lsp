@@ -1,9 +1,7 @@
 #include "engine/edit/move_plan.hpp"
 
 #include "edit/move_respell.hpp"
-#include "engine/core/one_line.hpp"
-#include "engine/core/path_encoding.hpp"
-#include "engine/core/utf8.hpp"
+#include "edit/text_places.hpp"
 #include "engine/edit/definition_guard.hpp"
 #include "engine/index/unread_files.hpp"
 #include "index/index_layout.hpp"
@@ -229,16 +227,16 @@ private:
             if (now(file.path) == file.path) {
                 continue;
             }
-            if (sources_.expired && sources_.expired()) {
-                out_.unread = files.size() - f;
+            const auto text = file.is_config() ? std::optional(file.config) : sources_.text(f);
+            if (!text) {
+                out_.drifted = f;
                 return;
             }
-            if (file.is_config()) {
-                find_own_paths(layouts_, root_, file.path, file.config, nullptr, out_.own);
-            } else if (const auto text = sources_.text(f)) {
-                find_own_paths(layouts_, root_, file.path, *text, &facts_of(f), out_.own);
-            } else {
-                out_.drifted = f;
+            const auto* facts = file.is_config() ? nullptr : &facts_of(f);
+            if ((sources_.expired && sources_.expired()) ||
+                !find_own_paths(layouts_, root_, {file.path, *text, facts}, sources_.expired,
+                                out_.own)) {
+                out_.unread = files.size() - f;
                 return;
             }
         }
@@ -247,15 +245,11 @@ private:
     /// Lists the import, once for a line.
     static void tell(std::vector<OpenImport>& list, std::uint32_t file, const FileFacts& facts,
                      std::uint32_t row, std::string_view text, std::string why) {
-        constexpr std::size_t longest = 160;
         const auto& range = facts.imports.range[row];
-        const auto begin = text.rfind('\n', range.bytes.begin) + 1; // npos + 1 is 0
-        auto line = core::one_line(std::string(text.substr(begin, text.find('\n', begin) - begin)));
-        line.erase(0, std::min(line.find_first_not_of(" \t"), line.size()));
         if (list.empty() || list.back().file != file || list.back().line != range.start_line + 1 ||
             list.back().why != why) {
-            list.push_back({file, range.start_line + 1,
-                            std::string(core::utf8::head(line, longest)), std::move(why)});
+            const auto begin = text.rfind('\n', range.bytes.begin) + 1; // npos + 1 is 0
+            list.push_back({file, range.start_line + 1, shown_line(text, begin), std::move(why)});
         }
     }
 

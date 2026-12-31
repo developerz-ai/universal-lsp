@@ -3,9 +3,8 @@
 // written: whether one is read from where the file is or from where the program is started, only
 // its reader knows.
 #include "edit/move_leads.hpp"
-#include "engine/core/one_line.hpp"
+#include "edit/text_places.hpp"
 #include "engine/core/path_encoding.hpp"
-#include "engine/core/utf8.hpp"
 
 #include <algorithm>
 #include <array>
@@ -162,15 +161,17 @@ private:
 
 } // namespace
 
-void find_own_paths(const Layouts& layouts, const std::filesystem::path& root,
-                    std::string_view path, std::string_view text,
-                    const analysis::extract::FileFacts* facts, std::vector<PathMention>& out) {
+bool find_own_paths(const Layouts& layouts, const std::filesystem::path& root,
+                    const SearchedFile& file, const std::function<bool()>& expired,
+                    std::vector<PathMention>& out) {
     constexpr std::string_view open = "\"'`(";
     constexpr std::string_view close = "\"'`)";
-    const OwnPaths own(layouts, root, path, facts);
-    std::size_t line = 0; // where the line of `at` begins, looked for behind `seen`: a bundle is
-    std::size_t seen = 0; // one line of a megabyte
-    std::size_t told = std::string_view::npos; // the last line that is listed
+    const auto text = file.text;
+    const OwnPaths own(layouts, root, file.path, file.facts);
+    const auto imports =
+        file.facts == nullptr ? std::nullopt : std::optional<ImportRanges>(*file.facts);
+    LineAt line(text);
+    std::uint32_t told = 0; // the last line that is listed
     for (auto at = text.find_first_of(open); at != std::string_view::npos;
          at = text.find_first_of(open, at + 1)) {
         auto begin = at + 1;
@@ -195,34 +196,22 @@ void find_own_paths(const Layouts& layouts, const std::filesystem::path& root,
                                 text[rest] != closed))) {
             continue;
         }
-        if (const auto end_of_one = text.substr(seen, at - seen).rfind('\n');
-            end_of_one != std::string_view::npos) {
-            line = seen + end_of_one + 1;
-        }
-        seen = at;
-        const bool judged =
-            facts != nullptr && std::ranges::any_of(facts->imports.range, [&](const auto& range) {
-                return range.bytes.begin <= at && at < range.bytes.end;
-            });
-        if (said.starts_with('/') && !up) {
-            up = joined_to(text, line, at);
-        }
-        if (line == told || judged || !(up ? own.parts(said, *up) : own.parts(said))) {
+        line.go(at);
+        if (line.number() == told || (imports && imports->hold(at))) {
             continue;
         }
-        told = line;
-        out.push_back(mention_at(path, text, line));
+        if (expired && expired()) { // the disk is asked for each
+            return false;
+        }
+        if (said.starts_with('/') && !up) {
+            up = joined_to(text, line.begin(), at);
+        }
+        if (up ? own.parts(said, *up) : own.parts(said)) {
+            told = line.number();
+            out.push_back({std::string(file.path), told, shown_line(text, line.begin())});
+        }
     }
-}
-
-PathMention mention_at(std::string_view path, std::string_view text, std::size_t line) {
-    constexpr std::size_t longest = 160;
-    auto code = core::one_line(std::string(text.substr(line, text.find('\n', line) - line)));
-    code.erase(0, std::min(code.find_first_not_of(" \t"), code.size()));
-    const auto before = text.begin() + static_cast<std::ptrdiff_t>(line);
-    return {std::string(path),
-            static_cast<std::uint32_t>(1 + std::count(text.begin(), before, '\n')),
-            std::string(core::utf8::head(code, longest))};
+    return true;
 }
 
 } // namespace ulsp::edit::detail

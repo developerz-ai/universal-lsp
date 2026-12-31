@@ -4,11 +4,11 @@
 #define ULSP_ENGINE_SRC_MCP_TOOLS_RENAME_TAKEN_HPP
 
 #include "engine/index/index_snapshot.hpp"
+#include "engine/index/name_family.hpp"
 #include "engine/index/name_uses.hpp"
 #include "mcp/tools/common.hpp"
 #include "mcp/tools/rename_symbol.hpp"
 
-#include <cstdint>
 #include <span>
 #include <string>
 
@@ -24,12 +24,11 @@ struct TakenName {
     std::string lines;
 };
 
-/// What `params.new_name` makes of `nodes.front()`, and what is called so beside `nodes`, the
-/// symbol and what is renamed with it (indexer::taken_beside), and in sight of `places`, where
-/// the symbol is to be given it (indexer::taken_names).
+/// What `params.new_name` makes of the first of `family`, and what is called so beside those, the
+/// symbol and what is renamed with it (indexer::taken_beside), and in sight of `places`, where the
+/// symbol is to be given it (indexer::taken_names).
 TakenName taken_name(const ToolEnv& env, const RenameParams& params,
-                     std::span<const std::uint32_t> nodes,
-                     std::span<const indexer::SitePlace> places);
+                     const indexer::NameFamily& family, std::span<const indexer::SitePlace> places);
 
 } // namespace ulsp::mcp::detail
 

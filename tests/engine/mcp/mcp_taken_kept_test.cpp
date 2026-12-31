@@ -1,5 +1,6 @@
 // The way past a new name that something else has: the line of that in `keep`, wherever it is. And
-// where that is no way, for nobody was told of all that is in it.
+// where that is no way, for nobody was told of all that is in it. And that all is told of whichever
+// part of the symbol is asked about.
 #include "mcp_fixture.hpp"
 
 #include <gtest/gtest.h>
@@ -49,6 +50,32 @@ TEST_F(EngineMcpTakenKept, IsNotWrittenPastWhatNobodyWasToldOf) {
               std::string::npos)
         << done;
     EXPECT_EQ(slurp(repo() / "a.rb"), "def load_all(x)\n  x\nend\n");
+}
+
+class EngineMcpTakenByAClause : public McpFixture {};
+
+// The head alone says that `load/2` is `load/1` too, and takes what `length([1])` passes.
+TEST_F(EngineMcpTakenByAClause, OfElixirIsToldAsOfItsHead) {
+    const std::string text = "defmodule Till do\n  def load(x, y \\\\ 1)\n  def load(0, y), do: y\n"
+                             "  def load(x, y), do: x + y\n"
+                             "  def go(n), do: load(n, 1) + length([1])\nend\n";
+    spit(repo() / "a.ex", text);
+    start();
+    const auto found = call("search", R"({"query":"load"})").text;
+    for (const std::string line : {"a.ex:2", "a.ex:4"}) {
+        const auto at = found.rfind('#', found.find(line + "  "));
+        ASSERT_NE(at, std::string::npos) << found;
+        const auto done = call("rename", R"({"handle":")" + found.substr(at, 7) +
+                                             R"(","new_name":"length","apply":true})")
+                              .text;
+        EXPECT_TRUE(done.starts_with("status: refused\n")) << done;
+        EXPECT_NE(done.find("`length` is something else there too, and one of them hides the other "
+                            "(1):\n- a.ex:5  def go(n), do: load(n, 1) + length([1])\n"),
+                  std::string::npos)
+            << line << "\n"
+            << done;
+        EXPECT_EQ(slurp(repo() / "a.ex"), text);
+    }
 }
 
 } // namespace

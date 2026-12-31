@@ -79,7 +79,7 @@ public:
         request.again = again();
         request.keeps_edits = std::ranges::any_of(kept_, is_proven);
         std::string notes = renamed_all_the_same();
-        taken_ = taken_name(env_, p_, family_.nodes, written_places(open));
+        taken_ = taken_name(env_, p_, family_, written_places(open));
         if (!unread) {
             ask_of_what_stays();
             if (auto refused = refuse_idle(env_, request, p_.keep)) {

@@ -1,5 +1,6 @@
 #include "mcp/tools/rename_taken.hpp"
 
+#include "analysis/extract/file_facts.hpp"
 #include "analysis/extract/vocabulary.hpp"
 #include "engine/core/count.hpp"
 #include "engine/index/fixed_names.hpp"
@@ -10,7 +11,9 @@
 #include "mcp/tools/rename_modules.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <iterator>
+#include <span>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -86,6 +89,33 @@ std::string unread_lines(const ToolEnv& env, const std::vector<std::uint32_t>& u
     return out + "fix: look for one there: one of the two hides the other\n";
 }
 
+/// The nodes of `family`, each by the definition that says how much it takes. In Elixir that is its
+/// head, `def load(x, y \\ 1)`, whichever clause of it was asked about.
+std::vector<std::uint32_t> heads_of(const indexer::IndexSnapshot& snap,
+                                    const indexer::NameFamily& family) {
+    auto out = family.nodes;
+    const auto& t = snap.symbols();
+    const auto row = [&](std::uint32_t node) { return snap.graph().ref(node).row; };
+    if (!analysis::extract::named_by_arity(t.language(row(out.front())))) {
+        return out;
+    }
+    const auto takes = [&](std::uint32_t node) {
+        return analysis::extract::takes_of(
+            snap.files()[snap.row_file(row(node))]->extracted->surface(), snap.row_def(row(node)));
+    };
+    for (auto& node : out) {
+        for (const auto part : family.together) {
+            const auto own = takes(node);
+            const auto its = takes(part);
+            if (own && its && its->most == own->most && its->least < own->least &&
+                t.parent[row(part)] == t.parent[row(node)]) {
+                node = part;
+            }
+        }
+    }
+    return out;
+}
+
 /// What the name makes of the definition `row`, where that is more than how it is called.
 TakenName made_by_name(const ToolEnv& env, const RenameParams& params, indexer::Row row,
                        std::span<const indexer::SitePlace> places, const indexer::NameScan& scan) {
@@ -119,13 +149,14 @@ TakenName made_by_name(const ToolEnv& env, const RenameParams& params, indexer::
 } // namespace
 
 TakenName taken_name(const ToolEnv& env, const RenameParams& params,
-                     std::span<const std::uint32_t> nodes,
+                     const indexer::NameFamily& family,
                      std::span<const indexer::SitePlace> places) {
     const auto& snap = *env.snap;
+    const auto nodes = heads_of(snap, family);
     const auto& name = params.new_name;
     auto scan = name_scan(env, listed);
     scan.expired = half_the_time(env); // the edits are still to be made
-    const auto row = snap.graph().ref(nodes.front()).row;
+    const auto row = snap.graph().ref(family.nodes.front()).row;
     const auto kind =
         snap.files()[snap.row_file(row)]->extracted->surface().defs.kind[snap.row_def(row)];
     // Of a module of Elixir each place was read for that already (rename_modules.hpp).
@@ -133,7 +164,7 @@ TakenName taken_name(const ToolEnv& env, const RenameParams& params,
         snap.symbols().language(row) == "elixir" && analysis::extract::owns_members(kind);
     auto found = indexer::taken_names(snap, nodes.front(),
                                       told ? std::span<const indexer::SitePlace>{} : places, name,
-                                      scan, nodes.subspan(1));
+                                      scan, std::span(nodes).subspan(1));
     auto others = indexer::taken_beside(snap, nodes, name);
     std::erase_if(found.elsewhere, [&](const TakenBeside& each) {
         return std::ranges::find(others, each.row, &TakenBeside::row) != others.end();

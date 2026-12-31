@@ -272,6 +272,7 @@ add_library(ulsp_analysis
     src/resolve/rust_crates.cpp
     src/resolve/rust_taken.cpp
     src/resolve/rust_tree.cpp
+    src/resolve/rust_tree_mounts.cpp
     src/resolve/rust_uses.cpp
     src/resolve/saved_files.cpp
     src/resolve/shifted_facts.cpp

@@ -102,12 +102,18 @@ protected:
         return locations(r);
     }
 
+    Reply rename_to(const std::string& path, std::uint32_t line, std::uint32_t character,
+                    const std::string& name) {
+        return request("textDocument/rename", R"({"textDocument":{"uri":")" + uri(path) +
+                                                  R"("},"position":)" + position(line, character) +
+                                                  R"(,"newName":)" + json_string(name) + "}");
+    }
+
     /// What a rename from there writes; nullopt where it refuses.
     std::optional<std::vector<Loc>> renamed(const std::string& path, std::uint32_t line,
-                                            std::uint32_t character) {
-        const Reply r = request("textDocument/rename",
-                                R"({"textDocument":{"uri":")" + uri(path) + R"("},"position":)" +
-                                    position(line, character) + R"(,"newName":"fresh"})");
+                                            std::uint32_t character,
+                                            const std::string& name = "fresh") {
+        const Reply r = rename_to(path, line, character, name);
         if (r.error() != 0) {
             return std::nullopt;
         }
@@ -212,7 +218,7 @@ TEST_F(LspUnsaved, AVariableOfAnotherTypeHasItsMembers) {
     EXPECT_EQ(references("moor/till.ts", 1, 21), door);
     EXPECT_EQ(renamed("moor/till.ts", 0, 21), till);
     edit("port/use.go", "a.Till", "a.Door");
-    const auto berth = renamed("port/a/a.go", 4, 14).value_or(Places{});
+    const auto berth = renamed("port/a/a.go", 4, 14, "Fresh").value_or(Places{});
     EXPECT_EQ(std::ranges::count(berth, Loc{"port/use.go", 5, 3}), 0) << "it is Door's by now";
 }
 
@@ -283,8 +289,13 @@ TEST_F(LspUnsaved, ABlockThatRunsOnAnotherObjectHasItsMembers) {
 TEST_F(LspUnsaved, WhatStandsAsItDidIsAsProven) {
     edit("port/use.go", "import \"shop/a\"", "import (\n\t\"fmt\"\n\t\"shop/a\"\n)");
     edit("port/use.go", "\tt.Berth()", "\t/* é\xF0\x9F\x98\x80 */ t.Berth()\n\tfmt.Println()");
-    EXPECT_EQ(renamed("port/a/a.go", 4, 14),
+    EXPECT_EQ(renamed("port/a/a.go", 4, 14, "Fresh"),
               (Places{{"port/a/a.go", 4, 14}, {"port/use.go", 8, 13}}));
+    const Reply refused = rename_to("port/a/a.go", 4, 14, "fresh");
+    EXPECT_NE(refused.error(), 0) << dump(refused);
+    EXPECT_NE(refused.message().find("hide a Go export at port/use.go:"), std::string::npos)
+        << dump(refused);
+    EXPECT_FALSE(refused.result().present()) << dump(refused);
 }
 
 TEST_F(LspUnsaved, WhatIsWrittenAnewIsReadInTheText) {

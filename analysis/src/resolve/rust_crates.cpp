@@ -68,6 +68,10 @@ std::vector<FileId> RustCrates::sources_in(std::string_view dir) const {
     return state_->given(state_->files.in_dir(dir));
 }
 
+std::span<const FileId> RustCrates::sources() const {
+    return state_->theirs;
+}
+
 bool RustCrates::paths_from_root(std::string_view path, std::span<const FileId> roots) const {
     return state_->cargo.edition(path, state_->own(roots)) == CargoManifest::kFirstEdition;
 }

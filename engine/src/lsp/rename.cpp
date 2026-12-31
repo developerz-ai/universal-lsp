@@ -28,6 +28,7 @@
 #include "lsp/rename_sites.hpp"
 #include "lsp/rename_taken.hpp"
 #include "lsp/rename_target.hpp"
+#include "lsp/rename_unseen.hpp"
 #include "lsp/unsaved_uses.hpp"
 #include "lsp/workspace_edit.hpp"
 
@@ -330,6 +331,7 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
         !writes(edits, view->uri(), cursor.begin)) {
         refuse_another(cursor, symbol, view->uri(), sites);
     }
+    refuse_unseen(service, symbol, renamed, new_name, stop);
     refuse_new_name(symbol, indexed_places(files, symbol, sites).places, new_name,
                     name_scan(service, symbol, 0, stop));
     refuse_taken(service, places, renamed, family, new_name, stop);

@@ -198,18 +198,6 @@ std::optional<MutationBlocker> mutation_hook(const analysis::parse::Language& la
     const auto def = from.def;
     const auto range = defs.name_range[def];
     const auto path = std::string(from.path);
-    if ((defs.modifiers[def] & modifier::implicit) != 0) {
-        return MutationBlocker{"runtime hook is called without writing its name", path,
-                               range.start_line + 1};
-    }
-    const auto owner = defs.parent[def];
-    const bool member = owner != kNone && names_type(defs.kind[owner]);
-    if (member && callable(defs.kind[def]) && destination &&
-        (defs.modifiers[def] & modifier::static_) == 0 &&
-        language.constructs(*destination, f.str(defs.name[owner]))) {
-        return MutationBlocker{"destination would declare a constructor", path,
-                               range.start_line + 1};
-    }
     const auto name = f.str(defs.name[def]);
     const auto hook = signature_hook(language, from, name, destination, stop);
     if ((!hook.empty() && name == hook) || runtime_role(from, name)) {

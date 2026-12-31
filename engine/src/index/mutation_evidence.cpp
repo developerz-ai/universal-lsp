@@ -4,6 +4,8 @@
 #include "analysis/parse/query_runner.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "index/mutation_safety.hpp"
+#include "index/mutation_text.hpp"
+#include "index/name_syntax.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -16,38 +18,6 @@ namespace parse = analysis::parse;
 
 std::string_view spelling(TSNode node, std::string_view text) {
     return parse::node_text(node, text);
-}
-
-bool word(std::string_view text, std::string_view name) {
-    if (name.empty()) {
-        return false;
-    }
-    const auto continues = [](char c) {
-        return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
-    };
-    for (auto at = text.find(name); at != std::string_view::npos; at = text.find(name, at + 1)) {
-        const auto end = at + name.size();
-        if ((at == 0 || !continues(text[at - 1])) &&
-            (end == text.size() || !continues(text[end]))) {
-            return true;
-        }
-    }
-    return false;
-}
-
-std::string_view trim(std::string_view s) {
-    const auto start = s.find_first_not_of(" \t\r\n");
-    return start == std::string_view::npos
-               ? std::string_view{}
-               : s.substr(start, s.find_last_not_of(" \t\r\n") - start + 1);
-}
-
-std::string_view unquote(std::string_view text) {
-    if (text.size() >= 2 && (text.front() == '"' || text.front() == '\'') &&
-        text.back() == text.front()) {
-        return text.substr(1, text.size() - 2);
-    }
-    return {};
 }
 
 bool macro_call(std::string_view text, std::string_view macro, std::string_view argument) {
@@ -65,15 +35,6 @@ bool macro_call(std::string_view text, std::string_view macro, std::string_view 
         }
     }
     return false;
-}
-
-std::string module_name(std::string_view path) {
-    auto module = core::path_to_utf8(core::path_from_utf8(path).replace_extension());
-    std::ranges::replace(module, '/', '.');
-    if (module.ends_with(".__init__")) {
-        module.resize(module.size() - 9);
-    }
-    return module;
 }
 
 struct Evidence {
@@ -125,24 +86,27 @@ std::string_view python_string(const Evidence& e, TSNode node, std::string_view 
     return {};
 }
 
+/// `[Shop.Audit]` and `[Audit<int>]`, which no rename writes. It does a plain `[Audit]`
+/// (index/short_names.hpp).
 std::string_view attribute(const Evidence& e, TSNode node) {
-    const auto n = e.name.ends_with("Attribute") ? e.name.substr(0, e.name.size() - 9) : e.name;
-    const auto tag = parse::field(node, "name");
-    const auto full = spelling(tag, e.text);
+    constexpr std::string_view suffix = "Attribute";
+    const auto full = spelling(parse::field(node, "name"), e.text);
     const auto stem = full.substr(0, full.find('<'));
     const auto dot = stem.rfind('.');
-    const auto simple = stem.substr(dot + 1);
-    const auto parent = e.from.facts.defs.parent[e.from.def];
-    std::string_view scope;
-    if (parent != kNone) {
-        scope = e.from.facts.str(e.from.facts.defs.qualified_name[parent]);
-    }
     const bool qualified = dot != std::string_view::npos;
-    const bool matching_scope = qualified ? stem.substr(0, dot) == scope : e.path == e.from.path;
-    if ((simple == n || simple == e.name) && matching_scope) {
-        return "attribute spelling has no proven exact edit";
+    if (!qualified && stem.size() == full.size()) {
+        return {};
     }
-    return {};
+    const auto brief =
+        e.name.ends_with(suffix) ? e.name.substr(0, e.name.size() - suffix.size()) : e.name;
+    const auto last = qualified ? stem.substr(dot + 1) : stem;
+    const auto parent = e.from.facts.defs.parent[e.from.def];
+    const auto scope = parent == kNone ? std::string_view{}
+                                       : e.from.facts.str(e.from.facts.defs.qualified_name[parent]);
+    const bool in_scope = qualified ? stem.substr(0, dot) == scope : e.path == e.from.path;
+    return in_scope && (last == brief || last == e.name)
+               ? "attribute spelling has no proven exact edit"
+               : std::string_view{};
 }
 
 std::string_view preprocessor(const Evidence& e, std::string_view kind, std::string_view source) {
@@ -156,7 +120,7 @@ std::string_view preprocessor(const Evidence& e, std::string_view kind, std::str
             const auto target = (parent / include).lexically_normal();
             const auto rest = e.text.substr(
                 static_cast<std::size_t>(source.data() - e.text.data()) + source.size());
-            if (target == core::path_from_utf8(e.from.path) && word(rest, e.name)) {
+            if (target == core::path_from_utf8(e.from.path) && has_word(rest, e.name)) {
                 return "included C static has a use in the includer";
             }
         }
@@ -188,8 +152,8 @@ std::string_view preprocessor(const Evidence& e, std::string_view kind, std::str
             source.find(';', end) != std::string_view::npos) {
             const auto definition = e.text.substr(defs.name_range[owner].bytes.end);
             const auto end_of_type = definition.find('}');
-            if (end_of_type != std::string_view::npos && word(source.substr(end), e.name) &&
-                word(definition.substr(0, end_of_type), source.substr(start, end - start))) {
+            if (end_of_type != std::string_view::npos && has_word(source.substr(end), e.name) &&
+                has_word(definition.substr(0, end_of_type), source.substr(start, end - start))) {
                 return "macro member declaration can generate the selected member";
             }
         }
@@ -240,13 +204,6 @@ std::string_view node_hazard(const Evidence& e, TSNode node) {
     }
     if ((e.language == "typescript" || e.language == "tsx") && global_augmentation(e, node)) {
         return "global augmentation may declare another part of the symbol";
-    }
-    if (kind == "message_expression" && !e.owner.empty() &&
-        spelling(parse::field(node, "receiver"), e.text) == e.owner) {
-        const auto method = parse::field(node, "method");
-        if (spelling(method, e.text) == e.name) {
-            return "Objective-C message has no proven selector edit";
-        }
     }
     return {};
 }

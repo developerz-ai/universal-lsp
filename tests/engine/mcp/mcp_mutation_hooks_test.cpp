@@ -142,7 +142,7 @@ TEST_F(MutationSafety, SwiftOrdinaryDescription) {
 
 TEST_F(MutationSafety, SwiftInitDestination) {
     check({{"Till.swift", "struct Till {\n    func setup() {}\n}\n"}}, "setup", "Till.swift:2",
-          "constructor", "init", {}, false);
+          "a word of the language itself", "init", {}, false, std::nullopt, {}, false, false);
 }
 
 TEST_F(MutationSafety, RPrintMethod) {
@@ -218,7 +218,7 @@ TEST_F(MutationSafety, JavaReadObjectDestination) {
 
 TEST_F(MutationSafety, TypescriptConstructorDestination) {
     check({{"till.ts", "export class Till {\n    setup() {}\n}\n"}}, "setup", "till.ts:2",
-          "constructor", "constructor", {}, false);
+          "constructor of Till", "constructor", {}, false, std::nullopt, {}, false, false);
 }
 
 TEST_F(MutationSafety, TypescriptOrdinaryConstructorDestination) {

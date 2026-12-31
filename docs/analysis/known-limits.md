@@ -424,11 +424,12 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
 - **`map` with `mode: unreferenced` lists what two languages run without its name**: OCaml's
   `let ( <+> )` and R's `` `%+%` ``. Their plugins do not mark them (`@definition.implicit`).
   TypeScript's `[Symbol.iterator]()` and R's `"+.money" <- function` are no definitions.
-- **A name that a framework calls is renamed as any other where nothing says so**: Godot's `_ready`,
-  `init` and `handle_call` of an Elixir or Erlang behaviour, a method in Haskell's `instance Show`, a
-  property that a Swift protocol asks for (`description`), R's `print.till`, Zig's `build`, Java's
-  `readObject`. Of Go's interfaces only those are asked about that the library looks for in a value of
-  any type (`receivers.contracts`): where `io.Closer` is what a function takes, the compiler tells.
+- **A name that a framework calls is renamed as any other**, but for those that a rename knows and
+  refuses ([mcp.md](../engine/mcp.md), "What no list of uses shows"): `_ready` of Godot and not
+  `_process`, two callbacks of a GenServer and none of another behaviour, `description` of a Swift type
+  with a base and no other property that a protocol asks for. Of Go's interfaces only those are asked
+  about that the library looks for in a value of any type (`receivers.contracts`): where `io.Closer` is
+  what a function takes, the compiler tells.
 - **JavaScript with Flow types that TypeScript does not have can lose what stands around them.** Such a
   file is read with the TSX grammar, which knows most of Flow. At `?any` or `?() => ?Item` it goes on
   where it can: in React's `ReactSymbols.js` one exported constant behind such a function is missing.
@@ -942,10 +943,8 @@ Each of these breaks the program, and nothing in the answer says so.
   text of a key.
 - **C#: `new { till.Level }`** makes a member called `Level`. A rename writes `new { till.Drawer }`,
   and who reads the member finds none. `new { Level }` keeps its own, as `new { Level = Drawer }`.
-- **C#: `[Shop.Audit]`**, an attribute by its short name behind its namespace. `[Audit]` is renamed, and
-  `[Shop.AuditAttribute]` asked about.
-- **GDScript: a function that a script gives anew** (`func open()` below `extends Till`), and **Objective-C:
-  every message** (`[till open]`), by which its methods are called: neither has an edge or is told.
+- **GDScript: a function that a script gives anew** below `extends Till`, by the name of a class. Below
+  `extends "res://till.gd"` the rename is refused.
 - **What a doc comment says of the name**: `@param {import('./a').Till}`, `{@link Till#open()}`, `>>> area(3)`
   in a docstring. A rename writes none of them and lists none. Where a tool reads them, `checkJs` of
   TypeScript or doctest, it fails from then on.

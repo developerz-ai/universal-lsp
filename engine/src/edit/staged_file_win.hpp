@@ -77,18 +77,6 @@ inline bool has_other_name(const fs::path& path) {
     return info && info->nNumberOfLinks > 1;
 }
 
-/// Whose staging directory it is, by its name.
-inline long own_process() {
-    return static_cast<long>(::GetCurrentProcessId());
-}
-
-inline bool runs(long process) {
-    const auto held =
-        core::own_handle(::OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(process)));
-    return held ? ::WaitForSingleObject(held.get(), 0) == WAIT_TIMEOUT
-                : ::GetLastError() == ERROR_ACCESS_DENIED;
-}
-
 /// Refuses a file that is marked read-only, and says so: a system call would name no more than the
 /// access it was denied.
 inline void require_writable(const fs::path& path) {

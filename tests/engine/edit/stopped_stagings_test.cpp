@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cstddef>
 #include <filesystem>
 #include <optional>
@@ -15,6 +16,8 @@
 #include <vector>
 
 #if !defined(_WIN32)
+#include <signal.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #endif
 
@@ -207,6 +210,48 @@ TEST_F(EngineStoppedStagings, OneThatHadTheNumberOfThisProcess) {
     const std::vector<fs::path> all{at(running)};
     EXPECT_TRUE(ulsp::edit::clear_stopped(dir_.path(), all).empty()) << "it is at work";
     EXPECT_EQ(slurp(at(running + "/main.ts")), kOld);
+}
+#endif
+
+#if !defined(_WIN32)
+// The machine or the container was started again, and the number is that of a process which has
+// nothing to do with it: of a container's first one always.
+TEST_F(EngineStoppedStagings, AnotherProcessThatGotTheNumberOfTheOneThatWasKilled) {
+    std::array<int, 2> staged{};
+    ASSERT_EQ(::pipe(staged.data()), 0);
+    const auto child = ::fork();
+    ASSERT_NE(child, -1);
+    if (child == 0) {
+        static_cast<void>(move_files(dir_.path(), util(), main(), {}, [&](const fs::path& path) {
+            if (path == at("main.ts") && ::write(staged[1], "x", 1) == 1) {
+                ::pause(); // until it is killed
+            }
+        }));
+        ::_exit(1);
+    }
+    ::close(staged[1]); // so that nobody waits for a child that has ended
+    char said = 0;
+    ASSERT_EQ(::read(staged[0], &said, 1), 1);
+    const auto all = ulsp::test::stagings_below(dir_.path());
+    EXPECT_EQ(all.size(), 2U) << "of the new file, and of who imports it";
+    EXPECT_TRUE(ulsp::edit::clear_stopped(dir_.path(), all).empty());
+    EXPECT_EQ(ulsp::test::stagings_below(dir_.path()), all) << "it is at work";
+    ::kill(child, SIGKILL);
+    int status = 0;
+    ASSERT_EQ(::waitpid(child, &status, 0), child);
+    for (const auto& each : all) {
+        auto name = each.filename().string();
+        const auto its = "-p" + std::to_string(child);
+        ASSERT_NE(name.find(its), std::string::npos) << name;
+        name.replace(name.find(its), its.size(), "-p" + std::to_string(::getppid()));
+        fs::rename(each, each.parent_path() / name);
+    }
+    const auto out = move_files(dir_.path(), util(), main());
+    EXPECT_TRUE(out.moved) << (out.blocked.empty() ? "" : out.blocked[0].problem);
+    EXPECT_EQ(slurp(at("main.ts")), kNew);
+    EXPECT_FALSE(fs::exists(at("util.ts")));
+    EXPECT_TRUE(ulsp::test::stagings_below(dir_.path()).empty());
+    ::close(staged[0]);
 }
 #endif
 

@@ -44,7 +44,7 @@ file it leads to. Editors ask the same before they move a file (`workspace/willR
   [the states](#what-is-on-the-disk-when-a-call-is-killed).
 - **The record is the name of the staging directory**, and no journal beside it
   (`engine/src/edit/staging_record.hpp`): what it is for, a hash of both texts and of the file's name,
-  and the process. One `mkdir` writes it whole, before what it speaks of. What is found later is ours,
+  the process and when that was started. One `mkdir` writes it whole, before what it speaks of. What is found later is ours,
   and may go, only by it. The first versions asked for a prefix and for equal bytes. They removed a
   user's own `.ulsp-tmp-notes/`, the last copy of a file whose new text somebody had deleted, and an
   executable script for one with the same text and another mode.
@@ -103,6 +103,9 @@ file it leads to. Editors ask the same before they move a file (`workspace/willR
   nothing found (a removal, the same move, a copy with another text) it is `applied`, and says so.
   A record whose process runs is left alone by all others; one of this process counts for as long as
   the call that made it (`InHand`), for in a container each process has the number of the one before.
+  Where another process has that number by now, the same call would never go on: so the record has the start
+  of its process too (`process_start.hpp`: `/proc/<pid>/stat` and the start of the machine, `kinfo_proc`,
+  `GetProcessTimes`). Where the system does not tell it, a number that is in use counts as at work.
 - **A directory is a list of files.** It goes the same way, with what is not indexed in it, so a
   target directory that is there already is filled, and one file that is taken there refuses all.
   The directories are made with the mode of the old ones, empty ones too.

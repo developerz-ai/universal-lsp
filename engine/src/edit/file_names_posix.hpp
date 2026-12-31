@@ -9,7 +9,6 @@
 #include "staged_swap.hpp"
 
 #include <fcntl.h>
-#include <signal.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -42,15 +41,6 @@ inline bool has_other_name(const fs::path& path) {
     struct stat info {};
 
     return ::lstat(path.c_str(), &info) == 0 && info.st_nlink > 1;
-}
-
-/// Whose staging directory it is, by its name.
-inline long own_process() {
-    return ::getpid();
-}
-
-inline bool runs(long process) {
-    return ::kill(static_cast<pid_t>(process), 0) == 0 || errno == EPERM;
 }
 
 /// The directory `dir`, reached from `root` by directories alone, whatever took the place of one of

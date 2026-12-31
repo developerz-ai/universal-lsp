@@ -167,6 +167,19 @@ TEST_F(LspPullLayers, TheClientAsksAgainOnceTheIndexHasMoreToSay) {
     EXPECT_EQ(codes(pull(log_ts_, id_of(early))), both);
 }
 
+// Nobody opened the file: there is no document to wait with, and the client was never told.
+TEST_F(LspPullLayers, TheClientAsksAgainOfAFileThatItDidNotOpen) {
+    const auto held = std::make_shared<Gate>();
+    extract_fault_ = [held](const std::string&) { held->enter(); };
+    start_client(kPulls, refreshes_);
+    const Opener on_the_way_out(held);
+    ASSERT_TRUE(held->holds(1, wait_limit));
+    EXPECT_EQ(codes(pull(log_ts_)), none);
+    held->open();
+    (void)log_.wait(is_refresh, "the server asks the client to ask again");
+    EXPECT_EQ(codes(pull(log_ts_)), both);
+}
+
 // An edit takes the warnings away, for they are of the text on the disk; the save, which changes
 // nothing in the buffer, has them back. A client that asks after edits alone would not see them
 // again.

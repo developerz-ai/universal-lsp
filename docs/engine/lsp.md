@@ -79,9 +79,10 @@ class that has the name proves nothing for a call on something else: `other.open
 class's own `open` where the text says that `other` is of the class, another's where it says so, and
 else a guess, which stops a rename (`engine/src/lsp/in_sight.hpp`). Of a class that has two of the
 name the place says which: `static open()` is asked of the type, an overload is passed as many
-arguments as it takes (`engine/src/lsp/told_apart.hpp`). An overload whose parameters were changed is
-the one that it was while there are as many of the name as there were; with one more or less nobody
-tells which of them it is, and what was proven of it is a guess.
+arguments as it takes (`engine/src/lsp/told_apart.hpp`), and in Java and PHP `other.map` is the field
+and `other.map()` the method. An overload whose parameters were changed is the one that it was while
+there are as many of the name as there were; with one more or less nobody tells which of them it is, and
+what was proven of it is a guess.
 
 Within a file that nobody changed a jump is of its place too: the edges of a function are of all that
 it writes, and of two methods called `open` in `till().open(); door().open()` each call goes to its
@@ -93,6 +94,11 @@ another, `from a import run` in a saved file leads through both. So each saved f
 by way of a buffer which has it from elsewhere since, or no more, is asked at each place what that
 means now, as if it were new (`engine/src/lsp/led_files.hpp`).
 
+In Rust the path of an `impl` says whose trait it is of, and a `use` in another file may be on the way:
+once one was typed or taken away, what implements a method is worked out by the paths again, also of
+files that nobody touched (`engine/src/lsp/rust_traits.hpp`), and a rename of a method for which the
+index still says otherwise refuses.
+
 A document that the index has not at all, one that was never saved (`:e new.ts`) or whose file was
 deleted while it is open, is asked at each place that writes a name what that means there
 (`engine/src/lsp/unsaved_uses.hpp`). So are all that hold unsaved text about a definition that only one
@@ -101,11 +107,12 @@ implement, its functions call and are called, and an import of it leads there in
 and Python (`engine/src/lsp/files_now.hpp`). Whoever asks what open texts say asks all of them,
 `unsaved_documents()`, and not those alone that the index has under another text. A type or a function
 that was given another name by hand is the one that it was, while it stands where it stood and the rest
-of it is as long as it was, or a type has one of its members still: its members keep the uses that the
-index has of them, and `references` of the thing itself are the uses in the open documents, by its new
-name, and those of the index by the old (`engine/src/lsp/renamed_defs.hpp`). One that was deleted and
-another that was typed are two, and so are one that was given another name and other lines before the
-save: the old uses are not listed as those of the new name then.
+of it reads as it did (of a body of a few words: is as long as it was), or a type has one of its members
+still: its members keep the uses that the index has of them, and `references` of the thing itself are the
+uses in the open documents, by its new name, and those of the index by the old
+(`engine/src/lsp/renamed_defs.hpp`). One that was deleted and another that was typed are two, and so are
+one that was given another name and other lines before the save: the old uses are not listed as those of
+the new name then.
 
 Diagnostics do not wait for an index. What only the index knows, the
 [layer warnings](config.md#layers), is missing from those published while it was not complete:
@@ -133,7 +140,8 @@ per document, and an edit that changes nothing that is said costs the client not
 A pull has the layer warnings that the index can give at that moment: while it is not complete those of
 what it has read so far, and none of a text that is not saved. When a save or the end of a load has more
 to say of a document, or less, than its client was told, the server sends one
-`workspace/diagnostic/refresh`, to a client that takes it (`workspace.diagnostics.refreshSupport`).
+`workspace/diagnostic/refresh`, to a client that takes it (`workspace.diagnostics.refreshSupport`). Of a
+file that the client asked about and did not open it looks once, when the load has ended.
 `workspace/diagnostic` is not served: a list of every file that does not parse, in a clone of anything,
 is mostly of files that nobody means to fix.
 

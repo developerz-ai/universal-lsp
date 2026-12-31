@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <exception>
 #include <iterator>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -29,6 +30,13 @@ rpc::MutVal report(rpc::RequestContext& context, rpc::MutVal items) {
         out.set(result, "items", items);
     }
     return result;
+}
+
+/// `view` for who has to know which document it is, and no more: a client may ask of every file.
+ViewPtr without_text(const DocView& view) {
+    return std::make_shared<const DocView>(view.uri(), view.path(), nullptr, view.client_version(),
+                                           std::string(), analysis::parse::TreeHandle{},
+                                           view.languages());
 }
 
 } // namespace
@@ -84,9 +92,14 @@ void register_diagnostics(Service& service, rpc::Dispatcher& dispatcher,
                 std::ranges::move(type_diagnostics(*view, stop), std::back_inserter(extra));
             });
             context.throw_if_cancelled();
-            if (service.client().refreshes_diagnostics &&
-                service.documents().find(view->uri()) == view) {
-                publisher.told(view, std::move(index.found), seen);
+            if (service.client().refreshes_diagnostics) {
+                const auto open = service.documents().find(view->uri());
+                if (open == view) {
+                    publisher.told(view, std::move(index.found), seen);
+                } else if (open == nullptr && !view->client_version() && !index.whole) {
+                    // A file that it did not open: looked at once more, as it is by then.
+                    publisher.told(without_text(*view), std::move(index.found), seen);
+                }
             }
             return report(context,
                           diagnostic_items(context.out(), *view, service.encoding(), extra));

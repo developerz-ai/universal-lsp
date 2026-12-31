@@ -207,7 +207,11 @@ void LspServer::keep_in_step(const rpc::JsonValue& document, bool opens,
     try {
         read(uri);
     } catch (const std::exception& error) {
-        const bool now = opens ? documents_.lose_unread(std::string(uri)) : documents_.lose(uri);
+        const rpc::JsonValue language = document.field("languageId");
+        const bool now = opens ? documents_.lose_unread(std::string(uri), language.is_string()
+                                                                              ? language.as_string()
+                                                                              : std::string_view{})
+                               : documents_.lose(uri);
         if (now) {
             if (backend_) {
                 backend_->lost(uri);

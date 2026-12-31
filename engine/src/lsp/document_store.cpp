@@ -123,9 +123,13 @@ bool DocumentStore::lose(std::string_view uri) {
     return found != documents_.end() && std::exchange(found->second.in_step, false);
 }
 
-bool DocumentStore::lose_unread(std::string uri) {
+bool DocumentStore::lose_unread(std::string uri, std::string_view language_id) {
     const std::scoped_lock lock(mutex_);
-    return std::exchange(documents_[std::move(uri)].in_step, false);
+    Document& document = documents_[std::move(uri)];
+    if (!language_id.empty()) {
+        document.language_id = language_id;
+    }
+    return std::exchange(document.in_step, false);
 }
 
 bool DocumentStore::in_step(std::string_view uri) const {

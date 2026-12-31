@@ -75,7 +75,9 @@ public:
     /// is not open: a change of what nobody opened says nothing of a document.
     bool lose(std::string_view uri);
     /// The same of one whose `didOpen` could not be read, which is open to the editor.
-    bool lose_unread(std::string uri);
+    /// `language_id`: what that says all the same, "" for nothing: the whole text that comes says
+    /// it no more.
+    bool lose_unread(std::string uri, std::string_view language_id);
     /// Whether it is open and in step.
     bool in_step(std::string_view uri) const;
 

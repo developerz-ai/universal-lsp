@@ -87,6 +87,21 @@ TEST_F(LspOutOfStep, OneThatCouldNotBeOpenedIsOutOfStepToo) {
     EXPECT_EQ(asked("rename", "bay/base.ts", 0, 16), modified);
 }
 
+// The change that brings its text says no language, and no path does.
+TEST_F(LspOutOfStep, OneThatCouldNotBeOpenedHasItsLanguageOnceItsTextComes) {
+    const std::string untitled = "untitled:Berth-1";
+    notify("textDocument/didOpen", R"({"textDocument":{"uri":")" + untitled +
+                                       R"(","languageId":"python","version":null,"text":""}})");
+    notify("textDocument/didChange", R"({"textDocument":{"uri":")" + untitled +
+                                         R"(","version":2},"contentChanges":[{"text":)" +
+                                         json_string("def berth():\n    return 1\n") + "}]}");
+    const Reply r =
+        request("textDocument/documentSymbol", R"({"textDocument":{"uri":")" + untitled + R"("}})");
+    ASSERT_EQ(r.error(), 0) << r.message();
+    ASSERT_FALSE(r.result().is_null()) << dump(r);
+    EXPECT_EQ(r.result().elements().size(), 1U) << dump(r);
+}
+
 class LspRoutes : public LspBuffers {
 protected:
     void SetUp() override {

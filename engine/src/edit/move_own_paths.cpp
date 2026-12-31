@@ -179,7 +179,9 @@ bool find_own_paths(const Layouts& layouts, const std::filesystem::path& root,
         if (const auto code = text.substr(begin, 160);
             code.starts_with("${") || code.starts_with("#{")) { // `${__dirname}/data.txt`
             const auto brace = code.find('}');
-            up = brace == std::string_view::npos ? std::nullopt : climbs(code.substr(2, brace - 2));
+            if (brace != std::string_view::npos) {
+                up = climbs(code.substr(2, brace - 2));
+            }
             begin += up ? brace + 1 : 0;
         }
         auto end = begin;

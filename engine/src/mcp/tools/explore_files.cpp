@@ -6,7 +6,6 @@
 #include "mcp/tools/common.hpp"
 
 #include <algorithm>
-#include <ranges>
 
 namespace ulsp::mcp::detail {
 namespace {
@@ -39,7 +38,7 @@ std::string not_read(const indexer::IndexSnapshot& snap, std::span<const std::ui
 std::string not_searched(const indexer::IndexSnapshot& snap,
                          std::span<const indexer::UnsearchedFile> files) {
     std::string out;
-    for (const auto& [file, changed] : files | std::views::take(files_shown)) {
+    for (const auto& [file, changed] : files.first(std::min(files.size(), files_shown))) {
         out += (out.empty() ? "Text not searched: `" : ", `") + snap.files()[file]->path + "` (" +
                (changed ? "changed on disk since it was indexed"
                         : "the files before it are all that one answer reads") +
@@ -57,7 +56,7 @@ static std::string sentence(const indexer::AbsentFile& file) {
 std::string not_indexed(const indexer::IndexSnapshot& snap,
                         std::span<const indexer::AbsentFile> files) {
     std::string out;
-    for (const auto& file : files | std::views::take(files_shown)) {
+    for (const auto& file : files.first(std::min(files.size(), files_shown))) {
         out += sentence(file) + ".";
         for (std::size_t i = 0; i < file.called.size(); ++i) {
             out += (i == 0 ? " Files called so: " : ", ") + snap.files()[file.called[i]]->path;

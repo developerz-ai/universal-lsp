@@ -5,7 +5,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <iterator>
-#include <ranges>
 
 namespace ulsp::mcp::detail {
 
@@ -39,7 +38,7 @@ std::string path_lines(std::span<const UnreadFile> paths, std::string_view headi
         return {};
     }
     std::string out = std::string(heading) + " (" + std::to_string(paths.size()) + "):\n";
-    for (const UnreadFile& each : paths | std::views::take(listed)) {
+    for (const UnreadFile& each : paths.first(std::min(paths.size(), listed))) {
         out += "- " + each.path + ": " + each.reason + "\n";
     }
     if (paths.size() > listed) {

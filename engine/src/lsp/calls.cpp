@@ -374,8 +374,10 @@ std::vector<Call> callers(Service& service, Places& places, const Symbol& symbol
             look(target, std::nullopt);
         }
         // `super.step()` in it is no call of itself.
-        const auto own =
-            view == symbol.view && symbol.def != kNone ? std::optional(symbol.def) : std::nullopt;
+        std::optional<std::uint32_t> own;
+        if (view == symbol.view && symbol.def != kNone) {
+            own = symbol.def;
+        }
         for (const auto base : overridden) {
             look(base, own);
         }

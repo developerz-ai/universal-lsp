@@ -726,6 +726,11 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   a class built on a library's type they may as well mean that one's `load(int)`, so `rows.next()`
   is a candidate for a `next(int max)` beside `Iterator`'s. Pinned: `Overloads`,
   `resolve_overloads_test.cpp`.
+- **C#: a call that leaves out the only argument that says a `T`** (`Get(1)` of
+  `Get<T>(int n, T value = default)`) is not one of that method for C#, and is offered here: which
+  parameter names which type is not kept. Beside a `Get(int n)` of the class it is one of two; where
+  only the base has that one, it is taken for the class's, wrongly. A call without any argument is told
+  (`TypeCounts`).
 - **What one of several functions of a name gives is told where all of them give one type.** In
   `u.kit(1).read()` nothing says how many arguments `kit` was passed, but in TypeScript
   ([there](#typescript-several-signatures)): `read` is a guess where `kit()` and `kit(int)` give two
@@ -1195,8 +1200,8 @@ What needs macro expansion, or what cargo would evaluate, stays unknown or a can
   #[cfg(windows)] use win::a; use a::f;`) is read by the resolver from the module: what `a::f` is
   there is a candidate, and nothing where the module has no `a`. So are both where no manifest says
   which edition it is. An `a` that a glob of the block shows is found, but not where that glob starts
-  at what the block binds or shows itself (`use crate::*; use c::*; use a::f;`). Pinned: `RustStarts`,
-  `resolve_rust_starts_test.cpp`. A rename, which
+  at what the block binds or shows itself (`use crate::*; use c::*; use a::f;`), nor where 16 other
+  globs stand nearer. Pinned: `RustStarts`, `resolve_rust_starts_test.cpp`. A rename, which
   reads the blocks (`RustLinks`), knows the statement itself.
 
 ## Speed

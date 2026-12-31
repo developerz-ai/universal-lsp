@@ -10,10 +10,8 @@ std::uint32_t class_of_cls(const FileFacts& facts, std::uint32_t enclosing) {
             continue; // a function in the method sees its names
         }
         const auto cls = defs.parent[d];
-        const bool first = parameter == 0 || facts.params.owner[parameter - 1] != d;
-        const bool of_class = cls != kNone && names_type(defs.kind[cls]) &&
-                              (defs.modifiers[d] & modifier::static_) == 0;
-        return first && of_class ? cls : kNone;
+        const bool called_on = (facts.params.keyword[parameter] & Params::kCalledOn) != 0;
+        return called_on && cls != kNone && names_type(defs.kind[cls]) ? cls : kNone;
     }
     return kNone;
 }

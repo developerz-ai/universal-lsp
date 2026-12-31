@@ -874,6 +874,11 @@ just read by index. Then:
   Till()`), where a framework may put another thing into each object, and for a name that more than 64
   classes write (`few_have`). A write by the class of an object (`type(box).api = x`) in the file of
   the class is not seen.
+- **Python: `self` is the object of the class around it, whatever a method assigns to it.** After
+  `self = other` a `self.run()` still is the class's own `run`. Of 99,421 methods in Django, Home
+  Assistant and Spark six do so, and each gives it another object of its class (`self =
+  self.coalesce(1)`). Three have a `lambda self:` in them, whose `self` is taken for the method's. A
+  `cls` that is given anew is a guess (`extract/called_on.hpp`).
 - **Python: a class held in an attribute is one class only while nobody below holds another.**
   `client_class = Client` and `self.client_class()` make a Client, also for a class below in another
   file, whatever a class beside that one holds. In the class that has the attribute it is a guess once

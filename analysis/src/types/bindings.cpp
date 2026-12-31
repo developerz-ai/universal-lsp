@@ -1,5 +1,6 @@
 // Declarations and assignments: names bound to values, annotations, or
 // nothing known (patterns, loop variables).
+#include "analysis/extract/python_cls.hpp"
 #include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "generator.hpp"
@@ -266,6 +267,9 @@ TermId Generator::bind_target(TSNode target, TermId value, TermId annotated, boo
                 } else {
                     equal(existing->type, value, target, "assignment");
                 }
+            }
+            if (existing->copied != kNoId && name == extract::kCls) {
+                existing->copied = store_.unknown(); // `cls = other`: what it is called on no more
             }
             site(target, SiteKind::name, existing->type);
             return kNoId;

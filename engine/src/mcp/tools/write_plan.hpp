@@ -40,6 +40,9 @@ public:
     /// `line` is 1-based. Every entry that has the place is of use from then on.
     bool covers(std::string_view path, std::uint32_t line) const;
 
+    /// Whether an entry is this very line, and not all of a file: of use from then on, too.
+    bool names(std::string_view path, std::uint32_t line) const;
+
     /// The entries that had none of the places asked of so far, as they were given.
     std::vector<std::string> idle() const;
 
@@ -49,6 +52,9 @@ public:
     std::string json(const std::vector<std::string>& more = {}) const;
 
 private:
+    /// Whether some entry is `place`.
+    bool look_up(std::string_view place) const;
+
     std::vector<std::string> places_;
     /// By how the index spells a path, a directory without its last slash, the root as "": a
     /// rename may ask of ten thousand places, and be told as many. Each with its index.

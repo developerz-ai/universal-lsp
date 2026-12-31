@@ -53,7 +53,8 @@ places_to_keep(const indexer::IndexSnapshot& snap, const OpenSites& open,
 /// summary; `more`: there may be more uses. "" for none.
 std::string open_reason(const OpenSites& open, bool more);
 
-/// Each kind of them under its title, a line of the code once, the first sixty.
+/// Each kind of them under its title, a line of the code once, the first sixty, and what to do
+/// with them; "" for none.
 std::string open_site_lines(const indexer::IndexSnapshot& snap, const OpenSites& open);
 
 /// Takes out of `sites` those that the index proves to mean a definition which is not renamed,

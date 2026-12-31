@@ -822,9 +822,10 @@ Each of these breaks the program, and nothing in the answer says so.
   every message** (`[till open]`), by which its methods are called: neither has an edge or is told.
 - **TypeScript: a member that `declare global` gives a library's type**, on a value of another type of a
   library that is built on it.
-- **The new name taken in another file**: by a function of the same Go package, a top-level method of
-  Ruby, a member of the same name above or below the class. A compiler tells of the first. And
-  `textDocument/rename` says nothing of any name that is taken, but for a variable's.
+- **The new name taken in another file**: by a top-level method of Ruby, a function of a header of C, a
+  `from tills import *`. A compiler tells of the second. In Dart, GDScript, Luau, Bash and the others
+  without a query of their scopes (`queries/locals.scm`) a variable of the new name is not seen either.
+  And `textDocument/rename` says nothing of any name that is taken, but for a variable's.
 - **Rust: one of two files that are built under two conditions** (`#[cfg(unix)] mod unix;`, and `use
   unix as sys;`): the function of the name in the other one is another function, for all that is read
   here. Of two modules that are written out in one file, under a `#[cfg]` each, a rename asks.

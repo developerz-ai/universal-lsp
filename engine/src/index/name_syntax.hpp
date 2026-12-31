@@ -101,6 +101,12 @@ struct SwiftArgument {
     std::string_view literal;
 };
 
+/// A variable that is in sight somewhere.
+struct InSight {
+    std::uint32_t at = 0;           // where it is declared
+    analysis::extract::Span within; // the scope that has it
+};
+
 /// What the syntax of one file's text says of places in it: known from `places`, or read from
 /// its tree, which is parsed for the first question that is not. Borrows all it is given.
 class NameSyntax {
@@ -138,9 +144,9 @@ public:
     /// Some scope of the file, the file's own included, has a variable `name`.
     bool declares(std::string_view name);
 
-    /// Where the variable that `name` would mean at byte `at` is declared, a definition or an
-    /// import too where the language's query of its scopes has them.
-    std::optional<std::uint32_t> in_sight(std::string_view name, std::uint32_t at);
+    /// The variable that `name` would mean at byte `at`, a definition or an import too where the
+    /// language's query of its scopes has them.
+    std::optional<InSight> in_sight(std::string_view name, std::uint32_t at);
 
     /// The scope that has the definition at bytes [begin, end), not one it opens itself;
     /// nothing where no tree describes it.

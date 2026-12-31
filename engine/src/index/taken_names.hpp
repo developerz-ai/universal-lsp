@@ -15,11 +15,16 @@ namespace ulsp::indexer {
 
 struct TakenNames {
     /// A variable or a parameter, a definition or an import of the file, each once, by path and
-    /// offset.
+    /// offset: proven to be meant where the symbol is, or to be hidden by it from who means it. And
+    /// what uses the name with nothing here that declares it, `fetch("/till")` of the browser's
+    /// own, which would mean the symbol.
     std::vector<NameUse> declared;
+    /// Of those what may stand beside the symbol all the same, for who calls it says with what: the
+    /// overloads of Java, a variable of Kotlin whose type nobody says.
+    std::vector<NameUse> beside{};
     /// The files that may have one and were not read, or not to their end, by path: `expired` said
     /// so, one took too long, or is not what was indexed.
-    std::vector<std::uint32_t> unread;
+    std::vector<std::uint32_t> unread{};
 };
 
 /// Where what `name` means now at one of `places` is declared. The name of symbol `node` stands at

@@ -117,7 +117,10 @@ std::string open_site_lines(const indexer::IndexSnapshot& snap, const OpenSites&
             out += "- +" + std::to_string(shown - listed) + " more\n";
         }
     }
-    return out;
+    return open.empty() ? out
+                        : out + "fix: read those lines; list the ones that mean something else in "
+                                "keep (\"path:line\", or a file or directory for all in it), then "
+                                "allow_heuristic:true renames the rest with the proven ones\n";
 }
 
 std::vector<RenameSite> leave_proven_elsewhere(const indexer::IndexSnapshot& snap,

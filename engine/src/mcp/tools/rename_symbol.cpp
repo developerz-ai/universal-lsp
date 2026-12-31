@@ -8,7 +8,8 @@
 // what overrides it (index/name_family.hpp), and a base that is not indexed and may declare it
 // stops it. The caller reads the listed lines and says which are which: `allow_heuristic` renames
 // them, `keep` leaves them. A use through an accessor of another language (`cart.getSize()` of
-// Kotlin's `size`) is proven and not the name: `keep` alone passes it.
+// Kotlin's `size`) is proven and not the name: `keep` alone passes it. So it is with another thing
+// that has the new name and hides this one, or is hidden (rename_taken.hpp).
 #include "mcp/tools/rename_symbol.hpp"
 
 #include "engine/core/count.hpp"
@@ -78,6 +79,7 @@ public:
         request.again = again();
         request.keeps_edits = std::ranges::any_of(kept_, is_proven);
         std::string notes = renamed_all_the_same();
+        taken_ = taken_name(env_, p_, family_.nodes, written_places(open));
         if (!unread) {
             ask_of_what_stays();
             if (auto refused = refuse_idle(env_, request, p_.keep)) {
@@ -87,7 +89,7 @@ public:
         // A guess can be allowed, what nobody looked at cannot: a part of the uses written breaks
         // the others.
         const bool blocked = !accessors_.empty() || !otherwise_.empty() || !hidden_.empty() ||
-                             unread ||
+                             taken_.stops != 0 || unread ||
                              (!p_.allow_heuristic && (!open.empty() || !family_.outside.empty()));
         notes += renamed_with_it(snap_, family_, proven_family_) +
                  outside_lines(snap_, family_, blocked && !p_.allow_heuristic);
@@ -97,13 +99,13 @@ public:
                  whole_name_line(snap_, row_, p_.new_name);
         notes += own_file_line(snap_, row_);
         if (!p_.allow_heuristic) {
-            notes += unproven(open);
+            notes += open_site_lines(snap_, open);
         } else if (!open.empty()) {
             notes += std::to_string(open.size()) + " of these edits are at uses not proven to mean "
                                                    "this symbol\n";
         }
         notes += not_read_lines(uses_, pending);
-        notes += taken_lines(env_, row_, p_.new_name, written_places(open));
+        notes += taken_.lines;
         notes += kept_lines(snap_, old_name_, kept_);
         notes += left_lines(snap_, uses_) + stays_lines(snap_, keys_.stays) +
                  elsewhere_lines(snap_, elsewhere_) +
@@ -415,26 +417,19 @@ private:
             return hidden_reason(hidden_.size(), p_.new_name);
         }
         std::string out;
+        const auto add = [&](const std::string& why) {
+            out += (out.empty() || why.empty() ? "" : " and ") + why;
+        };
         if (!p_.allow_heuristic) {
-            out = open_reason(open, uses_.more);
-            if (const auto base = outside_reason(snap_, family_); !base.empty()) {
-                out += (out.empty() ? "" : " and ") + base;
-            }
+            add(open_reason(open, uses_.more));
+            add(outside_reason(snap_, family_));
         }
+        add(taken_.stops == 0 ? "" : hidden_reason(taken_.stops, p_.new_name));
         if (!out.empty()) {
             return out;
         }
         return pending != 0 ? std::to_string(pending) + " files are not indexed yet"
                             : "the search for other uses of the name did not finish";
-    }
-
-    std::string unproven(const OpenSites& open) const {
-        return open.empty()
-                   ? std::string()
-                   : open_site_lines(snap_, open) +
-                         "fix: read those lines; list the ones that mean something else in keep "
-                         "(\"path:line\", or a file or directory for all in it), then "
-                         "allow_heuristic:true renames the rest with the proven ones\n";
     }
 
     /// This call as a preview, naming the symbol by handle.
@@ -448,6 +443,9 @@ private:
         constexpr std::size_t few = 12;
         if (snap_.status().pending != 0) {
             f.next.push_back({"settle", {}});
+        }
+        if (taken_.stops != 0) {
+            return; // whatever else is said, another name is to be chosen first
         }
         if (accessors_.empty() && otherwise_.empty() && hidden_.empty()) { // `keep` alone passes
             const bool guess =
@@ -484,6 +482,7 @@ private:
     std::vector<indexer::NameUse> accessors_;
     std::vector<indexer::NameUse> otherwise_; // says_otherwise()
     std::vector<indexer::NameUse> hidden_;    // where the new name is something else
+    TakenName taken_;
     RenamedKeys keys_;
     std::ptrdiff_t proven_ = 0;
 };

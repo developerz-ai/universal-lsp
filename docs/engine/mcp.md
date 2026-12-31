@@ -255,7 +255,7 @@ the client started; default the one it started in. Any repository will do, it is
 | `status`            | read  | `projectPath`: only that repository (every one served)                                                                                        | version, uptime, mode, RSS; per workspace: state, cache role, files done/pending, epoch, edges, files/symbols/parse errors/unparsed/failed (those that are not 0) and tier per language, failed files, `unparsed_files:` with why, watcher (`native, ok` or `native, degraded` plus a `watch_problem:` line naming the reason and fix), skipped files by reason (size, binary, symlink, unreadable), `left_out:` what ulsp left out by name or `.gitattributes`, with its tracked files and the `ulsp.toml` line that brings it back |
 | `settle`            | read  | `epoch`, `timeout_ms` ≤ 8000 (5000)                                                                                                           | new epoch, changed files, files that gained or lost parse errors                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `edit_symbol`       | write | `handle`, `op` (replace_body / replace_signature / insert_before / insert_after / delete), `text`, `keep[]`, `apply` (false)                  | preview diff; apply writes atomically. Refused: new parse errors, a drifted file, an ambiguous name, [uses left behind](#writes-that-cannot-be-proven), [harm to another definition](#an-edit-changes-one-definition)                                                                                                                                                                                                                                                                                                                |
-| `rename`            | write | `handle`, `new_name`, `allow_heuristic` (false), `keep[]`, `apply` (false)                                                                    | proven sites only; refuses and lists the others: [below](#writes-that-cannot-be-proven). A path as `handle` moves the file or directory to the path `new_name`: [below](#moving-a-file)                                                                                                                                                                                                                                                                                                                                              |
+| `rename`            | write | `handle`, `new_name`, `allow_heuristic` (false), `keep[]`, `apply` (false)                                                                    | proven sites only; refuses and lists the others, and what else has the new name: [below](#writes-that-cannot-be-proven). A path as `handle` moves the file or directory to the path `new_name`: [below](#moving-a-file)                                                                                                                                                                                                                                                                                                              |
 | `changes_since`     | read  | `epoch` (from any answer's `index:` line), `until`, `cursor`                                                                                  | per definition: added / removed / signature / body since that epoch, keyed by symbol key, and `moved` / `renamed` (below); the host keeps the tail of complete epochs (restarts on reload); `not_found` past it                                                                                                                                                                                                                                                                                                                      |
 | `trace_to_symbols`  | read  | `trace` (≤ 200 000 characters)                                                                                                                | Python, JS/TS, Go, Rust, Java, sanitizer and compiler frames; each in-workspace frame's enclosing definition, handle and callers; library frames counted                                                                                                                                                                                                                                                                                                                                                                             |
 
@@ -644,7 +644,7 @@ a `defmodule` of its own keeps its name. `apply` is refused, with each place lis
 - as `named there in another spelling`, which only `keep` passes: `{Low, Till}` when Till leaves their
   parent, `__MODULE__.Till` in a `quote`, `Till.Far` and `__MODULE__.Far` of a module that keeps its
   name;
-- where the new name `is something else there too`.
+- where the new name `is something else there too`: the rule of every language, below.
 
 A namespace of PHP, C# or Scala is named by its end as well, `Desk\Till` below `use Shop\Desk` and
 `Desk.Till` inside `namespace Shop`, and Clojure's `shop.desk.till` by `[shop.desk [till]]`. No edit
@@ -701,11 +701,27 @@ nobody says what that is: a question. A method that a type has from outside it (
 services`, `extension` of Swift and Scala) is a question on every value whose type may be, or be built on,
 the type it is written on: where that is a library's, on each value of a library's type.
 
-**The new name may be taken** where it is written: by a parameter, a variable, a definition or an import
-of that file, and one of the two then hides the other (`fetch(fetch)`). The answer lists each such thing
-under `` `fetch` is something else there too `` (`engine/src/index/taken_names.hpp`), and stops nothing.
-It gets half of the time that the search leaves: a file that was not read for it, or took too long, is
-named under ``not read for a `fetch` of its own``.
+**The new name may be taken.** Then the answer lists what has it under `` `fetch` is something else there
+too ``, in every language by one rule:
+
+- **`and one of them hides the other`: `apply` is refused**, for a call would mean something else from then
+  on, and no compiler has to say so. It is a parameter, a variable, a definition or an import in sight of
+  a place where the new name is written, `fetch(fetch)`; what uses the name where nothing of the file
+  declares it, `fetch("/till")` of the browser's own beside a `load` that becomes `fetch`; a second
+  `export { fetch } from './b'` (`engine/src/index/taken_names.hpp`); a member of the same type, or of one
+  that is proven to be above or below it, which would override or be overridden; and what another file of
+  the same package has in Go, Java, Kotlin, Scala and C# (`engine/src/index/taken_beside.hpp`). Choose
+  another name, or rename that one first. `allow_heuristic` is about guesses and does not pass it, nor does
+  `keep` of a file or a directory. Its own line does, `keep: ["main.py:4"]`: it says that this is meant.
+- **`and may stand beside it`: stops nothing.** An overload that takes something else, a variable of Kotlin
+  of a type that nobody says (`load()` calls it if it holds a function), a type of the same whole name in
+  another directory: a project has the examples and the tests of several programs, and most of these are no
+  collision. Read them.
+
+A name of another kind is none of these where the language tells the two apart: a type and a function of
+Rust, a field and a method of Java, `$fetch` and `fetch()` of PHP (`engine/src/index/side_by_side.hpp`).
+The search gets half of the time that the one for the uses leaves: a file that was not read for it, or
+took too long, is named under ``not read for a `fetch` of its own``, and stops nothing either.
 
 A place that is not written, not listed as a question and not proven to be another's is still
 named, under `left as they are, for what the name is read of there is taken to be something else`:
@@ -724,8 +740,9 @@ shown. Of lists too long for one answer each keeps its number, and has fewer lin
 (`engine/src/mcp/tools/bounded_lists.hpp`).
 
 With a candidate
-reference, an unexplained use, another definition that may be the symbol's, files still
-pending, or a search the deadline cut, `apply` is `refused` and nothing is written; a preview
+reference, an unexplained use, another definition that may be the symbol's, another thing that has the
+new name and hides it, files still pending, or a search the deadline cut, `apply` is `refused` and
+nothing is written; a preview
 shows the diff and the same list, each line as `- path:line  <its text>`. The caller reads
 them and decides:
 

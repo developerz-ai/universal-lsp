@@ -55,25 +55,28 @@ Keep::Keep(const std::filesystem::path& root, std::vector<std::string> places)
     }
 }
 
+bool Keep::look_up(std::string_view place) const {
+    const auto [begin, end] = known_.equal_range(place);
+    for (auto it = begin; it != end; ++it) {
+        of_use_[it->second] = true;
+    }
+    return begin != end;
+}
+
+bool Keep::names(std::string_view path, std::uint32_t line) const {
+    return !known_.empty() && look_up(std::string(path) + ":" + std::to_string(line));
+}
+
 bool Keep::covers(std::string_view path, std::uint32_t line) const {
-    bool out = false;
-    const auto look_up = [&](std::string_view place) {
-        const auto [begin, end] = known_.equal_range(place);
-        for (auto it = begin; it != end; ++it) {
-            of_use_[it->second] = true;
-            out = true;
-        }
-    };
     if (known_.empty()) {
         return false;
     }
-    look_up(std::string(path) + ":" + std::to_string(line));
+    bool out = names(path, line);
     for (auto end = path.size(); end != std::string_view::npos && end != 0;
          end = path.rfind('/', end - 1)) {
-        look_up(path.substr(0, end)); // the file, or a directory it is in
+        out = look_up(path.substr(0, end)) || out; // the file, or a directory it is in
     }
-    look_up("");
-    return out;
+    return look_up("") || out;
 }
 
 std::vector<std::string> Keep::idle() const {
@@ -270,17 +273,17 @@ std::string definition_line(const edit::Definitions& in, std::string_view path, 
 std::string written_in(std::string_view path, std::string_view before,
                        const std::vector<edit::TextEdit>& edits) {
     std::string out(path);
-    for (const auto& edit : edits) {
-        add(edit.begin);
-        add(edit.end);
-        add(edit.text.size());
-        out += edit.text;
     const auto add = [&](std::uint64_t number) {
         out.append("\0", 1).append(std::to_string(number));
     };
     const auto planned_on = core::hash128(before);
     add(planned_on.low);
     add(planned_on.high);
+    for (const auto& edit : edits) {
+        add(edit.begin);
+        add(edit.end);
+        add(edit.text.size());
+        out += edit.text;
     }
     return out;
 }

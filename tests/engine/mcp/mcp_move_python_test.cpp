@@ -245,6 +245,79 @@ const MovedFiles kCases[] = {
      .files = {{"tools/helper.py", kTill}, {"tools/run.py", "import helper\n\nhelper.open()\n"}},
      .after = {{"tools/run.py", "import lib.helper as helper\n\nhelper.open()\n"}},
      .back = false},
+    // Beside the file that imports it, or above, it is found by its bare name when that one is run
+    // as a script, and by nobody else.
+    {.test = "AModuleThatComesBesideWhoImportsIt",
+     .from = "config.py",
+     .to = "app/config.py",
+     .files = {{"config.py", "K = 3\n"},
+               {"app/__init__.py", ""},
+               {"app/server.py", "import config\n\nV = config.K\n"},
+               {"app/shop.py", "from config import K\n"},
+               {"app/deep/a.py", "import config as c\n"},
+               {"main.py", "import config\nfrom app.server import V\n"}},
+     .after = {{"app/server.py", "import app.config as config\n\nV = config.K\n"},
+               {"app/shop.py", "from app.config import K\n"},
+               {"app/deep/a.py", "import app.config as c\n"},
+               {"main.py", "import app.config as config\nfrom app.server import V\n"}},
+     .back = false},
+    {.test = "APackageThatComesBesideWhoImportsIt",
+     .from = "conf",
+     .to = "app/conf",
+     .files = {{"conf/__init__.py", ""},
+               {"conf/k.py", "K = 3\n"},
+               {"app/__init__.py", ""},
+               {"app/server.py", "from conf.k import K\nfrom conf import k\n"}},
+     .after = {{"app/server.py", "from app.conf.k import K\nfrom app.conf import k\n"}},
+     .back = false}, // a bare `conf` is asked about
+    // As `shop` it is found by who starts the program in services/ alone.
+    {.test = "APackageThatImportsItselfFromTheRoot",
+     .from = "shop",
+     .to = "services/shop",
+     .files = {{"shop/__init__.py", ""},
+               {"shop/store.py", "K = 3\n"},
+               {"shop/till.py", "from shop.store import K\n"},
+               {"main.py", "from shop.till import K\n"}},
+     .after = {{"services/shop/till.py", "from services.shop.store import K\n"},
+               {"main.py", "from services.shop.till import K\n"}},
+     .back = false},
+    // It never was found from the root.
+    {.test = "APackageThatGoesWithTheDirectoryItIsFoundFrom",
+     .from = "backend/app",
+     .to = "services/app",
+     .files = {{"backend/app/__init__.py", ""},
+               {"backend/app/store.py", "K = 3\n"},
+               {"backend/app/till.py", "from app.store import K\n"}},
+     .after = {}},
+    {.test = "ASourceDirectoryThatTheProjectNames",
+     .from = "shop",
+     .to = "src/shop",
+     .files = {{"pyproject.toml", "[tool.setuptools.packages.find]\nwhere = [\"src\"]\n"},
+               {"shop/__init__.py", ""},
+               {"shop/store.py", "K = 3\n"},
+               {"shop/till.py", "from shop.store import K\n"},
+               {"tests/test_till.py", "from shop.till import K\n"}},
+     .after = {},
+     .back = false},
+    // One statement loads the module, and a name for its package leads to it anywhere.
+    {.test = "TheSameImportInTwoFunctions",
+     .from = "app/till.py",
+     .to = "shop/till.py",
+     .files = {{"app/till.py", kTill},
+               {"main.py", "def a():\n    import app.till\n\n    app.till.open()\n\n\n"
+                           "def b():\n    import app.till\n\n    app.till.open()\n"}},
+     .after = {{"main.py", "def a():\n    import shop.till\n\n    shop.till.open()\n\n\n"
+                           "def b():\n    import shop.till\n\n    shop.till.open()\n"}}},
+    {.test = "APackageThatAFunctionImportsAgain",
+     .from = "app/till.py",
+     .to = "app/core/till.py",
+     .files = {{"app/__init__.py", ""},
+               {"app/core/__init__.py", ""},
+               {"app/till.py", kTill},
+               {"main.py", "import app.till\n\n\ndef run():\n    import app\n\n"
+                           "    return app.till.open()\n"}},
+     .after = {{"main.py", "import app.core.till\n\n\ndef run():\n    import app\n\n"
+                           "    return app.core.till.open()\n"}}},
     {.test = "APackage",
      .from = "app/desk",
      .to = "app/shop/desk",
@@ -333,6 +406,39 @@ TEST_F(EngineMcpMovePythonOpen, AFileThatNoImportCanTake) {
             << r.text;
         expect_all(files, r.text);
     }
+}
+
+// Python finds the one that stands beside who is run, and else that of the root.
+TEST_F(EngineMcpMovePythonOpen, ANameThatTwoModulesHave) {
+    refuses({{"util.py", "K = 3\n"},
+             {"u/util.py", "K = 9\n"},
+             {"u/a.py", "import util\nV = util.K\n"},
+             {"main.py", "from u.a import V\n"}},
+            "util.py", "lib/tools.py",
+            "- u/a.py:1  import util\n  it may be of u/util.py or of util.py, by where the program "
+            "is started\n");
+}
+
+// `r` is no package by a file of its own, and Python may search the directory above it.
+TEST_F(EngineMcpMovePythonOpen, ANeighbourWhosePackageIsInADirectoryThatIsNone) {
+    refuses({{"r/t/__init__.py", ""},
+             {"r/t/core.py", "from . import delta\nV = delta.K\n"},
+             {"r/t/delta.py", "K = 3\n"},
+             {"main.py", "from r.t.core import V\n"}},
+            "r/t/core.py", "r/core.py",
+            "- r/t/core.py:1  from . import delta\n  `r/t` is not below");
+}
+
+TEST_F(EngineMcpMovePythonOpen, ASourceDirectoryThatNobodyNames) {
+    refuses({{"config.py", "K = 3\n"}, {"main.py", "import config\n"}}, "config.py",
+            "src/config.py",
+            "- main.py:1  import config\n  it would be found in src/ if Python searches that");
+}
+
+TEST_F(EngineMcpMovePythonOpen, AStatementWithBlanksInItsName) {
+    refuses({{"app/__init__.py", ""}, {"app/till.py", kTill}, {"main.py", "import app . till\n"}},
+            "app/till.py", "app/desk.py",
+            "- main.py:1  import app . till\n  it is written in a way that is not read here\n");
 }
 
 // Of the two `app`, the one that is gone with the import is used for more.

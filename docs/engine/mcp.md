@@ -930,7 +930,16 @@ rename to src/desk/till.ts
   own if others stay; `import app.till` with each `app.till.` below it. **C and C++** includes, **Ruby**
   `require` and `require_relative`, **PHP** `require` and `include` (up a directory it is
   `__DIR__ . "/../dep.php"`, for PHP looks for `../dep.php` where the program was started), **Lua**
-  `require`, **Sass** (a module keeps its name with `as`), **CSS** and **HTML**.
+  `require` wherever it stands and `pcall(require, "app.till")`, **Sass** (a module keeps its name with
+  `as`), **CSS** and **HTML**.
+- **Python finds a module where it did**: `import config` of a `config.py` in the root is written as
+  `import app.config as config` once that is in `app/`, beside the file that imports it too, for Python
+  looks there only for a file that is run as a script. A package that goes with the directory it is
+  found from (`backend/app` to `services/app`) keeps its own name. Into `src/` a name stays where
+  pyproject.toml, setup.cfg, setup.py, pytest.ini or tox.ini in the root says `src`, and stops the move
+  elsewhere, as one that two files answer to does (`util.py` and `u/util.py` for `import util` in `u/`).
+- **`x.ts` that comes beside an `x.mts` or `x.cts`** is imported as `./x`, which it is to TypeScript. Bun, and
+  Vite by its order of endings, take the `x.mts`: nothing here says so.
 - **What the moved file imports** is written from its new place, a file that is not indexed too
   (`./logo.svg`, `__DIR__ . "/../vendor/autoload.php"`).
 - **What names the path and is no import** is listed and not changed: `jest.mock("./till")`,

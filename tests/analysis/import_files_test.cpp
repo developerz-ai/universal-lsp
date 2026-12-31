@@ -91,6 +91,18 @@ TEST(RubyRequires, ARelativeOneIsOfTheFilesOwnDirectory) {
         << edges(loaded);
 }
 
+// Blanks may stand around the dots of a name, and a line may end there.
+TEST(PythonImports, WithBlanksInAName) {
+    for (const std::string code :
+         {"import app . till", "from app . till import open", "import app. \\\n    till as t"}) {
+        const auto found =
+            edges({{"main.py", code + "\n"}, {"app/till.py", "def open():\n    pass\n"}});
+        EXPECT_NE(found.find("main.py -imports[resolved]-> app/till.py\n"), std::string::npos)
+            << code << "\n"
+            << found;
+    }
+}
+
 // What a module is run for has no name, and is needed all the same.
 TEST(ScriptRequires, OfEveryForm) {
     for (const std::string code :

@@ -1,5 +1,6 @@
 #include "edit/move_leads.hpp"
 
+#include "edit/python_roots.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/core/utf8.hpp"
 
@@ -169,13 +170,57 @@ bool Leads::same(Lead is, const Lead& due, const ImportText& text, ImportStyle s
     return is == due;
 }
 
-/// Whether a compiler reads the text as the resolver does, which forgives more.
-bool Leads::reads(const ImportText& text, const Lead& was, const Lead& is,
-                  ImportStyle style) const {
+/// `config` that was found from the root is not the one that stands beside or above the file now:
+/// Python looks in the directories that it is told of, and in no other because a module went there.
+bool Leads::python_reads(const ImportText& text, const Lead& was, const Lead& is,
+                         std::string& why) const {
+    if (text.spec.starts_with('.')) {
+        return true;
+    }
+    const auto from = python_roots(was.files, text.spec, text.taken);
+    const auto to = python_roots(is.files, text.spec, text.taken);
+    std::vector<std::string> due;
+    std::ranges::transform(from, std::back_inserter(due),
+                           [&](const auto& root) { return now(root); });
+    std::ranges::sort(due);
+    if (due == to) {
+        return true;
+    }
+    if (from.size() != 1 || to.size() != 1) {
+        return false;
+    }
+    // A package that goes whole is found from where it stands, as before: `backend/app` as `app`.
+    if (!from[0].empty() && package_holder(layouts_.before, text.importer) == from[0] &&
+        package_holder(layouts_.after, now(text.importer)) == to[0]) {
+        return true;
+    }
+    if (from[0] == "src" && to[0].empty()) {
+        return true;
+    }
+    if (from[0].empty() && to[0] == "src") {
+        if (!searches_src_) {
+            searches_src_ = searches_src(root_);
+        }
+        if (*searches_src_) {
+            return true;
+        }
+        why = "it would be found in src/ if Python searches that, which no pyproject.toml, "
+              "setup.cfg, setup.py, pytest.ini or tox.ini of the project says";
+    }
+    return false;
+}
+
+bool Leads::reads(const ImportText& text, const Lead& was, const Lead& is, ImportStyle style,
+                  std::string& why) const {
     const auto spec = text.spec;
     const auto importer = text.importer;
-    const bool as_it_was = was.files == is.files && now(importer) == importer;
-    if (as_it_was || was.files.size() != 1 || is.files.size() != 1) {
+    if (was.files == is.files && now(importer) == importer) {
+        return true;
+    }
+    if (style == ImportStyle::python) {
+        return python_reads(text, was, is, why);
+    }
+    if (was.files.size() != 1 || is.files.size() != 1) {
         return true;
     }
     if (style == ImportStyle::script) {
@@ -279,7 +324,8 @@ std::vector<Stale> Leads::stale_in(const FileFacts& facts, std::string_view impo
         auto then = text;
         then.importer = there;
         const auto is = lead(layouts_.after, then, style, !due.at.empty());
-        if (same(is, due, then, style) && reads(text, was, is, style)) {
+        std::string why;
+        if (same(is, due, then, style) && reads(text, was, is, style, why)) {
             std::string what;
             const auto fit = names_.fit(text, style, was, what);
             if (fit != MovedNames::Fit::none) {
@@ -291,7 +337,6 @@ std::vector<Stale> Leads::stale_in(const FileFacts& facts, std::string_view impo
             }
             continue;
         }
-        std::string why;
         auto what = Stale::What::broken;
         if (was.none() || (was.files.empty() && due.at == was.at && there == importer)) {
             // Written ahead of the move, it names the file by its new path. One word, or an

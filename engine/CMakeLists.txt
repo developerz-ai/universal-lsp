@@ -336,6 +336,7 @@ add_library(ulsp_index
     src/edit/move_script.cpp
     src/edit/python_items.cpp
     src/edit/python_package.cpp
+    src/edit/python_roots.cpp
     src/edit/reindent.cpp
     src/edit/staging_record.cpp
     src/edit/stagings.cpp

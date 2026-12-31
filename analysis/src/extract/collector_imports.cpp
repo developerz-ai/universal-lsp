@@ -234,6 +234,11 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
             }
         }
         const auto statement = imports_[i - 1].statement;
+        if (f.language == "python") { // `import app . till`
+            std::erase_if(spec, [](char c) {
+                return std::string_view(" \t\\\r\n").find(c) != std::string_view::npos;
+            });
+        }
         if (f.language == "scala") {
             const auto visible = visible_span(statement, f.language, python, {});
             for (const auto& each : scala.of(statement)) {

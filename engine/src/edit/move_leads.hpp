@@ -120,14 +120,20 @@ private:
     std::string named_as_url(const analysis::resolve::ImportText& text, ImportStyle style,
                              const Lead& was) const;
     Lead expected(const Lead& was) const;
+    /// Whether what reads the text finds `is` by it as it found `was`: the resolver forgives more
+    /// than a compiler, and has more roots than a program. If not, `why` may have what stands
+    /// against any other text too.
     bool reads(const analysis::resolve::ImportText& text, const Lead& was, const Lead& is,
-               ImportStyle style) const;
+               ImportStyle style, std::string& why) const;
+    bool python_reads(const analysis::resolve::ImportText& text, const Lead& was, const Lead& is,
+                      std::string& why) const;
     /// A script and the declarations beside it, of which one moves; empty: that is not so.
     std::string parted(const Lead& was) const;
 
     const Layouts& layouts_;
     const std::filesystem::path& root_;
     const MovedNames& names_;
+    mutable std::optional<bool> searches_src_; // asked once, and by few moves
 };
 
 } // namespace ulsp::edit::detail

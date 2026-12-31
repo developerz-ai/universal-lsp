@@ -97,16 +97,69 @@ TEST_F(EngineMcpUnseenWrite, WhatNoPreviewShowedIsShownFirst) {
     }
 }
 
-// The same edits, a line further down: nothing that the caller has not seen.
-TEST_F(EngineMcpUnseenWrite, ALineAboveMakesItNoOtherPlan) {
+// The preview's edits say the same bytes, and mean something else where the file has them now: its
+// other call is the one that goes to the store, or what they are part of is a static method.
+TEST_F(EngineMcpUnseenWrite, TheSameBytesInAnotherPlaceAreShownFirst) {
+    struct Case {
+        std::string tool;
+        std::string call;
+        std::string before;
+        std::string saved;
+        std::string after;
+        std::string shown; // of the second answer, and not of the first
+    };
+
+    const std::string head = "from pkg.store import open_store\n\n\n";
+    const auto two = [](const std::string& one, const std::string& other) {
+        return "def one(" + one + "):\n    open_store()\n\n\ndef two(" + other +
+               "):\n    open_store()\n";
+    };
+    const std::string gate = "class Gate:\n    def shut(self):\n        return 1\n";
+    const std::string fixed =
+        "class Gate:\n    @staticmethod\n    def shut(self):\n        return 1\n";
+    for (const auto& c :
+         {Case{"rename", kRename, head + two("", "open_store"), head + two("open_store", ""),
+               "from pkg.store import make_store\n\n\ndef one(open_store):\n    open_store()\n\n\n"
+               "def two():\n    make_store()\n",
+               " def two():\n-    open_store()\n"},
+          Case{"edit_symbol",
+               R"("handle":"Gate.shut","op":"replace_body",)"
+               R"("text":"def shut(self):\n        return 2")",
+               gate, fixed,
+               "class Gate:\n    @staticmethod\n    def shut(self):\n        return 2\n",
+               "     @staticmethod\n"},
+          // Nothing but its place, which the caller has not seen either.
+          Case{"rename", kRename, head + "open_store()\n",
+               "# saved since\n" + head + "open_store()\n",
+               "# saved since\nfrom pkg.store import make_store\n\n\nmake_store()\n",
+               " # saved since\n"}}) {
+        unseen("pkg/store.py", "def open_store():\n    return 1\n");
+        unseen("pkg/late.py", c.before);
+        events_->add(repo(), "", ulsp::watch::WatchEvent::Kind::overflow);
+        ASSERT_FALSE(call("settle").is_error);
+        const auto preview = answer(c.tool, c.call, false);
+        EXPECT_TRUE(preview.starts_with("status: preview\n")) << preview;
+        EXPECT_EQ(preview.find(c.shown), std::string::npos) << preview;
+        unseen("pkg/late.py", c.saved);
+        const auto refused = answer(c.tool, c.call, true);
+        EXPECT_TRUE(refused.starts_with("status: refused\n")) << refused;
+        EXPECT_NE(refused.find("the project changed since the preview"), std::string::npos)
+            << refused;
+        EXPECT_NE(refused.find(c.shown), std::string::npos) << refused;
+        EXPECT_EQ(slurp(repo() / "pkg/late.py"), c.saved);
+        const auto applied = answer(c.tool, c.call, true);
+        EXPECT_TRUE(applied.starts_with("status: applied\n")) << applied;
+        EXPECT_EQ(slurp(repo() / "pkg/late.py"), c.after);
+    }
+}
+
+// What is saved beside the plan is none of it.
+TEST_F(EngineMcpUnseenWrite, AnotherFileMakesItNoOtherPlan) {
     const auto preview = answer("rename", kRename, false);
     EXPECT_TRUE(preview.starts_with("status: preview\n")) << preview;
-    const auto was = slurp(repo() / "pkg/service.py");
-    unseen("pkg/service.py", "# saved since\n" + was);
+    unseen("pkg/lone.py", "# saved since\ndef lone():\n    return 1\n");
     const auto r = answer("rename", kRename, true);
     EXPECT_TRUE(r.starts_with("status: applied\n")) << r;
-    const auto now = slurp(repo() / "pkg/service.py");
-    EXPECT_TRUE(now.starts_with("# saved since\nfrom pkg.store import make_store\n")) << now;
 }
 
 } // namespace

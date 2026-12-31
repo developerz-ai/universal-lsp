@@ -271,8 +271,16 @@ std::string written_in(std::string_view path, std::string_view before,
                        const std::vector<edit::TextEdit>& edits) {
     std::string out(path);
     for (const auto& edit : edits) {
-        out.append("\0-", 2).append(before.substr(edit.begin, edit.end - edit.begin));
-        out.append("\0+", 2).append(edit.text);
+        add(edit.begin);
+        add(edit.end);
+        add(edit.text.size());
+        out += edit.text;
+    const auto add = [&](std::uint64_t number) {
+        out.append("\0", 1).append(std::to_string(number));
+    };
+    const auto planned_on = core::hash128(before);
+    add(planned_on.low);
+    add(planned_on.high);
     }
     return out;
 }

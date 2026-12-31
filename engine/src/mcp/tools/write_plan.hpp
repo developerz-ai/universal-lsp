@@ -111,12 +111,14 @@ std::size_t room_beside(const render::Frame& frame, const render::Call& again);
 /// What of `room` the names of files may take that have no room for their diffs (BoundedDiff).
 std::size_t room_for_names(const std::vector<std::string>& paths);
 
-/// What `edits` write in the file at `path`, on whatever lines that is by now.
+/// All that a preview shows of `edits` of the file at `path`, which holds `before`: what they
+/// write and where, and what stands around that. The same for the same bytes alone.
 std::string written_in(std::string_view path, std::string_view before,
                        const std::vector<edit::TextEdit>& edits);
 
 /// Whether `request` applies another thing than the session saw in the preview of the same call:
-/// `writes`, one for each file, is not what that showed. Then a preview is the answer again. A
+/// `writes`, written_in() of each file, is not what that showed. Then a preview is the answer
+/// again. Any tool that shows a plan before it writes asks here. A
 /// `keep` that says more than the preview's makes no other call, unless it `keeps_edits`.
 bool is_news(const ToolEnv& env, const WriteRequest& request, std::vector<std::string> writes);
 

@@ -58,7 +58,8 @@ Outcome TypeGuards::narrowed(std::uint32_t ref, Outcome o) {
             }
         }
         if (!others.empty()) {
-            others.insert(others.begin(), *target);
+            others.push_back(*target); // GCC 13 takes an insert in front for a null dereference
+            std::ranges::rotate(others, others.end() - 1);
             o = Outcome::of(std::move(others), o.provenance);
         } else if (crowded) {
             o.demote();

@@ -45,7 +45,9 @@ public:
           statement_(StatementReader(text, facts.imports.range[row].bytes).read()) {}
 
     PythonEdit run() {
-        if (said(statement_.module) != spec_ || !find_base()) {
+        const bool read =
+            said(statement_.module) == spec_ && (!statement_.from || !statement_.items.empty());
+        if (!read || !find_base()) {
             out_.why = out_.why.empty() ? "it is written in a way that is not read here" : out_.why;
             return out_;
         }
@@ -222,129 +224,92 @@ private:
         }
     }
 
+    /// Whether Python gets to `file` by the path that it has after the move: a package hides a
+    /// module of its name, and `core.py` all of a `core/` that has no `__init__.py`. Else `why`
+    /// has it.
+    bool is_found(const std::string& file) {
+        const auto there = now(file);
+        const auto path = module_path(there);
+        const auto old = module_path(file);
+        auto found = file_of(layouts_.after, path);
+        for (auto dir = directory_of(path); found == there && !dir.empty();
+             dir = directory_of(dir)) {
+            auto module = file_of(layouts_.after, dir);
+            if (!module.empty() && name_of(module) != "__init__.py" &&
+                !old.starts_with(std::string(dir) + "/")) { // it was behind that before too
+                found = std::move(module);
+            }
+        }
+        if (found.empty() || found == there) {
+            return true;
+        }
+        out_.why = "Python would find " + found + " by that name, and not " + there;
+        return false;
+    }
+
+    /// `from app import lamp, till`: each name is taken from where its file goes.
     void from() {
         const auto file = file_of(layouts_.before, base_);
-        const auto base = file.empty() ? now(base_) : module_path(now(file));
-        std::vector<std::string> named;
-        if (!file.empty()) {
-            named.push_back(now(file));
+        if (!file.empty() && !is_found(file)) {
+            return;
         }
-
-        struct Gone {
-            const ImportItem* item;
-            std::string module; // where it is taken from now
-            std::string name;
-            std::string file;
-        };
-
-        std::vector<Gone> gone;
-        std::vector<const ImportItem*> stay;
+        const auto base = file.empty() ? now(base_) : module_path(now(file));
+        std::vector<TakenItem> to;
+        std::string module; // of the last one, as a path
         for (const auto& item : statement_.items) {
             const auto name = said(item.name);
             const auto was = name == "*" || package_gives(layouts_, file, name)
                                  ? std::string{}
                                  : file_of(layouts_.before, under(base_, name));
             const auto is = module_path(now(was));
-            if (was.empty() || is == under(base, name)) {
-                stay.push_back(&item);
-                // A name that no file was, for the package gives it or nobody did, has a file of
-                // that name listed by the resolver all the same, once one goes there.
-                if (auto listed =
-                        was.empty() ? file_of(layouts_.after, under(base, name)) : now(was);
-                    !listed.empty()) {
-                    named.push_back(std::move(listed));
-                }
-            } else if (!can_say(name_of(is))) {
+            const bool stays = was.empty() || is == under(base, name);
+            if (!stays && (!can_say(name_of(is)) || !is_found(was))) {
                 return;
-            } else {
-                gone.push_back(
-                    {&item, std::string(directory_of(is)), std::string(name_of(is)), now(was)});
             }
-        }
-        const auto as_before = [](const Gone& g) {
-            return g.name == g.item->called ? g.name : g.name + " as " + g.item->called;
-        };
-        auto module = base;
-        if (stay.empty() && !gone.empty()) { // the statement goes with the first of them
-            module = gone.front().module;
-            named.clear();
-            if (auto package = file_of(layouts_.after, module); !package.empty()) {
-                named.push_back(std::move(package));
-            }
-            const auto here = std::ranges::stable_partition(
-                gone, [&](const Gone& g) { return g.module != module; });
-            for (const auto& each : here) {
-                replace(each.item->whole, as_before(each));
-                named.push_back(each.file);
-                stay.push_back(each.item);
-            }
-            gone.erase(here.begin(), here.end());
-        }
-        replace(statement_.module, spelled(module));
-        say(std::move(named));
-        if (!gone.empty() && out_.why.empty()) {
-            const ItemLines lines(text_, range_, statement_.items);
-            for (const auto& each : lines.taken_out(stay)) {
-                out_.edits.push_back({each.begin, each.end, ""});
-            }
-            std::string below;
-            for (const auto& each : gone) {
-                below += end_of_statement() + "from " + spelled(each.module) + " import " +
-                         as_before(each) + lines.of(*each.item).comment;
-                std::vector<std::string> its{each.file};
-                if (auto package = file_of(layouts_.after, each.module); !package.empty()) {
-                    its.push_back(std::move(package));
+            const auto its = stays ? base : std::string(directory_of(is));
+            if (to.empty() || its != module) {
+                module = its;
+                to.push_back({spelled(module), {}, !stays});
+                out_.named.emplace_back();
+                if (auto package = module != base ? file_of(layouts_.after, module)
+                                   : file.empty() ? std::string{}
+                                                  : now(file);
+                    !package.empty()) {
+                    out_.named.back().push_back(std::move(package));
                 }
-                say(std::move(its));
+            } else {
+                to.push_back({to.back().module, {}, !stays});
             }
-            out_.edits.push_back({insert_at(), insert_at(), std::move(below)});
+            if (!out_.why.empty()) {
+                return;
+            }
+            if (!stays) {
+                to.back().said = name_of(is);
+                to.back().said += to.back().said == item.called ? "" : " as " + item.called;
+            }
+            // A name that no file was, for the package gives it or nobody did, has a file of that
+            // name listed by the resolver all the same, once one goes there.
+            if (auto listed = was.empty() ? file_of(layouts_.after, under(base, name)) : now(was);
+                !listed.empty()) {
+                out_.named.back().push_back(std::move(listed));
+            }
         }
-    }
-
-    void say(std::vector<std::string> named) {
-        std::ranges::sort(named);
-        named.erase(std::ranges::unique(named).begin(), named.end());
-        out_.named.push_back(std::move(named));
-    }
-
-    /// The statement has its line for itself.
-    bool alone() const {
-        const auto begin = text_.rfind('\n', range_.begin) + 1; // npos + 1 is 0
-        const auto line = text_.substr(range_.end, text_.find('\n', range_.end) - range_.end);
-        const auto rest = line.find_first_not_of(" \t\r");
-        return text_.substr(begin, range_.begin - begin).find_first_not_of(" \t") ==
-                   std::string_view::npos &&
-               (rest == std::string_view::npos || line[rest] == '#');
-    }
-
-    std::uint32_t insert_at() const {
-        if (!alone()) {
-            return range_.end;
+        for (auto& named : out_.named) {
+            std::ranges::sort(named);
+            named.erase(std::ranges::unique(named).begin(), named.end());
         }
-        const auto end = std::min(text_.find('\n', range_.end), text_.size());
-        const bool wide = end > range_.end && end < text_.size() && text_[end - 1] == '\r';
-        return static_cast<std::uint32_t>(wide ? end - 1 : end);
-    }
-
-    std::string end_of_statement() const {
-        if (!alone()) {
-            return "; ";
-        }
-        const auto begin = text_.rfind('\n', range_.begin) + 1;
-        const auto at = insert_at();
-        return (at < text_.size() && text_[at] == '\r' ? "\r\n" : "\n") +
-               std::string(text_.substr(begin, range_.begin - begin));
+        out_.edits = take_items(text_, range_, statement_, to);
     }
 
     /// `import app.till`: code below says `app.till.open()`, unless it is given another name.
     void import() {
         const auto file = file_of(layouts_.before, base_);
         const auto to = spelled(module_path(now(file)));
-        if (file.empty() || !out_.why.empty()) {
+        if (file.empty() || !out_.why.empty() || !is_found(file)) {
             out_.why = out_.why.empty() ? "it names a directory" : out_.why;
             return;
         }
-        say({now(file)});
+        out_.named.push_back({now(file)});
         if (to == spec_) {
             return;
         }

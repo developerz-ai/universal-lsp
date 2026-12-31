@@ -1004,8 +1004,10 @@ rename to src/desk/till.ts
   `require`, with a comment before the path too (`import(/* webpackChunkName: "till" */ "./till")`), the
   `paths` and `baseUrl` of the tsconfig, `exports` and `imports` of a package. `./till/`, `.` and `..`
   are the directory, whatever file is beside it.
-  **Python**: absolute and relative; `from app import till` where `till` is the file, on a line of its
-  own if others stay; `import app.till` with each `app.till.` below it. **C and C++** includes, and the
+  **Python**: absolute and relative; `from app import till` where `till` is the file, in a statement of
+  its own if others stay, in the order that they had (of `lamp, till, bell` that makes three: Python loads
+  them in this order, and the last of two with one name has it); `import app.till` with each `app.till.`
+  below it. **C and C++** includes, and the
   `__has_include` that asks for one with the same words, **Ruby**
   `require` and `require_relative`, **PHP** `require` and `include` (up a directory it is
   `__DIR__ . "/../dep.php"`, for PHP looks for `../dep.php` where the program was started), **Lua**
@@ -1088,7 +1090,9 @@ Refused, with the reason and nothing written:
 - an import whose new path has a sign that means something else there: `#`, `%`, `?` in a script, a style
   or a page, whose paths are URLs, `\` and the quote around it anywhere, and what a string would run
   (`${x}`). And one that names the moved file so already (`./a%20b.js`, `./till.js#top`, `./t\u0069ll`);
-- an import of Python whose module would have no name that can be written (`my-till.py`, `class.py`);
+- an import of Python whose module would have no name that can be written (`my-till.py`, `class.py`), or
+  that would find another by it: a package `desk/` before `desk.py`, and a `core.py` before all that is in
+  a `core/` without an `__init__.py`;
 - an import whose file, read again with its new text, would not parse or would lead elsewhere: with it
   each other that was to change in that file, for they are written together;
 - a name of a package that its `exports` or `imports` close with `null`, a top-level module called like

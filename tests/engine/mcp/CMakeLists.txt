@@ -58,6 +58,7 @@ set(_suites
     move_python
     move_refusals
     move_script
+    move_split
     move_stopped
     named_file
     naming

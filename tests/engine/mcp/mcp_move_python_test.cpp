@@ -58,46 +58,6 @@ const MovedFiles kCases[] = {
                            "    return \"app.till is a word\"\n\n\n"
                            "def other(app):\n    return app.till\n"}},
      .told = {"- main.py:8  return \"app.till is a word\"\n"}},
-    {.test = "OneNameOfSeveralGetsALineOfItsOwn",
-     .from = "app/till.py",
-     .to = "app/core/till.py",
-     .files = {{"app/__init__.py", "VERSION = 1\n"},
-               {"app/core/__init__.py", ""},
-               {"app/lamp.py", kTill},
-               {"app/till.py", kTill},
-               {"a.py", "from app import till, lamp\n"},
-               {"b.py", "from app import (\n    lamp,\n    till,  # the desk\n)\n"},
-               {"c.py", "def run():\n    from app import VERSION, till  # late\n    till.open()\n"},
-               {"d.py", "from app import lamp, till; lamp.open()\n"}},
-     .after = {{"a.py", "from app import lamp\nfrom app.core import till\n"},
-               {"b.py", "from app import (\n    lamp,\n)\nfrom app.core import till  # the desk\n"},
-               {"c.py", "def run():\n    from app import VERSION  # late\n"
-                        "    from app.core import till\n    till.open()\n"},
-               {"d.py", "from app import lamp; from app.core import till; lamp.open()\n"}},
-     .back = false},
-    // What is removed of two names may meet, and a comment between them is neither's.
-    {.test = "SeveralNamesOfABracket",
-     .from = "app/till.py",
-     .to = "app/core/till.py",
-     .files = {{"app/__init__.py", ""},
-               {"app/core/__init__.py", ""},
-               {"app/lamp.py", kTill},
-               {"app/till.py", kTill},
-               {"a.py", "from app import (lamp,\n    till,\n    till as bell)\n"},
-               {"b.py", "from app import (till,\n    till as bell,\n    lamp)\n"},
-               {"c.py", "from app import (lamp, till,  # both\n    till as bell)\n"},
-               {"d.py", "from app import (lamp\n    , till\n    , till as bell)\n"},
-               {"e.py", "from app import lamp, \\\n    till\n"}},
-     .after = {{"a.py", "from app import (lamp,\n)\nfrom app.core import till\n"
-                        "from app.core import till as bell\n"},
-               {"b.py", "from app import (\n    lamp)\nfrom app.core import till\n"
-                        "from app.core import till as bell\n"},
-               {"c.py", "from app import (lamp,  # both\n    )\nfrom app.core import till\n"
-                        "from app.core import till as bell\n"},
-               {"d.py", "from app import (lamp\n    \n    )\nfrom app.core import till\n"
-                        "from app.core import till as bell\n"},
-               {"e.py", "from app import lamp\nfrom app.core import till\n"}},
-     .back = false},
     // Python looks for the directory first, and never gets to the file.
     {.test = "APackageBesideAFileOfItsName",
      .from = "app/till",
@@ -155,7 +115,7 @@ const MovedFiles kCases[] = {
                {"app/lamp.py", kTill},
                {"app/till.py", kTill},
                {"main.py", "from app import till\n\ntill.open()\n"}},
-     .after = {{"app/__init__.py", "from app import lamp\nfrom app import desk as till\n"},
+     .after = {{"app/__init__.py", "from app import lamp, desk as till\n"},
                {"main.py", "from app import desk as till\n\ntill.open()\n"}},
      .back = false},
     {.test = "APackageThatImportsItsOwnModule",
@@ -433,6 +393,33 @@ TEST_F(EngineMcpMovePythonOpen, ASourceDirectoryThatNobodyNames) {
     refuses({{"config.py", "K = 3\n"}, {"main.py", "import config\n"}}, "config.py",
             "src/config.py",
             "- main.py:1  import config\n  it would be found in src/ if Python searches that");
+}
+
+// Python takes a package before a module of its name, and a module before a directory that is none.
+TEST_F(EngineMcpMovePythonOpen, AModuleBehindAPackageOfItsNewName) {
+    refuses(
+        {{"app/__init__.py", ""},
+         {"app/till.py", kTill},
+         {"app/desk/__init__.py", ""},
+         {"by_name.py", "import app.till as t\n"},
+         {"main.py", "from app import till\n"}},
+        "app/till.py", "app/desk.py",
+        "- by_name.py:1  import app.till as t\n  Python would find app/desk/__init__.py by that "
+        "name, and not app/desk.py\n- main.py:1  from app import till\n  Python would find "
+        "app/desk/__init__.py");
+}
+
+TEST_F(EngineMcpMovePythonOpen, AModuleBelowOneThatIsNoPackage) {
+    refuses(
+        {{"app/__init__.py", ""},
+         {"app/till.py", kTill},
+         {"app/core.py", ""},
+         {"by_name.py", "import app.till as t\n"},
+         {"main.py", "from app import till\n"}},
+        "app/till.py", "app/core/till.py",
+        "- by_name.py:1  import app.till as t\n  Python would find app/core.py by that name, and "
+        "not app/core/till.py\n- main.py:1  from app import till\n  Python would find "
+        "app/core.py");
 }
 
 TEST_F(EngineMcpMovePythonOpen, AStatementWithBlanksInItsName) {

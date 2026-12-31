@@ -1,47 +1,33 @@
-// The items of Python's `from app import lamp, till`, as they stand in the text: what is to be
-// removed where some of them are taken from somewhere else.
+// The items of Python's `from app import lamp, till`, some of which are taken from another module
+// once a file has moved: a statement for each, in the order that they had.
 #ifndef ULSP_ENGINE_SRC_EDIT_PYTHON_ITEMS_HPP
 #define ULSP_ENGINE_SRC_EDIT_PYTHON_ITEMS_HPP
 
 #include "analysis/extract/file_facts.hpp"
 #include "edit/python_statement.hpp"
+#include "engine/edit/text_edit.hpp"
 
-#include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace ulsp::edit::detail {
 
-class ItemLines {
-public:
-    /// `range` of `text` is the statement, and `items` are its own. They outlive this.
-    ItemLines(std::string_view text, analysis::extract::Span range,
-              const std::vector<ImportItem>& items)
-        : text_(text), range_(range), items_(items) {}
-
-    /// The line of an item that has one for itself, as in a bracket that goes over several.
-    struct Own {
-        analysis::extract::Span whole; // empty: it shares its line
-        std::string comment;
-    };
-
-    Own of(const ImportItem& item) const;
-
-    /// What to remove so that the items of `stay`, of which there is one, are left: each other with
-    /// its line where it has one for itself, else with one comma, and no comment. In their order,
-    /// and none meets another.
-    std::vector<analysis::extract::Span>
-    taken_out(const std::vector<const ImportItem*>& stay) const;
-
-private:
-    std::uint32_t behind_comma(std::uint32_t at) const;
-    std::uint32_t from_comma(std::uint32_t at) const;
-
-    std::string_view text_;
-    analysis::extract::Span range_;
-    const std::vector<ImportItem>& items_;
+/// What an item says after the move.
+struct TakenItem {
+    std::string module; // as the statement writes it
+    std::string said;   // `till`, `desk as till`
+    bool moves = false; // else it stays with the module that it was taken from
 };
+
+/// The edits that take each of `statement`'s items as `to` has it, one for each: what stands at
+/// `range` of `text`. Items that follow one another and are of one module stay in one statement,
+/// and the next module begins a statement behind it: Python imports in this order, and of two
+/// items with one name the last one has it. Whatever else stands between them, a comment too,
+/// stays beside its item. All that a split writes is one edit: a part of it would not parse.
+std::vector<TextEdit> take_items(std::string_view text, analysis::extract::Span range,
+                                 const ImportStatement& statement, std::span<const TakenItem> to);
 
 } // namespace ulsp::edit::detail
 

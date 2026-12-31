@@ -1,5 +1,6 @@
 #include "engine/index/trace.hpp"
 
+#include "analysis/graph/vocabulary.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/render/source_block.hpp"
 #include "engine/text/position.hpp"
@@ -204,31 +205,38 @@ void hold_to_name(const IndexSnapshot& snap, ResolvedFrame& r) {
     const auto& t = snap.symbols();
     const std::string_view name = r.frame.function;
     const std::string_view compiled = r.frame.compiled;
+    const auto has_compiled = [&](Row row) {
+        return !compiled.empty() && is_called(snap, row, compiled);
+    };
+    // `get_Total` is of a property `Total`, and never of a method that is called so.
+    const auto has_name = [&](Row row) {
+        return is_called(snap, row, name) &&
+               (compiled.empty() || !analysis::graph::callable(t.kind[row]));
+    };
     for (Row row = r.symbol.value_or(kNoIndex); row != kNoIndex; row = t.parent[row]) {
-        if (is_called(snap, row, name) || (!compiled.empty() && is_called(snap, row, compiled))) {
+        if (has_name(row) || has_compiled(row)) {
             return; // `new Till()` is in its constructor, a callback in who has it
         }
     }
     const auto line = std::int64_t{r.frame.line} - 1;
-    const auto nearest_called = [&](std::string_view called) {
+    const auto nearest_of = [&](const auto& is_it) {
         std::optional<Row> nearest;
         for (const Row row : snap.rows_of_file(*r.file)) {
             const auto away = [&](Row of) {
                 return std::abs(std::int64_t{t.start_line[of]} - line);
             };
-            if (t.live(row) && is_called(snap, row, called) &&
-                (!nearest || away(row) < away(*nearest))) {
+            if (t.live(row) && is_it(row) && (!nearest || away(row) < away(*nearest))) {
                 nearest = row;
             }
         }
         return nearest;
     };
     // A method that is called `get_Total` itself is what the trace says, before a property.
-    auto nearest = compiled.empty() ? std::nullopt : nearest_called(compiled);
+    auto nearest = nearest_of(has_compiled);
     if (nearest) {
         r.frame.function = r.frame.compiled;
     } else {
-        nearest = nearest_called(name);
+        nearest = nearest_of(has_name);
     }
     if (nearest) {
         r.named = ResolvedFrame::Named::elsewhere;

@@ -195,6 +195,25 @@ TEST_F(EngineMcpExplore, OfTwoCopiesOfAFileOneIsShownAndTheOtherNamed) {
     EXPECT_TRUE(has(named, "(plant/pump_alt/valve.py:2)")) << named.text;
 }
 
+// The source of three of a name is shown. The call for the rest was the same question once more.
+TEST_F(EngineMcpExplore, WhatIsLeftOutOfANameIsAskedForByItsHandle) {
+    std::vector<std::string> files;
+    for (const std::string dir : {"a", "b", "c", "d", "e"}) {
+        files.push_back("bells/" + dir + "/bell.py");
+        write_file(files.back(), "def ring():\n    return '" + dir + "'\n");
+    }
+    ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
+    const auto r = call("explore", R"({"query":"ring"})");
+    const auto next = r.next();
+    ASSERT_FALSE(next.empty()) << r.text;
+    ASSERT_EQ(next.front().tool, "explore") << r.text;
+    const auto rest = call("explore", next.front().arguments);
+    for (const auto& file : files) {
+        const std::string source = "\n**`" + file + "`** — ring(function)\n";
+        EXPECT_NE(has(r, source), has(rest, source)) << file << "\n" << r.text << rest.text;
+    }
+}
+
 // `path:name` is how every other tool takes a symbol, and how answers write one.
 TEST_F(EngineMcpExplore, APathAndANameMeanThatDefinition) {
     for (const std::string query : {"app/handler.py:cost", "./app/handler.py:cost"}) {

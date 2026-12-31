@@ -17,6 +17,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace ulsp::mcp::detail {
@@ -124,14 +125,18 @@ std::size_t room_for_names(const std::vector<std::string>& paths);
 std::string written_in(std::string_view path, std::string_view before,
                        const std::vector<edit::TextEdit>& edits);
 
-/// Whether `request` applies another thing than the session saw in the preview of the same call:
-/// `writes`, written_in() of each file, is not what that showed. Then a preview is the answer
-/// again. Any tool that shows a plan before it writes asks here. A
-/// `keep` that says more than the preview's makes no other call, unless it `keeps_edits`.
-bool is_news(const ToolEnv& env, const WriteRequest& request, std::vector<std::string> writes);
+/// Why the session has to be shown what `request` applies before it is written: `writes`,
+/// written_in() of each file, is not what the preview of the same call showed, or nobody knows what
+/// that showed. "" where it may be written: it was shown, or the session never had a preview of it.
+/// Any tool that shows a plan before it writes asks here, once it shows `writes` whatever this
+/// says: it is kept as shown. A `keep` that says more than the preview's makes no other call,
+/// unless it `keeps_edits`.
+std::string_view to_show_first(const ToolEnv& env, const WriteRequest& request,
+                               std::vector<std::string> writes);
 
-/// Makes `preview`, of `what`, the answer to an apply that is_news.
-void refuse_news(render::Frame& preview, const WriteRequest& request, const std::string& what);
+/// Makes `preview`, of `what`, the answer to an apply that is to be shown first, and `why`.
+void refuse_unshown(render::Frame& preview, const WriteRequest& request, std::string_view why,
+                    const std::string& what);
 
 render::Frame commit(const ToolEnv& env, const WriteRequest& request);
 

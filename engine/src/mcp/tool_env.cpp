@@ -46,23 +46,21 @@ void SessionState::note_focus(const std::vector<std::string>& items) {
 
 void SessionState::note_preview(core::Hash128 call, core::Hash128 shown) {
     const std::scoped_lock lock(mutex_);
-    std::erase_if(previews_, [&](const auto& each) { return each.first == call; });
-    if (previews_.size() == max_previews) {
-        previews_.erase(previews_.begin());
+    const auto known = std::ranges::find(previews_, call, &Shown::call);
+    if (known == previews_.end()) {
+        previews_.push_back({call, shown});
+    } else {
+        known->edits = shown;
     }
-    previews_.emplace_back(call, shown);
 }
 
-std::optional<core::Hash128> SessionState::take_preview(core::Hash128 call) {
+SessionState::Preview SessionState::preview_of(core::Hash128 call, core::Hash128 writes) const {
     const std::scoped_lock lock(mutex_);
-    const auto found =
-        std::ranges::find(previews_, call, &std::pair<core::Hash128, core::Hash128>::first);
-    if (found == previews_.end()) {
-        return std::nullopt;
+    const auto known = std::ranges::find(previews_, call, &Shown::call);
+    if (known == previews_.end()) {
+        return resumed_ ? Preview::unknown : Preview::none;
     }
-    const auto shown = found->second;
-    previews_.erase(found);
-    return shown;
+    return known->edits == writes ? Preview::same : Preview::other;
 }
 
 std::vector<std::string> SessionState::focus() const {

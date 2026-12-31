@@ -35,6 +35,8 @@ std::string within(const std::string& notes, std::size_t room);
 /// one that is longer than all the room, its first lines.
 class BoundedDiff {
 public:
+    /// `room`: of the diffs. Who shows more files than have room keeps some for their names and
+    /// number beside it (room_for_names).
     explicit BoundedDiff(std::size_t room) : room_(room) {}
 
     void add(std::string_view path, const std::string& diff, std::size_t edits) {

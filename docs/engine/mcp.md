@@ -269,8 +269,10 @@ on every file as it is, one saved a moment ago too. When that is not what the pr
 showed in this session, nothing is written: the answer is `refused` with the diff as it is now, and the
 same call then writes it. What was shown is the edits, where they are, and the files they are in: one of
 those saved since makes it another plan, by a decorator above the method or a line further down too.
-Another use listed, a save of any other file or a longer `keep` do not. An `apply` with no preview before
-it writes what it plans.
+Another use listed, a save of any other file or a longer `keep` do not. A preview holds for the session: the
+same call made again after its write is shown again before it writes a second time. An `apply` that never
+had a preview writes what it plans. In a session that [another daemon began](daemon.md#a-session-outlives-its-daemon)
+nobody knows which had one, and each is shown first.
 
 A C or C++ function, or a C++ class, declared in a header and defined once is one symbol to
 `relations`, `impact`, `explore`, `path`, `trace_to_symbols` and `rename`
@@ -925,8 +927,9 @@ doc comment, and what a plugin marks as `@doc.attribute` (Elixir's `@doc` and `@
   indentation is the syntax and the text is written from the first column, its lines get the
   indentation of the place, and the answer says so (`engine/src/edit/reindent.hpp`). Where neither puts
   it there, for its lines are indented by two rules, it is refused: it would be part of the function
-  above. The lines of a string of several lines are its value and stay. A Python `def`, `class` or `if` without a body, which
-  the parser takes, counts as a parse error.
+  above, or of the module. That holds for a statement that defines nothing too. The lines of a string of
+  several lines are its value and stay. A Python `def`, `class` or `if` without a body, which the parser
+  takes, counts as a parse error.
 
 A file with CRLF line ends gets CRLF from every edit. The new file is on the disk before it takes
 the old one's name (fsync, then the swap, then the directory): a machine that stops has one or the
@@ -1138,7 +1141,8 @@ same call goes on from there.
 - **A file whose text changes** is written anew, as by every edit: its other hard links keep the old text.
 - **An old name goes by way of a `.ulsp-tmp-o*` directory** beside it. While it is there the new one is
   read once more, and has to be that same file, or the one that this move made, with the planned text;
-  else the old one goes back, and the answer lists it under `still there` with the reason. An empty
+  else the old one goes back, and the answer lists it under `still there` with the reason, status
+  `error`: there are two files then, and somebody has to take over what the old one has. An empty
   `.ulsp-tmp-n*` directory beside the new one is then kept as the record of it, for the same call: that,
   or the next move of the file, removes it. Who deletes the old file by hand removes it too. Of a process
   killed at that moment the same call finishes the file or puts it back. A script whose declarations
@@ -1367,7 +1371,7 @@ changed since it was indexed: the others are named (`text not searched: app/log.
 may stand there. A path with a space in it is one in quotes (`"app/my tools.py"`), or as the whole query.
 A path alone is answered by what is in the file,
 not by the namespace around it; a file that defines nothing (`export * from './a'`) by its first 60
-lines, and one that was not read by why.
+lines and where it writes the names that were asked for, and one that was not read by why.
 
 Names typed are answered in this order, in `search`, `explore` and the LSP's `workspace/symbol`:
 the name as spelled (`let`), the same but for case and marks (`Let`, `let!`), what starts with it

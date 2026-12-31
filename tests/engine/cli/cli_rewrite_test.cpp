@@ -164,8 +164,8 @@ TEST_F(CliRewrite, SgRewriteThatFailsMidwayPutsBackWhatItWroteOrNamesIt) {
 }
 
 // Of four, the third stops it and the first cannot go back. A script that goes on from
-// `not_written` finds there what it did in 1.6: the files that were not reached.
-TEST_F(CliRewrite, SgRewriteThatFailsMidwayTellsWhatItNeverReachedFromWhatItPutBack) {
+// `not_written` finds there what it did in 1.6: every file without the new text.
+TEST_F(CliRewrite, SgRewriteThatFailsMidwayTellsWhatIsLeftAndWhatOfThatItPutBack) {
     for (const std::string file : {"a", "b", "c", "d"}) {
         spit(repo() / ("rw/" + file + ".ts"), "f(1);\n");
     }
@@ -201,7 +201,7 @@ TEST_F(CliRewrite, SgRewriteThatFailsMidwayTellsWhatItNeverReachedFromWhatItPutB
     };
     using Paths = std::vector<std::string>;
     EXPECT_EQ(paths("files"), (Paths{"rw/a.ts"}));
-    EXPECT_EQ(paths("not_written"), (Paths{"rw/c.ts", "rw/d.ts"}));
+    EXPECT_EQ(paths("not_written"), (Paths{"rw/b.ts", "rw/c.ts", "rw/d.ts"}));
     EXPECT_EQ(paths("restored"), (Paths{"rw/b.ts"}));
     EXPECT_EQ(slurp(repo() / "rw/b.ts"), "f(1);\n");
 }

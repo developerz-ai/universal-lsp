@@ -57,9 +57,11 @@ TEST_F(TraceNames, AnAccessorsNameIsAMethodsWhereThereIsOne) {
     EXPECT_EQ(frames("Till.cs", method,
                      "   at Till.get_Total() in Till.cs:line 5\n"
                      "   at Till.get_Total() in Till.cs:line 4\n"
+                     "   at Till.get_Total() in Till.cs:line 3\n"
                      "   at Till.Total() in Till.cs:line 5\n"),
               (Frames{{"Till.get_Total", Named::elsewhere},
                       {"Till.get_Total", Named::there},
+                      {"Till.get_Total", Named::elsewhere},
                       {"Till.Total", Named::elsewhere}}));
     const std::string property = "class Desk\n{\n    int Total { get { return 1; } }\n"
                                  "    int Other() { return 3; }\n}\n";
@@ -67,6 +69,10 @@ TEST_F(TraceNames, AnAccessorsNameIsAMethodsWhereThereIsOne) {
                      "   at Desk.get_Total() in Desk.cs:line 4\n"
                      "   at Desk.get_Total() in Desk.cs:line 3\n"),
               (Frames{{"Desk.Total", Named::elsewhere}, {"Desk.Total", Named::there}}));
+    // Another class of the file may have a method of the accessor's name.
+    EXPECT_EQ(frames("Both.cs", property + "class Vault\n{\n    int get_Total() { return 4; }\n}\n",
+                     "   at Desk.get_Total() in Both.cs:line 3\n"),
+              (Frames{{"Desk.Total", Named::there}}));
 }
 
 } // namespace

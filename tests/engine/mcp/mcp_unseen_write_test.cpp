@@ -162,4 +162,106 @@ TEST_F(EngineMcpUnseenWrite, AnotherFileMakesItNoOtherPlan) {
     EXPECT_TRUE(r.starts_with("status: applied\n")) << r;
 }
 
+// As many previews as an agent makes: the 33rd took the place of the first, whose apply then passed
+// for a call that had none.
+TEST_F(EngineMcpUnseenWrite, APreviewIsKnownHoweverManyCameAfterIt) {
+    EXPECT_TRUE(answer("rename", kRename, false).starts_with("status: preview\n"));
+    for (int i = 0; i < 40; ++i) {
+        const auto other = answer(
+            "rename", R"("handle":"lone","new_name":"lone)" + std::to_string(i) + "\"", false);
+        EXPECT_TRUE(other.starts_with("status: preview\n")) << other;
+    }
+    const std::string late = "from pkg.store import open_store\n\nopen_store()\n";
+    unseen("pkg/late.py", late);
+    const auto refused = answer("rename", kRename, true);
+    EXPECT_TRUE(refused.starts_with("status: refused\n")) << refused;
+    EXPECT_NE(refused.find("+++ b/pkg/late.py\n"), std::string::npos) << refused;
+    EXPECT_EQ(slurp(repo() / "pkg/late.py"), late);
+}
+
+// Arguments have no order, and a flag that is not set says nothing.
+TEST_F(EngineMcpUnseenWrite, TheSameCallWrittenInAnotherWayIsTheSame) {
+    EXPECT_TRUE(answer("rename", kRename, false).starts_with("status: preview\n"));
+    const std::string late = "from pkg.store import open_store\n\nopen_store()\n";
+    unseen("pkg/late.py", late);
+    const auto refused = answer("rename",
+                                R"("new_name":"make_store","allow_heuristic":false,)"
+                                R"("handle":"open_store")",
+                                true);
+    EXPECT_TRUE(refused.starts_with("status: refused\n")) << refused;
+    EXPECT_EQ(slurp(repo() / "pkg/late.py"), late);
+}
+
+// The refusal lists the uses and shows no diff: what it would have been is no preview.
+TEST_F(EngineMcpUnseenWrite, ARefusalWithoutADiffShowsNothing) {
+    const auto preview = answer("edit_symbol", R"("handle":"open_store","op":"delete")", false);
+    EXPECT_NE(preview.find("so apply is refused"), std::string::npos) << preview;
+    unseen("pkg/store.py", "def open_store():\n    ring('bell')\n    return 1\n");
+    const auto listed = answer("edit_symbol", R"("handle":"open_store","op":"delete")", true);
+    EXPECT_NE(listed.find(" would be left behind; nothing was written"), std::string::npos)
+        << listed;
+    const std::string kept = R"("handle":"open_store","op":"delete","keep":["pkg/service.py"])";
+    const auto shown = answer("edit_symbol", kept, true);
+    EXPECT_TRUE(shown.starts_with("status: refused\n")) << shown;
+    EXPECT_NE(shown.find("-    ring('bell')\n"), std::string::npos) << shown;
+    EXPECT_NE(slurp(repo() / "pkg/store.py").find("ring('bell')"), std::string::npos);
+    const auto applied = answer("edit_symbol", kept, true);
+    EXPECT_TRUE(applied.starts_with("status: applied\n")) << applied;
+    EXPECT_EQ(slurp(repo() / "pkg/store.py").find("ring('bell')"), std::string::npos);
+}
+
+// A client that heard no answer sends the call again. What it was shown is written by then, and
+// would be a second time.
+TEST_F(EngineMcpUnseenWrite, WhatIsWrittenIsNotWrittenTwiceOnOnePreview) {
+    const std::string insert =
+        R"j("handle":"lone","op":"insert_after","text":"\n\ndef two():\n    return 2")j";
+    EXPECT_TRUE(answer("edit_symbol", insert, false).starts_with("status: preview\n"));
+    EXPECT_TRUE(answer("edit_symbol", insert, true).starts_with("status: applied\n"));
+    const std::string once = "def lone():\n    return 1\n\n\ndef two():\n    return 2\n";
+    EXPECT_EQ(slurp(repo() / "pkg/lone.py"), once);
+    const auto again = answer("edit_symbol", insert, true);
+    EXPECT_TRUE(again.starts_with("status: refused\n")) << again;
+    EXPECT_EQ(slurp(repo() / "pkg/lone.py"), once);
+}
+
+// The edits are the same, and the file that was to go along stays.
+class EngineMcpUnseenFile : public EngineMcpUnseenWrite {
+protected:
+    void SetUp() override {
+        spit(repo() / "rs/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\n");
+        spit(repo() / "rs/src/lib.rs", "mod till;\n\npub fn run() {\n    till::open();\n}\n");
+        spit(repo() / "rs/src/till.rs",
+             "pub fn open() {}\n\npub fn again() {\n    crate::till::open();\n}\n");
+        start();
+    }
+};
+
+TEST_F(EngineMcpUnseenFile, AFileThatGoesAlongIsOfThePlan) {
+    const std::string module = R"("handle":"rs/src/lib.rs:till","new_name":"desk")";
+    const auto preview = answer("rename", module, false);
+    EXPECT_NE(preview.find("; its file goes along: rs/src/desk.rs"), std::string::npos) << preview;
+    unseen("rs/src/till/more.rs", "pub fn more() {}\n");
+    const auto refused = answer("rename", module, true);
+    EXPECT_TRUE(refused.starts_with("status: refused\n")) << refused;
+    EXPECT_NE(refused.find("the project changed since the preview"), std::string::npos) << refused;
+}
+
+class EngineMcpResumedWrite : public EngineMcpUnseenWrite {
+protected:
+    EngineMcpResumedWrite() { resumed_ = true; }
+};
+
+// The daemon that a preview came from is gone, and what it showed with it.
+TEST_F(EngineMcpResumedWrite, IsShownFirst) {
+    const auto before = slurp(repo() / "pkg/store.py");
+    const auto shown = answer("rename", kRename, true);
+    EXPECT_TRUE(shown.starts_with("status: refused\n")) << shown;
+    EXPECT_NE(shown.find("another daemon began this session"), std::string::npos) << shown;
+    EXPECT_NE(shown.find("+def make_store():\n"), std::string::npos) << shown;
+    EXPECT_NE(shown.find(R"("apply":true})"), std::string::npos) << shown;
+    EXPECT_EQ(slurp(repo() / "pkg/store.py"), before);
+    const auto applied = answer("rename", kRename, true);
+    EXPECT_TRUE(applied.starts_with("status: applied\n")) << applied;
+}
+
 } // namespace

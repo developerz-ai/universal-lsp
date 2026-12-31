@@ -139,7 +139,10 @@ bool FileTables::given_in(std::uint32_t def, std::string_view spelled) {
          at = body.find(spelled, at + 1)) {
         const auto rest = body.substr(at + spelled.size());
         const auto next = rest.find_first_not_of(" \t");
-        if (next != std::string_view::npos && !analysis::extract::name_byte(rest.front()) &&
+        const bool whole =
+            (at == 0 || !analysis::extract::name_byte(body[at - 1])) && // `itself.run`
+            !rest.empty() && !analysis::extract::name_byte(rest.front());
+        if (next != std::string_view::npos && whole &&
             (rest[next] == ':' || (rest[next] == '=' && !rest.substr(next).starts_with("==")))) {
             return known->second = true;
         }

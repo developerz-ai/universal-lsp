@@ -296,7 +296,7 @@ ever: `ulsp init` is how its owner asks for it. No `.ulsp/` marker is written ei
 not use one, and a match inside an earlier match waits for the next run. A file whose rewrite adds
 a parse error is refused and left alone (exit 1). When any other file cannot be replaced (access
 rules, a read-only directory) nothing is written and it is named; when that shows only half way,
-the files not reached are listed. `--dry-run` prints the same diff.
+each file that has not the new text is listed. `--dry-run` prints the same diff.
 
 A `--rules` file is TOML: each `[rule.<id>]` has `lang`, `pattern`, and optionally `message` and
 `paths`, relative to the root.

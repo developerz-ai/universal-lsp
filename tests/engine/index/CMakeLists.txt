@@ -209,6 +209,7 @@ ulsp_add_test(engine_symbol_spec_test
     LISTED_CASES
     SOURCES symbol_spec_test.cpp meant_symbol_test.cpp nearest_symbols_test.cpp
             path_scope_test.cpp reopened_test.cpp implicit_uses_test.cpp file_answers_test.cpp
+            text_scans_test.cpp
     LINK    ulsp::index)
 target_include_directories(engine_symbol_spec_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_compile_definitions(engine_symbol_spec_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")

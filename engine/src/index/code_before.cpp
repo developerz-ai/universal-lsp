@@ -31,7 +31,11 @@ const typename Spans::value_type* around(const Spans& spans, std::size_t at, con
 
 bool closes_a_comment(std::string_view code) {
     constexpr auto kClosing =
-        std::to_array<std::string_view>({"*/", "]]", "-}", "*)", "|#", "#>", "-->"});
+        std::to_array<std::string_view>({"*/", "-}", "*)", "|#", "#>", "-->"});
+    if (code.ends_with(']')) { // Lua's `]]`, and `]==]` of a comment that began with as many
+        const auto before = code.find_last_not_of('=', code.size() - 2);
+        return code.size() > 1 && before != std::string_view::npos && code[before] == ']';
+    }
     return std::ranges::any_of(kClosing, [&](std::string_view end) { return code.ends_with(end); });
 }
 
@@ -136,6 +140,9 @@ std::string_view CodeBefore::receiver(std::size_t at) const {
     std::size_t depth = 0;
     for (std::size_t i = begin; i > 0 && begin - i < furthest; --i) {
         const char c = text_[i - 1];
+        if ((c == ')' || c == '(') && in_prose(i - 1, i)) {
+            continue; // of `require('./a(b')`
+        }
         depth += c == ')' ? 1U : 0U;
         if (c != '(' || --depth != 0) {
             continue;

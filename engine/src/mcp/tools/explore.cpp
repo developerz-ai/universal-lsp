@@ -106,6 +106,13 @@ std::string unknown_words(const indexer::ExploreRanking& ranking) {
     return out;
 }
 
+/// How many of the terms name nothing here.
+std::string unmatched_terms(const indexer::ExploreRanking& ranking) {
+    return ranking.unmatched.empty()
+               ? std::string()
+               : "; no exact match for " + std::to_string(ranking.unmatched.size()) + " terms";
+}
+
 /// Names asked for that no symbol has, and where a file that was asked about writes each.
 std::string written_words(const IndexSnapshot& snap, const indexer::ExploreRanking& ranking) {
     constexpr std::size_t shown = 3;
@@ -148,8 +155,11 @@ NotShown not_shown(const IndexSnapshot& snap, const indexer::ExploreRanking& ran
     // call is above, and what else is near them nobody asked for.
     const bool names_alone = focused && !ranking.question && ranking.unmatched.empty();
     std::set<std::uint32_t> shown(ranking.files.begin(), ranking.files.end());
+    std::set<std::string> names_told;
     for (const std::size_t i : told) {
-        shown.insert(snap.row_file(ranking.symbols[i].row));
+        const Row row = ranking.symbols[i].row;
+        shown.insert(snap.row_file(row));
+        names_told.insert(indexer::view(snap, snap.row_node(row)).name);
     }
     std::map<std::string, std::vector<std::string>> hidden;
     std::vector<std::string> order;
@@ -168,9 +178,10 @@ NotShown not_shown(const IndexSnapshot& snap, const indexer::ExploreRanking& ran
         }
         hidden[v.path].push_back(v.name + ":" + std::to_string(v.line));
         const bool asked = symbol.named || std::ranges::binary_search(ranking.files, file);
-        std::string name = v.name.size() > longest_name || v.name.find(' ') != v.name.npos
-                               ? indexer::symbol_handle(snap, symbol.row)
-                               : v.name;
+        // Asked for by a name that others have, whose source is here, it would be left out again.
+        const bool by_handle = v.name.size() > longest_name || v.name.find(' ') != v.name.npos ||
+                               names_told.contains(v.name);
+        std::string name = by_handle ? indexer::symbol_handle(snap, symbol.row) : v.name;
         if (names.size() < names_asked && (asked || !names_alone) &&
             std::ranges::find(names, name) == names.end()) {
             names.push_back(std::move(name));
@@ -228,7 +239,11 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
     std::string head =
         "**Exploration: " + params.query.substr(0, params.query.find('\n')) + "**\n\n";
     if (ranking.symbols.empty() && !ranking.files.empty()) {
-        return detail::about_files(env, ranking.files, std::move(head), budget);
+        head += detail::not_indexed(snap, ranking.absent) +
+                detail::not_searched(snap, ranking.unsearched);
+        f = detail::about_files(env, ranking.files, std::move(head), budget);
+        f.summary += unmatched_terms(ranking) + written_words(snap, ranking);
+        return f;
     }
     if (!ranking.absent.empty() && (ranking.symbols.empty() || !ranking.found)) {
         return detail::absent_files(snap, ranking.absent, std::move(head), call_of(params), budget);
@@ -392,10 +407,7 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
         (sent_before == 0 ? "" : " (" + std::to_string(sent_before) + " sent earlier)") +
         (truncated ? " (truncated to budget)" : "") + ", ≈" +
         std::to_string(render::estimate_tokens(f.body.size())) + " tokens" +
-        (ranking.unmatched.empty()
-             ? ""
-             : "; no exact match for " + std::to_string(ranking.unmatched.size()) + " terms") +
-        written_words(snap, ranking) + unknown_words(ranking) +
+        unmatched_terms(ranking) + written_words(snap, ranking) + unknown_words(ranking) +
         (ranking.unsearched.empty()
              ? ""
              : "; text not searched: " + snap.files()[ranking.unsearched.front().file]->path +

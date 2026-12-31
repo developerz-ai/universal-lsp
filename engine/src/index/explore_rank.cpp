@@ -256,10 +256,6 @@ ExploreRanking rank_for_explore(const IndexSnapshot& snap, const std::filesystem
         joined.empty()) {
         return out; // the words of its path are no names to look for
     }
-    if (!files.empty() && resolved_terms.empty() &&
-        std::ranges::all_of(files, [&](auto file) { return snap.rows_of_file(file).empty(); })) {
-        return out; // asked for what is in files, and there is nothing in them to rank
-    }
     // Of a file that is named the text is read too, but where a name was all that was asked of
     // it, and it is there.
     std::optional<FileAnswers> text;
@@ -271,6 +267,22 @@ ExploreRanking rank_for_explore(const IndexSnapshot& snap, const std::filesystem
         }
         return text.has_value();
     };
+    const auto say_where_written = [&] {
+        for (const std::string& name : std::exchange(out.unmatched, {})) {
+            if (const auto at = text ? text->first(name) : std::nullopt) {
+                out.written.push_back({name, at->file, at->line});
+            } else {
+                out.unmatched.push_back(name);
+            }
+        }
+    };
+    if (!files.empty() && resolved_terms.empty() &&
+        std::ranges::all_of(files, [&](auto file) { return snap.rows_of_file(file).empty(); })) {
+        if (!out.unmatched.empty() && files.size() <= max_files_shown && read_text(out.files)) {
+            say_where_written();
+        }
+        return out; // asked for what is in files, and there is nothing in them to rank
+    }
     const bool defined_there = std::ranges::any_of(resolved_terms, [&](const Resolved& term) {
         return std::ranges::any_of(term.rows,
                                    [&](Row r) { return files.contains(snap.row_file(r)); });
@@ -359,13 +371,7 @@ ExploreRanking rank_for_explore(const IndexSnapshot& snap, const std::filesystem
             read_text({long_ones.begin(), long_ones.end()});
         }
     }
-    for (const std::string& name : std::exchange(out.unmatched, {})) {
-        if (const auto at = text ? text->first(name) : std::nullopt) {
-            out.written.push_back({name, at->file, at->line});
-        } else {
-            out.unmatched.push_back(name);
-        }
-    }
+    say_where_written();
     const auto unknown = snap.search().unknown(asked);
     out.unknown = unknown.words;
     std::erase_if(out.unknown, [&](const std::string& word) {

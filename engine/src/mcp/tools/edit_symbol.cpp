@@ -310,17 +310,17 @@ render::Frame edit_symbol(const ToolEnv& env, const EditParams& p) {
                                             : std::to_string(left.count) +
                                                   (left.count == 1 ? " use of " : " uses of ") +
                                                   v.name + " would be left behind";
-    request.apply = p.apply && why.empty();
-    f = detail::commit(env, request);
-    if (why.empty() || f.status != "preview") {
+    if (why.empty() || !p.apply) {
+        f = detail::commit(env, request);
+        if (!why.empty() && f.status == "preview") {
+            f.summary += "; " + why + ", so apply is refused";
+            f.next.clear();
+        }
         return f;
     }
-    if (!p.apply) {
-        f.summary += "; " + why + ", so apply is refused";
-        f.next.clear();
+    if (detail::refuses(env, request, request.files.front(), text, f)) {
         return f;
     }
-    f = {};
     f.status = "refused";
     f.summary = request.target + ": " + why + "; nothing was written";
     f.body = request.notes;

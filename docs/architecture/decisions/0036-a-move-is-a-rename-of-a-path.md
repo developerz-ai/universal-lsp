@@ -111,7 +111,12 @@ file it leads to. Editors ask the same before they move a file (`workspace/willR
   `GetProcessTimes`). Where the system does not tell it, a number that is in use counts as at work.
 - **A directory is a list of files.** It goes the same way, with what is not indexed in it, so a
   target directory that is there already is filled, and one file that is taken there refuses all.
-  The directories are made with the mode of the old ones, empty ones too.
+  The directories are made with the mode, the group and the access list of the old ones, empty ones too. A
+  new directory has the group of the one it is in where that has the set-group-id bit, and on macOS always,
+  and its default list: with the mode alone, files that everybody may read would be open to that group. Where
+  this account cannot give a directory the old group, and that may do more or less than everybody, the
+  move is refused. A directory that is there already is used as it is, and one on the way is made like any
+  other.
 - **A script's declarations go along.** `till.d.ts` beside `till.js` is what an import of either finds,
   so the two are one thing to move, and the declarations alone are refused. So are `till.pyi` and
   `till.py`.

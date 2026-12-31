@@ -329,10 +329,13 @@ void MovedDirectories::make() {
             std::error_code ec;
             const auto mode = fs::status(move.from, ec).permissions();
             if (!ec) {
-                ec = set_mode(root_, move.to, mode | fs::perms::owner_all);
+                ec = give_access(root_, move.from, move.to);
             }
             if (ec) {
-                cannot("set the mode of", move.to, ec.value(), space_fix);
+                cannot("give the group and the access rules of the old directory to", move.to,
+                       ec.value(),
+                       "make that directory yourself, for whom it is to be open, then make the "
+                       "same call: one that is there is used as it is");
             }
             modes_.push_back({move.to, mode});
         }

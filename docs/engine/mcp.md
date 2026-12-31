@@ -1083,6 +1083,8 @@ Refused, with the reason and nothing written:
 - a path with a control character in it, of any tool: the disk reads a name to its zero byte, so the file
   would be elsewhere than the answer says. On Windows also a name that is another one there (`a.ts:b`,
   `a.ts.`);
+- a directory whose group or access list this account cannot give to the new one: others would get into it.
+  One that you make yourself first is used as it is;
 - a file whose directory this account may take nothing out of, read-only or like `/tmp`: the new one would
   come, and the old one stay. Windows says that only when it is tried, and there it is under `still there`;
 - a disk that can neither rename a file without replacing another nor give it a second name (exFAT on

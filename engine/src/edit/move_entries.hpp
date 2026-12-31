@@ -105,7 +105,8 @@ public:
 
     /// Makes what is missing on the way to the entry `to`. Throws IoError for a link on it.
     void make_for(const fs::path& to);
-    /// Makes the new ones, open to nobody who could not enter the old one.
+    /// Makes the new ones, open to nobody who could not enter the old one (give_access). Throws
+    /// IoError where this account cannot see to that.
     void make();
     /// Gives them the mode of the old ones, now that nothing more is written into them.
     void keep(std::vector<MoveOutcome::Left>& left);

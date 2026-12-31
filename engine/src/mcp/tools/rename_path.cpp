@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 namespace ulsp::mcp::detail {
@@ -22,11 +23,14 @@ namespace {
 namespace fs = std::filesystem;
 
 /// How the index has the directory `path`, where the disk takes this spelling for it; else empty.
-std::string other_spelling(const indexer::IndexSnapshot& snap, std::string_view path) {
+/// The disk is asked: on most of Linux `App` is another directory than `app`.
+std::string other_spelling(const indexer::IndexSnapshot& snap, const fs::path& root,
+                           std::string_view path) {
     const auto low = [](char c) {
         return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
     };
     std::string found;
+    std::string_view asked; // the one before: files of one directory follow each other
     for (const auto& file : snap.files()) {
         const std::string_view its = file->path;
         if (its.size() <= path.size() || its[path.size()] != '/') {
@@ -36,8 +40,13 @@ std::string other_spelling(const indexer::IndexSnapshot& snap, std::string_view 
         if (dir == path) {
             return {};
         }
-        if (std::ranges::equal(dir, path, {}, low, low)) {
-            found = dir;
+        if (dir != asked && std::ranges::equal(dir, path, {}, low, low)) {
+            asked = dir;
+            std::error_code ignored; // then it is none that anybody can enter
+            if (fs::equivalent(root / core::path_from_utf8(dir), root / core::path_from_utf8(path),
+                               ignored)) {
+                found = dir;
+            }
         }
     }
     return found;
@@ -89,7 +98,7 @@ std::optional<render::Frame> rename_path(const ToolEnv& env, const PathRename& a
     const bool directory = !file && kind == fs::file_type::directory;
     if (!symbols.empty()) {
         // A disk that takes `Till` for `till` has no directory of the name for that.
-        const bool both = file || (directory && other_spelling(snap, *from).empty());
+        const bool both = file || (directory && other_spelling(snap, env.root, *from).empty());
         return both ? std::optional(path_or_symbol(env, *from, directory, symbols)) : std::nullopt;
     }
     if (!file && !directory) {
@@ -118,7 +127,7 @@ std::optional<render::Frame> rename_path(const ToolEnv& env, const PathRename& a
         }
         return f;
     }
-    if (const auto called = directory ? other_spelling(snap, *from) : std::string{};
+    if (const auto called = directory ? other_spelling(snap, env.root, *from) : std::string{};
         !called.empty()) {
         return move_refused("\"" + *from + "\" is called " + called, "write it so");
     }

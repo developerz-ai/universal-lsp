@@ -255,6 +255,19 @@ TEST_F(EngineMcpMoveDisk, ADirectoryOntoOneThatIsThere) {
     EXPECT_EQ(names("src/b"), (std::vector<std::string>{"same.ts", "x.ts", "y.ts"})) << r.text;
 }
 
+#if defined(__linux__)
+// Where the disk has both, `App` is no other spelling of `app`.
+TEST_F(EngineMcpMoveDisk, ADirectoryThatDiffersInItsCaseAlone) {
+    begin({{"app/x.ts", "export const x = 1\n"}});
+    fs::create_directories(repo() / "App/deep");
+    const auto r = move("./App", "./desk", kApply);
+    EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
+    EXPECT_TRUE(there("desk/deep"));
+    EXPECT_FALSE(there("App"));
+    expect_all(files_, r.text);
+}
+#endif
+
 // A log, a database: nothing is planned on what is in it, so a write to it stops nothing.
 TEST_F(EngineMcpMoveDisk, AFileThatAProcessWritesTo) {
     begin({{"src/a/x.ts", "export const x = 1\n"}, {"src/a/dev.log", "one\n"}});

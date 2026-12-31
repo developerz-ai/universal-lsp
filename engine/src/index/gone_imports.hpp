@@ -3,6 +3,7 @@
 #ifndef ULSP_ENGINE_SRC_INDEX_GONE_IMPORTS_HPP
 #define ULSP_ENGINE_SRC_INDEX_GONE_IMPORTS_HPP
 
+#include "analysis/extract/file_facts.hpp"
 #include "engine/index/index_snapshot.hpp"
 #include "index/gone_uses.hpp"
 #include "index/named_files.hpp"
@@ -29,7 +30,8 @@ public:
     bool by(std::uint32_t file, std::uint32_t import, const GoneName& name);
 
 private:
-    bool names_file(std::string_view language, std::string_view spec, const GoneName& name) const;
+    bool names_file(std::uint32_t file, const analysis::extract::FileFacts& facts,
+                    std::uint32_t import, const GoneName& name);
     bool hands_on(std::uint32_t file, const GoneName& name);
     bool defines(std::uint32_t file, std::string_view name) const;
 

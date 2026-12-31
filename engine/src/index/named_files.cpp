@@ -118,10 +118,14 @@ std::optional<std::uint32_t> NamedFiles::source(std::string_view path) const {
     return file && !snap_.files()[*file]->is_config() ? file : std::nullopt;
 }
 
-std::vector<std::uint32_t> NamedFiles::of(std::string_view spec,
-                                          std::span<const std::string_view> members) {
+std::optional<std::vector<std::uint32_t>>
+NamedFiles::before(std::string_view spec, std::span<const std::string_view> members,
+                   std::string_view gone) {
     const auto& importer = *snap_.files()[importer_];
-    const auto lookup = [this](std::string_view path) { return source(path); };
+    const auto lookup = [&](std::string_view path) {
+        const auto file = source(path);
+        return !file && !gone.empty() && path == gone ? std::optional(kNoIndex) : file;
+    };
     if (is_script(importer.language())) {
         const auto* project =
             spec.starts_with('.') ? nullptr : &snap_.layout().project(snap_.files(), root_);
@@ -132,6 +136,14 @@ std::vector<std::uint32_t> NamedFiles::of(std::string_view spec,
         return analysis::resolve::python_lead(importer.path, importer.extracted->surface(), spec,
                                               members, lookup)
             .files();
+    }
+    return std::nullopt;
+}
+
+std::vector<std::uint32_t> NamedFiles::of(std::string_view spec,
+                                          std::span<const std::string_view> members) {
+    if (auto ruled = before(spec, members, {})) {
+        return *std::move(ruled);
     }
     auto out = called_like(spec);
     for (const auto member : members) {

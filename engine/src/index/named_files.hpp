@@ -38,6 +38,11 @@ public:
     std::vector<std::uint32_t> of(std::string_view spec,
                                   std::span<const std::string_view> members = {});
 
+    /// The same by a rule of the language alone, had the index a file at `gone` as well, which is
+    /// kNoIndex then: what the statement named before that went. nullopt: there is no rule here.
+    std::optional<std::vector<std::uint32_t>>
+    before(std::string_view spec, std::span<const std::string_view> members, std::string_view gone);
+
     /// What of() says where the language has no rule here, of a file of any: for who has no root to
     /// ask the paths of a project of.
     std::vector<std::uint32_t> called_like(std::string_view spec);

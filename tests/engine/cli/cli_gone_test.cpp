@@ -191,6 +191,27 @@ TEST_F(CliGone, AnImportGivesItAnotherName) {
     EXPECT_EQ(still_written(moved), (Paths{"alpha a.ts:1", "alpha c.ts:1"}));
 }
 
+// Both folders have a till, and each file means the one beside it.
+TEST_F(CliGone, AFileOfTheSameNameElsewhereIsAnotherOne) {
+    const std::string takes = "from .till import delta\n\n\ndef near():\n    return delta(1)\n";
+    index({{"app/__init__.py", ""},
+           {"app/till.py", kPython},
+           {"app/use.py", takes},
+           {"mall/__init__.py", "from .till import delta\n"},
+           {"mall/till.py", "def delta(x):\n    return 0\n"},
+           {"mall/use.py", takes},
+           {"tests/test_mall.py", "from mall import delta\n\n\ndef test_m():\n    delta(1)\n"}});
+    EXPECT_EQ(still_written(kPythonDiff), (Paths{"delta app/use.py:1", "delta app/use.py:5"}));
+    const std::string other = "import { alpha as other } from './till';\nother();\n";
+    index({{"app/desk.ts", "export function alpha() { return 1; }\n"},
+           {"app/use.ts", other},
+           {"mall/till.ts", "export function alpha() { return 2; }\n"},
+           {"mall/use.ts", other}});
+    const std::string moved = "diff --git a/app/till.ts b/app/desk.ts\nsimilarity index 100%\n"
+                              "rename from app/till.ts\nrename to app/desk.ts\n";
+    EXPECT_EQ(still_written(moved), Paths{"alpha app/use.ts:1"});
+}
+
 TEST_F(CliGone, OfADeletedFileTheDiffHasTheText) {
     index(
         {{"app/__init__.py", ""},

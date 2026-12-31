@@ -136,6 +136,16 @@ const std::vector<Renamed>& cases() {
          {{"till.ex", "defmodule Till do\n  def @@(n), do: n\nend\n"},
           {"desk.ex", "defmodule Desk do\n  defdelegate @@(n), to: Till\nend\n"},
           {"box.ex", "defmodule Box do\n  def go, do: Desk.@@(1)\nend\n"}}},
+        {"ADelegateThatPassesLessThanAll",
+         {{"till.ex", "defmodule Till do\n  def @@(n, m \\\\ 1), do: n + m\nend\n"},
+          {"desk.ex", "defmodule Desk do\n  defdelegate @@(n), to: Till\nend\n"},
+          {"box.ex", "defmodule Box do\n  def go, do: Desk.@@(1)\nend\n"}}},
+        {"ADelegateToAnAlias",
+         {{"till.ex", "defmodule Shop.Till do\n  def @@(n), do: n\nend\n"},
+          {"desk.ex", "defmodule Desk do\n  alias Shop.Till, as: T\n"
+                      "  defdelegate @@(n), to: T\nend\n"},
+          {"box.ex", "defmodule Box do\n  def go, do: Desk.@@(1)\nend\n"}},
+         "Shop.Till.open"},
         {"ADelegateWithAComment",
          {{"till.ex", "defmodule Till do\n  def @@(n), do: n\nend\n"},
           {"desk.ex", "defmodule Desk do\n  defdelegate @@(n), # not to: Box, as: :go\n"

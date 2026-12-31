@@ -4,6 +4,7 @@
 #include "engine/core/hash.hpp"
 #include "engine/index/queries.hpp"
 #include "index/asked_arity.hpp"
+#include "index/elixir_aliases.hpp"
 #include "index/file_text.hpp"
 #include "index/name_subject.hpp"
 
@@ -44,7 +45,8 @@ std::optional<std::string> Delegates::to(Row row) const {
     if (snap_.symbols().language(row) != "elixir") {
         return std::nullopt;
     }
-    const auto& defs = record.extracted->surface().defs;
+    const auto& facts = record.extracted->surface();
+    const auto& defs = facts.defs;
     const auto range = defs.range[snap_.row_def(row)].bytes;
     const auto name = defs.name_range[snap_.row_def(row)].bytes;
     if (name.begin - range.begin <= keyword.size()) {
@@ -55,10 +57,12 @@ std::optional<std::string> Delegates::to(Row row) const {
         return std::nullopt;
     }
     const auto [module, as] = delegated(held.view().substr(range.begin, range.end - range.begin));
-    return module.empty() || !as.empty() ? std::nullopt : std::optional(std::string(module));
+    return module.empty() || !as.empty()
+               ? std::nullopt
+               : std::optional(ElixirAliases(facts, held.view()).whole(module, name.begin));
 }
 
-std::vector<Delegates::Row> Delegates::alike(Row row, Row module) const {
+std::vector<Delegates::Row> Delegates::taking(Row row, Row module) const {
     const auto& t = snap_.symbols();
     const auto takes = [&](Row each) {
         return analysis::extract::takes_of(
@@ -69,7 +73,7 @@ std::vector<Delegates::Row> Delegates::alike(Row row, Row module) const {
                             std::string(t.qualified_name(module)) + "." + std::string(t.name(row)));
     std::erase_if(rows, [&](Row each) {
         const auto its = takes(each);
-        return each == row || !own || !its || its->most != own->most;
+        return each == row || !own || !its || own->most < its->least || its->most < own->most;
     });
     return rows;
 }
@@ -82,7 +86,7 @@ std::vector<Delegates::Row> Delegates::targets(Row row) const {
         for (const QueryEdge& e : snap_.graph().out(snap_.row_node(row))) {
             const Row named = snap_.graph().ref(e.node).row;
             if (certain(e) && named != kNoIndex && last_part(t.name(named)) == last) {
-                const auto its = alike(row, named);
+                const auto its = taking(row, named);
                 out.insert(out.end(), its.begin(), its.end());
             }
         }

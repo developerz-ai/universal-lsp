@@ -643,7 +643,11 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   along; a bare `open(1)` below `import Till` is a candidate, as is a clause under an `if` of the
   module, and `[open: 1]` that no `import`, `defoverridable`, `@compile` or `@dialyzer` holds is
   listed. A `defdelegate` to a module that is not indexed is refused: it would call a name that is
-  not there. Pinned: `EngineMcpElixirClauses`, `EngineMcpElixirDoubt`, `SymbolPartsOf`.
+  not there. Pinned: `EngineMcpElixirClauses`, `EngineMcpElixirDoubt`, `SymbolPartsOf`. What it says
+  is read off its text: a `to:` or an `as:` in a string of its head is taken for the option.
+- **Elixir: an `alias` of the file goes before one that a macro gives.** Below `alias Other.Till`, and
+  then a `use Kit` whose `quote` has `alias Shop.Till`, `Till` is taken for `Other.Till`: a rename of
+  `Shop.Till` says nothing of it. With the `use` above the `alias` that is right.
 - **Lua and Luau: what a module gives is known where its last line returns a name or a module.**
   `return d`, `return setmetatable(d, ..)` and `return require("real")` say whose functions
   `data.go()` means after `local data = require 'a'`. Of a module that returns anything else

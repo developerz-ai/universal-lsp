@@ -39,5 +39,20 @@ TEST_F(ModuleSpellings, AnAliasThatIsSavedSinceGivesItsNameToOtherFiles) {
               (std::map<std::string, How>{{"kit.ex:4", How::proven}, {"use.ex:3", How::unproven}}));
 }
 
+// The macro gives its new name to a file that writes that one for another module, and never the
+// old.
+TEST_F(ModuleSpellings, AnAliasOfAMacroHidesWhatIsCalledLikeTheNewName) {
+    load({{"till.ex", "defmodule Shop.Till do\n  def open(x), do: x\nend\n"},
+          {"one.ex", "defmodule One do\n  def open(x), do: x\nend\n"},
+          {"kit.ex", "defmodule Kit do\n  defmacro __using__(_) do\n    quote do\n"
+                     "      alias Shop.Till\n    end\n  end\nend\n"},
+          {"use.ex", "defmodule Use do\n  use Kit\n  def go, do: One.open(1)\nend\n"},
+          {"own.ex", "defmodule Own do\n  use Kit\n  alias Web.One\n"
+                     "  def go, do: One.open(1)\nend\n"},
+          {"far.ex", "defmodule Far do\n  def go, do: One.open(1)\nend\n"}});
+    EXPECT_EQ(spelled("Shop.Till", "Shop.One"),
+              (std::map<std::string, How>{{"kit.ex:4", How::proven}, {"use.ex:3", How::taken}}));
+}
+
 } // namespace
 } // namespace ulsp::test

@@ -2,7 +2,7 @@
 /**
  * The answer-cost gate: the instructions of an `impact`, a `relations` and an `explore` on
  * ripgrep at its pinned commit (tests/corpus/manifest.json), under callgrind, compared with
- * bench/baselines/answers.json at ±10%.
+ * bench/baselines/answers.json at ±10%, and those of indexing it at ±5%.
  *
  * The macro bench times these commands too, but hosted runners differ by up to 2.7 in speed, so a
  * time has room for 50%, and `ulsp impact` became 31% slower in 1.5 behind a green gate. A count is
@@ -44,6 +44,7 @@ import {
   type Row,
 } from './gate.ts';
 import {
+  collected,
   countAnswer,
   type Query,
   QueryGrowthError,
@@ -55,6 +56,10 @@ export const PROJECT = 'ripgrep';
 export const PINS = 'bench/baselines/answers.json';
 /** The counts of one binary are within 0.1% of each other. The rest is room for small changes. */
 const TOLERANCE = 0.1;
+/** Indexing the project: four counts of one binary were within 0.05%, by one thread and by four. */
+export const INDEX = 'init';
+const INDEX_TOLERANCE = 0.05;
+const toleranceOf = (metric: string) => (metric === INDEX ? INDEX_TOLERANCE : TOLERANCE);
 
 export const ANSWERS: Query[] = [
   {
@@ -94,7 +99,7 @@ export function judge(metrics: Record<string, number>, pins: Pins): Row[] {
         baseline: Number.NaN,
         measured,
         delta: null,
-        tolerance: TOLERANCE,
+        tolerance: toleranceOf(metric),
         verdict: 'no baseline',
         better: 'lower',
       }),
@@ -110,10 +115,30 @@ export const repin = (toolchain: string, metrics: Record<string, number>, box: s
   metrics: Object.fromEntries(
     Object.entries(metrics).map(([metric, value]) => [
       metric,
-      { value, tolerance: TOLERANCE, better: 'lower' },
+      { value, tolerance: toleranceOf(metric), better: 'lower' },
     ]),
   ),
 });
+
+/** The instructions of an index from nothing. What is in it says that there was work. */
+async function countIndex(
+  ulsp: string,
+  root: string,
+  env: Record<string, string | undefined>,
+): Promise<number> {
+  const init = [ulsp, 'init', '--no-marker', '--json'];
+  const made = await run(
+    ['valgrind', '--tool=callgrind', '--callgrind-out-file=/dev/null', ...init],
+    root,
+    env,
+  );
+  if (made.code !== 0)
+    throw new QueryGrowthError(`ulsp init exited ${made.code} under callgrind: ${made.stderr}`);
+  const files = JSON.parse(made.stdout).data?.index?.files;
+  if (!(files > 0))
+    throw new QueryGrowthError(`ulsp init indexed no file under callgrind: ${made.stdout}`);
+  return collected(made.stderr);
+}
 
 async function measure(ulsp: string): Promise<Record<string, number>> {
   const project = (await loadManifest()).repos.find(({ name }) => name === PROJECT);
@@ -133,9 +158,16 @@ async function measure(ulsp: string): Promise<Record<string, number>> {
   const still = await stillClock(scratch.dir);
   const init = await run([ulsp, 'init', '--no-marker'], root, env);
   if (init.code !== 0) throw new QueryGrowthError(`ulsp init exited ${init.code}: ${init.stderr}`);
-  const counts = await runPool(ANSWERS, planWorkers().aux, async (query) => [
-    query.args.join(' '),
-    await countAnswer(ulsp, query, root, env, still),
+  const jobs: [string, () => Promise<number>][] = [
+    [INDEX, () => countIndex(ulsp, root, { ...env, XDG_CACHE_HOME: `${scratch.dir}/anew` })],
+    ...ANSWERS.map((query): [string, () => Promise<number>] => [
+      query.args.join(' '),
+      () => countAnswer(ulsp, query, root, env, still),
+    ]),
+  ];
+  const counts = await runPool(jobs, planWorkers().aux, async ([metric, count]) => [
+    metric,
+    await count(),
   ]);
   return Object.fromEntries(counts);
 }
@@ -143,7 +175,7 @@ async function measure(ulsp: string): Promise<Record<string, number>> {
 async function main(): Promise<number> {
   const { args } = cli({
     usage: 'bun run scripts/perf/answer-cost.ts [ulsp binary]',
-    about: 'Fail when an answer on a real project costs other than its pinned instructions.',
+    about: 'Fail when an answer on a real project, or its index, costs other than is pinned.',
     args: [0, 1],
   });
   if (process.platform !== 'linux') {
@@ -184,7 +216,9 @@ async function main(): Promise<number> {
   console.log(markdown('answers', rows));
   const moved = rows.filter((row) => row.verdict !== 'ok').map((row) => row.metric);
   if (moved.length === 0) {
-    ok(`answer cost: every answer within ${TOLERANCE * 100}% of its pin`);
+    ok(
+      `answer cost: every answer within ${TOLERANCE * 100}% of its pin, the index within ${INDEX_TOLERANCE * 100}%`,
+    );
     return 0;
   }
   fail(

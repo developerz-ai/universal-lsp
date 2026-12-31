@@ -101,6 +101,9 @@ What runs today:
   parsed; two runs of one binary are within 0.1 %, and the generated projects above count the same
   in both versions. Not django, nor `explore Searcher` here: under callgrind they reach the eight
   seconds an answer has and are cut. Another compiler's counts are not compared; in CI that fails.
+  The index of ripgrep is counted too and held within 5 %: four runs were within 0.05 %, by one thread
+  and by four. By the clock one binary took 1,136, 1,368 and 2,042 ms for FastAPI on three runners, so
+  the pin of `bin/qa smoke` on its time leaves room for 2.7 times, and only says that nothing is far off.
 - **Trend (release dashboard)**: after the macro bench, `scripts/perf/trend.ts` lays the
   run beside the last 14 successful runs at an engine tag (their `perf` artifacts, kept 90
   days): a table in the run summary, `⚠` and a workflow warning for a metric more than 10%

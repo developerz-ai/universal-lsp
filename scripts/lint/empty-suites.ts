@@ -22,7 +22,7 @@ const TEST_FILE = /_test\.(?:c|cc|cpp)$/;
 const DIRECTIVE = /^\s*#\s*(ifdef|ifndef|if|elif|else|endif)\b(.*)$/;
 const NAMED = /^\s*_WIN32\b/;
 const ON_WINDOWS = /^\s*defined\s*(?:\(\s*_WIN32\s*\)|_WIN32\b)(?!.*&&)/;
-const OFF_WINDOWS = /^\s*!\s*defined\s*\(?\s*_WIN32\b(?!.*\|\|)/;
+const OFF_WINDOWS = /^\s*!\s*defined\s*(?:\(\s*_WIN32\s*\)|_WIN32\b)\s*(?:$|\/[/*]|&&(?!.*\|\|))/;
 const TEST = /^\s*(?:TYPED_)?TEST(?:_F|_P)?\(/;
 
 /** Whether `text` has tests, and none that Windows compiles. */
@@ -48,12 +48,21 @@ export function noneOnWindows(text: string): boolean {
   return any;
 }
 
-/** The test files of each suite that one command adds: in a loop, one for each of its names. */
-function suitesOf({ args: [names = [], ...args] }: Command): string[][] {
-  const files = args.filter((words) => words.some((word) => TEST_FILE.test(word)));
-  return names.map((_, i) =>
-    files.flatMap((words) => (words.length === names.length ? words.slice(i, i + 1) : words)),
-  );
+const testsIn = (args: string[][]) =>
+  args.filter((words) => words.some((word) => TEST_FILE.test(word)));
+
+/**
+ * The test files of each suite that one command adds: in a loop, one for each of its names. With
+ * those that a `target_sources` of `commands` puts to it.
+ */
+function suitesOf({ args: [names = [], ...args] }: Command, commands: Command[]): string[][] {
+  const files = testsIn(args);
+  return names.map((suite, i) => [
+    ...files.flatMap((words) => (words.length === names.length ? words.slice(i, i + 1) : words)),
+    ...commands
+      .filter(({ name, args: [target] }) => name === 'target_sources' && target?.includes(suite))
+      .flatMap((more) => testsIn(more.args.slice(1)).flat()),
+  ]);
 }
 
 export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
@@ -62,7 +71,7 @@ export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
   return [...filesRead(tree)].flatMap(([list, commands]) =>
     commands
       .filter(({ name, called }) => name === 'ulsp_add_test' && !called)
-      .flatMap(suitesOf)
+      .flatMap((suite) => suitesOf(suite, commands))
       .map((files) =>
         files
           .map((file) => posix.join(posix.dirname(list), file))

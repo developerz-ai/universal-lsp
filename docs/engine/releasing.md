@@ -206,6 +206,9 @@ image=ghcr.io/developerz-ai/ulsp                       # and for docker
 docker buildx imagetools create -t $image:latest $image:vA.B.C
 ```
 
+The Homebrew tap goes back with `latest` by itself, but not to a release before 1.7.0, whose formula
+nobody signed: its run is red then, and the pulled one is served until `Formula/ulsp.rb` is deleted there.
+
 Then fix it and cut the next patch. Do not move the tag: the signature names it, and somebody has it.
 After the 24 hours the next patch is all there is, and it waits its own day too: whoever cannot wait
 runs `ulsp update`, or `ulsp update --rollback`, after which the bad one does not come back.

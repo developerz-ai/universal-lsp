@@ -112,6 +112,12 @@ describe('bin/dev profile-release', () => {
     expect(await profile('linux')).toBe('new linux\n');
   });
 
+  it('is red where the run is, though each system made one', async () => {
+    const done = await release(['linux', 'darwin', 'windows'], 'failure');
+    expect(done.code).toBe(1);
+    expect(done.stderr).toContain('the run ended with failure');
+  });
+
   it('is red for a system that made none, which keeps the one it has', async () => {
     const done = await release(['linux', 'windows'], 'failure');
     expect(done.code).toBe(1);

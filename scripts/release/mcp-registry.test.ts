@@ -25,7 +25,7 @@ async function publish(
   version: string,
   {
     publishExit = 0,
-    pulled = false as boolean | 'meanwhile',
+    pulled = false as boolean | 'meanwhile' | 'as it is tried',
     made = `{"version":"${version}"}`,
     signed = `ulsp ${tag} SHA256SUMS`,
   } = {},
@@ -40,19 +40,22 @@ async function publish(
   await stub(
     'gh',
     `echo "gh $1 $2 $3" >>"${scratch.dir}/calls"
-[ "$2" != view ] || { [ -e "$RUNNER_TEMP/release" ] && echo ${pulled !== false} || echo ${pulled === true}; exit 0; }
+[ "$2" != view ] || { [ -e "${scratch.dir}/tried" ] && echo ${pulled !== false} && exit 0
+  [ -e "$RUNNER_TEMP/release" ] && echo ${pulled === true || pulled === 'meanwhile'} || echo ${pulled === true}; exit 0; }
 while [ $# -gt 0 ]; do [ "$1" != --dir ] || out=$2; shift; done
 mkdir -p "$out"
 printf '{"version":"${version}"}' >"$out/server.json"
 echo '${sum}  server.json' >"$out/SHA256SUMS"
 echo signature >"$out/SHA256SUMS.minisig"`,
   );
+  await stub('sleep', '');
   await stub('minisign', `echo '${signed}'`);
   // `publish` reads the file it is handed, its last argument.
   await stub(
     'mcp-publisher',
     `echo "publisher $*" >>"${scratch.dir}/calls"
 [ "$1" = publish ] || exit 0
+touch "${scratch.dir}/tried"
 for file; do :; done
 cp "$file" "${scratch.dir}/published" || exit 9
 exit ${publishExit}`,
@@ -96,13 +99,22 @@ describe('mcp-registry.yml', () => {
       'gh release download v1.5.2',
       'publisher login github-oidc',
       'gh release view v1.5.2',
-      expect.stringMatching(/^publisher publish --skip-existing --retry-timeout 20m \//),
+      expect.stringMatching(/^publisher publish --skip-existing --retry-timeout 1m \//),
     ]);
     expect(JSON.parse(published)).toEqual({ version: '1.5.2' });
   });
 
   it('fails when the registry refuses', async () => {
-    expect((await publish('v1.5.2', '1.5.2', { publishExit: 1 })).code).toBe(1);
+    const { code, calls } = await publish('v1.5.2', '1.5.2', { publishExit: 1 });
+    expect(code).toBe(1);
+    expect(calls.match(/publisher publish/g)).toHaveLength(20);
+  });
+
+  it('nor goes on with one that is pulled while npm is waited for', async () => {
+    const pulled = { publishExit: 1, pulled: 'as it is tried' } as const;
+    const { code, calls } = await publish('v1.5.2', '1.5.2', pulled);
+    expect(code).not.toBe(0);
+    expect(calls.match(/publisher publish/g)).toHaveLength(1);
   });
 
   it('lists no release that is a draft or was pulled', async () => {

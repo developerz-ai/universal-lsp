@@ -36,6 +36,18 @@ struct MutationDefinition {
     std::string_view text;
 };
 
+/// Whether definition `def` of Swift, in `text`, is a property with an attribute: `@State var
+/// isOpen`.
+bool swift_wrapped(const analysis::extract::FileFacts& facts, std::uint32_t def,
+                   std::string_view text);
+
+/// The member of type `owner` in `rec` that a property called `destination` cannot stand beside,
+/// for the wrapper of one of the two declares the other's name: `_isShown` beside `@State var
+/// isShown`. `wrapped`: the property that is to be called so has one.
+std::optional<MutationBlocker> swift_twin(const FileRecord& rec, std::string_view text,
+                                          std::string_view owner, std::string_view destination,
+                                          bool wrapped);
+
 std::string_view mutation_node_hazard(const MutationDefinition& from, const std::string& path,
                                       std::string_view text, std::string_view language,
                                       TSNode node);

@@ -138,12 +138,6 @@ std::optional<MutationBlocker> elixir_use(const MutationDefinition& from, const 
     return std::nullopt;
 }
 
-std::string_view text_of(const FileFacts& facts, std::uint32_t def, std::string_view text) {
-    const auto range = facts.defs.range[def].bytes;
-    const auto name = facts.defs.name_range[def].bytes;
-    return text.substr(range.begin, name.begin - range.begin);
-}
-
 /// Whether a definition of TypeScript is a global one: of a script, or in a `declare global`. True
 /// where its text could not be read.
 bool is_global(const IndexSnapshot& snap, const MutationDefinition& of, const NameScan& scan) {
@@ -179,9 +173,7 @@ struct Subject {
           owner(parent == kNone ? std::string_view{}
                                 : of.facts.str(of.facts.defs.qualified_name[parent])),
           module(of.facts.language == "python" ? module_name(of.path) : std::string()),
-          wrapped(of.facts.language == "swift" && holds_value(of.facts.defs.kind[of.def]) &&
-                  text_of(of.facts, of.def, of.text).find('@') != std::string_view::npos),
-          global(is_global) {}
+          wrapped(swift_wrapped(of.facts, of.def, of.text)), global(is_global) {}
 
     const MutationDefinition* from;
     std::string_view name;
@@ -256,7 +248,8 @@ bool relevant(const Subject& subject, std::optional<std::string_view> destinatio
     }
     if (l == "swift") {
         return lang == l &&
-               (subject.wrapped || subject.name == kDescription || destination == kDescription);
+               (subject.wrapped || subject.name == kDescription || destination == kDescription ||
+                (destination && destination->starts_with('_')));
     }
     if (l == "typescript" || l == "tsx") {
         return subject.global && (lang == "typescript" || lang == "tsx");
@@ -331,6 +324,11 @@ std::optional<MutationBlocker> swift_use(const Subject& subject, const FileRecor
     if (subject.wrapped && (has_word(text, "$" + name) || has_word(text, "_" + name))) {
         return MutationBlocker{"wrapped property may have generated backing or projection names",
                                rec.path, 1};
+    }
+    if (destination && holds_value(defs.kind[def]) && !subject.owner.empty()) {
+        if (auto twin = swift_twin(rec, text, subject.owner, *destination, subject.wrapped)) {
+            return twin;
+        }
     }
     if ((subject.name != kDescription && destination != kDescription) ||
         !holds_value(defs.kind[def]) || subject.owner.empty() ||

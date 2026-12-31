@@ -257,5 +257,28 @@ TEST_F(LspUnsavedEdges, AnOverloadHasItsOwnCallers) {
     EXPECT_EQ(calls("incomingCalls", spot("quay/Cart.java", "add", 1)), Places{two});
 }
 
+TEST_F(LspUnsavedEdges, AnItemIsOfItsOverloadWhereAnotherWasTypedAboveIt) {
+    const auto [path, line, character] = spot("quay/Cart.java", "add");
+    const Reply prepared =
+        request("textDocument/prepareCallHierarchy", at(uri(path), line, character));
+    rpc::MutDoc d;
+    const std::string item = d.write(d.copy(prepared.result().elements().at(0)));
+    const auto called = [&] {
+        const Reply r = request("callHierarchy/outgoingCalls", R"({"item":)" + item + "}");
+        std::vector<std::string> out;
+        for (const auto& call : r.result().elements()) {
+            out.emplace_back(call.require("to").require("name").as_string());
+        }
+        return out;
+    };
+    edit("quay/Cart.java", "  void add(int a) {}",
+         "  void add(long far) { two(); }\n  void add(int a) { one(); }");
+    EXPECT_EQ(called(), std::vector<std::string>{"one"});
+    // None has its parameters any more: the one at its place is it, with others.
+    edit("quay/Cart.java", "  void add(long far) { two(); }\n  void add(int a)",
+         "  void add(char a)");
+    EXPECT_EQ(called(), std::vector<std::string>{"one"});
+}
+
 } // namespace
 } // namespace ulsp::test

@@ -307,6 +307,20 @@ std::vector<CppNameEntry> cpp_name_set(StringPool& strings, const FileRecord& re
     return out;
 }
 
+std::vector<std::string> includes_not_here(const FileRecord& record, const FileSet& files) {
+    std::vector<std::string> out;
+    const auto& facts = record.surface();
+    for (const auto& written : facts.imports.spec) {
+        const auto spec = facts.str(written);
+        if (files.by_basename(paths::basename(spec)).empty()) {
+            out.emplace_back(detail::system_header(spec) ? "<>" : spec);
+        }
+    }
+    std::ranges::sort(out);
+    out.erase(std::ranges::unique(out).begin(), out.end());
+    return out;
+}
+
 std::uint64_t include_signature(const StringPool& strings, const FileRecord& record,
                                 const FileSet& files) {
     const auto& facts = record.surface();
@@ -327,23 +341,11 @@ std::uint64_t include_signature(const StringPool& strings, const FileRecord& rec
     const auto kind = [](extract::CppScope scope) {
         return std::to_string(static_cast<unsigned>(scope));
     };
-    bool absent = false;
     for (std::size_t i = 0; i < facts.imports.size(); ++i) {
         const auto spec = facts.str(facts.imports.spec[i]);
         if (!files.by_basename(paths::basename(spec)).empty()) {
             add(facts.imports.range[i].bytes.begin, true, "include", spec);
-            continue;
         }
-        // One that is not here: while there is any, a name may be declared in it, and what a
-        // library calls its header tells whose (CppLookup::absent). One more `<errno.h>` of the
-        // system's changes neither.
-        absent = true;
-        if (!detail::system_header(spec)) {
-            add(facts.imports.range[i].bytes.begin, false, "absent", spec);
-        }
-    }
-    if (absent) {
-        add(0, false, "absent");
     }
     const auto& directives = *facts.namespace_directives;
     for (std::size_t i = 0; i < directives.size(); ++i) {

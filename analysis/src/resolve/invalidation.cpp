@@ -112,6 +112,8 @@ FileSurface surface_of(Workspace& ws, const FileRecord& record) {
             .cpp_names = cpp_name_set(ws.strings, record),
             .include_signature =
                 includes_headers(record) ? include_signature(ws.strings, record, ws.files) : 0,
+            .includes_not_here = includes_headers(record) ? includes_not_here(record, ws.files)
+                                                          : std::vector<std::string>{},
             .project_usings = project_usings(facts),
             .member_writes = record.member_writes,
             .class_bases = record.class_bases,
@@ -175,7 +177,7 @@ void dependents_of_project_usings(Workspace& ws, const extract::FileFacts& facts
     }
 }
 
-void dependents_of_includes(Workspace& ws, FileId id, FlatSet<FileId>& dirty) {
+void dependents_of_includes(Workspace& ws, FileId id, FlatSet<FileId>& dirty, Includers whose) {
     if (!includes_headers(ws.records[id])) {
         return;
     }
@@ -192,7 +194,9 @@ void dependents_of_includes(Workspace& ws, FileId id, FlatSet<FileId>& dirty) {
                 (includes(ws, importer, header) || (header == id && spells(ws, importer, path)))) {
                 seen.insert(importer);
                 pending.push_back(importer);
-                dirty.insert(importer);
+                if (whose == Includers::all || ws.records[importer].language == "c") {
+                    dirty.insert(importer);
+                }
             }
         }
     }
@@ -288,6 +292,8 @@ void dependents_of_change(Workspace& ws, FileId id, const FileSurface& before,
     if (before.source == nullptr || relabeled ||
         before.include_signature != after.include_signature) {
         dependents_of_includes(ws, id, dirty);
+    } else if (before.includes_not_here != after.includes_not_here) {
+        dependents_of_includes(ws, id, dirty, Includers::of_c);
     }
     dependents_of_open_imports(ws, id, before, after, dirty);
     const auto& package = facts.package;

@@ -29,6 +29,7 @@ struct FileSurface {
     std::vector<KeywordParameter> parameters;
     std::vector<CppNameEntry> cpp_names;
     std::uint64_t include_signature = 0;
+    std::vector<std::string> includes_not_here;
     /// The specs of its project-wide imports (C# `global using`), sorted.
     std::vector<std::string_view> project_usings;
     std::vector<MemberWrite> member_writes;
@@ -91,9 +92,15 @@ std::vector<std::uint32_t> module_holders(const extract::FileFacts& facts);
 /// may be.
 bool hands_on_module(const extract::FileFacts& facts, std::uint32_t def, std::string_view spec);
 
+enum class Includers : std::uint8_t {
+    all,
+    of_c, // whom an include that is not here concerns (includes_not_here)
+};
+
 /// Every file whose translation unit `id` is part of, `id` left out, and the
 /// files an #include of its name could now reach it from.
-void dependents_of_includes(Workspace& ws, FileId id, FlatSet<FileId>& dirty);
+void dependents_of_includes(Workspace& ws, FileId id, FlatSet<FileId>& dirty,
+                            Includers whose = Includers::all);
 
 /// Whoever asked whether a namespace `facts` names in a C# `global using` is in
 /// scope (csharp_in_scope): those answers change when the file goes.

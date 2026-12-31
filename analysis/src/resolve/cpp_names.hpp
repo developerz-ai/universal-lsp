@@ -97,12 +97,16 @@ std::vector<CppNameEntry> cpp_name_set(StringPool& strings, const FileRecord& re
 /// What of a C/C++ file reaches every file that includes it whatever names
 /// they use: its includes, using statements, aliases, inline namespaces and
 /// `#if` regions, each with the definitions it comes after. A file whose
-/// signature changed has every transitive includer resolved again. Of the includes no
-/// file of `files` is called it says whether there are any, and which are not the
-/// system's: a name may be declared in them (CppLookup::absent). Such a file
-/// arriving later re-resolves its includers itself.
+/// signature changed has every transitive includer resolved again. An include no
+/// file of `files` is called is left out (`<optional>`): nothing is behind it,
+/// and such a file arriving later re-resolves its includers itself.
 std::uint64_t include_signature(const StringPool& strings, const FileRecord& record,
                                 const FileSet& files);
+
+/// The includes that no file of `files` is called, sorted, each once, and "<>" for all that are the
+/// system's: what include_signature() leaves out. While there is any, a name that a C file calls
+/// and nothing declares may be declared in it (CppLookup::absent).
+std::vector<std::string> includes_not_here(const FileRecord& record, const FileSet& files);
 
 /// Whether a struct, union or enum tag names C's `def` (`struct node { ... }`), and
 /// whether a bare name does (`node_t`). Of `typedef struct node { ... } node;`, one

@@ -73,8 +73,9 @@ struct ReplaceOutcome {
     std::size_t written = 0;
     /// What stopped it, when not everything could go back. Nothing after it was tried.
     std::optional<Problem> failed;
-    /// The files that hold their new text then, and why; `drifted`: someone has
-    /// saved that text since, with changes of his own.
+    /// The files that hold their new text then, or are gone since they had it, and
+    /// why, with the path where the old file is kept; `drifted`: someone has saved
+    /// that text since, with changes of his own.
     std::vector<Problem> left;
 };
 

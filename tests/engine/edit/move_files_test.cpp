@@ -92,6 +92,9 @@ protected:
                 --due[edits[i].before];
                 ++due[edits[i].after];
             }
+            for (const auto& each : out.stuck) { // the old one is kept beside it
+                ++due[edits[each.file - moves.size()].before];
+            }
         }
         auto is = census();
         std::erase_if(due, [](const auto& each) { return each.second == 0; });
@@ -222,9 +225,12 @@ TEST_F(EngineMoveFiles, WhereThatCannotBeBothAreThereAndTheSameCallGoesOn) {
     EXPECT_EQ(slurp(at("lib/deep/util.ts")), "import '../../log'\n");
     EXPECT_EQ(slurp(at("b.ts")), "import './util'\n");
 
+    const auto kept = ulsp::test::kept_copy(stopped.stuck[0].problem);
+    EXPECT_EQ(slurp(kept), "import './util'\n") << stopped.stuck[0].problem;
+
     auto rest = edits();
     rest.erase(rest.begin()); // what a new plan has: a.ts leads to the new file
-    const auto done = moved(moves(), rest);
+    const auto done = move_files(dir_.path(), moves(), rest); // which lets the kept one go
     EXPECT_TRUE(done.moved);
     EXPECT_FALSE(done.failed);
     expect_moved();

@@ -40,7 +40,8 @@ file it leads to. Editors ask the same before they move a file (`workspace/willR
   file back and is told. So nothing has to be undone after a write.
 - **New names first, old names last** (`engine/edit/move_files.hpp`). Between, both are there and
   every import finds one of them. A file that cannot be written takes those before it back, and the
-  new names go. A process that dies half way leaves a workspace that works, and the same call goes on:
+  new names go. The old file of one that cannot go back, or that somebody removed after it was written, is
+  the only one there is of it: it is kept, and the answer has its path. A process that dies half way leaves a workspace that works, and the same call goes on:
   [the states](#what-is-on-the-disk-when-a-call-is-killed).
 - **The record is the name of the staging directory**, and no journal beside it
   (`engine/src/edit/staging_record.hpp`): what it is for, a hash of both texts and of the file's name,

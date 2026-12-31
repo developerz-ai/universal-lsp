@@ -226,8 +226,10 @@ nothing when any file of the edit cannot be replaced, or is read-only. One that 
 out so half way (the disk filled, somebody saved the file) takes the others back with
 it: the very files that were there, never over a save that came since, and the answer
 says `nothing was written` with the cause. Where one cannot go back either, the answer
-is an error that lists it under `written, and not put back`, and the same call goes on
-from there: a rename writes the file with the definition last, so that the old name is
+is an error that lists it under `written, and not put back`, with the path at which its old file
+is kept (`.ulsp-tmp-w*/`, beside it: look what is in it, then remove it), and the same call goes on
+from there. So it is with a file that somebody removed after it was written: it is not made again, and its
+old one is kept. A rename writes the file with the definition last, so that the old name is
 found until all is done. That holds for a process that is killed half way too.
 
 Of the calls that write one workspace, of all sessions of the daemon, one runs at a time

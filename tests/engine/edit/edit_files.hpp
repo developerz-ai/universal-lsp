@@ -3,6 +3,7 @@
 #define ULSP_TESTS_ENGINE_EDIT_EDIT_FILES_HPP
 
 #include "../core/temp_dir.hpp"
+#include "engine/core/path_encoding.hpp"
 #include "engine/edit/text_edit.hpp"
 
 #include <cstddef>
@@ -39,6 +40,14 @@ inline const edit::ReplaceOutcome::Problem* stopped_by(const edit::ReplaceOutcom
         return &*out.failed;
     }
     return out.blocked.empty() ? nullptr : &out.blocked.front();
+}
+
+/// The file that `problem` says a copy is kept in; empty: it says so of none.
+inline std::filesystem::path kept_copy(const std::string& problem) {
+    const std::string named = "a copy is kept in ";
+    const auto at = problem.find(named);
+    return at == std::string::npos ? std::filesystem::path{}
+                                   : core::path_from_utf8(problem.substr(at + named.size()));
 }
 
 /// Saves as most editors do: a new file renamed over the old one.

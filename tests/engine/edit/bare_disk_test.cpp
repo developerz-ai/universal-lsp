@@ -269,6 +269,25 @@ TEST_F(EngineBareDisk, WhatWasRenamedGoesBack) {
     expect_untouched();
 }
 
+// A link that came in the place of a file cannot be swapped where the disk has no such rename, nor
+// on Windows: replaced, it could not come back for a later file that cannot be written.
+TEST_F(EngineBareDisk, ALinkThatCouldNotBePutBackIsNotReplaced) {
+    dir_.write("target.ts", kUser);
+    fs::create_symlink("target.ts", at("link.ts"));
+    const auto refused = where(Lacks::exclusive_renames, [&] {
+        const std::vector<Replacement> files{{at("app/main.ts"), kUser, "new"},
+                                             {at("link.ts"), kUser, "new"}};
+        const auto out = ulsp::edit::replace_files(files);
+        return out.written == 0 && out.blocked.size() == 1 && out.blocked[0].file == 1 &&
+               out.blocked[0].problem.find("is a symbolic link") != std::string::npos;
+    });
+    SKIP_IF_NOT_HAD(refused);
+    EXPECT_TRUE(*refused);
+    EXPECT_EQ(fs::read_symlink(at("link.ts")), "target.ts");
+    EXPECT_EQ(slurp(at("target.ts")), kUser);
+    EXPECT_EQ(slurp(at("app/main.ts")), kUser);
+}
+
 // The importer could not be written, and then nothing could be made beside the new file either. It
 // stays, and the same call has to know it for its own: else it is in the way for good.
 TEST_F(EngineBareDisk, ANewFileThatCouldNotBeTakenBackIsGoneOnWith) {

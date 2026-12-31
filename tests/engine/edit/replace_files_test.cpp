@@ -148,10 +148,13 @@ TEST(EngineReplaceFiles, ALateFailurePutsBackWhatWasWritten) {
     EXPECT_EQ(entries(dir), 3);
 }
 
-// Nor can the disk take the old text back: that one file has the new one, and nobody else.
-TEST(EngineReplaceFiles, WhatCannotGoBackIsCounted) {
+// Nor can the disk take the old text back: that one file has the new one, and nobody else. The old
+// file, with the names it has, is the only one there is of it.
+TEST(EngineReplaceFiles, WhatCannotGoBackIsCountedAndKept) {
     const TempDir dir;
     const auto files = three_files(dir);
+    const auto other = dir.path() / "other";
+    fs::create_hard_link(files[0].path, other);
     bool full = false;
     const auto out = ulsp::edit::replace_files(files, [&](const fs::path& path) {
         full = full || path == files[2].path;
@@ -168,7 +171,31 @@ TEST(EngineReplaceFiles, WhatCannotGoBackIsCounted) {
     EXPECT_EQ(slurp(files[0].path), "new");
     EXPECT_EQ(slurp(files[1].path), "old");
     EXPECT_EQ(slurp(files[2].path), "old");
-    EXPECT_EQ(entries(dir), 3);
+    const auto kept = ulsp::test::kept_copy(out.left[0].problem);
+    ASSERT_TRUE(fs::exists(kept)) << out.left[0].problem;
+    EXPECT_TRUE(fs::equivalent(kept, other));
+    EXPECT_EQ(entries(dir), 5) << "the files, the other name, and what the old one is kept in";
+}
+
+// Somebody removes a file that was written, and a later one cannot be: who did that has seen the
+// new text and not the old one, of which there is no other copy.
+TEST(EngineReplaceFiles, AnOldFileWhoseNewOneIsGoneIsKept) {
+    const TempDir dir;
+    const auto files = three_files(dir);
+    const auto out = ulsp::edit::replace_files(files, [&](const fs::path& path) {
+        if (path == files[2].path) {
+            fs::remove(files[0].path);
+            throw ulsp::core::IoError("test", "cannot replace " + path.string(), "injected");
+        }
+    });
+    ASSERT_TRUE(out.failed);
+    ASSERT_EQ(out.left.size(), 1U);
+    EXPECT_EQ(out.left[0].file, 0U);
+    EXPECT_NE(out.left[0].problem.find("is gone since it was written"), std::string::npos);
+    EXPECT_EQ(slurp(ulsp::test::kept_copy(out.left[0].problem)), "old") << out.left[0].problem;
+    EXPECT_FALSE(fs::exists(files[0].path)) << "nor is it made again behind who removed it";
+    EXPECT_EQ(slurp(files[1].path), "old");
+    EXPECT_EQ(slurp(files[2].path), "old");
 }
 
 // Somebody has read the new text and saved it with a change of his own: that is not taken back.
@@ -298,12 +325,7 @@ TEST(EngineReplaceFiles, NoSaveIsLostToARace) {
         // Not written, or written and never put back: either way the copy is named.
         const auto* stopped = ulsp::test::stopped_by(out);
         if (stopped != nullptr && !stopped->drifted) {
-            const std::string named = "a copy is kept in ";
-            const auto& problem = stopped->problem;
-            const auto at = problem.find(named);
-            EXPECT_NE(at, std::string::npos) << problem;
-            const std::string copy =
-                at == std::string::npos ? "" : slurp(problem.substr(at + named.size()));
+            const std::string copy = slurp(ulsp::test::kept_copy(stopped->problem));
             const int save = std::atoi(copy.c_str());
             EXPECT_TRUE(save >= 1 && save <= saves && copy == std::to_string(save)) << copy;
             ++kept;

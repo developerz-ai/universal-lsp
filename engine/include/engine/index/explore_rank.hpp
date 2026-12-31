@@ -84,6 +84,9 @@ struct ExploreRanking {
 
     /// Those are in no other list of what was not found.
     std::vector<Written> written;
+    /// Where the query names files without a symbol: where they first write what else it has, a
+    /// plain word of a question too.
+    std::vector<Written> said;
     /// The files that a path in the query names, ascending. Where there are some and no `symbols`,
     /// none of them defines any, and nothing else was asked for.
     std::vector<std::uint32_t> files;

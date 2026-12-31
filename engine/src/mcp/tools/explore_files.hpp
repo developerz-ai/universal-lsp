@@ -31,9 +31,10 @@ render::Frame absent_files(const indexer::IndexSnapshot& snap,
                            std::span<const indexer::AbsentFile> files, std::string head,
                            const render::Call& again, std::size_t budget);
 
-/// The answer about ExploreRanking::files where none of them defines a symbol: what is in them, or
-/// why nobody knows. `head`: what every answer to the query opens with.
-render::Frame about_files(const ToolEnv& env, std::span<const std::uint32_t> files,
+/// The answer about ExploreRanking::files where none of them defines a symbol: how they begin and
+/// the lines around ExploreRanking::said, or why nobody knows. `head`: what every answer to the
+/// query opens with.
+render::Frame about_files(const ToolEnv& env, const indexer::ExploreRanking& ranking,
                           std::string head, std::size_t budget);
 
 } // namespace ulsp::mcp::detail

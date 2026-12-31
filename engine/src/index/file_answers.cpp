@@ -319,7 +319,7 @@ void FileAnswers::find_exact(std::span<const Text> texts) {
 }
 
 void FileAnswers::find_words(std::span<const Text> texts) {
-    said_.assign(asked_.words.size(), false);
+    said_.assign(asked_.words.size(), std::nullopt);
     std::unordered_map<std::string_view, std::size_t> asked;
     for (std::size_t w = 0; w < asked_.words.size(); ++w) {
         asked.emplace(asked_.words[w], asked_.exact.size() + w);
@@ -353,7 +353,9 @@ void FileAnswers::find_words(std::span<const Text> texts) {
                     continue;
                 }
                 for (const auto word : words_in(code.substr(begin, i - begin))) {
-                    said_[word - asked_.exact.size()] = true;
+                    if (auto& said = said_[word - asked_.exact.size()]; !said) {
+                        said = Place{text.file, static_cast<std::uint32_t>(line + 1)};
+                    }
                     if (text.whose[line] != kNoIndex) {
                         hits_.push_back({text.whose[line], static_cast<std::uint32_t>(line + 1),
                                          word, text.above[line]});
@@ -466,16 +468,22 @@ std::optional<FileAnswers::Place> FileAnswers::first(std::string_view word) cons
                                     : first_[static_cast<std::size_t>(at - asked_.exact.begin())];
 }
 
-bool FileAnswers::says(std::string_view word) const {
-    if (first(word)) {
-        return true;
+std::optional<FileAnswers::Place> FileAnswers::said_at(std::string_view word) const {
+    if (const auto typed = first(word)) {
+        return typed;
     }
-    const auto parts = split_identifier(word);
-    return !parts.empty() && std::ranges::all_of(parts, [&](const std::string& part) {
+    std::optional<Place> out;
+    for (const std::string& part : split_identifier(word)) {
         const auto at = std::ranges::find(asked_.words, stem(part));
-        return at != asked_.words.end() &&
-               said_[static_cast<std::size_t>(at - asked_.words.begin())];
-    });
+        const auto said = at == asked_.words.end()
+                              ? std::nullopt
+                              : said_[static_cast<std::size_t>(at - asked_.words.begin())];
+        if (!said) {
+            return std::nullopt;
+        }
+        out = out ? out : said;
+    }
+    return out;
 }
 
 } // namespace ulsp::indexer

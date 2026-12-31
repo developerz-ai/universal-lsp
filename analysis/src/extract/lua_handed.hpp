@@ -10,8 +10,8 @@
 namespace ulsp::analysis::extract::detail {
 
 /// Sets modifier::handed on each function and value of `f`, whose text is `source`, that the file
-/// puts into a table under its own name. A global of a file that sets its environment (`_ENV`,
-/// `module(...)`) is in that table already.
+/// puts into a table under its own name. A global of a Lua file that sets its environment
+/// (`_ENV`, `module(...)`) is in that table already.
 void mark_handed(FileFacts& f, std::string_view source);
 
 } // namespace ulsp::analysis::extract::detail

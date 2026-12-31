@@ -525,6 +525,9 @@ count as changed.
     shop.a import b` in `shop/util/where.py`. `import aiohttp` beside its `aiohttp.py` is the
     library's then, as it is in an `__init__.py` and in that `aiohttp.py` itself. A file that says
     nothing of the kind may be a script.
+  - In a folder that is no package, `import aiohttp` in `aiohttp.py` may be that file, where it takes
+    something that the file has: whoever imports it by that name, or runs it as a script, has it so.
+    A guess, as the library may be meant.
   - In a folder that is no package it is one, but a guess where the root or `src/` has the module as
     well (`python src/tests/t.py` and `python -m tests.t` differ), or where the name is one of
     Python's library. So is `import store` in an `app/main.py` that has `from app.store import Till`

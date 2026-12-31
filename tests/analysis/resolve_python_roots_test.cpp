@@ -216,12 +216,24 @@ INSTANTIATE_TEST_SUITE_P(
         // Whoever imports shop.aiohttp puts that in the place of the library's.
         library("and whose name for a module its own file takes", "shop/__init__.py",
                 "import aiohttp\n" + kGet, {"shop/aiohttp.py"}, "shop/aiohttp.py:get", "candidate"),
+        // Python has it by that name, once another file has imported it. It may mean the library:
+        // what else would it import that for?
         library("that very file", "shop/aiohttp.py",
                 "import aiohttp\n\n\ndef get():\n    return 1\n" + kGet, {}, "shop/aiohttp.py:get",
-                "none"),
+                "candidate"),
         library("that very file at the root", "aiohttp.py",
                 "import aiohttp\n\n\ndef get():\n    return 1\n" + kGet, {}, "aiohttp.py:get",
-                "none"),
+                "candidate"),
+        library("what that very file has", "aiohttp.py",
+                "from aiohttp import get as far\n\n\ndef get():\n    return 1\n\n\ndef go():\n    "
+                "far()\n",
+                {}, "aiohttp.py:get", "candidate"),
+        library("that very file, in a package", "shop/aiohttp.py",
+                "import aiohttp\n\n\ndef get():\n    return 1\n" + kGet, {"shop/__init__.py"},
+                "shop/aiohttp.py:get", "none"),
+        library("nor what is built in", "time.py",
+                "import time\n\n\ndef get():\n    return 1\n\n\ndef go():\n    time.get()\n", {},
+                "time.py:get", "none"),
         library("beside a script", "jobs/where.py", "import aiohttp\n" + kGet, {"jobs/aiohttp.py"},
                 "jobs/aiohttp.py:get", "certain"),
         library("beside a file that no script can be", "jobs/where.py",

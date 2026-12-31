@@ -52,7 +52,9 @@ bool ModuleMeanings::may_be(std::string_view whole, std::string_view subject) {
 }
 
 bool ModuleMeanings::routes() {
-    routes_ = routes_ ? routes_ : has_word(text_, "scope");
+    if (!routes_) {
+        routes_ = has_word(text_, "scope");
+    }
     return *routes_;
 }
 

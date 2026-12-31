@@ -102,7 +102,7 @@ bool Shapes::optional(Row member) {
     }
     const auto file = snap_.row_file(member);
     const auto& record = *snap_.files()[file];
-    if (held_file_ != file) {
+    if (!held_ || held_file_ != file) {
         if (time_.over()) {
             cut_ = true;
             return false;

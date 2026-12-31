@@ -370,12 +370,14 @@ private:
     /// Whether it is a variable of a function there. False where that is not read: the file changed
     /// since, or it is past the budget.
     bool local(std::string_view name, std::uint32_t ref) {
-        if (!text_) {
-            auto file = core::MappedFile::open_beneath(root_, core::path_from_utf8(record_.path));
+        if (!asked_) {
+            asked_ = true;
+            const auto file =
+                core::MappedFile::open_beneath(root_, core::path_from_utf8(record_.path));
             text_ = file ? std::string(file.value().view()) : std::string();
-            if (core::hash128(*text_) == record_.content && budget_.take(text_->size())) {
+            if (core::hash128(text_) == record_.content && budget_.take(text_.size())) {
                 syntax_ = std::make_unique<NameSyntax>(
-                    snap_.read_places(), record_.path, *language_, snap_.languages(), *text_,
+                    snap_.read_places(), record_.path, *language_, snap_.languages(), text_,
                     record_.content, facts_, std::stop_token{}, record_.extracted->prose());
             }
         }
@@ -383,7 +385,7 @@ private:
             return false;
         }
         const analysis::parse::TimeLimit limit(kNamesTime);
-        const auto at = identifier_in(*text_, facts_.refs.range[ref].bytes, name);
+        const auto at = identifier_in(text_, facts_.refs.range[ref].bytes, name);
         const auto place = syntax_->at(at.begin, at.end);
         return !analysis::parse::TimeLimit::reached() && place.kind == NamePlace::Kind::local &&
                !place.loaded;
@@ -398,7 +400,8 @@ private:
     Brought& brought_;
     ParseBudget& budget_;
     std::map<std::string, ProvenOf, std::less<>> proven_; // by name, which it borrows
-    std::optional<std::string> text_;
+    bool asked_ = false;
+    std::string text_; // once asked
     std::unique_ptr<NameSyntax> syntax_;
 };
 

@@ -88,7 +88,7 @@ public:
         const auto known = [&](std::string_view path) {
             return !files_called(snap_, path).empty();
         };
-        if (alone
+        if (alone && below
                 ? snap_.file_index(*below).has_value()
                 : (below && known(*below)) || known(text) || !resolve_symbol(snap_, text).empty()) {
             return std::nullopt;

@@ -342,6 +342,7 @@ private:
              done.copied.size(),
              [&](std::size_t i) { return below_root(env_, moves[done.copied[i]].to); });
         std::vector<fs::path> stagings;
+        stagings.reserve(plan_.stagings.size());
         for (const auto& path : plan_.stagings) {
             stagings.push_back(on_disk(path));
         }

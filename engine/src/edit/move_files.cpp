@@ -151,7 +151,7 @@ private:
             return;
         case Target::Is::respelled:
             how_[i] = How::respelled;
-            if (move.changes()) {
+            if (move.after && move.changes()) {
                 edits_.push_back({move.from, move.before.value_or(""), *move.after});
                 own_.push_back(i);
             }
@@ -182,8 +182,9 @@ private:
     /// The new file as one of its own, staged beside its place.
     static std::unique_ptr<detail::StagedFile> copy_of(const FileMove& move) {
         const auto original = fs::canonical(move.from);
+        const std::optional<std::string>& planned = move.text();
         const auto text =
-            move.text() ? *move.text() : workspace::read_text_if_exists(original).value_or("");
+            planned ? *planned : workspace::read_text_if_exists(original).value_or("");
         return std::make_unique<detail::StagedFile>(move.to, text, original,
                                                     detail::written_tag(text, text));
     }

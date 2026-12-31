@@ -133,6 +133,27 @@ TEST(TypeCounts, AreToldByTheTypesOfTheParametersAlone) {
     }
 }
 
+// `Get<T>(T t = default)` can be left without its argument, and then nothing says what T is.
+TEST(TypeCounts, OfACallWithoutArgumentsHaveToBeWritten) {
+    const auto of = [](const std::string& call) {
+        return called({{"One.cs", "partial class Pipe {\n  object Get() { return null; }\n"
+                                  "  void Run() { " +
+                                      call + " }\n}\n"},
+                       {"Two.cs", "partial class Pipe {\n  T Get<T>(T t = default) { return t; }\n"
+                                  "}\n"}},
+                      "One.cs:Pipe.Run");
+    };
+    EXPECT_EQ(of("Get();"), Lines{"One.cs:Pipe.Get"});
+    EXPECT_EQ(of("Get(1);"), Lines{"Two.cs:Pipe.Get"});
+    EXPECT_EQ(of("Get<int>();"), Lines{"Two.cs:Pipe.Get"});
+    // An extension has it from what it is called on, and stays the likely one.
+    EXPECT_EQ(called({{"Pipe.cs", "class Box {}\nclass Pipe {\n  void Run(Box b) { b.Till(); }\n}\n"
+                                  "static class Ext {\n"
+                                  "  public static void Till<T>(this T a) {}\n}\n"}},
+                     "Pipe.cs:Pipe.Run"),
+              Lines{"?Pipe.cs:Ext.Till"});
+}
+
 TEST(TypeCounts, OfKotlinSayNothingWhereTheCallWritesNone) {
     const Files files{{"box.kt", "class Box<T>(val x: T) {\n  constructor() : this(TODO())\n"
                                  "  fun <R> map(f: (T) -> R): R = f(x)\n}\n"

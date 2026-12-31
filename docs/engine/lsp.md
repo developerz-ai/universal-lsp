@@ -233,7 +233,8 @@ A C or C++ function, or a C++ class, declared in a header and defined once is on
 the same from either, and `rename` edits both.
 
 **A file that moves** has the plan of the MCP tool `rename`, over the open buffers
-([mcp.md](mcp.md#moving-a-file)). File filters ask for it: the languages whose imports name files,
+([mcp.md](mcp.md#moving-a-file)), one that was never saved or that git ignores too. A symbolic link
+moves by itself: who imports it by its name follows, and who imports the file it leads to stays. File filters ask for it: the languages whose imports name files,
 and every folder. The editor moves the files itself, whatever is answered, so a
 `window/showMessage` says what is not followed: an import that no spelling keeps, one that nothing
 here can place and that may be of it (`@/till`), a string of the moved file that names something from

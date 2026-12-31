@@ -4,6 +4,7 @@
 #include "analysis/parse/local_names.hpp"
 #include "analysis/parse/parser_pool.hpp"
 #include "edit/move_spelling.hpp"
+#include "edit/python_items.hpp"
 #include "edit/python_statement.hpp"
 
 #include <algorithm>
@@ -71,13 +72,15 @@ private:
 
     bool relative() const { return spec_.starts_with('.'); }
 
-    /// The file of module `path` in a layout; empty: it has none.
+    /// The file of module `path` in a layout, a package before a file of its name, as Python has
+    /// it; empty: it has none.
     static std::string file_of(const analysis::resolve::ImportFiles& files, std::string_view path) {
-        const std::string module(path);
-        const auto package = under(module, "__init__.py");
-        return !module.empty() && files.has(module + ".py") ? module + ".py"
-               : files.has(package)                         ? package
-                                                            : std::string{};
+        auto package = under(path, "__init__.py");
+        if (files.has(package)) {
+            return package;
+        }
+        auto module = std::string(path) + ".py";
+        return !path.empty() && files.has(module) ? module : std::string{};
     }
 
     /// Where the module of the statement is, and below which directory its name is read.
@@ -133,13 +136,18 @@ private:
         return dir;
     }
 
+    /// Whether an import can write `path`, a part of a module's; else `why` has it.
+    bool can_say(std::string_view path) {
+        if (importable(path)) {
+            return true;
+        }
+        out_.why = "`" + std::string(path) + "` is no name that Python can import";
+        return false;
+    }
+
     /// `path`, a module's, as this file says it from where it will be: like the statement does,
     /// else as Python allows. Empty: in no way that is certain, and `why` has it.
     std::string spelled(std::string_view path) {
-        if (!importable(path)) {
-            out_.why = "`" + std::string(path) + "` is no name that Python can import";
-            return {};
-        }
         const auto own = directory_of(importer_after_);
         if (relative()) {
             const auto way = relative_to(own, path);
@@ -158,7 +166,7 @@ private:
             const auto climbed = path_after(layouts_.moves, climbed_);
             if (top == climbed || climbed.empty() || top.starts_with(climbed + "/") ||
                 layouts_.after.has(under(top, "__init__.py"))) {
-                return std::string(up + 1, '.') + dotted(rest);
+                return can_say(rest) ? std::string(up + 1, '.') + dotted(rest) : std::string{};
             }
         }
         const auto is_below = [&](const std::optional<std::string>& root) {
@@ -183,7 +191,11 @@ private:
             out_.why = "it was found beside the file it is in, which stands elsewhere now";
             return {};
         }
-        auto name = dotted(path.substr(root.empty() ? 0 : root.size() + 1));
+        const auto below = path.substr(root.empty() ? 0 : root.size() + 1);
+        if (!can_say(below)) {
+            return {};
+        }
+        auto name = dotted(below);
         const auto first = name.substr(0, name.find('.'));
         if (analysis::resolve::of_pythons_library(first) &&
             first != spec_.substr(0, spec_.find('.'))) {
@@ -229,6 +241,8 @@ private:
                 if (!was.empty()) {
                     named.push_back(now(was));
                 }
+            } else if (!can_say(name_of(is))) {
+                return;
             } else {
                 gone.push_back(
                     {&item, std::string(directory_of(is)), std::string(name_of(is)), now(was)});
@@ -237,30 +251,33 @@ private:
         const auto as_before = [](const Gone& g) {
             return g.name == g.item->called ? g.name : g.name + " as " + g.item->called;
         };
-        const bool together = stay.empty() && std::ranges::all_of(gone, [&](const Gone& g) {
-                                  return g.module == gone.front().module;
-                              });
-        if (together && !gone.empty()) {
-            replace(statement_.module, spelled(gone.front().module));
+        auto module = base;
+        if (stay.empty() && !gone.empty()) { // the statement goes with the first of them
+            module = gone.front().module;
             named.clear();
-            if (auto package = file_of(layouts_.after, gone.front().module); !package.empty()) {
+            if (auto package = file_of(layouts_.after, module); !package.empty()) {
                 named.push_back(std::move(package));
             }
-            for (const auto& each : gone) {
+            const auto here = std::ranges::stable_partition(
+                gone, [&](const Gone& g) { return g.module != module; });
+            for (const auto& each : here) {
                 replace(each.item->whole, as_before(each));
                 named.push_back(each.file);
+                stay.push_back(each.item);
             }
-            say(std::move(named));
-            return;
+            gone.erase(here.begin(), here.end());
         }
-        replace(statement_.module, spelled(base));
+        replace(statement_.module, spelled(module));
         say(std::move(named));
         if (!gone.empty() && out_.why.empty()) {
-            take_out(stay);
+            const ItemLines lines(text_, range_, statement_.items);
+            for (const auto& each : lines.taken_out(stay)) {
+                out_.edits.push_back({each.begin, each.end, ""});
+            }
             std::string below;
             for (const auto& each : gone) {
                 below += end_of_statement() + "from " + spelled(each.module) + " import " +
-                         as_before(each) + line_of(*each.item).comment;
+                         as_before(each) + lines.of(*each.item).comment;
                 std::vector<std::string> its{each.file};
                 if (auto package = file_of(layouts_.after, each.module); !package.empty()) {
                     its.push_back(std::move(package));
@@ -275,62 +292,6 @@ private:
         std::ranges::sort(named);
         named.erase(std::ranges::unique(named).begin(), named.end());
         out_.named.push_back(std::move(named));
-    }
-
-    /// The line of an item that has one for itself, as in a bracket that goes over several.
-    struct OwnLine {
-        Span whole; // empty: it shares its line
-        std::string comment;
-    };
-
-    OwnLine line_of(const ImportItem& item) const {
-        const auto begin = text_.rfind('\n', item.whole.begin) + 1; // npos + 1 is 0
-        const auto end = text_.find('\n', item.whole.end);
-        if (end == std::string_view::npos || begin <= range_.begin || end >= range_.end ||
-            text_.substr(begin, item.whole.begin - begin).find_first_not_of(" \t") !=
-                std::string_view::npos ||
-            text_.substr(0, begin).ends_with("\\\n")) {
-            return {};
-        }
-        auto rest = text_.substr(item.whole.end, end - item.whole.end);
-        rest.remove_prefix(std::min(rest.find_first_not_of(" \t,"), rest.size()));
-        while (rest.ends_with('\r') || rest.ends_with(' ')) {
-            rest.remove_suffix(1);
-        }
-        if (!rest.empty() && rest.front() != '#') {
-            return {};
-        }
-        return {{static_cast<std::uint32_t>(begin), static_cast<std::uint32_t>(end + 1)},
-                rest.empty() ? "" : "  " + std::string(rest)};
-    }
-
-    /// Removes the items that are not among `stay`, of which there is one.
-    void take_out(const std::vector<const ImportItem*>& stay) {
-        const auto& items = statement_.items;
-        const auto stays = [&](std::size_t i) {
-            return std::ranges::find(stay, &items[i]) != stay.end();
-        };
-        std::size_t last = 0;
-        for (std::size_t i = 0; i < items.size(); ++i) {
-            last = stays(i) ? i : last;
-        }
-        const auto erase = [&](std::uint32_t begin, std::uint32_t end) {
-            out_.edits.push_back({begin, end, ""});
-        };
-        auto end = items[last].whole.end; // of what is left, behind the last that stays
-        for (std::size_t i = 0; i < items.size(); ++i) {
-            if (stays(i)) {
-                continue;
-            }
-            if (const auto own = line_of(items[i]).whole; own.begin != own.end) {
-                erase(own.begin, own.end);
-            } else if (i < last) {
-                erase(items[i].whole.begin, items[i + 1].whole.begin);
-            } else {
-                erase(end, items[i].whole.end); // with the comma before it
-                end = items[i].whole.end;
-            }
-        }
     }
 
     /// The statement has its line for itself.

@@ -334,12 +334,14 @@ add_library(ulsp_index
     src/edit/move_refusals.cpp
     src/edit/move_respell.cpp
     src/edit/move_script.cpp
+    src/edit/python_items.cpp
     src/edit/python_package.cpp
     src/edit/reindent.cpp
     src/edit/stagings.cpp
     src/edit/structural_rewrite.cpp
     src/export/sqlite_export.cpp
     src/edit/text_edit.cpp
+    src/edit/unread_imports.cpp
     src/index/affected.cpp
     src/index/affected_walk.cpp
     src/index/outside_tests.cpp

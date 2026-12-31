@@ -105,32 +105,47 @@ const MovedNames::Named* MovedNames::ending_in(std::string_view path) const {
     return nullptr;
 }
 
-/// `name` is a package that somebody else publishes: a package.json asks for it, or it is there.
-bool MovedNames::known_package(std::string_view name, std::string_view importer) const {
-    if (const auto known = known_.find(name); known != known_.end()) {
-        return known->second;
-    }
-    const auto quoted = "\"" + std::string(name) + "\"";
-    bool known = std::ranges::any_of(packages_, [&](const std::string* text) {
-        for (auto at = text->find(quoted); at != std::string::npos;
-             at = text->find(quoted, at + 1)) {
-            const auto next = text->find_first_not_of(" \t", at + quoted.size());
-            if (next != std::string::npos && (*text)[next] == ':') {
-                return true;
+/// `name` is a package that somebody else publishes: a package.json asks for it, or it is there for
+/// `importer`, which it may not be for another file.
+bool MovedNames::known_package(const std::string& name, std::string_view importer) const {
+    const auto [asked, first] = asked_for_.try_emplace(name, false);
+    if (first) {
+        const auto quoted = "\"" + name + "\"";
+        asked->second = std::ranges::any_of(packages_, [&](const std::string* text) {
+            for (auto at = text->find(quoted); at != std::string::npos;
+                 at = text->find(quoted, at + 1)) {
+                const auto next = text->find_first_not_of(" \t", at + quoted.size());
+                if (next != std::string::npos && (*text)[next] == ':') {
+                    return true;
+                }
             }
+            return false;
+        });
+    }
+    return asked->second || installed(name, directory_of(importer));
+}
+
+bool MovedNames::installed(const std::string& name, std::string_view directory) const {
+    std::vector<bool*> below; // which have it if the one above them does
+    bool out = false;
+    for (auto dir = directory;; dir = directory_of(dir)) {
+        const auto [known, first] = installed_.try_emplace({std::string(dir), name}, false);
+        if (!first) {
+            out = known->second;
+            break;
         }
-        return false;
-    });
-    for (auto dir = directory_of(importer); !known; dir = directory_of(dir)) {
+        below.push_back(&known->second);
         std::error_code ec;
-        known = std::filesystem::exists(
+        out = std::filesystem::exists(
             root_ / core::path_from_utf8(dir) / "node_modules" / core::path_from_utf8(name), ec);
-        if (dir.empty()) {
+        if (out || dir.empty()) {
             break;
         }
     }
-    known_.emplace(name, known);
-    return known;
+    for (bool* each : below) {
+        *each = out;
+    }
+    return out;
 }
 
 MovedNames::Fit MovedNames::script(std::string_view spec, std::string_view importer,
@@ -180,7 +195,7 @@ MovedNames::Fit MovedNames::script(std::string_view spec, std::string_view impor
         out = Fit::may; // `@acme/shop/till` of a workspace's packages: the last word alone
     }
     // Asked last: every package.json is searched for it.
-    return out != Fit::none && known_package(package, importer) ? Fit::none : out;
+    return out != Fit::none && known_package(std::string(package), importer) ? Fit::none : out;
 }
 
 MovedNames::Fit MovedNames::python(const ImportText& text, const Lead& was,

@@ -75,7 +75,8 @@ private:
     void add(std::string_view path, const std::string& file);
     /// What moves and whose path ends with `path`, a whole one or without an ending.
     const Named* ending_in(std::string_view path) const;
-    bool known_package(std::string_view name, std::string_view importer) const;
+    bool known_package(const std::string& name, std::string_view importer) const;
+    bool installed(const std::string& name, std::string_view directory) const;
     Fit script(std::string_view spec, std::string_view importer, std::string& what) const;
     Fit python(const analysis::resolve::ImportText& text, const Lead& was, std::string& what) const;
     Fit path(const analysis::resolve::ImportText& text, ImportStyle style, std::string& what) const;
@@ -83,7 +84,9 @@ private:
     const std::filesystem::path& root_;
     std::multimap<std::string, Named, std::less<>> names_; // by the last part
     std::vector<const std::string*> packages_;             // the texts of package.json files
-    mutable std::map<std::string, bool, std::less<>> known_;
+    mutable std::map<std::string, bool> asked_for_;        // by a package.json: of each name
+    /// Whether a directory, or one above it, has a package in its node_modules: by the two.
+    mutable std::map<std::pair<std::string, std::string>, bool> installed_;
 };
 
 class Leads {
@@ -117,7 +120,7 @@ private:
     std::string named_as_url(const analysis::resolve::ImportText& text, ImportStyle style,
                              const Lead& was) const;
     Lead expected(const Lead& was) const;
-    bool reads(std::string_view spec, std::string_view importer, const Lead& was, const Lead& is,
+    bool reads(const analysis::resolve::ImportText& text, const Lead& was, const Lead& is,
                ImportStyle style) const;
     /// A script and the declarations beside it, of which one moves; empty: that is not so.
     std::string parted(const Lead& was) const;

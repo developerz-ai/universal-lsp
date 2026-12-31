@@ -76,16 +76,19 @@ void add(std::optional<FileId> id, Files& out) {
     }
 }
 
+/// The file of the module at `path`. Beside a package of its name Python never gets to a till.py.
+std::optional<FileId> module_at(const ModuleFileLookup& files, const std::string& path) {
+    const auto package = files(path + "/__init__.py");
+    return package ? package : files(path + ".py");
+}
+
 /// The files that `from <base> import <members>` may mean, `base` as a path.
 Files at(const ModuleFileLookup& files, const std::string& base,
          std::span<const std::string_view> members) {
     Files out;
-    add(files(base + ".py"), out);
-    add(files(base + "/__init__.py"), out);
+    add(module_at(files, base), out);
     for (const auto name : members) {
-        const auto module = (base.empty() ? "" : base + "/") + std::string(name);
-        add(files(module + ".py"), out);
-        add(files(module + "/__init__.py"), out);
+        add(module_at(files, (base.empty() ? "" : base + "/") + std::string(name)), out);
     }
     return out;
 }

@@ -50,6 +50,15 @@ const MovedFiles kCases[] = {
      .after = {{"src/a.ts", "import { open } from './lib/util.js'\n"},
                {"src/b.ts", "import { open } from './lib/util.ts'\n"},
                {"src/c.ts", "import { open } from './lib/util'\n"}}},
+    // TypeScript takes the source before any till.d.ts beside it: that is of a build, or of
+    // something else.
+    {.test = "ADeclarationFileBesideASourceStays",
+     .from = "src/util.ts",
+     .to = "src/lib/util.ts",
+     .files = {{"src/util.ts", kUtil},
+               {"src/util.d.ts", "export declare function open(): number\n"},
+               {"src/a.ts", "import { open } from './util'\n"}},
+     .after = {{"src/a.ts", "import { open } from './lib/util'\n"}}},
     {.test = "ANewEndingIsWrittenWhereItHasToBe",
      .from = "src/util.ts",
      .to = "src/util.mts",

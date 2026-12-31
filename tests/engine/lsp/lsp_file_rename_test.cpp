@@ -3,9 +3,11 @@
 #include "lsp_navigation_fixture.hpp"
 
 #include <gtest/gtest.h>
+#include <yyjson.h>
 
 #include <map>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -29,14 +31,11 @@ protected:
     std::map<std::string, std::vector<std::string>> edits(const Reply& r) const {
         std::map<std::string, std::vector<std::string>> out;
         const auto changes = r.result().require("changes");
-        for (const std::string file :
-             {"src/main.ts", "src/log.ts", "src/config.ts", "test/config.test.ts",
-              "src/lib/tools.ts", "src/desk.js", "src/typed.ts"}) {
-            const auto list = changes.field(uri(file));
-            if (!list.present()) {
-                continue;
-            }
-            for (const auto& edit : list.elements()) {
+        yyjson_obj_iter each = yyjson_obj_iter_with(changes.raw());
+        for (yyjson_val* key = nullptr; (key = yyjson_obj_iter_next(&each)) != nullptr;) {
+            const std::string_view at(yyjson_get_str(key), yyjson_get_len(key));
+            const auto file = relative(at);
+            for (const auto& edit : changes.require(at).elements()) {
                 const auto range = edit.require("range");
                 const auto begin = range.require("start");
                 const auto end = range.require("end");
@@ -160,6 +159,61 @@ TEST_F(LspScriptRename, WithoutItsDeclarations) {
     ASSERT_EQ(both.error(), 0) << both.message();
     EXPECT_EQ(edits(both), (Edits{{"src/desk.js", moved}, {"src/typed.ts", moved}}));
     EXPECT_EQ(log_.count(message_of("")), said);
+}
+
+// `code src/draft.ts` of a file that is not there yet.
+TEST_F(LspFileRename, ADocumentThatWasNeverSaved) {
+    open(uri("src/draft.ts"), "import { log } from './log';\nimport { late } from '@/log';\n",
+         "typescript");
+    const auto r = will_rename({{"src/log.ts", "src/lib/log.ts"}});
+    ASSERT_EQ(r.error(), 0) << r.message();
+    EXPECT_EQ(edits(r)["src/draft.ts"], (std::vector<std::string>{"0:21-26 ./lib/log"}));
+    EXPECT_TRUE(
+        log_.has(message_of("1 import cannot be followed to where the file goes: src/draft.ts:2")));
+}
+
+#if !defined(_WIN32)
+class LspLinkRename : public LspFileRename {
+protected:
+    void SetUp() override {
+        spit(repo() / "src/linked.ts", "import { log } from './alias';\n");
+        fs::create_symlink("log.ts", repo() / "src/alias.ts");
+        LspFileRename::SetUp();
+    }
+};
+
+// The editor moves the link: src/log.ts stays, and who imports it by its own name.
+TEST_F(LspLinkRename, IsOfTheLinkAndNotOfItsFile) {
+    const auto r = will_rename({{"src/alias.ts", "src/other.ts"}});
+    ASSERT_EQ(r.error(), 0) << r.message();
+    EXPECT_EQ(edits(r), (Edits{{"src/linked.ts", {"0:21-28 ./other"}}}));
+}
+#endif
+
+// Several files that an editor moves at once, which one statement takes.
+class LspStatementRename : public LspFileRename {
+protected:
+    void SetUp() override {
+        for (const std::string name : {"__init__", "lamp", "till", "bell"}) {
+            spit(repo() / "shop" / (name + ".py"), "");
+        }
+        spit(repo() / "some.py", "from shop import (lamp,\n                  till,\n"
+                                 "                  bell)\n");
+        spit(repo() / "all.py", "from shop import till, bell\n");
+        LspFileRename::SetUp();
+    }
+};
+
+TEST_F(LspStatementRename, IsWrittenForEach) {
+    const auto r =
+        will_rename({{"shop/till.py", "shop/core/till.py"}, {"shop/bell.py", "shop/desk/bell.py"}});
+    ASSERT_EQ(r.error(), 0) << r.message();
+    EXPECT_EQ(
+        edits(r),
+        (Edits{
+            {"some.py",
+             {"1:0-22 ", "2:23-23 \nfrom shop.core import till\nfrom shop.desk import bell"}},
+            {"all.py", {"0:5-9 shop.core", "0:21-27 ", "0:27-27 \nfrom shop.desk import bell"}}}));
 }
 
 // An alias that nothing here knows, and what the moved file says of its place.

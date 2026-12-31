@@ -28,6 +28,9 @@ public:
     /// False: gone from the disk since it was indexed, or unreadable.
     bool present() const noexcept { return held_ || mapped_; }
 
+    /// It is `scan.buffer`'s.
+    bool shown() const noexcept { return held_.has_value(); }
+
     /// Empty when it is not present.
     std::string_view view() const noexcept {
         if (held_) {

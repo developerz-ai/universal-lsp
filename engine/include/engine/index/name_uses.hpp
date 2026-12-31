@@ -191,6 +191,10 @@ struct NameScan {
     /// which says of each place that names one by less than its whole name what is to stand there:
     /// it is not looked for by a part of the name.
     bool modules_told = false;
+    /// Who asks finds C#'s `[Audit]` of an `AuditAttribute` by itself in the `buffer`s that have
+    /// another text than was indexed (lsp/rename_short.hpp). Else the scan is not `complete` with
+    /// one.
+    bool short_told = false;
     /// How many bytes of files are parsed to tell what a place means, where the index does
     /// not. A file past it is left (NameUses::left), and smaller ones after it still read.
     /// For an answer that is about more than the zero. A file whose places are known (ReadPlaces)

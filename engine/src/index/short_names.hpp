@@ -18,11 +18,12 @@ bool by_short_name(const IndexSnapshot& snap, const analysis::extract::FileFacts
                    std::uint32_t ref, analysis::index::Row target);
 
 /// What such a place has to say where `row` is called `name`: `Trace` for `TraceAttribute`, and
-/// `Trace` too for a `Trace`.
+/// `Trace` too for a `Trace`. The whole of it where a type is called `Trace`: which of the two
+/// `[Trace]` is no compiler says, and `[TraceAttribute]` is right wherever it stands.
 std::string_view shortened(const IndexSnapshot& snap, analysis::index::Row row,
                            std::string_view name);
 
-/// The same by the rules of the type's language.
+/// `name` without the end that an attribute leaves out, by the rules of its language.
 std::string_view shortened(const analysis::extract::ExtractionRules& rules, std::string_view name);
 
 } // namespace ulsp::indexer

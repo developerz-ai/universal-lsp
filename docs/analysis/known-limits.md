@@ -832,6 +832,11 @@ What a request about one place leaves out. Each answers less and nothing wrong, 
   ten shares its name and number with another of its file in spark, spring-boot and aspnetcore.
 - **C#'s `[Audit]` in a file that was never saved means the `AuditAttribute` of the workspace where it
   has one**: of two, which `using` brings which is not asked, and the rename is refused until the save.
+  In a file that was edited it is renamed where it stands as it was indexed, below the same `using`s; one
+  that was typed since stops the rename.
+- **C#: a type that is given the short name of another attribute.** `AuditAttribute` called `Trace`, beside
+  a `TraceAttribute`: `[Trace]` is an error to the compiler then, and nothing asks. The other way round,
+  `TraceAttribute` beside a `Trace`, the attribute is written whole.
 - **A call that only its name speaks for is in no call hierarchy until the save**: `other.moor()` on a
   value whose type no declaration spells. The jump at it offers what is called so.
 - **`codeLens` counts what the index has, by its edges**: in a buffer that is not saved, and where one

@@ -19,9 +19,24 @@ std::string_view shortened(const analysis::extract::ExtractionRules& rules, std:
                : name;
 }
 
-std::string_view shortened(const IndexSnapshot& snap, Row row, std::string_view name) {
+/// The same by the language of `row`.
+static std::string_view without_suffix(const IndexSnapshot& snap, Row row, std::string_view name) {
     const auto* language = snap.languages().find(snap.symbols().language(row));
     return language == nullptr ? name : shortened(language->rules(), name);
+}
+
+std::string_view shortened(const IndexSnapshot& snap, Row row, std::string_view name) {
+    const auto brief = without_suffix(snap, row, name);
+    if (brief.size() == name.size()) {
+        return name;
+    }
+    const auto& t = snap.symbols();
+    const auto called = snap.exact(brief);
+    const bool taken = std::ranges::any_of(called, [&](Row other) {
+        return t.live(other) && t.name(other) == brief && t.language(other) == t.language(row) &&
+               analysis::graph::names_type(t.kind[other]);
+    });
+    return taken ? name : brief;
 }
 
 std::string_view short_name(const IndexSnapshot& snap, Row row) {
@@ -30,7 +45,7 @@ std::string_view short_name(const IndexSnapshot& snap, Row row) {
         return {};
     }
     const auto name = t.name(row);
-    const auto brief = shortened(snap, row, name);
+    const auto brief = without_suffix(snap, row, name);
     return brief.size() == name.size() ? std::string_view{} : brief;
 }
 

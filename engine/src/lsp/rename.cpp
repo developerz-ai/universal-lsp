@@ -156,6 +156,7 @@ indexer::NameUses text_uses(Service& service, const Symbol& symbol,
     auto scan = name_scan(service, symbol, uses_named + scoped + placed.size(), stop);
     scan.again = true;
     scan.modules_told = true; // module_edits()
+    scan.short_told = true;   // add_short()
     if (!led.empty()) {
         scan.settled = [&led](std::uint32_t file, std::uint32_t) { return led.contains(file); };
     }

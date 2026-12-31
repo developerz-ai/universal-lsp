@@ -27,6 +27,11 @@ inline bool inline_space(char c) {
     return c == ' ' || c == '\t';
 }
 
+/// In Python a `\` outside a string ends a line that goes on in the next one.
+inline bool python_space(char c) {
+    return space(c) || c == '\\';
+}
+
 inline std::uint32_t skip_back(std::string_view s, std::uint32_t i, bool (*pred)(char)) {
     const std::uint32_t floor = i > kReach ? i - kReach : 0;
     while (i > floor && pred(s[i - 1])) {

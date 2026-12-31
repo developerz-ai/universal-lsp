@@ -547,6 +547,10 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   Of 691 sheets of six repositories 75 have one of these or another error; with the grammar
   before, which had no `@use ... as`, 457 did. Pinned: `PinnedAMediaRangeWithACallIsAnError`.
   `@import "a", "b"` is one too, the grammar having no list there, but each of the two is an import.
+- **Astro and Svelte: a regex with a lone quote or brace in it, behind a word or a parenthesis**:
+  `return /"/.test(a)`, `if (a) /'/.test(b)`. There the `/` is taken to divide and the quote to open a
+  string, and what stands behind it in the file may be lost. Behind `(`, `=`, `=>`, `,`, `&&`, `?` and
+  their like a regex is read as one. A `<script>` of either is read by its own grammar, which knows.
 - **A template no plugin reads**: Haml, Slim, Twig, Handlebars, Razor, JSP, EJS. Such a file is not
   in the index, so "none found in the indexed files" is not about it.
 - **A name in a data file**: `handler: src/index.run` in YAML names a function. It is not looked for.
@@ -895,6 +899,11 @@ just read by index. Then:
   Till()`), where a framework may put another thing into each object, and for a name that more than 64
   classes write (`few_have`). A write by the class of an object (`type(box).api = x`) in the file of
   the class is not seen.
+- **Python: `self` is the object of the class around it, whatever a method assigns to it.** After
+  `self = other` a `self.run()` still is the class's own `run`. Of 99,421 methods in Django, Home
+  Assistant and Spark six do so, and each gives it another object of its class (`self =
+  self.coalesce(1)`). Three have a `lambda self:` in them, whose `self` is taken for the method's. A
+  `cls` that is given anew is a guess (`extract/called_on.hpp`).
 - **Python: a class held in an attribute is one class only while nobody below holds another.**
   `client_class = Client` and `self.client_class()` make a Client, also for a class below in another
   file, whatever a class beside that one holds. In the class that has the attribute it is a guess once
@@ -1008,6 +1017,11 @@ just read by index. Then:
 
 What needs macro expansion, or what cargo would evaluate, stays unknown or a candidate:
 
+- **A `fn main()` at the top of a module is taken for a program's.** Which file is the root of a crate
+  no file says, and a rename of the one that starts a program breaks it. So a rename of
+  `cli::main` is refused, though the program calls it by that name: rename it by hand. Of three large
+  projects (rust-analyzer, tokio, bun) three functions are such; `main(args)`, which starts nothing, is
+  none. Pinned: `EntryPoints`.
 - **What a macro makes.** An item a macro writes (a `derive`'s `impl`, `bitflags!`' type) is no
   definition, so a use of it has no answer. In a macro the engine does not know, every use is a
   candidate: `select! { x = size() => x }` may call `size`. The macros it knows to take expressions

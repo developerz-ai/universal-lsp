@@ -37,7 +37,7 @@ bool may_begin(Text source, std::uint32_t at) {
     if (at == 0 || ident(source[at - 1]) || kQuotes.find(source[at - 1]) != Text::npos) {
         return false; // `r"`, or the end of one
     }
-    const auto before = skip_back(source, at, space);
+    const auto before = skip_back(source, at, python_space);
     if (source.substr(before, at - before).find('\n') != Text::npos) {
         const auto above = source.substr(0, before);
         const auto line = above.rfind('\n');
@@ -47,7 +47,7 @@ bool may_begin(Text source, std::uint32_t at) {
     }
     const char last = before == 0 ? '\0' : source[before - 1];
     if (last == ':') {
-        const auto name = skip_back(source, before - 1, space);
+        const auto name = skip_back(source, before - 1, python_space);
         return name != 0 && (ident(source[name - 1]) || source[name - 1] == ']');
     }
     if (last == '(' || last == '>') {

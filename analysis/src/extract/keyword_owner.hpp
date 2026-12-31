@@ -45,7 +45,7 @@ inline void add_parameters(FileFacts& f, std::pmr::vector<RawParam>& params, Int
     std::pmr::vector<std::uint32_t> open(scratch);
     std::uint32_t next = 0;
     const auto& defs = f.defs;
-    for (const auto& [name, list, keyword_shape] : params) {
+    for (const auto& [name, list, keyword_shape, called_on] : params) {
         const Span span{ts_node_start_byte(name), ts_node_end_byte(name)};
         while (next < defs.size() && defs.range[next].bytes.begin <= span.begin) {
             open.push_back(next++);
@@ -65,7 +65,9 @@ inline void add_parameters(FileFacts& f, std::pmr::vector<RawParam>& params, Int
         if (inserted) {
             cutoff->second = positional_cutoff(list);
         }
-        f.params.keyword.push_back(keyword_shape && span.begin >= cutoff->second ? 1 : 0);
+        const bool by_label = keyword_shape && span.begin >= cutoff->second;
+        f.params.keyword.push_back(static_cast<std::uint8_t>((by_label ? Params::kByLabel : 0U) |
+                                                             (called_on ? Params::kCalledOn : 0U)));
     }
 }
 

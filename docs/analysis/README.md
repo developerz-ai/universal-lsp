@@ -466,9 +466,10 @@ count as changed.
   itself (`fmt` in `fmt.Println`). `self.side` in a Python class is the `side` that the body of the
   class or of a base here declares, the nearest one's. Where no body does, it is the one that the
   class assigns (`self.side = 1`), or the nearest base that does, also beside a base that is not
-  here: never a guess on an unrelated class. `cls.side` and `cls.make()` are the same of the class
-  that a method is called on, where `cls` is its first parameter (`extract::class_of_cls`); any
-  other `cls` may be any class, and what is written on it any class's.
+  here: never a guess on an unrelated class. `cls.side` and `cls.make()` are the same of what a
+  method is called on, where `cls` is its first parameter and the method gives the name to nothing
+  else (`extract/called_on.hpp`); any other `cls` may be any class, and what is written on it any
+  class's.
   A read of a type (`Color` in `Color.RED`) is a `references` edge where a type is no value (C#,
   Java, Kotlin, Swift). Swift's `.red` with nothing before the dot is a member of whatever type is
   wanted there: any enum's case of the name, a candidate. Elixir's `@limit` is the module's
@@ -529,6 +530,9 @@ count as changed.
     shop.a import b` in `shop/util/where.py`. `import aiohttp` beside its `aiohttp.py` is the
     library's then, as it is in an `__init__.py` and in that `aiohttp.py` itself. A file that says
     nothing of the kind may be a script.
+  - In a folder that is no package, `import aiohttp` in `aiohttp.py` may be that file, where it takes
+    something that the file has: whoever imports it by that name, or runs it as a script, has it so.
+    A guess, as the library may be meant.
   - In a folder that is no package it is one, but a guess where the root or `src/` has the module as
     well (`python src/tests/t.py` and `python -m tests.t` differ), or where the name is one of
     Python's library. So is `import store` in an `app/main.py` that has `from app.store import Till`

@@ -409,7 +409,6 @@ TEST(ImplicitDefinitions, WhatTheLanguageStartsByItsName) {
     EXPECT_EQ(implicit("rust", "fn main() {}\nmod till { fn main() {} }\n"),
               Names{"function main"});
     EXPECT_EQ(implicit("rust", "async fn main() {}\n"), Names{"function main"});
-    EXPECT_EQ(implicit("rust", "pub fn main() {}\n"), Names{}) << "a module's, which is called";
     EXPECT_EQ(implicit("java", "class Till {\n  public static void main(String[] args) {}\n"
                                "  static void main(int n) {}\n}\n"
                                "class Desk { static void main(String... args) {} }\n"

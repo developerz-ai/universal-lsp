@@ -79,6 +79,9 @@ Tri takes_one(std::string_view part, std::string_view argument) {
     if (part == "o") {
         return given == 'o' || given == 'a' || given == 'c' ? sure : Tri::no;
     }
+    if (part == "i" && argument == "N") {
+        return Tri::maybe; // to the types `1n` is a number, as is what one makes: `2n * all`
+    }
     if (given != kind_of(part)) {
         const bool built_on = argument == "O" && (part == "a" || part.front() == 'c');
         return built_on ? Tri::maybe : Tri::no; // `new Rows()`, a class that extends `Array`

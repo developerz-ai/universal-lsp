@@ -216,8 +216,10 @@
     value: (call_expression function: (_) @_callee)) @definition.variable))])
   (#not-eq? @_callee "require"))
 ; `const { a, b: c, ...rest } = load()`, `const [x, ...ys] = pair` at the top
-; level: each name it binds. From `require` they are imports, `@definition.skip`. The
-; value stands after the names: no pattern goes through the names and waits for it.
+; level: each name it binds. Those of `require("./api")` and `await import("./api")` are imports
+; instead, by the patterns below that take them as that and no others (`@definition.skip`): not of
+; `require(path)`, `import(`./${name}`)` or `require("path").posix`. The value stands after the
+; names: no pattern goes through the names and waits for it.
 ((program [
   (lexical_declaration "const" (variable_declarator
     name: [
@@ -250,20 +252,18 @@
         (rest_pattern (identifier) @name)])
       (array_pattern [(identifier) @name (rest_pattern (identifier) @name)])]) @definition.variable))])
   (#has-field? @definition.variable value))
-((variable_declarator name: [(object_pattern) (array_pattern)] value: (_) @_value) @definition.skip
-  (#match? @_value "^(require\\(|await\\s+import\\(\\s*['\"`])"))
 ([(lexical_declaration
    (variable_declarator
      name: (object_pattern)
      value: (call_expression
        function: (identifier) @_req
-       arguments: (arguments . [(string) @import.source (template_string . (string_fragment) @import.source .)]))) @import.part)
+       arguments: (arguments . [(string) @import.source (template_string . (string_fragment) @import.source .)]))) @import.part @definition.skip)
   (variable_declaration
    (variable_declarator
      name: (object_pattern)
      value: (call_expression
        function: (identifier) @_req
-       arguments: (arguments . [(string) @import.source (template_string . (string_fragment) @import.source .)]))) @import.part)] @import
+       arguments: (arguments . [(string) @import.source (template_string . (string_fragment) @import.source .)]))) @import.part @definition.skip)] @import
   (#eq? @_req "require") (#is-not? local @_req))
 (variable_declarator name: (object_pattern [
   (shorthand_property_identifier_pattern) @import.name
@@ -274,13 +274,13 @@
      name: (object_pattern)
      value: (await_expression (call_expression
        function: (import)
-       arguments: (arguments . [(string) @import.source (template_string . (string_fragment) @import.source .)])))) @import.part)
+       arguments: (arguments . [(string) @import.source (template_string . (string_fragment) @import.source .)])))) @import.part @definition.skip)
   (variable_declaration
    (variable_declarator
      name: (object_pattern)
      value: (await_expression (call_expression
        function: (import)
-       arguments: (arguments . [(string) @import.source (template_string . (string_fragment) @import.source .)])))) @import.part)] @import)
+       arguments: (arguments . [(string) @import.source (template_string . (string_fragment) @import.source .)])))) @import.part @definition.skip)] @import)
 ; `import("./lazy")`: the module is loaded when the call runs.
 (call_expression function: (import) arguments: (arguments . [(string) @import.source (template_string . (string_fragment) @import.source .)])) @import
 ; `require("./till")(1)`, `app.use(require("./till"))`, and `require("./till");`, which runs the

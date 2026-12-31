@@ -78,15 +78,19 @@ private:
 
 /// What a program wrote on few lines, for no one to read. By the text alone: facts are kept by it,
 /// and a bundle is as often called `app.js` as `app.min.js`. Of 985 files that were taken for one
-/// by their mean line, in 22 repositories, 723 were sources with a long line.
+/// by their mean line, in 22 repositories, 723 were sources with a long line. Beside too few lines
+/// that are typed it takes one that nobody types, or code without spaces: a text or a key that a
+/// source has cut into lines of 600 bytes is none.
 bool minified(std::string_view bytes) {
     if (bytes.size() < small_file || !dense(bytes)) {
         return false;
     }
     std::size_t typed = 0;
     std::size_t packed_bytes = 0;
+    std::size_t longest = 0;
     Comments comments;
     each_line(bytes, [&](std::string_view line) {
+        longest = std::max(longest, line.size());
         if (line.size() > long_line) {
             static_cast<void>(comments.has(line)); // it may end one
             packed_bytes += packed(line) ? line.size() : 0;
@@ -96,8 +100,9 @@ bool minified(std::string_view bytes) {
             ++typed;
         }
     });
-    return typed < fewest_typed ||
-           (bytes.size() >= large_bundle && packed_bytes >= bytes.size() / 2);
+    const bool code = packed_bytes >= bytes.size() / 2;
+    return typed < fewest_typed ? code || longest > longest_typed
+                                : code && bytes.size() >= large_bundle;
 }
 
 } // namespace

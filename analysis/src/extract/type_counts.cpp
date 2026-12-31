@@ -7,25 +7,51 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <vector>
 
 namespace ulsp::analysis::extract::detail {
 namespace {
 
 using parse::type_of;
 
-constexpr bool in_word(char c) noexcept {
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
-}
-
-/// `name` stands in `text`, and in no longer name.
-bool names(std::string_view text, std::string_view name) {
-    for (auto at = text.find(name); at != std::string_view::npos; at = text.find(name, at + 1)) {
-        const auto end = at + name.size();
-        if ((at == 0 || !in_word(text[at - 1])) && (end == text.size() || !in_word(text[end]))) {
-            return true;
+/// The names that stand in the C# type `written` for a type of their own: not `T` of `Shop.T`,
+/// which is one of Shop's, nor that of the pair `(int T, string U)`.
+void add_named(TSNode written, std::string_view source, std::vector<std::string_view>& out) {
+    std::vector<TSNode> open{written};
+    while (!open.empty()) {
+        const auto node = open.back();
+        open.pop_back();
+        const auto kind = type_of(node);
+        if (kind == "identifier") {
+            out.push_back(parse::node_text(node, source));
+            continue;
+        }
+        const bool named =
+            kind == "qualified_name" || kind == "alias_qualified_name" || kind == "tuple_element";
+        const auto name = named ? parse::field(node, "name") : TSNode{};
+        for (const TSNode part : parse::named_children(node)) {
+            if (type_of(name) != "identifier" || !ts_node_eq(part, name)) {
+                open.push_back(part);
+            }
         }
     }
-    return false;
+}
+
+/// What the types of the C# parameters `list` name, sorted: a call that writes no types has them
+/// from one of these. Not from what a parameter is called, or is when it is left out.
+std::vector<std::string_view> named_in(TSNode list, std::string_view source) {
+    std::vector<std::string_view> out;
+    for (const TSNode each : parse::named_children(list)) {
+        if (type_of(each) == "parameter") {
+            add_named(parse::field(each, "type"), source, out);
+        }
+    }
+    // `params T[] rest`, which the grammar has no node for.
+    if (const auto rest = parse::field(list, "type"); !ts_node_is_null(rest)) {
+        add_named(rest, source, out);
+    }
+    std::ranges::sort(out);
+    return out;
 }
 
 std::uint8_t capped(std::size_t types) {
@@ -62,16 +88,17 @@ void add_types(Arity& arity, TSNode function, std::string_view language, std::st
     if (const auto list =
             child_of_type(function, csharp ? "type_parameter_list" : "type_parameters");
         !ts_node_is_null(list)) {
-        const auto parameters = parse::field(function, "parameters");
+        const auto parameters = csharp ? parse::field(function, "parameters") : TSNode{};
+        const auto told = named_in(parameters, source);
         std::size_t types = 0;
         for (const TSNode type : parse::named_children(list)) {
             if (type_of(type) != "type_parameter") {
                 continue;
             }
             ++types;
-            if (csharp && !ts_node_is_null(parameters) &&
-                !names(parse::node_text(parameters, source),
-                       parse::node_text(parse::field(type, "name"), source))) {
+            if (!ts_node_is_null(parameters) &&
+                !std::ranges::binary_search(told,
+                                            parse::node_text(parse::field(type, "name"), source))) {
                 shape |= type_shape::written;
             }
         }

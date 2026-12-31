@@ -14,8 +14,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <iterator>
+#include <map>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -36,7 +38,7 @@ constexpr Text kList = "__all__";
 /// so.
 bool may_change_list(Text source) {
     for (auto at = source.find(kList); at != Text::npos; at = source.find(kList, at)) {
-        const auto before = skip_back(source, static_cast<std::uint32_t>(at), space);
+        const auto before = skip_back(source, static_cast<std::uint32_t>(at), python_space);
         at = source.find_first_not_of(" \t\r\n\\)", at + kList.size());
         if ((before != 0 && Text("(,=:[").find(source[before - 1]) != Text::npos) ||
             (at != Text::npos && (source[at] == '.' || source[at] == '#'))) {
@@ -46,7 +48,8 @@ bool may_change_list(Text source) {
     return false;
 }
 
-/// Functions of Python's own that read a list, or make another one of it.
+/// Functions of Python's own that read a list, or make another one of it: by the name alone, which
+/// a file may give to one of its own (PythonValues::own).
 bool only_reads(Text function) {
     constexpr std::array names{
         Text("all"),    Text("any"),       Text("bool"),       Text("dict"),   Text("enumerate"),
@@ -54,7 +57,7 @@ bool only_reads(Text function) {
         Text("list"),   Text("map"),       Text("max"),        Text("min"),    Text("print"),
         Text("repr"),   Text("reversed"),  Text("set"),        Text("sorted"), Text("str"),
         Text("tuple"),  Text("type"),      Text("zip")};
-    return std::ranges::find(names, function) != names.end() || function.ends_with(".join");
+    return std::ranges::find(names, function) != names.end();
 }
 
 /// `"run"` or `'run'`.
@@ -229,9 +232,10 @@ private:
                     more_of_list(field(node, "object"));
                 }
             } else if (is == "call") {
-                if (const auto given = field(node, "arguments");
-                    !only_reads(parse::node_text(field(node, "function"), source_))) {
-                    any_of(given);
+                const auto before = static_cast<std::ptrdiff_t>(changed_.size());
+                any_of(field(node, "arguments"));
+                if (std::ssize(changed_) != before && reads_list(field(node, "function"), root)) {
+                    changed_.erase(changed_.begin() + before, changed_.end());
                 }
             } else if (is == "assignment") {
                 more_of_list(field(node, "right"));
@@ -244,6 +248,41 @@ private:
             return true;
         };
         parse::walk_tree(root, of_list, [] {});
+    }
+
+    /// `len(__all__)`, `", ".join(__all__)`
+    bool reads_list(TSNode function, TSNode root) {
+        if (type_of(function) == "attribute") {
+            return type_of(field(function, "object")).ends_with("string") &&
+                   parse::node_text(field(function, "attribute"), source_) == "join";
+        }
+        const auto name = parse::node_text(function, source_);
+        if (!only_reads(name)) {
+            return false;
+        }
+        const auto [known, fresh] = own_.try_emplace(name, false); // each costs a walk
+        if (fresh) {
+            known->second = own(name, root);
+        }
+        return !known->second;
+    }
+
+    /// Whether the file may have a `name` of its own: it stands where something else than a use
+    /// does, a definition, an import, a parameter, or a star brings names that are not known here.
+    bool own(Text name, TSNode root) const {
+        bool found = false;
+        const auto look = [&](TSNode node) {
+            const auto is = type_of(node);
+            if (is == "identifier" && parse::node_text(node, source_) == name) {
+                const auto around = type_of(parse::parent_of(node));
+                found = found || (around != "call" && around != "argument_list" &&
+                                  around != "attribute" && around != "keyword_argument");
+            }
+            found = found || is == "wildcard_import";
+            return !found;
+        };
+        parse::walk_tree(root, look, [] {});
+        return found;
     }
 
     void any_of(TSNode names) {
@@ -350,6 +389,7 @@ private:
     PythonDeclarations declarations_;
     std::vector<PythonValue> out_;
     std::vector<PythonValue> changed_; // where more than one plain list is made of `__all__`
+    std::map<Text, bool> own_;         // of only_reads(): own()
     bool fixed_ = false;               // it is a tuple, which nobody changes
     const void* skipped_ = nullptr;    // the last body that says nothing of the module
     Span body_;                        // the last one that may, in no other
@@ -364,13 +404,13 @@ private:
 /// a comment.
 bool read_as_a_type(Text source, TSNode name) {
     constexpr int most = 8; // names before the one: a longer path is no annotation
-    auto before = skip_back(source, ts_node_start_byte(name), space);
+    auto before = skip_back(source, ts_node_start_byte(name), python_space);
     const bool behind = before != 0 && source[before - 1] == '.';
     for (int i = 0; i < most && before != 0 && source[before - 1] == '.'; ++i) {
-        const auto end = skip_back(source, before - 1, space);
-        before = skip_back(source, skip_back(source, end, ident), space);
+        const auto end = skip_back(source, before - 1, python_space);
+        before = skip_back(source, skip_back(source, end, ident), python_space);
     }
-    const auto after = skip_fwd(source, ts_node_end_byte(name), space);
+    const auto after = skip_fwd(source, ts_node_end_byte(name), python_space);
     const char last = before == 0 ? '\0' : source[before - 1];
     const char next = after < source.size() ? source[after] : '\0';
     return last == '|' || next == '|' || (behind && Text(":>\"'").find(last) != Text::npos) ||

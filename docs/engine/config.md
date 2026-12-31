@@ -230,7 +230,8 @@ A file of up to 4 MiB is parsed; a larger one is not indexed or hashed at all. O
 1 MiB one is parsed at a time, since a syntax tree takes a hundred times the text while its file
 is read. JSON over 64 KiB is data: a file node, not a symbol for each key. A minified file is a file
 node only as well: long lines, of 4 KiB and more, and either fewer than three lines beside them that
-somebody typed, or half of 16 KiB and more in code without spaces. The name does not count, and a source
+somebody typed, with one of over 2,000 bytes or half of it in code without spaces, or that half of 16 KiB
+and more. The name does not count, and a source
 with a picture, a table or a paragraph on one line is read (`analysis/src/extract/skip_policy.cpp`; until
 1.6 a mean line over 300 bytes was enough, and of 985 such files in 22 repositories 723 were sources).
 `ulsp status` names these files and why, and an answer about one says that it was not read. So is a file

@@ -17,6 +17,7 @@
 #include <set>
 #include <string_view>
 #include <tuple>
+#include <unordered_map>
 #include <utility>
 
 namespace ulsp::analysis::extract::detail {
@@ -65,48 +66,23 @@ bool attribute_name(TSNode name) {
     return !ts_node_is_null(around) && std::string_view(ts_node_type(around)) == "attribute";
 }
 
-enum class Cls : std::uint8_t { none, first, further_back };
-
-/// Which parameter of `function` is called `cls`, `cls: type[Till]` too.
-Cls cls_of(TSNode function, std::string_view source) {
-    auto place = Cls::first;
-    for (const TSNode each : parse::named_children(parse::field(function, "parameters"))) {
-        const bool plain = std::string_view(ts_node_type(each)) == "identifier";
-        if (parse::node_text(plain ? each : ts_node_named_child(each, 0), source) == kCls) {
-            return place;
-        }
-        place = Cls::further_back;
-    }
-    return Cls::none;
-}
-
-bool static_method(TSNode function, std::string_view source) {
-    for (const TSNode each : parse::named_children(parse::parent_of(function))) {
-        if (parse::node_text(each, source) == "@staticmethod") {
-            return true;
-        }
-    }
-    return false;
-}
+/// By the node of its list, each parameter `cls`: whether it is what its method is called on.
+using CalledOn = std::pmr::unordered_map<const void*, bool>;
 
 /// Whether the `self` or `cls` of attribute `name` is what the method of `home` is called on. A
-/// `self` is taken for it; a `cls` that is not its first parameter is any class
-/// (`contribute_to_class(self, cls, name)`), as is one of a function in it.
-bool on_its_own(TSNode name, const Home& home, std::string_view source) {
+/// `self` is taken for it, a `cls` where called_on.hpp says so of the method's; one of a function
+/// in it is another.
+bool on_its_own(TSNode name, const Home& home, const CalledOn& called_on, std::string_view source) {
     const auto on = parse::field(parse::parent_of(name), "object");
     if (parse::node_text(on, source) != kCls) {
         return true;
     }
     for (auto up = parse::parent_of(name); !ts_node_is_null(up); up = parse::parent_of(up)) {
-        if (std::string_view(ts_node_type(up)) != "function_definition") {
-            continue;
-        }
-        const auto its = cls_of(up, source);
-        if (ts_node_eq(up, home.method)) {
-            return its == Cls::first && !static_method(up, source);
-        }
-        if (its != Cls::none) {
-            return false;
+        const auto cls = parse::type_of(up) == "function_definition"
+                             ? called_on.find(parse::field(up, "parameters").id)
+                             : called_on.end();
+        if (cls != called_on.end()) {
+            return cls->second && ts_node_eq(up, home.method);
         }
     }
     return false;
@@ -144,6 +120,12 @@ void Collector::keep_attributes() {
     using Place = std::tuple<bool, bool, std::uint32_t>;
     std::pmr::map<Attribute, Place> first(scratch_);
     std::pmr::map<const void*, bool> based(scratch_);
+    CalledOn called_on(scratch_);
+    for (const auto& p : params_) {
+        if (parse::node_text(p.name, source_) == kCls) {
+            called_on.emplace(p.list.id, p.called_on);
+        }
+    }
     const auto beside_a_base = [&](TSNode cls) {
         const auto [base, asked] = based.try_emplace(cls.id, false);
         if (asked) {
@@ -154,7 +136,7 @@ void Collector::keep_attributes() {
     const auto placed = [&](const RawDef& d) -> std::pair<Attribute, Place> {
         const auto home = home_of(d.node);
         if (ts_node_is_null(home.cls) || ts_node_is_null(home.method) ||
-            !on_its_own(d.name, home, source_)) {
+            !on_its_own(d.name, home, called_on, source_)) {
             return {};
         }
         const auto method = parse::field(home.method, "name");

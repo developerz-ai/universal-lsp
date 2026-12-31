@@ -113,6 +113,26 @@ TEST(TypeCounts, OfAMethodAreNewsToWhoCallsIt) {
     }
 }
 
+// What a parameter is called, and what it is when it is left out, tell no type.
+TEST(TypeCounts, AreToldByTheTypesOfTheParametersAlone) {
+    const auto till = [](const std::string& head) {
+        return "  public static void Till" + head + " {}\n";
+    };
+    const Lines guess{"?Pipe.cs:Ext.Till"};
+    for (const auto* head : {"<T>(int T)", "<T, U>(T U)", "<T>(object a, string label = \"T\")",
+                             "<T>(object a = default(T))", "<T>(int a /* a T */)", "<T>(Shop.T a)",
+                             "<T>(global::T a)", "<T>((int T, int U) a)"}) {
+        EXPECT_EQ(meant(till(head), "Ext.Till(1);"), guess) << head;
+    }
+    EXPECT_EQ(meant(till("<T>(string label = \"T\")"), "Ext.Till();"), guess);
+    const Lines certain{"Pipe.cs:Ext.Till"};
+    for (const auto* head :
+         {"<T>(T a)", "<T>(T? a)", "<T>(params T[] all)", "<T>(Shop.Box<T> a)",
+          "<T>((T One, int) a)", "<T, U>(Func<T, U> a)", "<T, U>(in T a, params U[] all)"}) {
+        EXPECT_EQ(meant(till(head), "Ext.Till(1);"), certain) << head;
+    }
+}
+
 TEST(TypeCounts, OfKotlinSayNothingWhereTheCallWritesNone) {
     const Files files{{"box.kt", "class Box<T>(val x: T) {\n  constructor() : this(TODO())\n"
                                  "  fun <R> map(f: (T) -> R): R = f(x)\n}\n"

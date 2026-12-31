@@ -72,7 +72,7 @@ param Square.__post_init__ self @861-865 keyword
 param Square.area self @986-990 keyword
 param Square.area self @1061-1065 keyword
 param Square.area value @1067-1072 keyword
-param Square.unit cls @1157-1160 keyword
+param Square.unit cls @1157-1160 keyword called-on
 param Square.parse text @1232-1236 keyword
 param Square.save self @1309-1313 keyword
 param Square.save repo @1315-1319 keyword

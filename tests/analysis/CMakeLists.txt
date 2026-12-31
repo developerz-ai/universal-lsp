@@ -71,7 +71,7 @@ target_compile_definitions(analysis_python_comment_run_test PRIVATE
 
 ulsp_add_test(analysis_bindings_test
     SOURCES bindings_test.cpp cpp_access_test.cpp cpp_not_functions_test.cpp
-            implicit_definitions_test.cpp
+            implicit_definitions_test.cpp entry_points_test.cpp destructured_modules_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_parse_test

@@ -6,6 +6,7 @@
 #include "lsp/documents.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -129,22 +130,24 @@ RenamedDefs::RenamedDefs(const FileFacts& indexed, const FileFacts& live) {
         places[{place_of(live, d), live.defs.kind[d]}].fresh.push_back(d);
     }
     for (const auto& [place, pair] : places) {
-        if (pair.gone.size() != 1 || pair.fresh.size() != 1) {
+        if (pair.gone.empty() || pair.gone.size() != pair.fresh.size()) {
             continue;
         }
-        const auto before = pair.gone.front();
-        const auto after = pair.fresh.front();
-        const auto old = own_name(indexed, before);
-        const auto called = own_name(live, after);
-        if (old == called || old.empty() || writes(indexed, called) ||
-            !alike(indexed, before, live, after)) {
-            continue;
+        const auto old = own_name(indexed, pair.gone.front());
+        const auto called = own_name(live, pair.fresh.front());
+        bool same = old != called && !old.empty() && !writes(indexed, called);
+        for (std::size_t i = 0; same && i < pair.gone.size(); ++i) {
+            same = own_name(indexed, pair.gone[i]) == old &&
+                   own_name(live, pair.fresh[i]) == called &&
+                   alike(indexed, pair.gone[i], live, pair.fresh[i]);
         }
-        const auto full = full_name(live, after);
-        const auto [known, first] =
-            names.try_emplace(std::string(full_name(indexed, before)), full);
-        if (first || known->second == full) {
-            called_before.emplace(after, before);
+        for (std::size_t i = 0; same && i < pair.gone.size(); ++i) {
+            const auto full = full_name(live, pair.fresh[i]);
+            const auto [known, first] =
+                names.try_emplace(std::string(full_name(indexed, pair.gone[i])), full);
+            if (first || known->second == full) {
+                called_before.emplace(pair.fresh[i], pair.gone[i]);
+            }
         }
     }
     if (names.empty()) {

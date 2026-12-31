@@ -872,7 +872,9 @@ Each of these breaks the program, and nothing in the answer says so.
 - **C and C++: a macro of a header outside the workspace** whose text names a local of the function
   that uses it. A macro of the workspace stops the rename (`lsp/rename_macros.cpp`).
 - **C#: a table of labels.** Arguments given by reflection (`Activator.CreateInstance`) name no
-  parameter. In Python, Ruby and PHP a call that hands on a table (`total(**opts)`) stops the rename.
+  parameter. In Python, Ruby and PHP a call that hands on a table (`total(**opts)`) stops the rename. Not
+  where the file calls the function by a variable of another one, `f = total` there and `f(**opts)` here: that
+  file names neither the function nor the parameter.
 - **Ruby: a label in quotes**, `area('w': 1)`, where the parameter `w:` is renamed. Of `area(w: 1)`,
   `area(:w => 1)` and `area(w:)` each is written or asked about.
 - **Python: a class that a call makes**, `type("Small", (Shape,), {"area": area})`. Its `area` is the

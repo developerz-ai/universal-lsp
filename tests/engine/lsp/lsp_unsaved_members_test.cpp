@@ -18,6 +18,10 @@ protected:
               {"bay/base.ts", "export class Base {\n  veer() { return 1; }\n}\n"},
               {"bay/late.ts", "import { Base } from './base';\nexport class Late extends Base {\n"
                               "  static heel() { return 2; }\n}\n"},
+              {"bay/pick.ts", "export function pick(a: string): string;\n"
+                              "export function pick(a: number): number;\n"
+                              "export function pick(a: any): any { return a; }\n"},
+              {"bay/chosen.ts", "import { pick } from './pick';\npick(1);\n"},
               {"quay/Base.java", "package quay;\nclass Base {\n  static void moor() {}\n}\n"},
               {"quay/Late.java", "package quay;\nclass Late extends Base {\n}\n"},
               {"dock/base.hpp", "#pragma once\nstruct Base {\n  virtual void stow() const;\n};\n"},
@@ -61,6 +65,20 @@ TEST_F(LspUnsavedMembers, AnOverloadThatIsTypedAboveOneThatTakesNothing) {
         leaves(own, spot(path, "trim"));
         const auto why = refusal(own);
         EXPECT_EQ(why.find("may go with it"), std::string::npos) << why;
+    }
+}
+
+// Each of them by hand, and nobody who calls it: it is the function that it was.
+TEST_F(LspUnsavedMembers, TheOverloadsOfAFunctionThatAllGotAnotherName) {
+    for (int i = 0; i < 3; ++i) {
+        edit("bay/pick.ts", "function pick", "function choose");
+    }
+    for (int i = 0; i < 3; ++i) {
+        const auto found = references(spot("bay/pick.ts", "choose", i));
+        for (const int use : {0, 2}) { // `./pick` is a file
+            const auto place = spot("bay/chosen.ts", "pick", use);
+            EXPECT_NE(std::ranges::find(found, place), found.end()) << i << " " << use;
+        }
     }
 }
 

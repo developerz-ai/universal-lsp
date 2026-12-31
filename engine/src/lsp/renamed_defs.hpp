@@ -15,8 +15,9 @@
 
 namespace ulsp::lsp::detail {
 
-/// Known for one alone of its kind that is gone from where another came: of two nobody tells which
-/// is which.
+/// Known for one alone of its kind that is gone from where another came, and for as many as that
+/// that all had one name and have one now, the overloads of a function: of two others nobody tells
+/// which is which.
 struct RenamedDefs {
     RenamedDefs() = default;
     RenamedDefs(const analysis::extract::FileFacts& indexed,

@@ -33,8 +33,17 @@ describe('a profile, read', () => {
       `${said}# Num Value Kinds:\n1\n# ValueKind = IPVK_IndirectCallTarget:\n0\n# NumValueSites:\n1\n1\n_Z1hv:12\n`,
     );
     expect([...counted]).toEqual([
-      ['_Z1fv', { hashes: new Set([7n, 9n]), count: 8 }],
-      ['/a.c;g', { hashes: new Set([18446744073709551615n]), count: 1 }],
+      [
+        '_Z1fv',
+        {
+          shapes: new Map([
+            [7n, 7],
+            [9n, 1],
+          ]),
+          count: 8,
+        },
+      ],
+      ['/a.c;g', { shapes: new Map([[18446744073709551615n, 1]]), count: 1 }],
     ]);
     // As it is written on Windows.
     expect(countedIn(said.replaceAll('\n', '\r\n'))).toEqual(countedIn(said));
@@ -117,6 +126,13 @@ describe('the fit', () => {
       ...{ functions: 1 / 3, counts: 0.6 },
       ...{ asked: 3, known: 2 },
     });
+  });
+
+  it('is of the counts of the shapes that are still there, and not of all that a name has', () => {
+    const shapes = countedIn(text(['/a.c;own', 1n, 1], ['/a.c;own', 2n, 999]));
+    const fit = (...now: bigint[]) =>
+      fitOf(shapes, ['/a.c'], new Map([[key('/a.c;own'), new Set(now)]])).counts;
+    expect([fit(1n), fit(2n), fit(1n, 2n), fit(3n)]).toEqual([0.001, 0.999, 1, 0]);
   });
 
   it('is nothing where the files lie elsewhere now', () => {

@@ -111,19 +111,22 @@ std::vector<Moves> moves_of(Service& service, const rpc::RequestContext& context
     return out;
 }
 
-/// The open documents of `folder` that `snap` has no file of: never saved, deleted, or ignored.
+/// The open documents of `folder` that `snap` has no file of, never saved, deleted, or ignored:
+/// those with imports, and what `moves`, whose place may say what it declares.
 std::vector<Unsaved> documents_beside(Service& service, const FolderPtr& folder,
-                                      const indexer::IndexSnapshot& snap) {
+                                      const indexer::IndexSnapshot& snap,
+                                      const std::vector<edit::PathMove>& moves) {
     std::vector<Unsaved> out;
     for (const ViewPtr& view : service.documents().all()) {
         const auto* language = view->language();
         const auto& path = view->path();
-        if (!path || language == nullptr || !edit::imports_files(language->id()) ||
-            snap.languages().find(language->id()) == nullptr) {
+        if (!path || language == nullptr || snap.languages().find(language->id()) == nullptr) {
             continue;
         }
         auto hit = service.folders().locate(*path);
-        if (hit && hit->folder == folder && !snap.file_index(hit->relative)) {
+        if (hit && hit->folder == folder && !snap.file_index(hit->relative) &&
+            (edit::imports_files(language->id()) ||
+             edit::path_after(moves, hit->relative) != hit->relative)) {
             out.push_back({view, std::move(hit->relative), std::nullopt});
         }
     }
@@ -137,7 +140,7 @@ void plan_folder(Service& service, Places& places, Moves& moves, std::vector<Edi
     if (!snap) {
         return;
     }
-    const auto drafts = documents_beside(service, moves.folder, *snap);
+    const auto drafts = documents_beside(service, moves.folder, *snap, moves.request.moves);
     for (const auto& each : drafts) {
         moves.request.drafts.push_back({each.relative, &each.view->facts(stop), each.view->text()});
     }

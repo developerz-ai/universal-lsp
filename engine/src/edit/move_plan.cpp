@@ -111,6 +111,14 @@ public:
                 }
             }
         }
+        for (const auto& draft : request_.drafts) {
+            if (now(draft.path) != draft.path) {
+                out_.refusal = place_refusal(*draft.facts, draft.path, now(draft.path), layouts_);
+                if (out_.refusal) {
+                    return std::move(out_);
+                }
+            }
+        }
         WorkspaceLinks links;
         if (request_.mentions != 0) {
             links = read_links(root_, sources_.enough_told);
@@ -205,14 +213,12 @@ private:
                 return false;
             }
             const auto& none = file.extracted->facts();
-            const bool stays = now(file.path) == file.path;
-            if (none.skip != analysis::extract::SkipReason::minified) {
-                if (!stays || imports.named_in(*text)) {
-                    out_.not_read.push_back({file.path, 0, indexer::why_unread(file)});
-                }
+            if (now(file.path) == file.path &&
+                !imports.may_be_in(file.language(), none, file.path, *text)) {
                 continue;
             }
-            if (stays && !imports.may_be_in(file.language(), none, file.path, *text)) {
+            if (none.skip != analysis::extract::SkipReason::minified) {
+                out_.not_read.push_back({file.path, 0, indexer::why_unread(file)});
                 continue;
             }
             const auto* language = snap_.languages().find(file.language());

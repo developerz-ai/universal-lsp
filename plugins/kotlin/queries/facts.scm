@@ -277,7 +277,7 @@
     (function_value_parameters) @_takes . (user_type)? @_gives . (function_body))
   (#eq? @definition.implicit "main")
   (#any-of? @_gives "Unit" "kotlin.Unit")
-  (#match? @_takes "^\\(\\s*(\\w+\\s*:\\s*([\\w.]+\\.)?Array<\\s*(out\\s+)?([\\w.]+\\.)?String\\s*>[^,]*,?|vararg\\s+\\w+\\s*:\\s*([\\w.]+\\.)?String,?)?\\s*\\)$"))
+  (#match? @_takes "^\\(\\s*(\\w+\\s*:\\s*([\\w.]+\\.)?Array\\s*<\\s*(out\\s+)?([\\w.]+\\.)?String\\s*>[^,]*,?|vararg\\s+\\w+\\s*:\\s*([\\w.]+\\.)?String,?)?\\s*\\)$"))
 ((function_declaration
   (modifiers (annotation (user_type (type_identifier) @_static)))
   "fun" . (simple_identifier) @definition.implicit . (function_value_parameters) @_takes
@@ -285,4 +285,4 @@
   (#eq? @_static "JvmStatic")
   (#eq? @definition.implicit "main")
   (#any-of? @_gives "Unit" "kotlin.Unit")
-  (#match? @_takes "^\\(\\s*(\\w+\\s*:\\s*([\\w.]+\\.)?Array<\\s*(out\\s+)?([\\w.]+\\.)?String\\s*>[^,]*,?|vararg\\s+\\w+\\s*:\\s*([\\w.]+\\.)?String,?)?\\s*\\)$"))
+  (#match? @_takes "^\\(\\s*(\\w+\\s*:\\s*([\\w.]+\\.)?Array\\s*<\\s*(out\\s+)?([\\w.]+\\.)?String\\s*>[^,]*,?|vararg\\s+\\w+\\s*:\\s*([\\w.]+\\.)?String,?)?\\s*\\)$"))

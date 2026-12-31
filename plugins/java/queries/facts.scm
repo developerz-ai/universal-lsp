@@ -232,5 +232,5 @@
   (#eq? @definition.implicit "main")
   (#any-of? @_of "String" "java.lang.String")
   (#match? @_rank "^\\[\\s*\\]$") ; and no `String[][]`
-  ; the word, and none in the text of an annotation
-  (#not-match? @_access "^(?:[^\"]*\"[^\"\\\\]*(?:\\\\.[^\"\\\\]*)*\")*[^\"]*\\bprivate\\b"))
+  ; the word, and none in the text of an annotation or in a comment
+  (#not-match? @_access "^(?:[^\"/]*(?:\"[^\"\\\\]*(?:\\\\.[^\"\\\\]*)*\"|/\\*[^*]*\\*+(?:[^/*][^*]*\\*+)*/|//[^\\n]*\\n|/(?![*/])))*[^\"/]*\\bprivate\\b"))

@@ -29,7 +29,13 @@ struct Labelled {
 
     /// A parameter of one argument, which has to be given where it has no default.
     bool alone() const { return !first && !many; }
+
+    /// Whether a call may leave it out.
+    bool spare() const { return !alone() || by_default; }
 };
+
+/// As many parameters, and arguments of a call, nobody writes: past it nothing is compared.
+constexpr std::size_t kMostSteps = 1U << 16U;
 
 struct Takes {
     std::vector<Labelled> arguments;
@@ -135,34 +141,34 @@ bool labels_fit(const FileRecord& there, std::uint32_t def, std::string_view lab
         }
         return own == call.labels;
     }
-    std::size_t at = 0;
-    std::size_t given = 0; // to a parameter that is no list and has no default
-    for (const auto label : call.labels) {
-        while (at < all.size() && all[at].label != label) {
-            if (all[at].alone() && !all[at].by_default) {
-                return false; // no call leaves it out
+    const auto given = call.labels.size() + call.blocks.size();
+    if ((all.size() + 1) * (given + 1) > kMostSteps) {
+        return true;
+    }
+    const auto takes_it = [&](const Labelled& each, std::size_t next) {
+        if (next < call.labels.size()) {
+            return each.label == call.labels[next];
+        }
+        const auto label = call.blocks[next - call.labels.size()];
+        return label == "_" ? !each.value : each.label == label; // the first one has none
+    };
+    // Whether the parameters from `at` on take what is given from `next` on, and need no more. The
+    // first that may take a block is not always the one: a later one may need it.
+    std::vector<bool> table((all.size() + 1) * (given + 1));
+    const auto place = [&](std::size_t at, std::size_t next) { return (at * (given + 1)) + next; };
+    for (auto at = all.size() + 1; at-- > 0;) {
+        for (auto next = given + 1; next-- > 0;) {
+            bool fits = at == all.size() && next == given;
+            if (at < all.size() && all[at].spare()) {
+                fits = table[place(takes.past(at), next)];
             }
-            at = takes.past(at);
+            if (at < all.size() && next < given && takes_it(all[at], next)) {
+                fits = fits || table[place(all[at].many ? at : at + 1, next + 1)];
+            }
+            table[place(at, next)] = fits;
         }
-        if (at >= all.size()) {
-            return false;
-        }
-        given += all[at].alone() && !all[at].by_default ? 1U : 0U;
-        at += all[at].many ? 0U : 1U;
     }
-    at += at < all.size() && all[at].many ? 1U : 0U;
-    for (const auto label : call.blocks) { // the first one has none
-        while (at < all.size() && (label == "_" ? all[at].value : all[at].label != label)) {
-            at = takes.past(at);
-        }
-        if (at >= all.size()) {
-            return false;
-        }
-        given += all[at].alone() ? 1U : 0U; // with a default too: the block may be a later one's
-        ++at;
-    }
-    const auto counts = counts_of(there, def);
-    return !counts || takes.needed(counts->least) <= given;
+    return table[0];
 }
 
 bool one_call_fits(const FileRecord& a, std::uint32_t own, const FileRecord& b,
@@ -182,7 +188,6 @@ bool one_call_fits(const FileRecord& a, std::uint32_t own, const FileRecord& b,
     const auto lefts = left.arguments.size();
     const auto rights = right.arguments.size();
     const auto lacks = left.defaults(counts->least);
-    constexpr std::size_t kMostSteps = 1U << 16U; // as many parameters nobody writes
     if ((lefts + 1) * (rights + 1) * (lacks + 1) > kMostSteps) {
         return true;
     }

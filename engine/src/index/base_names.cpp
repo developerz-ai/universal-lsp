@@ -1,5 +1,6 @@
 #include "index/base_names.hpp"
 
+#include "analysis/extract/code_words.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/reference_sites.hpp"
 #include "index/workspace_words.hpp"
@@ -181,8 +182,12 @@ std::vector<std::uint32_t> BaseNames::of(const IndexSnapshot& snap, std::uint32_
 
 bool BaseNames::names(const IndexSnapshot& snap, std::uint32_t node, std::string_view base) {
     const Row row = snap.graph().ref(node).row;
+    const auto index = snap.row_file(row);
+    if (!analysis::extract::may_have(snap.files()[index]->extracted->beside().words, base)) {
+        return false; // and its facts stay closed
+    }
     const std::scoped_lock lock(mutex_);
-    const auto& bases = file(snap, snap.row_file(row)).bases;
+    const auto& bases = file(snap, index).bases;
     const auto written = bases.find(snap.row_def(row));
     return written != bases.end() &&
            std::ranges::find(written->second, base) != written->second.end();

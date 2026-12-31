@@ -5,9 +5,9 @@
 #include "engine/core/path_encoding.hpp"
 #include "engine/index/queries.hpp"
 #include "index/name_syntax.hpp"
+#include "index/single_refs.hpp"
 #include "lsp/rename_refusals.hpp"
 #include "lsp/unsaved_documents.hpp"
-#include "lsp/unsaved_uses.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -105,32 +105,68 @@ bool is_its_own(const Importer& from, std::string_view spec) {
     });
 }
 
+/// The names that the imports of a file bind, for who asks about `name` of `here`.
+class Taken {
+public:
+    Taken(const Here& here, const Importer& from, std::string_view name) : facts_(from.facts) {
+        const auto& imports = facts_.imports;
+        for (std::uint32_t i = 0; i < imports.size(); ++i) {
+            const auto spec = facts_.str(imports.spec[i]);
+            const auto leads = here.leads(from.folder, from.path, spec);
+            const bool is_here =
+                leads == Leads::there || (leads == Leads::perhaps && !is_its_own(from, spec));
+            from_here_ = from_here_ || is_here;
+            for (std::uint32_t k = 0; k < imports.bound_count[i]; ++k) {
+                const auto at = imports.first_bound[i] + k;
+                const auto bound = facts_.str(imports.bound_names[at]);
+                const auto original = at < imports.exported_names.size()
+                                          ? facts_.str(imports.exported_names[at])
+                                          : std::string_view{};
+                all_ = all_ || (is_here && bound == "*");
+                if (is_here && !named_ && (original.empty() ? bound : original) == name) {
+                    named_ = imports.range[i].start_line;
+                } else if (bound == name) { // `stow as total`, or a library's
+                    others_.push_back(imports.bound_visible[at]);
+                }
+            }
+        }
+    }
+
+    bool from_here() const { return from_here_; }
+
+    /// The line of the import that takes it by its name.
+    const std::optional<std::uint32_t>& named() const { return named_; }
+
+    /// Whether the name at reference `ref`, which writes it, is what an import of something else
+    /// binds there. Python's `from till import *` below that one binds it again.
+    bool is_other(std::uint32_t ref) const {
+        const auto at = facts_.refs.range[ref].bytes;
+        return !all_ && facts_.refs.receiver[ref].length == 0 &&
+               std::ranges::any_of(others_, [&](const analysis::extract::Span& seen) {
+                   return seen.empty() || (seen.begin <= at.begin && at.end <= seen.end);
+               });
+    }
+
+private:
+    const FileFacts& facts_;
+    bool from_here_ = false;
+    bool all_ = false; // that a module of `here` has
+    std::optional<std::uint32_t> named_;
+    std::vector<analysis::extract::Span> others_; // where they are seen
+};
+
 /// The line, 0-based, on which `from` takes `name` from `here`: of the import that names it, or
 /// else of the first place that `open` says is not explained.
 template <class Open>
 std::optional<std::uint32_t> taken(const Here& here, const Importer& from, std::string_view name,
                                    const Open& open) {
     const FileFacts& facts = from.facts;
-    const auto& imports = facts.imports;
-    bool from_here = false;
-    for (std::uint32_t i = 0; i < imports.size(); ++i) {
-        const auto spec = facts.str(imports.spec[i]);
-        const auto leads = here.leads(from.folder, from.path, spec);
-        if (leads == Leads::away || (leads == Leads::perhaps && is_its_own(from, spec))) {
-            continue;
-        }
-        from_here = true;
-        for (std::uint32_t k = 0; k < imports.bound_count[i]; ++k) {
-            const auto at = imports.first_bound[i] + k;
-            if (facts.str(imports.bound_names[at]) == name ||
-                (at < imports.exported_names.size() &&
-                 facts.str(imports.exported_names[at]) == name)) {
-                return imports.range[i].start_line;
-            }
-        }
+    const Taken imports(here, from, name);
+    if (imports.named()) {
+        return imports.named();
     }
-    for (std::uint32_t r = 0; from_here && r < facts.refs.size(); ++r) {
-        if (facts.written(r) == name && open(r)) {
+    for (std::uint32_t r = 0; imports.from_here() && r < facts.refs.size(); ++r) {
+        if (facts.written(r) == name && !imports.is_other(r) && open(r)) {
             return facts.refs.range[r].start_line;
         }
     }
@@ -197,10 +233,10 @@ void refuse_other_folders(Service& service, const std::vector<Symbol>& symbols,
                 continue;
             }
             const FileFacts& facts = record.extracted->facts();
+            indexer::ProvenOf proven(*snap, f, symbol.name);
             add(record.path, taken(*here, {*folder, *snap, record.path, f, facts}, symbol.name,
                                    [&](std::uint32_t ref) {
-                                       return !proven_to_mean(*snap, f, facts.refs.enclosing[ref],
-                                                              symbol.name);
+                                       return proven.of(ref, facts.refs.enclosing[ref]).empty();
                                    }));
         }
     }

@@ -6,9 +6,7 @@
 
 #include "lsp/navigation.hpp"
 
-#include <cstdint>
 #include <stop_token>
-#include <string_view>
 #include <vector>
 
 namespace ulsp::lsp::detail {
@@ -19,13 +17,8 @@ namespace ulsp::lsp::detail {
 std::vector<Site> unsaved_uses(Service& service, Places& places, const Symbol& symbol,
                                const std::stop_token& stop);
 
-/// Whether an edge proves what the definition `around` of file `file` writes `name` for; kNone: the
-/// file itself, outside of any.
-bool proven_to_mean(const indexer::IndexSnapshot& snap, std::uint32_t file, std::uint32_t around,
-                    std::string_view name);
-
 /// Where files that are as they were indexed may use `symbol`, which only a document has: they
-/// write its name, and no edge says what they mean by it. None is certain.
+/// write its name, and nothing proves of the place what it means. None is certain.
 std::vector<Site> uses_ahead(Service& service, Places& places, const Symbol& symbol,
                              const std::stop_token& stop);
 

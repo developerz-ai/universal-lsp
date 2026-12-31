@@ -12,15 +12,16 @@ namespace ulsp::indexer {
 using analysis::extract::RefContext;
 using analysis::index::Row;
 
-std::string_view shortened(const IndexSnapshot& snap, Row row, std::string_view name) {
-    const auto* language = snap.languages().find(snap.symbols().language(row));
-    if (language == nullptr) {
-        return name;
-    }
-    const std::string_view suffix = language->rules().attribute_suffix;
+std::string_view shortened(const analysis::extract::ExtractionRules& rules, std::string_view name) {
+    const std::string_view suffix = rules.attribute_suffix;
     return name.size() > suffix.size() && name.ends_with(suffix)
                ? name.substr(0, name.size() - suffix.size())
                : name;
+}
+
+std::string_view shortened(const IndexSnapshot& snap, Row row, std::string_view name) {
+    const auto* language = snap.languages().find(snap.symbols().language(row));
+    return language == nullptr ? name : shortened(language->rules(), name);
 }
 
 std::string_view short_name(const IndexSnapshot& snap, Row row) {

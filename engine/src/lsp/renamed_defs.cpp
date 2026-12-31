@@ -134,14 +134,16 @@ RenamedDefs::RenamedDefs(const FileFacts& indexed, const FileFacts& live) {
         }
         const auto before = pair.gone.front();
         const auto after = pair.fresh.front();
-        const std::string old(own_name(indexed, before));
+        const auto old = own_name(indexed, before);
         const auto called = own_name(live, after);
         if (old == called || old.empty() || writes(indexed, called) ||
             !alike(indexed, before, live, after)) {
             continue;
         }
-        const auto [known, first] = names.try_emplace(old, called);
-        if (first || known->second == called) {
+        const auto full = full_name(live, after);
+        const auto [known, first] =
+            names.try_emplace(std::string(full_name(indexed, before)), full);
+        if (first || known->second == full) {
             called_before.emplace(after, before);
         }
     }
@@ -159,23 +161,18 @@ RenamedDefs::RenamedDefs(const FileFacts& indexed, const FileFacts& live) {
     }
 }
 
-std::string RenamedDefs::translated(std::string_view text) const {
-    std::string out;
-    out.reserve(text.size());
-    for (std::size_t at = 0; at < text.size();) {
-        auto end = at;
-        while (end < text.size() && name_byte(text[end])) {
-            ++end;
+std::string RenamedDefs::translated(std::string_view full) const {
+    // The nearest around it that is called otherwise: that one has the names of those further out.
+    auto end = full.size();
+    while (end > 0) {
+        if (const auto known = names.find(full.substr(0, end)); known != names.end()) {
+            return known->second + std::string(full.substr(end));
         }
-        const auto word = text.substr(at, end - at);
-        const auto known = names.find(word);
-        out += known == names.end() ? word : std::string_view(known->second);
-        if (end < text.size()) {
-            out.push_back(text[end++]);
-        }
-        at = end;
+        do {
+            --end;
+        } while (end > 0 && name_byte(full[end]) == name_byte(full[end - 1]));
     }
-    return out;
+    return std::string(full);
 }
 
 std::shared_ptr<const RenamedDefs>

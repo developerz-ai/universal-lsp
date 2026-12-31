@@ -541,6 +541,7 @@ add_library(ulsp_index
     src/lsp/rename_modules.cpp
     src/lsp/rename_local.cpp
     src/lsp/rename_refusals.cpp
+    src/lsp/rename_short.cpp
     src/lsp/rename_sites.cpp
     src/lsp/rename_target.cpp
     src/lsp/renamed_defs.cpp

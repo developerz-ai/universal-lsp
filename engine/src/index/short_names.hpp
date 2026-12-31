@@ -22,6 +22,9 @@ bool by_short_name(const IndexSnapshot& snap, const analysis::extract::FileFacts
 std::string_view shortened(const IndexSnapshot& snap, analysis::index::Row row,
                            std::string_view name);
 
+/// The same by the rules of the type's language.
+std::string_view shortened(const analysis::extract::ExtractionRules& rules, std::string_view name);
+
 } // namespace ulsp::indexer
 
 #endif // ULSP_ENGINE_SRC_INDEX_SHORT_NAMES_HPP

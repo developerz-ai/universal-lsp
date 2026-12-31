@@ -22,7 +22,8 @@ struct RenamedDefs {
     RenamedDefs(const analysis::extract::FileFacts& indexed,
                 const analysis::extract::FileFacts& live);
 
-    /// What is called otherwise, by the last name it had.
+    /// The full name of what is called otherwise, by the one it had: `A.Line` of `A.Row`, which
+    /// says nothing of a `B.Row`.
     std::map<std::string, std::string, std::less<>> names;
     /// Those of the buffer that have their own name still, by their row in the indexed text; and
     /// the other way round.
@@ -31,8 +32,8 @@ struct RenamedDefs {
     /// Those of the buffer that are called otherwise themselves: their row in the indexed text.
     std::unordered_map<std::uint32_t, std::uint32_t> called_before;
 
-    /// `text` of the indexed file with each name as the buffer has it.
-    std::string translated(std::string_view text) const;
+    /// `full`, what stands in front of a name in the indexed file, as the buffer has it.
+    std::string translated(std::string_view full) const;
 };
 
 } // namespace ulsp::lsp::detail

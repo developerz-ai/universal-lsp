@@ -115,5 +115,36 @@ TEST_F(LspShortAttribute, IsRenamedAsItIsWritten) {
     EXPECT_EQ(edits.elements().front().require("newText").as_string(), "Trace");
 }
 
+TEST_F(LspShortAttribute, IsRenamedInAFileThatWasNeverSaved) {
+    open(uri("Audit.cs"), kAudit, "csharp");
+    open(uri("New.cs"), "using Shop;\nclass New {\n  [Audit] void A() { }\n}\n", "csharp");
+    std::string params = at(uri("Audit.cs"), 2, 13);
+    params.pop_back();
+    params += R"(,"newName":"TraceAttribute"})";
+    const auto reply = request("textDocument/rename", params);
+    ASSERT_EQ(reply.error(), 0) << reply.message();
+    EXPECT_EQ(edited_places(reply),
+              (std::vector<Loc>{{"Audit.cs", 2, 13}, {"New.cs", 2, 3}, {"Use.cs", 2, 3}}))
+        << dump(reply);
+    // Of two that are called so the new file does not say which.
+    spit(repo() / "Else.cs", "using System;\nnamespace Else;\n"
+                             "public class AuditAttribute : Attribute { }\n");
+    settle_index();
+    const auto refused = request("textDocument/rename", params);
+    EXPECT_NE(refused.message().find("`Audit` in New.cs:3"), std::string::npos)
+        << refused.message();
+}
+
+// Where it stood in the text that was indexed another may stand now.
+TEST_F(LspShortAttribute, StopsTheRenameInATextThatWasEdited) {
+    open(uri("Audit.cs"), kAudit, "csharp");
+    const std::string use = "using Else;\nclass Use {\n  [Audit] void A() { }\n}\n";
+    open(uri("Use.cs"), use, "csharp");
+    std::string params = at(uri("Audit.cs"), 2, 13);
+    params.pop_back();
+    const auto reply = request("textDocument/rename", params + R"(,"newName":"TraceAttribute"})");
+    EXPECT_NE(reply.error(), 0) << dump(reply);
+}
+
 } // namespace
 } // namespace ulsp::test

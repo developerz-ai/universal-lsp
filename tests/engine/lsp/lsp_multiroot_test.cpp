@@ -110,6 +110,16 @@ TEST_F(LspTwoFolders, ARenameGoesOnWhereAnotherFolderHasTheNameForItself) {
     EXPECT_EQ(renamed(1).error(), 0) << renamed(1).message();
 }
 
+// `stow as total` takes `stow`, whatever this file calls it.
+TEST_F(LspTwoFolders, AnImportTakesTheNameThatTheModuleHas) {
+    spit(desk() / "src/run.ts", "import { stow as total } from '../../shop/src/total';\n"
+                                "export const run = total();\n");
+    settle_index();
+    EXPECT_EQ(renamed(0).error(), 0) << renamed(0).message();
+    const Reply r = renamed(1);
+    EXPECT_NE(r.message().find("desk/src/run.ts:1"), std::string::npos) << r.message();
+}
+
 TEST_F(LspTwoFolders, ARenameIsRefusedForWhatWasTypedInAnotherFolder) {
     const auto doc = uri("src/run.ts", desk());
     open(doc, slurp(desk() / "src/run.ts"), "typescript");

@@ -228,6 +228,50 @@ TEST_F(LspBoundTwice, AStringIsNotOfTheClassThatTheFirstImportBrings) {
     refused_for(spot("cove/item.py", "Item"), "cove/use.py:8");
 }
 
+/// A file that nobody opened writes the name of a method of one class, and of what nobody knows.
+class LspBesideAProvenOne : public LspBuffers {
+protected:
+    void SetUp() override {
+        show({{"bay/known.ts", "export class Known { open() { return 1; } }\n"},
+              {"bay/gate.ts", "export class Gate {\n}\n"},
+              {"bay/use.ts", "import { Known } from './known';\n"
+                             "export function go(known: Known, pending: any) {\n"
+                             "  known.open();\n  pending.open();\n}\n"}});
+    }
+};
+
+// What the function is proven to call says nothing of the other call in it.
+TEST_F(LspBesideAProvenOne, TheOtherStopsTheRenameOfAMethodThatWasTyped) {
+    edit("bay/gate.ts", "{\n}", "{\n  open() { return 2; }\n}");
+    refused_for(spot("bay/gate.ts", "open"), "bay/use.ts:4");
+}
+
+/// Two of one name, each in a namespace of its own.
+class LspRenamedTwice : public LspBuffers {
+protected:
+    void SetUp() override {
+        show(
+            {{"bay/rows.ts", "export namespace A {\n  export interface Row { one: number }\n}\n"
+                             "export namespace B {\n  export interface Row { two: number }\n}\n"
+                             "export function sum(a: A.Row, b: B.Row) { return a.one + b.two; }\n"},
+             {"bay/use.ts",
+              "import { A, B } from './rows';\n"
+              "export function more(a: A.Row, b: B.Row) { return a.one + b.two; }\n"}});
+    }
+};
+
+TEST_F(LspRenamedTwice, EachHasTheUsesOfItsMembersStill) {
+    edit("bay/rows.ts", "Row { one", "Line { one");
+    edit("bay/rows.ts", "Row { two", "Entry { two");
+    edit("bay/rows.ts", "a: A.Row", "a: A.Line");
+    edit("bay/rows.ts", "b: B.Row", "b: B.Entry");
+    for (const std::string name : {"one", "two"}) {
+        EXPECT_EQ(references(spot("bay/rows.ts", name)), all_of(name));
+        EXPECT_EQ(renamed(spot("bay/rows.ts", name)), all_of(name))
+            << refusal(spot("bay/rows.ts", name));
+    }
+}
+
 class LspRenamedByHand : public LspUnsavedRename {};
 
 // The uses that were renamed with it, and those of files that still say the old name.

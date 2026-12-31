@@ -4,6 +4,7 @@
 #include "engine/index/queries.hpp"
 #include "index/name_syntax.hpp"
 #include "index/place_verdict.hpp"
+#include "index/single_refs.hpp"
 #include "lsp/ends.hpp"
 #include "lsp/imported.hpp"
 #include "lsp/members.hpp"
@@ -276,17 +277,6 @@ std::vector<Site> unsaved_uses(Service& service, Places& places, const Symbol& s
     return out;
 }
 
-bool proven_to_mean(const indexer::IndexSnapshot& snap, std::uint32_t file, std::uint32_t around,
-                    std::string_view name) {
-    const auto node =
-        around == kNone ? snap.file_node(file) : snap.row_node(snap.rows_of_file(file)[around]);
-    return std::ranges::any_of(snap.graph().out(node), [&](const auto& edge) {
-        const auto row = snap.graph().ref(edge.node).row;
-        return row != indexer::kNoIndex && indexer::is_dependency(edge.kind) &&
-               indexer::certain(edge) && snap.symbols().name(row) == name;
-    });
-}
-
 std::vector<Site> uses_ahead(Service& service, Places& places, const Symbol& symbol,
                              const std::stop_token& stop) {
     std::vector<Site> out;
@@ -319,13 +309,14 @@ std::vector<Site> uses_ahead(Service& service, Places& places, const Symbol& sym
         if (language == nullptr) {
             continue;
         }
+        indexer::ProvenOf proven(*snap, f, symbol.name);
         std::optional<Places::Text> text;
         for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
             const auto receiver = facts.str(facts.refs.receiver[r]);
             if (facts.written(r) != symbol.name || facts.refs.keyword_owner(r) != nullptr ||
                 !uses.may_mean(facts, record.path, language->rules(), !receiver.empty(), receiver,
                                symbol.name) ||
-                proven_to_mean(*snap, f, facts.refs.enclosing[r], symbol.name)) {
+                !proven.of(r, facts.refs.enclosing[r]).empty()) {
                 continue;
             }
             text = text ? text : places.file(*symbol.folder, record.path);

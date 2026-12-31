@@ -14,7 +14,6 @@
 #include "engine/index/name_uses.hpp"
 #include "engine/render/uses.hpp"
 #include "index/module_spellings.hpp"
-#include "index/short_names.hpp"
 #include "lsp/ends.hpp"
 #include "lsp/features.hpp"
 #include "lsp/navigation.hpp"
@@ -23,6 +22,7 @@
 #include "lsp/rename_local.hpp"
 #include "lsp/rename_modules.hpp"
 #include "lsp/rename_refusals.hpp"
+#include "lsp/rename_short.hpp"
 #include "lsp/rename_sites.hpp"
 #include "lsp/rename_target.hpp"
 #include "lsp/unsaved_uses.hpp"
@@ -173,31 +173,6 @@ void add_along(Places& places, const Symbol& symbol, const indexer::NameUses& us
     unique_sites(sites);
 }
 
-/// Where an attribute writes it without the end of its name, as C#'s `[Audit]` does.
-void add_short(Places& places, const Symbol& symbol, const indexer::NameFamily& family,
-               const std::string& new_name, std::vector<Edit>& edits) {
-    if (!symbol.snap || symbol.row == kNoRow) {
-        return;
-    }
-    for (const auto& site : indexer::family_short_sites(*symbol.snap, family)) {
-        const auto& path = symbol.snap->files()[site.file]->path;
-        const auto text = places.file(*symbol.folder, path);
-        const auto size = site.end - site.begin;
-        if (!site.certain || !text ||
-            text->locator->text().substr(
-                std::min<std::size_t>(site.begin, text->locator->text().size()), size) != site.as) {
-            refuse("rename of `" + symbol.name + "` refused: `" + site.as + "` in " + path + ":" +
-                       std::to_string(site.line + 1) +
-                       " is not proven to mean it; nothing was changed",
-                   "save that file and retry, or use the MCP rename tool, whose allow_heuristic "
-                   "and keep say what to do with it");
-        }
-        edits.push_back({*text,
-                         {site.begin, site.end},
-                         std::string(indexer::shortened(*symbol.snap, symbol.row, new_name))});
-    }
-}
-
 /// The keys that hand a symbol out, by document and offset.
 struct Keys {
     std::set<std::pair<std::string, std::uint32_t>> along; // renamed with it
@@ -339,7 +314,7 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
                          : use == nullptr                                              ? names[i]
                                           : written(use->rename, cursor.name, new_name).text});
     }
-    add_short(places, symbol, family, new_name, edits);
+    add_short(service, places, symbol, family, new_name, edits, stop);
     const auto renamed = all.all(service, stop);
     for (const Symbol& each : renamed) {
         const auto stay = [&](const std::string& uri, std::uint32_t begin) {

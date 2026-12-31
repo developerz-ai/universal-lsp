@@ -6,6 +6,13 @@ ulsp_add_test(engine_toml_lite_test
 # toml_lite is engine-private (engine/src/workspace/); its test reaches in.
 target_include_directories(engine_toml_lite_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 
+# engine-private: engine/src/workspace/
+ulsp_add_test(engine_read_text_test
+    SOURCES read_text_test.cpp
+    LINK    ulsp::engine
+    LABELS  concurrency)
+target_include_directories(engine_read_text_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+
 ulsp_add_test(engine_config_test
     SOURCES config_test.cpp
     LINK    ulsp::engine)

@@ -11,6 +11,7 @@
 #include <atomic>
 #include <cctype>
 #include <exception>
+#include <memory_resource>
 #include <numeric>
 #include <string_view>
 
@@ -65,11 +66,10 @@ void each(const Scan& scan, std::size_t n, std::size_t batch, const F& work) {
 }
 
 std::optional<MappedFile> open(const Scan& scan, const std::string& path) {
-    auto file = MappedFile::open_beneath(scan.root, core::path_from_utf8(path));
-    if (!file || file.value().view().size() > scan.limits.max_scan_file_bytes) {
-        return std::nullopt;
-    }
-    return std::move(file).value();
+    auto file =
+        MappedFile::open_beneath(scan.root, core::path_from_utf8(path),
+                                 std::pmr::new_delete_resource(), scan.limits.max_scan_file_bytes);
+    return file ? std::optional(std::move(file).value()) : std::nullopt;
 }
 
 /// Where `word` is next in `text`, from `from` on, and no part of a longer one.

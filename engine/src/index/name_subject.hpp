@@ -15,6 +15,7 @@
 #include <mutex>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -172,6 +173,9 @@ struct NameSubject {
     /// of a different one.
     std::optional<bool> part(analysis::index::Row row) const;
 
+    /// The definitions of its whole name, itself too: `open/1` and `open/2` of one module.
+    std::span<const analysis::index::Row> of_whole_name(const IndexSnapshot& snap) const;
+
     /// The definitions of it, itself too, by row.
     const std::vector<SymbolPart>& parts() const { return *family_.parts; }
 
@@ -234,6 +238,11 @@ private:
     mutable core::Once used_in_asked_;
     mutable std::vector<std::uint32_t> used_in_;
 };
+
+/// Elixir, Erlang: whether what passes `passed` arguments is of another function of the subject's
+/// whole name, by that alone: `open(n, 1)` is no `open/1` where there is an `open/2`, which of its
+/// clauses it may run. False where none takes so many: it is being written.
+bool calls_another(const IndexSnapshot& snap, const NameSubject& subject, unsigned passed);
 
 /// The last part of the name of module `row`, by which code may call it (index/name_modules.cpp):
 /// `Braces` of Elixir's `Shop.Desk.Braces`. "" for one that is no path, or always written whole.

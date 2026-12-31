@@ -3,6 +3,7 @@
 // definition and not by its file and name, for a file may have several of one name: `make` beside
 // `Button.make`. The rest is asked of the files that a statement names (name_handed_on.cpp).
 #include "engine/index/queries.hpp"
+#include "index/asked_arity.hpp"
 #include "index/indexed_rust.hpp"
 #include "index/module_meanings.hpp"
 #include "index/name_verdict.hpp"
@@ -357,6 +358,12 @@ std::optional<bool> FileNames::by_use(const NameSubject& subject, const NamePlac
                                       std::uint32_t begin, std::uint32_t end) {
     if (language_->id() == "elixir") {
         return by_arity(subject, begin, end);
+    }
+    if (language_->id() == "erlang") { // `-export([open/2])`, `fun till:open/2`
+        const auto stop = text_.find_first_not_of("0123456789", end + 1);
+        const auto written = arity_written(text_.substr(begin, stop - begin));
+        return written && calls_another(snap_, subject, written->count) ? std::optional(false)
+                                                                        : std::nullopt;
     }
     if (language_->id() != "rust" || !import_at(begin, end)) {
         return std::nullopt;

@@ -259,6 +259,10 @@ std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::u
     const auto& refs = facts_->refs;
     const auto ref = reference(subject.name, begin);
     if (ref) {
+        if (const auto passed = refs.passed(*ref);
+            passed && calls_another(snap_, subject, *passed)) {
+            return SiteMeaning::other; // of a scope that calls both
+        }
         const bool import = refs.context[*ref] == RefContext::import;
         // `from os import run` in this function: the name is not ours here, whatever
         // the edge says.

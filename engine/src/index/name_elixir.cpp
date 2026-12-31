@@ -8,6 +8,7 @@
 #include "index/delegates.hpp"
 #include "index/module_meanings.hpp"
 #include "index/name_verdict.hpp"
+#include "index/side_by_side.hpp"
 
 #include <algorithm>
 #include <array>
@@ -37,6 +38,43 @@ std::string_view struct_written(const FileFacts& facts, std::uint32_t ref) {
     const auto type = facts.str(facts.refs.receiver_type[ref]);
     const auto receiver = facts.str(facts.refs.receiver[ref]);
     return !type.empty() ? type : module_written(receiver) ? receiver : std::string_view{};
+}
+
+namespace {
+
+/// Whether definition `row` is a function that can be given `passed` arguments; of an unknown
+/// number any.
+bool takes(const IndexSnapshot& snap, analysis::index::Row row, std::optional<unsigned> passed) {
+    const auto kind = snap.symbols().kind[row];
+    return (analysis::graph::callable(kind) || kind == analysis::graph::NodeKind::macro) &&
+           (!passed ||
+            can_take({&snap.files()[snap.row_file(row)]->extracted->surface(), snap.row_def(row)},
+                     *passed));
+}
+
+bool subject_takes(const IndexSnapshot& snap, const NameSubject& subject,
+                   std::optional<unsigned> passed) {
+    return std::ranges::any_of(
+        subject.parts(), [&](const SymbolPart& part) { return takes(snap, part.row, passed); });
+}
+
+/// Whether another function of its whole name does. `outside`: one that other modules can call.
+bool another_takes(const IndexSnapshot& snap, const NameSubject& subject,
+                   std::optional<unsigned> passed, bool outside) {
+    return std::ranges::any_of(subject.of_whole_name(snap), [&](Row row) {
+        const auto& defs = snap.files()[snap.row_file(row)]->extracted->surface().defs;
+        return !subject.part(row) && takes(snap, row, passed) &&
+               !(outside &&
+                 defs.visibility[snap.row_def(row)] == analysis::extract::Visibility::private_);
+    });
+}
+
+} // namespace
+
+bool calls_another(const IndexSnapshot& snap, const NameSubject& subject, unsigned passed) {
+    return analysis::extract::named_by_arity(subject.language) &&
+           subject_takes(snap, subject, std::nullopt) && // else a type or a field
+           !subject_takes(snap, subject, passed) && another_takes(snap, subject, passed, false);
 }
 
 ModuleMeanings& FileNames::modules() const {
@@ -223,6 +261,16 @@ std::optional<SiteMeaning> FileNames::elixir_meaning(const NameSubject& subject,
     }
     const auto module = std::string_view(subject.qualified)
                             .substr(0, subject.qualified.size() - subject.name.size() - 1);
+    if (whole == module &&
+        subject_takes(snap_, subject, std::nullopt)) { // `apply(Till, :open, all)` may run `open/2`
+        const auto passed = refs.passed(ref);
+        const bool may = subject_takes(snap_, subject, passed);
+        if (may != another_takes(snap_, subject, passed, true)) {
+            return may ? SiteMeaning::subject : SiteMeaning::other;
+        }
+        return another_takes(snap_, subject, std::nullopt, true) ? SiteMeaning::open
+                                                                 : SiteMeaning::subject;
+    }
     // `%Till{}` where no alias is written: a `use` may bring the one of `Shop.Till`.
     return whole == module                 ? SiteMeaning::subject
            : module.ends_with("." + whole) ? SiteMeaning::open

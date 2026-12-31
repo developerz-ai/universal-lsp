@@ -200,6 +200,9 @@ std::optional<NameVerdict> FileNames::by_reference(const NameSubject& subject, s
     if (scope.single && scope.others != 0) {
         return NameVerdict::explained; // proven of this very place
     }
+    if (const auto passed = refs.passed(ref); passed && calls_another(snap_, subject, *passed)) {
+        return NameVerdict::explained;
+    }
     // Its module's name is the one it stands in, and no other says what it is not.
     if (const auto told = subject.given_out ? std::nullopt : elixir_meaning(subject, ref)) {
         return *told == SiteMeaning::other ? NameVerdict::explained : NameVerdict::open;

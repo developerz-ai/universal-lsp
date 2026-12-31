@@ -475,6 +475,12 @@ bool NameSubject::used_in(const IndexSnapshot& snap, std::uint32_t file) const {
     return std::ranges::binary_search(used_in_, file);
 }
 
+std::span<const Row> NameSubject::of_whole_name(const IndexSnapshot& snap) const {
+    const auto row = snap.graph().ref(nodes.front()).row;
+    const auto alike = family_.called->by_qualified.find(snap.symbols().qname_sid[row]);
+    return alike == family_.called->by_qualified.end() ? std::span<const Row>{} : alike->second;
+}
+
 std::optional<bool> NameSubject::part(Row row) const {
     const auto found = std::ranges::lower_bound(parts(), row, {}, &SymbolPart::row);
     return found == parts().end() || found->row != row ? std::nullopt

@@ -69,6 +69,31 @@ const std::vector<Renamed>& cases() {
               "  @spec open(integer, integer) :: integer\n  def open(n, 0), do: n\n"
               "  def open(n, m), do: @@(n + m)\n"),
          "Till.open/1"},
+        // The clauses of `open/2` are two, and a call that means either is no edge to one.
+        {"CallsOfAnotherArity",
+         {{"till.ex", "defmodule Till do\n  def @@(n), do: n\n  def open(n, 0), do: n\n"
+                      "  def open(n, m), do: n + m\n  def open(n, m, k), do: n + m + k\nend\n"},
+          {"box.ex", "defmodule Box do\n  def one, do: Till.@@(1)\n  def two, do: Till.open(1, 2)\n"
+                     "  def three, do: Till.open(1, 2, 3)\n"
+                     "  def all, do: Till.@@(1) + Till.open(1, 2) + Till.open(1, 2, 3)\n"
+                     "  def piped, do: 1 |> Till.open(2)\n  def alone, do: 1 |> Till.@@()\n"
+                     "  def named, do: [&Till.@@/1, &Till.open/2]\n"
+                     "  def applied, do: apply(Till, :open, [1, 2])\nend\n"}},
+         "Till.open/1"},
+        {"TheOnlyOneThatTakesAsMany",
+         {{"till.ex", "defmodule Till do\n  def open(0), do: 0\n  def open(n), do: @@(n, 1, 2)\n"
+                      "  def open(n, 0), do: n\n  def open(n, m), do: @@(n, m, 1)\n"
+                      "  def @@(n, m, k), do: open(n) + open(m, k)\nend\n"},
+          {"box.ex", "defmodule Box do\n  def go, do: Till.@@(1, 2, 3) + Till.open(1)\n"
+                     "  def far, do: Till.open(1, 2)\nend\n"}},
+         "Till.open/3"},
+        {"DefaultsTakeFewer",
+         {{"till.ex", "defmodule Till do\n  def @@(n, m \\\\ 1)\n  def @@(n, 0), do: n\n"
+                      "  def @@(n, m), do: n + m\n  def open(n, 0, _), do: @@(n)\n"
+                      "  def open(n, m, k), do: @@(n, m) + k\nend\n"},
+          {"box.ex", "defmodule Box do\n  def go, do: Till.@@(1) + Till.@@(1, 2)\n"
+                     "  def far, do: Till.open(1, 2, 3)\nend\n"}},
+         "Till.open/2"},
         {"WhatNamesItByItsArity",
          till("  @compile {:inline, @@: 1, open: 2}\n"
               "  @dialyzer {:nowarn_function,\n             open: 2,\n             @@: 1}\n"
@@ -127,11 +152,11 @@ INSTANTIATE_TEST_SUITE_P(Each, EngineMcpElixirClauses, ::testing::ValuesIn(cases
 class EngineMcpElixirDoubt : public ulsp::test::McpFixture {
 protected:
     /// What renaming `Till.open` answers, which writes nothing.
-    std::string refused(const std::string& text) {
+    std::string refused(const std::string& text, const std::string& handle = "till.ex:Till.open") {
         spit(repo() / "till.ex", text);
         start();
         const auto done =
-            call("rename", R"({"handle":"till.ex:Till.open","new_name":"start","apply":true})")
+            call("rename", R"({"handle":")" + handle + R"(","new_name":"start","apply":true})")
                 .text;
         EXPECT_TRUE(done.starts_with("status: refused\n")) << done;
         EXPECT_EQ(slurp(repo() / "till.ex"), text);
@@ -147,10 +172,41 @@ TEST_F(EngineMcpElixirDoubt, ACallbackIsNoClause) {
     EXPECT_NE(told.find("other definitions that may be this symbol's"), std::string::npos) << told;
 }
 
+// Each may run `open/2` as well, and was written.
+TEST_F(EngineMcpElixirDoubt, ACallThatDoesNotSayHowMany) {
+    const auto told =
+        refused("defmodule Till do\n  def open(n), do: n\n  def open(n, m), do: n + m\n"
+                "end\n\ndefmodule Box do\n  def go(all), do: apply(Till, :open, all)\n"
+                "  def far, do: {Till, :open, [1]}\nend\n",
+                "Till.open/1");
+    EXPECT_NE(told.find("- till.ex:7  "), std::string::npos) << told;
+    EXPECT_NE(told.find("- till.ex:8  "), std::string::npos) << told;
+}
+
 TEST_F(EngineMcpElixirDoubt, ADelegateToALibrary) {
     const auto told =
         refused("defmodule Till do\n  defdelegate open(path), to: Library.Files\nend\n");
     EXPECT_NE(told.find("Library.Files"), std::string::npos) << told;
+}
+
+// Erlang: what an export or a `fun` says of `open/1` has no edge, and is asked about. What it says
+// of `open/2`, or a call that passes two, is no question.
+TEST_F(EngineMcpElixirDoubt, AnotherArityOfErlangIsNone) {
+    const std::string code = "-module(till).\n-export([open/1]).\n-export([open/2, go/0]).\n"
+                             "open(N) -> open(N, 1).\nopen(N, 0) -> N;\nopen(N, M) -> N + M.\n"
+                             "go() -> till:open(1, 2).\n";
+    spit(repo() / "till.erl", code);
+    spit(repo() / "box.erl", "-module(box).\n-export([go/0, far/0]).\n"
+                             "go() ->\n    till:open(1, 2)\n        + till:open(1).\n"
+                             "far() -> lists:map(fun till:open/2, [1]).\n");
+    start();
+    const auto told =
+        call("rename", R"({"handle":"till.erl:open/1","new_name":"start","apply":true})").text;
+    EXPECT_TRUE(told.starts_with("status: refused\n")) << told;
+    EXPECT_NE(told.find("2 uses are not proven"), std::string::npos) << told;
+    EXPECT_NE(told.find("- till.erl:2  "), std::string::npos) << told;
+    EXPECT_NE(told.find("- box.erl:5  "), std::string::npos) << told;
+    EXPECT_EQ(slurp(repo() / "till.erl"), code);
 }
 
 } // namespace

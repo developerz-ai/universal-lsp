@@ -924,6 +924,9 @@ alone would be half a rename (`engine/index/symbol_parts.hpp`):
 - In Elixir a function is a name and how many arguments it takes: the clauses of `open/1` are one,
   with the head that gives its defaults, and `open/2` is another. What names it so goes along: a
   `@spec`, `defoverridable open: 1`, `@compile {:inline, open: 1}`, `import Till, only: [open: 1]`.
+  A call that passes another number is another function's, in Erlang too, and nothing is asked of
+  it. One that does not say how many (`apply(Till, :open, all)`, `{Till, :open, [1]}`) is asked
+  about where the module has an `open` of another number.
   A `defdelegate open(n), to: Desk` is renamed with the `open/1` of `Desk`, which it calls by that
   name (`index/delegates.hpp`); where that module is not indexed the rename is refused. A `@callback`
   beside a function of its name is asked about.

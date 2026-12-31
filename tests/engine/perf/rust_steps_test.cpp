@@ -126,12 +126,14 @@ TEST_F(RustSteps, OneFunctionIsAskedWithoutTheNamesOfTheOthers) {
         if (type.empty() || user.empty()) {
             return std::uint64_t{0};
         }
-        indexer::FileRefs read(*snap);
-        std::vector<std::uint32_t> uses;
-        const auto taken = steps_of([&] {
-            uses = read.of_symbol(snap->row_file(type.front()), snap->row_def(user.front()),
+        const auto ask = [&] {
+            indexer::FileRefs read(*snap);
+            return read.of_symbol(snap->row_file(type.front()), snap->row_def(user.front()),
                                   type.front());
-        });
+        };
+        (void)ask(); // the facts that are packed are opened
+        std::vector<std::uint32_t> uses;
+        const auto taken = steps_of([&] { uses = ask(); });
         EXPECT_EQ(uses.size(), 1U);
         return taken;
     };

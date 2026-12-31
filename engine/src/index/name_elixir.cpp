@@ -1,10 +1,21 @@
 // What an Elixir module is named for: `Till.open(1)`, and the key of a struct, `%Till{cash: 1}`
 // and the `till.cash` of a value that a pattern proved to be one. Whose it is, the module's whole
 // name says, which `alias` gives. Of a value nothing proves, any struct may be meant.
+#include "analysis/extract/file_facts.hpp"
+#include "analysis/extract/vocabulary.hpp"
+#include "engine/index/queries.hpp"
+#include "index/asked_arity.hpp"
+#include "index/delegates.hpp"
 #include "index/module_meanings.hpp"
 #include "index/name_verdict.hpp"
 
+#include <algorithm>
+#include <array>
+#include <charconv>
 #include <memory>
+#include <string>
+#include <system_error>
+#include <vector>
 
 namespace ulsp::indexer {
 
@@ -37,6 +48,82 @@ ModuleMeanings& FileNames::modules() const {
     return *modules_;
 }
 
+namespace {
+
+/// The number behind a key, 1 of `: 1`. `behind`: the text from the end of its name on.
+std::optional<unsigned> number_of_key(std::string_view behind) {
+    const auto value =
+        behind.starts_with(':') ? behind.find_first_not_of(" \t\r\n", 1) : std::string_view::npos;
+    if (value == std::string_view::npos) {
+        return std::nullopt;
+    }
+    unsigned out = 0;
+    const auto [read, error] =
+        std::from_chars(behind.data() + value, behind.data() + behind.size(), out);
+    return error == std::errc() ? std::optional(out) : std::nullopt;
+}
+
+/// How many types a typespec writes for the arguments of a function, whose name `behind` follows:
+/// 2 of `(%{a: b, c: d}, (integer, atom -> any)) :: atom`, 0 where there are no parentheses.
+std::optional<unsigned> types_written(std::string_view behind) {
+    if (!behind.starts_with('(')) {
+        return 0U;
+    }
+    unsigned depth = 0;
+    unsigned commas = 0;
+    bool any = false;
+    for (std::size_t i = 0; i < behind.size(); ++i) {
+        const char c = behind[i];
+        const bool binary = c == '<' || c == '>'; // `<<_::8, _::_*8>>`
+        if (binary && behind.substr(i + 1, 1) != std::string_view(&c, 1)) {
+            continue; // of a `->`
+        }
+        i += binary ? 1U : 0U;
+        if (c == '#') { // up to the end of the line
+            i = std::min(behind.find('\n', i), behind.size());
+        } else if (c == '"') {
+            i = std::min(behind.find('"', i + 1), behind.size());
+        } else if (c == '(' || c == '[' || c == '{' || c == '<') {
+            any = any || depth != 0;
+            ++depth;
+        } else if (c == ')' || c == ']' || c == '}' || c == '>') {
+            if (--depth == 0) {
+                return any ? commas + 1U : 0U;
+            }
+        } else if (c == ',') {
+            commas += depth == 1 ? 1U : 0U;
+        } else {
+            any = any || (c != ' ' && c != '\t' && c != '\r' && c != '\n');
+        }
+    }
+    return std::nullopt; // half typed
+}
+
+/// The word that begins the statement which names functions of its module by how many they take,
+/// and has byte `at` of `text`: `defoverridable open: 1`, `@compile {:inline, open: 1}`. "": none
+/// has.
+std::string_view names_functions(std::string_view text, std::size_t at) {
+    constexpr std::array<std::string_view, 4> words{"defoverridable", "@compile", "@dialyzer",
+                                                    "@optional_callbacks"};
+    for (auto rest = text.substr(0, at);;) {
+        const auto begin = rest.rfind('\n') + 1; // npos + 1 is 0
+        const auto line = rest.substr(std::min(rest.find_first_not_of(" \t", begin), rest.size()));
+        const auto word = std::ranges::find_if(
+            words, [&](std::string_view each) { return line.starts_with(each); });
+        if (word != words.end()) {
+            return *word;
+        }
+        const auto last = rest.substr(0, begin).find_last_not_of(" \t\r\n");
+        if (last == std::string_view::npos ||
+            std::string_view(",[{(").find(rest[last]) == std::string_view::npos) {
+            return {}; // the line above does not go on in this one
+        }
+        rest = rest.substr(0, last + 1);
+    }
+}
+
+} // namespace
+
 std::optional<std::uint32_t> FileNames::import_of_key(std::uint32_t begin,
                                                       std::uint32_t end) const {
     const auto import = language_->id() == "elixir" ? import_at(begin, end) : std::nullopt;
@@ -44,12 +131,69 @@ std::optional<std::uint32_t> FileNames::import_of_key(std::uint32_t begin,
         !text_.substr(facts_->imports.range[*import].bytes.begin).starts_with("import")) {
         return std::nullopt; // `use Shop.Till, open: 1` gives a macro its options
     }
+    return number_of_key(text_.substr(end)) ? import : std::nullopt; // and not `only: [...]`
+}
+
+std::optional<bool> FileNames::by_arity(const NameSubject& subject, std::uint32_t begin,
+                                        std::uint32_t end) {
+    const auto before = text_.substr(0, begin);
     const auto behind = text_.substr(end);
-    const auto value =
-        behind.starts_with(':') ? behind.find_first_not_of(" \t\r\n", 1) : std::string_view::npos;
-    const bool arity = value != std::string_view::npos && behind[value] >= '0' &&
-                       behind[value] <= '9'; // and not `only: [...]`
-    return arity ? import : std::nullopt;
+    const auto around = enclosing(begin);
+    std::optional<unsigned> count;
+    std::string module; // that has the function
+    bool here = false;  // it is this file's
+    bool callback = false;
+    if (around != analysis::extract::kNone && before.ends_with(':')) {
+        const auto range = facts_->defs.range[around].bytes;
+        const auto [to, as] = delegated(text_.substr(range.begin, range.end - range.begin));
+        const auto takes = analysis::extract::takes_of(*facts_, around);
+        if (as.empty() || !takes || as.data() + 1 != behind.data() - subject.name.size()) {
+            return std::nullopt;
+        }
+        bool sure = true;
+        count = takes->most;
+        module = modules().aliases().whole(to, begin, &sure);
+        module = sure && !module.starts_with(ElixirAliases::unknown) ? module : std::string{};
+    } else {
+        // npos + 1 is 0
+        const bool spec =
+            before.substr(0, before.find_last_not_of(" \t\r\n") + 1).ends_with("@spec");
+        count = spec ? types_written(behind) : number_of_key(behind);
+        if (!count) {
+            return std::nullopt;
+        }
+        if (const auto import = spec ? std::nullopt : import_of_key(begin, end)) {
+            module = whole_spec(*import);
+        } else {
+            const auto word = spec ? "@spec" : names_functions(text_, begin);
+            if (word.empty() || around == analysis::extract::kNone ||
+                !analysis::extract::owns_members(facts_->defs.kind[around])) {
+                return std::nullopt; // `[open: 1]`, or in a `quote` that another module gets
+            }
+            module = facts_->str(facts_->defs.qualified_name[around]);
+            here = true;
+            callback = word == "@optional_callbacks";
+        }
+    }
+    const std::array own{snap_.graph().ref(subject.nodes.front()).row};
+    if (module.empty() || arities(snap_, own).empty()) {
+        return std::nullopt; // a module or a function of which the text does not say enough
+    }
+    auto rows = named_whole(snap_, subject.name, "elixir", module + "." + subject.name);
+    keep_arity(snap_, *count, rows);
+    std::erase_if(rows, [&](Row row) {
+        const auto& defs = snap_.files()[snap_.row_file(row)]->extracted->surface().defs;
+        const auto modifiers = defs.modifiers[snap_.row_def(row)];
+        return ((modifiers & analysis::extract::modifier::abstract_) != 0) != callback ||
+               (here && snap_.row_file(row) != file_);
+    });
+    const auto its = static_cast<std::size_t>(
+        std::ranges::count_if(rows, [&](Row row) { return ours(subject, row); }));
+    if (its != rows.size() || rows.empty()) {
+        // What another module has of the name may be made by a macro, and is not here then.
+        return its == 0 && (here || !rows.empty()) ? std::optional(false) : std::nullopt;
+    }
+    return true;
 }
 
 std::optional<SiteMeaning> FileNames::elixir_meaning(const NameSubject& subject,

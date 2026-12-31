@@ -5,7 +5,9 @@
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/symbol_parts.hpp"
+#include "index/code_halves.hpp"
 #include "index/contracts.hpp"
+#include "index/delegates.hpp"
 #include "index/name_kin.hpp"
 #include "index/name_subject.hpp"
 
@@ -231,6 +233,7 @@ NameFamily name_family(const IndexSnapshot& snap, std::uint32_t node, const Name
     const auto& t = snap.symbols();
     const auto name = t.name(g.ref(node).row);
     const MembersOfKin kin(snap, name);
+    const Delegates delegates(snap, scan);
     std::set<std::uint32_t> seen{g.canonical(node)};
     for (std::size_t i = 0; i < out.nodes.size(); ++i) {
         const auto linked = [&](const std::vector<QueryEdge>& edges) {
@@ -246,6 +249,8 @@ NameFamily name_family(const IndexSnapshot& snap, std::uint32_t node, const Name
         linked(g.entity_out(out.nodes[i], EdgeKind::overrides));
         linked(g.entity_in(out.nodes[i], EdgeKind::overrides));
         linked(kin.of(out.nodes[i]));
+        linked(delegates.of(out.nodes[i]));
+        linked(code_halves(snap, out.nodes[i]));
     }
     std::vector<Row> rows;
     rows.reserve(out.nodes.size());
@@ -263,8 +268,9 @@ NameFamily name_family(const IndexSnapshot& snap, std::uint32_t node, const Name
         const auto each = out.nodes[i];
         const auto twins = g.entity(each);
         out.together.insert(out.together.end(), twins.begin(), twins.end());
-        const auto contract = contract_of(snap, rows[i]);
-        const auto unseen = contract.empty() ? bases.of(rows[i]) : contract;
+        auto contract = std::string(contract_of(snap, rows[i]));
+        contract = contract.empty() ? delegates.outside(each) : contract;
+        const auto unseen = contract.empty() ? bases.of(rows[i]) : std::string_view(contract);
         const bool said = says_it_overrides(snap, each) && overridden_by(snap, each).empty() &&
                           !kin.stands_for_another(each);
         if (said || !unseen.empty()) {

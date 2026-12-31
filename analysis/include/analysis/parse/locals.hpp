@@ -88,6 +88,10 @@ public:
     /// The innermost scope at `position`.
     std::uint32_t scope_at(std::uint32_t position) const;
 
+    /// Whether what stands at `at`, in `scope`, is read in the scope around that
+    /// (`@local.outside`).
+    bool outside(std::uint32_t scope, std::uint32_t at) const;
+
     struct Site {
         std::uint32_t position;
         bool file_scope;
@@ -129,7 +133,6 @@ private:
 
     std::span<const Definition> named(std::uint32_t scope, std::string_view name) const;
     const Link* link(std::uint32_t scope, std::string_view name) const;
-    bool outside(std::uint32_t scope, std::uint32_t at) const;
     /// The last definition of `name` in `scope` that `at` sees, or null. `from_member`: there
     /// is a member scope between the two.
     const Definition* visible(std::uint32_t scope, std::string_view name, std::uint32_t at,

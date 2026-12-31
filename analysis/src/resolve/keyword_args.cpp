@@ -64,8 +64,11 @@ bool Lookup::parameter_bound(std::string_view text, extract::RefContext context,
         context != extract::RefContext::call) {
         return false;
     }
+    const bool python = self_.language == "python";
     for (auto e = enclosing; e != extract::kNone; e = facts_.defs.parent[e]) {
-        if (facts_.parameter(e, text) != extract::kNone) {
+        // Python's `def cut(size=size)`: a default is read before there is a parameter.
+        const bool ahead = python && at_ < facts_.defs.signature[e].end;
+        if (!ahead && facts_.parameter(e, text) != extract::kNone) {
             return true;
         }
     }

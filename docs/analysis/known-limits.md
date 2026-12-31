@@ -90,6 +90,16 @@ the behaviour changes, so that change updates it and this page.
   arguments is seen (`int n GUARDED_BY(mu);`), and so is one behind a function's parameters.
   One in redis, neovim and godot together. Pinned:
   `PinnedABareMacroBehindAVariableIsTakenForIt`, `resolve_c_misread_test.cpp`.
+- **C and C++: a function that two programs have, by what no `#include` says.** Two bodies are joined
+  to no declaration, so `relations` and `impact` of the one in the header do not lead on to the code.
+  A rename takes the code whose file includes the header for certain (`EngineMcpCodeHalves`); one that
+  declares it for itself, or includes it by a name that two headers have, is left behind.
+- **C++: a `.h` is read as C until something in it can be nothing else** (`content_markers` in
+  `plugins/cpp/plugin.lua`). `struct Till { int open(int n); };` alone is not: its method is a
+  field of no known type, and a rename of `Till::open` asks about each use. `virtual int`, a
+  `const` behind the parameters, `= default` or a reference in the file is enough. `noexcept` and
+  `override` are not: a header may define them away for C. With `[languages]` in `ulsp.toml` a
+  repository says that its `.h` are C++.
 - **C++: a name between `LIB_BEGIN` and `LIB_END` is called without its `lib::`**, in every
   answer. `lib::f()` finds it; a bare `f()` in a file outside `lib` does too, as if it were in no
   namespace.
@@ -618,6 +628,11 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   the name has functions that differ in that: `apply(Shop, :load, all)`, `{Shop, :load, [1]}`,
   which something may put more before, an operator of a library (`x ~> load(1)`). Erlang's
   `fun load/2` and `-export([load/2])` are no uses. Pinned: `FunctionArity`.
+- **Elixir: what a rename of a function still asks about.** Its clauses, `@spec` and delegates go
+  along; a bare `open(1)` below `import Till` is a candidate, as is a clause under an `if` of the
+  module, and `[open: 1]` that no `import`, `defoverridable`, `@compile` or `@dialyzer` holds is
+  listed. A `defdelegate` to a module that is not indexed is refused: it would call a name that is
+  not there. Pinned: `EngineMcpElixirClauses`, `EngineMcpElixirDoubt`, `SymbolPartsOf`.
 - **Lua and Luau: what a module gives is known where its last line returns a name or a module.**
   `return d`, `return setmetatable(d, ..)` and `return require("real")` say whose functions
   `data.go()` means after `local data = require 'a'`. Of a module that returns anything else
@@ -936,6 +951,11 @@ just read by index. Then:
   Till()`), where a framework may put another thing into each object, and for a name that more than 64
   classes write (`few_have`). A write by the class of an object (`type(box).api = x`) in the file of
   the class is not seen.
+- **Python: an annotation in a class is read once the class is whole, where it names a type.** `def
+  row(self) -> Row` above a `class Row` of the same body means that one, as from Python 3.14 on and
+  with `from __future__ import annotations`; an older Python without it finds the module's `Row`. An
+  attribute of the class is what an annotation means only below it. In Django, Home Assistant and
+  Spark no annotation stands above a class of its body that the module has as well (2026-12-31).
 - **Python: `self` is the object of the class around it, whatever a method assigns to it.** After
   `self = other` a `self.run()` still is the class's own `run`. Of 99,421 methods in Django, Home
   Assistant and Spark six do so, and each gives it another object of its class (`self =

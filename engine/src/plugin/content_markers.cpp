@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <span>
+#include <utility>
 
 namespace ulsp::plugin {
 namespace {
@@ -240,7 +241,10 @@ ContentMarkers::ContentMarkers(const std::vector<std::string>& markers) {
                                     "marker \"" + marker + "\" " + std::string(wrong),
                                     "write it like \"class * {\"");
         }
-        markers_.push_back(split(marker));
+        auto parts = split(marker);
+        auto& alike = markers_[parts.front()];
+        parts.erase(parts.begin());
+        alike.push_back(std::move(parts));
     }
 }
 
@@ -253,9 +257,13 @@ bool ContentMarkers::found_in(std::string_view text) const {
     }
     Tokens tokens(text);
     for (auto token = tokens.next(); !token.empty(); token = tokens.next()) {
-        for (const auto& marker : markers_) {
+        const auto alike = markers_.find(token);
+        if (alike == markers_.end()) {
+            continue;
+        }
+        for (const auto& rest : alike->second) {
             int left = max_tokens;
-            if (token == marker[0] && starts(std::span(marker).subspan(1), tokens, left)) {
+            if (starts(rest, tokens, left)) {
                 return true;
             }
         }

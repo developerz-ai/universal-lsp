@@ -467,6 +467,11 @@ count as changed.
   other name does, by the scopes and imports around it, in every deep language. A parameter or a
   local of the name in a function around it is what is read there, and no reference then
   (`parse/locals.hpp`: Python's comprehensions, class bodies, `global` and `nonlocal` included).
+  What a class of Python binds in its body, its own statements see, each what stands above it
+  (`size = size` reads the module's), and so does what is read before a function is entered: a
+  default, a decorator, an annotation, the first iterable of a comprehension. No method sees it, no
+  `lambda` and no other part of a comprehension (`resolve/python_scopes.hpp`, by
+  `extract/past_class.hpp`; the type engine has the same rule in `types/generator_scopes.hpp`).
   What can name nothing here is no reference at all: a builtin of Python, and the name of a module
   itself (`fmt` in `fmt.Println`). `self.side` in a Python class is the `side` that the body of the
   class or of a base here declares, the nearest one's. Where no body does, it is the one that the

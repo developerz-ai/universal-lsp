@@ -415,12 +415,8 @@ void Generator::class_binding(TSNode m, const NodeRule& r, Sym klass, int depth)
 
 void Generator::bases(TSNode n, const NodeRule& r, Sym sym, int depth) {
     const auto base_symbol = [this](std::string_view name) {
-        for (auto scope = scopes_.rbegin(); scope != scopes_.rend(); ++scope) {
-            if (const auto base = scope->nominals.find(name); base != scope->nominals.end()) {
-                return base->second;
-            }
-        }
-        return store_.intern(name);
+        const auto here = nominal_seen(scopes_, rules_, name);
+        return here ? *here : store_.intern(name);
     };
     // Two levels down at most (`class_heritage > extends_clause`): its `value`, or all named ones.
     std::vector<TSNode> frontier{n};

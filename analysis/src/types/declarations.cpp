@@ -1,6 +1,7 @@
 // Functions and classes: parameters, returns, let-generalization, class
 // members.
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "arguments.hpp"
 #include "generator.hpp"
@@ -174,7 +175,7 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
     }
     const auto type_params = push_scope(field(n, r.type_parameters));
     scopes_.back().isolated = r.isolated;
-    scopes_.back().function = true;
+    scopes_.back().function = scopes_.back().head = true;
     for (const auto& g : given) {
         if (g.shared) {
             declare(text(g.name), *g.shared);
@@ -271,6 +272,7 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
     }
     const bool provides = provided_.provider(field(n, r.name));
     const auto yielded = provides && yielding ? store_.fresh_var(solver_.level()) : kNoId;
+    scopes_.back().head = false;
     fns_.push_back({.result = ret,
                     .annotated = annotated,
                     .adopt_promise = adopt_promise,
@@ -396,7 +398,9 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
         info.params = params; // a merged redeclaration keeps the first's
     }
     if (!r.extends.empty()) {
+        scopes_.back().head = true;
         bases(n, r, sym, depth); // in the parameters' scope: `extends Box<T[]>`
+        scopes_.back().head = false;
     }
     auto& info = solver_.klass(sym);
     // `self`, `this`: an object of the class or of one below it. What gives it gives that.
@@ -452,6 +456,25 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
     }
     for (const auto m : members) {
         class_member(m, sym, self, depth + 1);
+        if (rules_.style != Style::python) {
+            continue;
+        }
+        // The statements below read what it binds by its name (Seen).
+        const auto decorated = field(m, "definition");
+        const auto does = ts_node_is_null(decorated) ? ts_node_named_child(m, 0) : decorated;
+        const bool assigns =
+            parse::type_of(does) == "assignment" && !ts_node_is_null(field(does, "right"));
+        const auto bound = assigns ? field(does, "left")
+                                   : field(ts_node_is_null(decorated) ? m : decorated, "name");
+        if (parse::type_of(bound) != "identifier" ||
+            (!assigns && scopes_.back().names.contains(text(bound)))) {
+            continue;
+        }
+        declare(text(bound), {.type = store_.unknown(),
+                              .annotated = true,
+                              .scheme = std::nullopt,
+                              .arity = kNoId,
+                              .attribute_of = assigns ? store_.statics(sym) : kNoId});
     }
     solver_.leave_class();
     header_ = outer;

@@ -374,9 +374,12 @@ private:
 
     // name_elixir.cpp
     ModuleMeanings& modules() const; // of the file as it is now
-    /// The statement that takes the function whose name is at [begin, end), or all but that one:
-    /// `import Shop.Till, only: [open: 1]`.
+    /// The `import Shop.Till, only: [open: 1]` that takes, or leaves, the function at [begin, end).
     std::optional<std::uint32_t> import_of_key(std::uint32_t begin, std::uint32_t end) const;
+    /// Whether what a statement says of the function at [begin, end), by its name and how many it
+    /// takes, `@spec open(integer) :: atom`, is said of the subject; nothing for any other place.
+    std::optional<bool> by_arity(const NameSubject& subject, std::uint32_t begin,
+                                 std::uint32_t end);
     /// What a reference in an Elixir file means to the key of a struct, and one behind a module's
     /// name to a function; nothing of any other.
     std::optional<SiteMeaning> elixir_meaning(const NameSubject& subject, std::uint32_t ref) const;

@@ -660,6 +660,9 @@ a `defmodule` of its own keeps its name. `apply` is refused, with each place lis
   name;
 - where the new name `is something else there too`: the rule of every language, below.
 
+A method of Ruby and a function of Elixir that ends in `?` or `!` takes a `new_name` with either, or
+with none. One that has none gets none.
+
 A namespace of PHP, C# or Scala is named by its end as well, `Desk\Till` below `use Shop\Desk` and
 `Desk.Till` inside `namespace Shop`, and Clojure's `shop.desk.till` by `[shop.desk [till]]`. No edit
 is made of those: they are listed as another spelling (`engine/src/index/name_modules.cpp`).
@@ -678,7 +681,9 @@ A method is renamed with what it overrides and what overrides it (`overrides` ed
 answer lists as `renamed with it`. So is what an object has one of whichever of its classes gives it
 (`engine/src/index/name_kin.hpp`): an attribute, constant or class in the body of a Python class and of
 one built on it, or that `self.x = 1` makes there; a PHP property or constant that is not private; the
-method of an enum that the body of a Java or Kotlin constant gives anew. A base that is not indexed and may declare the method stops the
+method of an enum that the body of a Java or Kotlin constant gives anew; and in C and C++ the
+declaration of a header with each code of it that includes that header (`index/code_halves.hpp`),
+where two programs or platforms have one and so nothing joins them. A base that is not indexed and may declare the method stops the
 rename and is named: a library calls it by the name it has there. That is any such base of a class
 in the family, but for a `private` or a compiled language's `static` method, and in Kotlin and for
 a C# class only where the method says `override`. `allow_heuristic: true` is how to say that the
@@ -916,6 +921,12 @@ alone would be half a rename (`engine/index/symbol_parts.hpp`):
   that scope means one thing: a getter and its setter, the overload signatures of a
   TypeScript function, a class under each branch of a condition. Overloads of a language that
   has them are different functions, and so are the classes of two callbacks.
+- In Elixir a function is a name and how many arguments it takes: the clauses of `open/1` are one,
+  with the head that gives its defaults, and `open/2` is another. What names it so goes along: a
+  `@spec`, `defoverridable open: 1`, `@compile {:inline, open: 1}`, `import Till, only: [open: 1]`.
+  A `defdelegate open(n), to: Desk` is renamed with the `open/1` of `Desk`, which it calls by that
+  name (`index/delegates.hpp`); where that module is not indexed the rename is refused. A `@callback`
+  beside a function of its name is asked about.
 - Another file proves nothing: two programs of one repository may each have a
   `module Shop`. Where the language lets files share the name (its plugin's
   `receivers.unseen_names` and `directory_package`), the definitions there and their uses are

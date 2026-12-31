@@ -1,20 +1,25 @@
 {
   "corpus": "answers",
-  "box": "GitHub ubuntu-latest, release preset, run 52885823417",
+  "box": "GitHub ubuntu-latest, release preset, run 52899378506",
   "toolchain": "gcc 15.2.0",
   "metrics": {
+    "init": {
+      "value": 8528841503,
+      "tolerance": 0.05,
+      "better": "lower"
+    },
     "impact Searcher": {
-      "value": 121500244,
+      "value": 121372930,
       "tolerance": 0.1,
       "better": "lower"
     },
     "relations GlobSet": {
-      "value": 72228784,
+      "value": 72224397,
       "tolerance": 0.1,
       "better": "lower"
     },
     "explore DecompressionMatcher": {
-      "value": 60851354,
+      "value": 60839979,
       "tolerance": 0.1,
       "better": "lower"
     }

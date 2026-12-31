@@ -641,7 +641,7 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
 - **Elixir, Erlang: a call that does not say how many arguments it passes is a guess**, where
   the name has functions that differ in that: `apply(Shop, :load, all)`, `{Shop, :load, [1]}`,
   which something may put more before, an operator of a library (`x ~> load(1)`). Erlang's
-  `fun load/2` and `-export([load/2])` are no uses. A call that passes more than 126 is
+  `fun load/2` and `-export([load/2])` are no uses. A call that passes more than 254 is
   a guess as well. Pinned: `FunctionArity`.
 - **Elixir: what a rename of a function still asks about.** Its clauses, `@spec` and delegates go
   along; a bare `open(1)` below `import Till` is a candidate, as is a clause under an `if` of the
@@ -656,10 +656,11 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   `return d`, `return setmetatable(d, ..)` and `return require("real")` say whose functions
   `data.go()` means after `local data = require 'a'`. Of a module that returns anything else
   (`return make(d)`, one of two in an `if`) or nothing, each function of a table is a guess, that of the
-  table called as the variable is before others. A function or a value of no table is certain where
-  its file puts it into one under its own name (`return { go = go }`, `d.go = go`), or is a global of
-  a file that sets `_ENV` by a statement of its own, in no function or `do`, or calls `module(...)`;
-  whether that table is the one returned is no fact.
+  table called as the variable is before others. So is it of a module that gives the variable it
+  returns a second value (`d = make(d)`, not `d = setmetatable(d, ..)` or `d = d or {}`). A function
+  or a value of no table is certain where its file puts it under its own name into the table that it
+  returns (`return { go = go }`, `d.go = go`), or is a global of a file whose `_ENV` that is, by a
+  statement of its own, in no function or `do`, or that calls `module(...)` and returns nothing.
   Any other is a guess, and so is one given among several (`d.go, d.stop = go, stop`). All 213 such
   uses in neovim and 1,959 in nmap's library are of the certain two. What an `if` of the file returns
   before its end is not read: after `if x then return a end` and `return b`, `data.go()` is `b.go`,

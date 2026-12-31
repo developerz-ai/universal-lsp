@@ -59,6 +59,10 @@ INSTANTIATE_TEST_SUITE_P(
         lua("a module that only uses the other one",
             {{"kit.lua", "local Real = require('pkg.real')\n" + kKit}, {"pkg/real.lua", kOther}},
             kTake, "Kit.far()", "pkg/real.lua:Kit.far", "candidate"),
+        lua("a variable that no longer has the other one",
+            {{"kit.lua", "local Real = require('pkg.real')\nReal = {}\nreturn Real\n"},
+             {"pkg/real.lua", kOther}},
+            kTake, "Kit.far()", "pkg/real.lua:Kit.far", "candidate"),
         lua("a table with a metatable",
             {{"kit.lua", "local Kit, Row = {}, {}\nfunction Kit.near() end\n"
                          "function Row.near() end\nreturn setmetatable(Kit, {})\n"}},
@@ -149,8 +153,24 @@ INSTANTIATE_TEST_SUITE_P(
         // Known limit, and wrong where `x` is set: only what the file ends with is read.
         ending("one that an `if` returns before", "if x then\n  return Row\nend\nreturn Kit\n",
                "Kit.near", "certain"),
+        ending("a table that its variable no longer has", "Kit = make(Kit)\nreturn Kit\n",
+               "Kit.near", "candidate"),
+        ending("one that it is given again", "Kit = setmetatable(Kit, {})\nreturn Kit\n",
+               "Kit.near", "certain"),
         ending("a function that the table is given", "return { plain = plain }\n", "plain",
                "certain", kTake, "Kit.plain()"),
+        ending("with a metatable", "return setmetatable({ plain = plain }, {})\n", "plain",
+               "certain", kTake, "Kit.plain()"),
+        ending("by a name of its own", "local Till = { plain = plain }\nreturn Till\n", "plain",
+               "certain", kTake, "Kit.plain()"),
+        ending("one that a table in it is given", "return { row = { plain = plain } }\n", "plain",
+               "candidate", kTake, "Kit.plain()"),
+        ending("one that another table is given", "Row.plain = plain\nreturn Kit\n", "plain",
+               "candidate", kTake, "Kit.plain()"),
+        ending("one that another table of the name is given",
+               "local function make()\n  local Kit = {}\n  Kit.plain = plain\n  return Kit\nend\n"
+               "return Kit\n",
+               "plain", "candidate", kTake, "Kit.plain()"),
         ending("one that it is given later", "Kit.plain = plain\nreturn Kit\n", "plain", "certain",
                kTake, "Kit.plain()"),
         ending("one that a table is given under another name", "Kit.go = plain\nreturn Kit\n",
@@ -180,6 +200,10 @@ INSTANTIATE_TEST_SUITE_P(
                           {{"kit.lua", "local kit = {}\n_ENV = kit\nfunction far() end\nreturn "
                                        "kit\n"}},
                           kTake, "Kit.far()", "kit.lua:far", "certain"),
+                      lua("one whose globals are a table that it keeps",
+                          {{"kit.lua", "local kit = {}\n_ENV = {}\nfunction far() end\nreturn "
+                                       "kit\n"}},
+                          kTake, "Kit.far()", "kit.lua:far", "candidate"),
                       lua("one of a file that only speaks of it",
                           {{"kit.lua", "-- _ENV = {}\nfunction far() end\nreturn {}\n"}}, kTake,
                           "Kit.far()", "kit.lua:far", "candidate"),
@@ -192,7 +216,11 @@ INSTANTIATE_TEST_SUITE_P(
                           kTake, "Kit.far()", "kit.lua:far", "candidate"),
                       lua("one of a module as Lua 5.1 has them",
                           {{"kit.lua", "module('kit', package.seeall)\nfunction far() end\n"}},
-                          kTake, "Kit.far()", "kit.lua:far", "certain")));
+                          kTake, "Kit.far()", "kit.lua:far", "certain"),
+                      lua("one of such a module that returns another table",
+                          {{"kit.lua", "module('kit', package.seeall)\nfunction far() end\n"
+                                       "return {}\n"}},
+                          kTake, "Kit.far()", "kit.lua:far", "candidate")));
 
 /// The same of Luau, where no file has a global of another one.
 EdgeCase luau(const char* what, std::map<std::string, std::string> files, const std::string& head,

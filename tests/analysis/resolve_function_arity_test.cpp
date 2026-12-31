@@ -191,4 +191,23 @@ TEST(FunctionArity, Erlang) {
     EXPECT_EQ(all.at("other/0"), Called{"go/2?"});
 }
 
+// C# and Kotlin have a mark in the same byte, from 128 on.
+TEST(FunctionArity, AsManyArgumentsAsErlangAllows) {
+    const auto of = [](const std::string& one, int many) {
+        std::string out = one;
+        for (int i = 1; i < many; ++i) {
+            out += ", " + one;
+        }
+        return "(" + out + ")";
+    };
+    const Files files{{"a.erl", "-module(a).\ngo" + of("_", 126) + " -> 0.\ngo" + of("_", 127) +
+                                    " -> 1.\ngo" + of("_", 254) + " -> 2.\nfew() -> go" +
+                                    of("1", 126) + ".\nmany() -> go" + of("1", 127) +
+                                    ".\nmost() -> go" + of("1", 254) + ".\n"}};
+    const auto all = calls(files);
+    EXPECT_EQ(all.at("few/0"), Called{"go/126"});
+    EXPECT_EQ(all.at("many/0"), Called{"go/127"});
+    EXPECT_EQ(all.at("most/0"), Called{"go/254"});
+}
+
 } // namespace

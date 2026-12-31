@@ -81,8 +81,10 @@ bool types_fit(const FileRecord& there, std::uint32_t def, const Call& call) {
 
 Call call_at(FileId file, const extract::FileFacts& facts, std::uint32_t ref) {
     const auto told = facts.arity->passes(ref);
-    const auto more = facts.refs.context[ref] == RefContext::call ? facts.refs.mixin[ref] : 0U;
-    Call call{.passed = told ? told : facts.refs.passed(ref),
+    const bool typed = extract::counts_types(facts.language); // else that says how many it passes
+    const auto more =
+        typed && facts.refs.context[ref] == RefContext::call ? facts.refs.mixin[ref] : 0U;
+    Call call{.passed = told || typed ? told : facts.refs.passed(ref),
               .types = std::nullopt,
               .labels = swift_labels_of(facts, ref),
               .file = file,

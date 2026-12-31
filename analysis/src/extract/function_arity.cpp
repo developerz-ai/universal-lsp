@@ -7,6 +7,7 @@
 #include "type_counts.hpp"
 
 #include <charconv>
+#include <limits>
 #include <optional>
 #include <string>
 #include <system_error>
@@ -195,8 +196,9 @@ std::uint8_t arguments_passed(std::string_view language, TSNode name, std::strin
     const auto passed = language == "erlang"
                             ? count(parse::field(parse::parent_of(name), "args"), source)
                             : elixir_passes(name, source);
-    return passed && *passed + 1U < kTypesWritten ? static_cast<std::uint8_t>(*passed + 1)
-                                                  : std::uint8_t{0};
+    return passed && *passed < std::numeric_limits<std::uint8_t>::max()
+               ? static_cast<std::uint8_t>(*passed + 1)
+               : std::uint8_t{0};
 }
 
 } // namespace ulsp::analysis::extract::detail

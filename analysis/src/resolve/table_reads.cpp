@@ -13,8 +13,10 @@ namespace {
 
 constexpr std::string_view kBetweenParts = ".:\\#/";
 
-/// No part of a name stands behind another in `text`: `open`, `/`, `operator /`, not `Till.open`.
+/// No part of a name stands behind another in `text`: `open`, `/`, `operator /`, Rust's `r#match`,
+/// not `Till.open`.
 bool one_part(std::string_view text) {
+    text.remove_prefix(text.starts_with("r#") ? 2 : 0);
     const auto cut = text.find_first_of(kBetweenParts, text.find_first_not_of(kBetweenParts));
     return cut == std::string_view::npos ||
            text.find_first_not_of(kBetweenParts, cut) == std::string_view::npos;

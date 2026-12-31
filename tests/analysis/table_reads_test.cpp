@@ -62,6 +62,7 @@ TEST_F(TableReadsTest, AnOperatorIsAPartOfItsOwn) {
     for (const auto& [whole, name] : {std::pair<std::string_view, std::string_view>{"Row./", "/"},
                                       {"Row.::", "::"},
                                       {"Shop.Row.operator /", "operator /"},
+                                      {"Row::r#match", "r#match"},
                                       {"Row..", "."}}) {
         read(1, whole);
         EXPECT_NO_THROW(check(1, {names_.intern(name)})) << whole;

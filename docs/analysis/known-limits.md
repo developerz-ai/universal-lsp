@@ -696,6 +696,13 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   the `:` is the class and which an interface is not read, so `shut()` in `class Till : Gone(), Mix`
   is a guess at the `shut` of `Mix` also where `Gone` is an interface, and two of them would be an
   error. Pinned: `BaseOrder`, `resolve_base_order_test.cpp`.
+- **Scala: a trait that is not in the index may have the member of a class here again**, and stands in
+  front of it. With `trait Act extends Actor { override def stop() }` and `class Till extends Act with
+  Stash`, `stop()` is a `Stash`'s where that overrides the `Actor`'s as well. What `super.stop()` finds
+  is a guess for it; a bare `stop()` is taken for the one of `Act`. In Spark 4,660 of 216,311 certain
+  uses are such ones, nearly all `test("..")` of a suite with a trait of scalatest that has no `test`,
+  and none of them is wrong; `super` asks for 81. A method that does not say `override` is taken for
+  one that no library has. Pinned: `BaseOrder`, `resolve_base_order_test.cpp`.
 - **C and C++: a value called as a class, whose type nothing says, is a guess at that class.**
   `auto box = open(); box.shut()` leads to the `shut` of a class `box`, which it may be. Where its
   type is told it is of that alone: `node *node`, `struct config { .. } config;`. In C the

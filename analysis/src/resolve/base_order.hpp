@@ -6,6 +6,7 @@
 #include "analysis/support/strings.hpp"
 #include "lookup.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string_view>
@@ -44,21 +45,43 @@ public:
     /// Scala: member `name` in the classes that `owner` is built on, the last trait first and each
     /// class once, behind all that are built on it. One that is written goes before one that a
     /// trait asks for. `refused`: what the class itself has, which cannot take the call. nullopt:
-    /// one that is not here may have it.
+    /// one that is not here may have it, or may have it again (hidden()).
     std::optional<std::vector<SymRef>> linear(std::string_view name, extract::RefContext context,
-                                              bool static_only, std::vector<SymRef> refused) const;
+                                              bool static_only, std::vector<SymRef> refused,
+                                              For what = For::use) const;
 
 private:
-    /// The classes `owner` is built on, as linear() asks them, and whether some are not here.
+    /// The classes `owner` is built on, as linear() asks them.
     struct Line {
-        std::vector<SymRef> classes;
-        bool open = false;
+        struct Class {
+            SymRef is;
+            bool open = false; ///< Something that it is built on is not here.
+        };
+
+        /// A base that is not here, which row `row` of `of` names: it goes before the last `front`
+        /// of the classes.
+        struct Gone {
+            SymRef of;
+            BaseRow row{};
+            std::size_t front = 0;
+        };
+
+        std::vector<Class> classes;
+        std::vector<Gone> gone;
     };
 
     Line line() const;
+    BaseRef named(const Line::Gone& gone) const;
+    /// Whether a trait that is not here may have `members`, those of class `at` of `line` that are
+    /// called `name`, again and go before it.
+    bool hidden(const Line& line, std::size_t at, const std::vector<SymRef>& members,
+                std::string_view name, extract::RefContext context, For what) const;
+    /// All of them say `override`.
+    bool all_override(const std::vector<SymRef>& members) const;
     /// No body says what any of them does.
     bool unwritten(const std::vector<SymRef>& members) const;
-    void add(SymRef cls, int depth, FlatSet<std::uint64_t>& seen, Line& out) const;
+    /// Adds what `cls` is built on, the furthest first. `seen`: whether each is open.
+    bool add(SymRef cls, int depth, FlatMap<std::uint64_t, bool>& seen, Line& out) const;
 
     Lookup& in_;
     SymRef owner_;

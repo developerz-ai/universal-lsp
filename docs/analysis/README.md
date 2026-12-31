@@ -748,18 +748,19 @@ count as changed.
   what `run` takes first: it says whose members the keys are of an object that `run` is called with
   (`types/expected.hpp`). A key `run` of an object is no function that `run()` calls. What a framework
   hands over by its name, a factory or a fixture, is no overload: two of a name say nothing.
-- **Which base has it** (`resolve/base_order.hpp`): in the order in which they are written, but for
-  the languages that have another. Scala asks the classes in their linear order: the last trait
-  first, each class behind all that are built on it, one that writes the member (no
-  `modifier::abstract_`) before a trait that only asks for it. Dart asks the mixins of `with`, the
-  last one first, then the class; PHP the traits that a class uses before the one it extends, which
-  is all that `parent::` means. What a trait or a mixin only asks for is no answer while another base
-  has it. A base that is not in the index hides what those behind it have, and
-  the call is a guess at that; not where the language makes the class write its own when two have
-  one: an interface of Java, a protocol of a Swift struct or behind the first name of a class, any
-  base of Scala. A Swift base in another file is most likely the class of its name where no manifest
-  says the module (`detail::swift_likely_bases`): that is a doubt of the class's own method where it
-  has one that takes the call too, and no edge to it.
+- **Which base has it** (`resolve/base_order.hpp`): in the order in which they are written, but for the
+  languages that have another. Scala asks the classes in their linear order: the last trait first, each
+  class behind all that are built on it, one that writes the member (no `modifier::abstract_`) before a
+  trait that only asks for it. Dart asks the mixins of `with`, the last one first, then the class; PHP
+  the traits that a class uses before the one it extends, which is all that `parent::` means. What a
+  trait or a mixin only asks for is no answer while another base has it. A base that is not in the
+  index hides what those behind it have, and the call is a guess at that; not where the language makes
+  the class write its own when two have one: an interface of Java, a protocol of a Swift struct or
+  behind the first name of a class, a trait of Scala. There one that is not here still goes before a
+  class whose member overrides what both have from a library: what `super.stop()` finds in such a class
+  is a guess (`BaseOrder::hidden`). A Swift base in another file is most likely the class of its name
+  where no manifest says the module (`detail::swift_likely_bases`): that is a doubt of the class's own
+  method where it has one that takes the call too, and no edge to it.
 - **Swift's labels** (`extract/swift_labels.hpp`, `resolve/swift_labels.hpp`) are part of a name:
   `buffer(string:)` and `buffer(capacity:)` are two methods, functions or initializers, and what a
   call writes before its arguments says which it means, a block behind the call included. The rules

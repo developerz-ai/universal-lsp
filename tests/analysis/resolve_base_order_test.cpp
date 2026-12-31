@@ -1,6 +1,7 @@
 // Which of its bases a class has a member from: the last trait of Scala and mixin of Dart, PHP's
 // trait before the class above, and what a base that is not in the index may hide.
 #include "edge_cases.hpp"
+#include "one_save.hpp"
 
 #include <string>
 
@@ -52,8 +53,89 @@ INSTANTIATE_TEST_SUITE_P(
               "class Till extends Base with Up { def go() = { shut() } }", "Base"),
         scala("one behind a base that is not here",
               "class Till extends Gone with Mix { def go() = { shut() } }", "Mix"),
-        scala("one before it", "class Till extends Mix with Gone { def go() = { shut() } }",
-              "Mix")));
+        // What `Up` was the first to have no library's trait can have again.
+        scala("one before it", "class Till extends Mix with Gone { def go() = { shut() } }", "Mix"),
+        scala("super's before it",
+              "class Till extends Mix with Gone { def go() = { super.shut() } }", "Mix")));
+
+/// Act and Gone may be built on one class of a library, `Actor`, whose `shut` both write again.
+EdgeCase of_library(const char* what, const std::string& till, const std::string& owner,
+                    const char* expected = "certain") {
+    return scala(what,
+                 "trait Act extends Actor { override def shut(): Unit = {} }\n"
+                 "trait Own extends Up with Actor { override def shut(): Unit = {} }\n"
+                 "trait New extends Actor { def shut(): Unit = {} }\n" +
+                     till,
+                 owner, expected);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    OfScalaUnderATraitThatIsNotHere, BaseOrder,
+    ::testing::Values(
+        of_library("super's is that trait's, if it has one",
+                   "class Till extends Act with Gone { def go() = { super.shut() } }", "Act",
+                   "candidate"),
+        of_library("further up as well",
+                   "trait Low2 extends Act with Gone\n"
+                   "class Till extends Low2 { def go() = { super.shut() } }",
+                   "Act", "candidate"),
+        of_library("not where it stands behind",
+                   "class Till extends Gone with Act { def go() = { super.shut() } }", "Act"),
+        of_library("nor where it is among those that Act is built on",
+                   "class Till extends Act with Actor { def go() = { super.shut() } }", "Act"),
+        of_library("nor what a class here was the first to have",
+                   "class Till extends Own with Gone { def go() = { super.shut() } }", "Own"),
+        of_library("nor one that does not say `override`",
+                   "class Till extends New with Gone { def go() = { super.shut() } }", "New"),
+        // Known limit: it may be Gone's.
+        of_library("a bare use is taken for Act's",
+                   "class Till extends Act with Gone { def go() = { shut() } }", "Act"),
+        EdgeCase{"a trait that is one of two here may have any",
+                 {{"a.scala", "package shop\ntrait Mix { def shut(): Unit = {} }\n"
+                              "class Till extends Mix with Two { def go() = { shut() } }\n"},
+                  {"b.scala", "package shop\ntrait Two { }\n"},
+                  {"c.scala", "package shop\ntrait Two { override def shut(): Unit = {} }\n"}},
+                 "a.scala:Till.go",
+                 "a.scala:Mix.shut",
+                 "candidate"}));
+
+class BaseOrderSaves : public ::testing::TestWithParam<test::Save> {};
+
+TEST_P(BaseOrderSaves, LeaveWhatAFreshGraphSays) {
+    test::leaves_what_a_fresh_graph_says(GetParam(), test::Start::extracted);
+    test::leaves_what_a_fresh_graph_says(GetParam(), test::Start::restored);
+}
+
+const std::string kAct =
+    "package shop\ntrait Act extends Actor { override def shut(): Unit = {} }\n";
+const std::string kOnAct = "package shop\nclass Till extends Act with Gone {\n"
+                           "  def go() = { super.shut() }\n}\n";
+
+INSTANTIATE_TEST_SUITE_P(
+    OfScala, BaseOrderSaves,
+    ::testing::Values(
+        test::Save{
+            "it does not say `override` any more",
+            {{"Act.scala", kAct}, {"Till.scala", kOnAct}},
+            {{"Act.scala", "package shop\ntrait Act extends Actor { def shut(): Unit = {} }\n"}}},
+        test::Save{"it is built on no library's",
+                   {{"Act.scala", kAct}, {"Till.scala", kOnAct}},
+                   {{"Act.scala", "package shop\ntrait Act { override def shut(): Unit = {} }\n"}}},
+        test::Save{
+            "what it is built on has it",
+            {{"Act.scala", "package shop\ntrait Act extends Up { override def shut(): Unit = {} "
+                           "}\n"},
+             {"Up.scala", "package shop\ntrait Up extends Actor { }\n"},
+             {"Till.scala", kOnAct}},
+            {{"Up.scala", "package shop\ntrait Up extends Actor { def shut(): Unit }\n"}}},
+        test::Save{"the trait comes",
+                   {{"Act.scala", kAct}, {"Till.scala", kOnAct}},
+                   {{"Gone.scala", "package shop\ntrait Gone { }\n"}}},
+        test::Save{"another of its name comes",
+                   {{"Act.scala", kAct},
+                    {"Gone.scala", "package shop\ntrait Gone { }\n"},
+                    {"Till.scala", kOnAct}},
+                   {{"More.scala", "package shop\ntrait Gone { }\n"}}}));
 
 const std::string kDart = "class Low { void shut() {} }\n"
                           "mixin Mix { void shut() {} }\n"

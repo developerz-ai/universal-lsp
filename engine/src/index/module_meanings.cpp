@@ -1,5 +1,6 @@
 #include "index/module_meanings.hpp"
 
+#include "analysis/extract/code_words.hpp"
 #include "index/name_subject.hpp"
 #include "index/name_syntax.hpp"
 
@@ -32,6 +33,13 @@ bool in_a_body(const analysis::extract::FileFacts& facts, std::uint32_t at) {
     const auto around = analysis::extract::definition_at(facts, at);
     const auto kind = around == kNone ? DefKind::module : facts.defs.kind[around];
     return kind == DefKind::macro || kind == DefKind::function;
+}
+
+/// Whether the file may have a macro, or what one returns.
+static bool makes_code(const FileRecord& record) {
+    const auto& words = record.extracted->beside().words;
+    return record.language() == "elixir" && (analysis::extract::may_have(words, "quote") ||
+                                             analysis::extract::may_have(words, "defmacro"));
 }
 
 ModuleMeanings::ModuleMeanings(const IndexSnapshot& snap, std::uint32_t file,
@@ -81,13 +89,13 @@ std::vector<Way> ModuleMeanings::of(std::string_view path, std::uint32_t at) {
     out.push_back({.whole = itself, .sure = known(itself)});
     const bool here = quoted(at);
     const bool code = facts_.language == "elixir"; // else a page, which has those of its module
-    if (code && !here && !uses_macros()) {
+    if (code && !here && macros_from().empty()) {
         return out;
     }
     for (const HandedAlias& each :
          std::ranges::equal_range(handed_(), first, {}, &HandedAlias::name)) {
-        const bool own = each.macro == file_;
-        if (!code || (own ? here : each.macro != kNone && uses_macros())) {
+        if (!code || (here && each.macro == file_) ||
+            (each.macro != kNone && may_run(each.macro))) {
             auto whole = each.whole + std::string(rest);
             out.front().sure = out.front().sure && whole == itself;
             out.push_back(
@@ -118,34 +126,68 @@ std::vector<Way> ModuleMeanings::of(const ModulePlace& place) {
 }
 
 Way ModuleMeanings::before(const ModulePlace& place) const {
-    const bool own = place.before.front().starts_with("__MODULE__");
     Way out;
     for (const auto each : place.before) {
+        const bool own = each.starts_with("__MODULE__");
         const bool names = own ? !quoted(place.at) : module_name(each, true);
-        out.whole.append(out.whole.empty() ? "" : ".")
-            .append(names ? aliases_.whole(each, place.at, &out.sure)
-                          : std::string(ElixirAliases::unknown));
+        const auto whole =
+            names ? aliases_.whole(each, place.at, &out.sure) : std::string(ElixirAliases::unknown);
+        if (whole.starts_with(ElixirAliases::unknown)) {
+            out.whole.clear(); // what is before that is not known either
+        }
+        out.whole.append(out.whole.empty() ? "" : ".").append(whole);
     }
     return out;
 }
 
-bool ModuleMeanings::uses_macros() {
-    if (!uses_macros_) {
+const std::set<std::uint32_t>& ModuleMeanings::macros_from() {
+    if (!macros_from_) {
+        auto& from = macros_from_.emplace();
         const auto& imports = facts_.imports;
-        uses_macros_ = false;
-        for (std::uint32_t i = 0; i < imports.size() && !*uses_macros_; ++i) {
+        for (std::uint32_t i = 0; i < imports.size(); ++i) {
             const auto at = imports.range[i].bytes.begin;
-            const auto module = imports.bound_count[i] == 0
-                                    ? aliases_.whole(facts_.str(imports.spec[i]), at)
-                                    : std::string{};
+            if (imports.bound_count[i] != 0 && !text_.substr(at).starts_with("require")) {
+                continue; // an `alias` has none run
+            }
+            const auto module = aliases_.whole(facts_.str(imports.spec[i]), at);
             for (const auto name : {std::string_view(module), last_part(module)}) {
-                uses_macros_ =
-                    *uses_macros_ ||
-                    (!module.empty() && !named_whole(snap_, name, "elixir", module).empty());
+                for (const auto row : named_whole(snap_, name, "elixir", module)) {
+                    from.insert(snap_.row_file(row));
+                }
             }
         }
     }
-    return *uses_macros_;
+    return *macros_from_;
+}
+
+bool ModuleMeanings::may_run(std::uint32_t file) {
+    if (macros_from().contains(file)) {
+        return true;
+    }
+    if (!may_run_) {
+        may_run_ = macros_from();
+        std::vector<std::uint32_t> open(may_run_->begin(), may_run_->end());
+        while (!open.empty()) {
+            const auto from = open.back();
+            open.pop_back();
+            const auto follow = [&](std::uint32_t node) {
+                for (const auto& edge : snap_.graph().out(node)) {
+                    const auto to = snap_.graph().ref(edge.node).file;
+                    if (to != kNoIndex && makes_code(*snap_.files()[to]) &&
+                        may_run_->insert(to).second) {
+                        open.push_back(to);
+                    }
+                }
+            };
+            follow(snap_.file_node(from));
+            for (const auto row : snap_.rows_of_file(from)) {
+                if (const auto node = snap_.row_node(row); node != kNoIndex) {
+                    follow(node);
+                }
+            }
+        }
+    }
+    return may_run_->contains(file);
 }
 
 } // namespace ulsp::indexer

@@ -87,14 +87,21 @@ private:
                });
     }
 
-    /// How many of the modules named by `whole`, or of `items` in it, are renamed with this one.
+    /// How many of the modules named by `whole`, or of `items` in it, `is_one` says it of.
+    template <class IsOne>
+    static std::size_t named(const std::string& whole, const ModulePlace& place,
+                             const IsOne& is_one) {
+        return place.items.empty() ? static_cast<std::size_t>(is_one(whole) ? 1 : 0)
+                                   : static_cast<std::size_t>(std::ranges::count_if(
+                                         place.items, [&](std::string_view item) {
+                                             return is_one(whole + "." + std::string(item));
+                                         }));
+    }
+
+    /// Those that are renamed with this one.
     std::size_t along(const std::string& whole, const ModulePlace& place) const {
-        return place.items.empty()
-                   ? static_cast<std::size_t>(subject_.takes_along(whole) ? 1 : 0)
-                   : static_cast<std::size_t>(
-                         std::ranges::count_if(place.items, [&](std::string_view item) {
-                             return subject_.takes_along(whole + "." + std::string(item));
-                         }));
+        return named(whole, place,
+                     [&](const std::string& module) { return subject_.takes_along(module); });
     }
 
     std::optional<ModuleSpelling> by(const ModulePlace& place, std::uint32_t begin,
@@ -109,14 +116,17 @@ private:
         if (!within_module(whole, subject_.whole)) {
             return std::nullopt;
         }
-        const auto ours = along(whole, place);
+        const auto untold = named(
+            whole, place, [&](const std::string& module) { return subject_.is_untold(module); });
+        const auto ours = along(whole, place) + untold;
         const bool all = ours == std::max<std::size_t>(place.items.size(), 1);
         const bool through = way.whole == subject_.whole && way.bound;
         const bool carried = way.bound && subject_.takes_along(way.whole);
-        if (!all && (carried || ours != 0)) {
+        const bool kept = through && way.given; // `S.Far` below `alias Shop, as: S`
+        if ((!all && (carried || ours != 0)) || (kept && untold != 0)) {
             return said(begin, word, How::unwritten, {}); // `Till.Far`, of a module of its own
         }
-        if (!all || (through && way.given) || way.whole.size() > subject_.whole.size()) {
+        if (!all || kept || way.whole.size() > subject_.whole.size()) {
             return std::nullopt;
         }
         const auto rest = std::string_view(subject_.whole).substr(way.whole.size());
@@ -132,7 +142,8 @@ private:
         }
         return now == as
                    ? std::nullopt
-                   : std::optional(said(begin, as, way.sure ? How::proven : How::unproven, now));
+                   : std::optional(said(
+                         begin, as, way.sure && untold == 0 ? How::proven : How::unproven, now));
     }
 
     /// `Till` of `Shop.{Low, Till}`, of `__MODULE__.Till` and of a route in a `scope "/", Shop`.
@@ -177,7 +188,8 @@ private:
         return std::ranges::any_of(ways,
                                    [&](const Way& way) {
                                        return within_module(way.whole, subject_.whole) &&
-                                              subject_.takes_along(way.whole);
+                                              (subject_.takes_along(way.whole) ||
+                                               subject_.is_untold(way.whole));
                                    })
                    ? std::optional(said(place.begin, word, How::unwritten, {}))
                    : std::nullopt;

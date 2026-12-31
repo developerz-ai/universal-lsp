@@ -31,6 +31,8 @@ public:
         analysis::extract::Span seen;
         /// The module it is bound to, as `Shop.Till`; behind `unknown` what follows it.
         std::string whole;
+        /// The definition it stands in, kNone for none.
+        std::uint32_t around = analysis::extract::kNone;
         /// Where the `alias` begins; kNone for a module that stands in another.
         std::uint32_t statement = analysis::extract::kNone;
         /// The statement gives the name itself, by `as:`.
@@ -43,6 +45,8 @@ public:
     ElixirAliases(const analysis::extract::FileFacts& facts, std::string_view text);
 
     /// What code at `at` may mean by the bare `name`: the last one bound first, each module once.
+    /// More than one where the last may be bound in another part of the block, the `do` of an
+    /// `else`.
     std::vector<const Bound*> of(std::string_view name, std::uint32_t at) const;
 
     /// The whole name of what is written `module` at `at`. `sure`, where given, is made false when
@@ -55,7 +59,11 @@ public:
     const std::vector<Bound>& all() const noexcept { return bound_; }
 
 private:
+    /// Whether code at `at`, which both may be seen from, means `later` alone.
+    bool hides(const Bound& later, const Bound& earlier, std::uint32_t at) const;
+
     const analysis::extract::FileFacts& facts_;
+    std::string_view text_;
     std::vector<Bound> bound_;                                       // by where it begins
     std::map<std::string_view, std::vector<std::uint32_t>> by_name_; // rows of bound_
 };

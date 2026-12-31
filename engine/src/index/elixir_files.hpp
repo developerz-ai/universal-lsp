@@ -31,6 +31,10 @@ struct RenamedModule {
     /// Whether `module` has another name once this one has: it is it, or stands in it. One that
     /// nothing here declares does where what is around it does, for a macro may have made it.
     bool takes_along(std::string_view module) const;
+    /// Whether nothing here declares `module`, below this one's name, and a macro that this one
+    /// runs may make it: then it is renamed too. Else it is a library's, or no module at all, as
+    /// the name `Shop.PubSub` of a process.
+    bool is_untold(std::string_view module) const;
 
     std::string name; // as its statement says it
     std::string renamed;
@@ -40,10 +44,12 @@ struct RenamedModule {
     /// Those of the others below its name, `Shop.Desk.Till` with a `defmodule` of its own beside a
     /// `Desk` that stands in `Shop`: they keep them.
     std::set<std::string, std::less<>> apart{};
+    bool makes_more = false; // by a macro, for all that is known of it
 };
 
 /// What the aliases of all files that are indexed may give to the code of another, in the order of
-/// HandedAlias. One in a function counts as in a `quote` where its file has any: no text is read.
+/// HandedAlias. One in a function counts as in a `quote` where its file has any, and none is told
+/// to be `given`: no text is read.
 std::vector<HandedAlias> handed_aliases(const IndexSnapshot& snap);
 
 /// Borrows all it is given. Each throws BudgetExceeded for a file that is not read in time.

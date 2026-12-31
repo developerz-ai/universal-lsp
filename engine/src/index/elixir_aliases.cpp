@@ -1,8 +1,10 @@
 #include "index/elixir_aliases.hpp"
 
 #include "index/name_subject.hpp"
+#include "index/name_syntax.hpp"
 
 #include <algorithm>
+#include <array>
 #include <ranges>
 #include <utility>
 
@@ -19,6 +21,21 @@ bool is_module(DefKind kind) {
     return kind == DefKind::module || kind == DefKind::interface;
 }
 
+/// Whether `code`, what stands from a statement on, may go on in another part of the block: behind
+/// the `else` of an `if`, or the parenthesis that the statement stands in. A word of a string says
+/// so too: then both names stay possible.
+bool leaves_its_part(std::string_view code) {
+    constexpr std::array<std::string_view, 4> parts{"else", "rescue", "catch", "after"};
+    int open = 0;
+    for (const char c : code) {
+        open += c == '(' ? 1 : c == ')' ? -1 : 0;
+        if (open < 0) {
+            return true;
+        }
+    }
+    return std::ranges::any_of(parts, [&](std::string_view part) { return has_word(code, part); });
+}
+
 } // namespace
 
 bool within_module(std::string_view whole, std::string_view module) {
@@ -32,7 +49,7 @@ std::string_view without_root(std::string_view path) {
 }
 
 ElixirAliases::ElixirAliases(const analysis::extract::FileFacts& facts, std::string_view text)
-    : facts_(facts) {
+    : facts_(facts), text_(text) {
     std::vector<std::string_view> specs; // what each says, as it is written
     const auto& imports = facts.imports;
     for (std::uint32_t i = 0; i < imports.size(); ++i) {
@@ -44,6 +61,7 @@ ElixirAliases::ElixirAliases(const analysis::extract::FileFacts& facts, std::str
             bound_.push_back({.name = facts.str(imports.bound_names[at]),
                               .seen = imports.bound_visible[at],
                               .whole = std::string(facts.str(imports.spec[i])),
+                              .around = analysis::extract::definition_at(facts, statement.begin),
                               .statement = statement.begin,
                               .given = said.find("as:") != std::string_view::npos});
         }
@@ -59,7 +77,8 @@ ElixirAliases::ElixirAliases(const analysis::extract::FileFacts& facts, std::str
         whole.append(".").append(first);
         bound_.push_back({.name = first,
                           .seen = {defs.range[d].bytes.begin, defs.range[around].bytes.end},
-                          .whole = std::move(whole)});
+                          .whole = std::move(whole),
+                          .around = around});
     }
     std::ranges::stable_sort(bound_, {}, [](const Bound& each) { return each.seen.begin; });
     for (std::uint32_t i = 0; i < bound_.size(); ++i) {
@@ -72,6 +91,15 @@ ElixirAliases::ElixirAliases(const analysis::extract::FileFacts& facts, std::str
     }
 }
 
+bool ElixirAliases::hides(const Bound& later, const Bound& earlier, std::uint32_t at) const {
+    if (later.seen.end == earlier.seen.end && later.around == earlier.around) {
+        return true; // of one block
+    }
+    const auto end = later.around == kNone ? kNone : facts_.defs.range[later.around].bytes.end;
+    return at < end && at <= text_.size() && later.seen.begin < at &&
+           !leaves_its_part(text_.substr(later.seen.begin, at - later.seen.begin));
+}
+
 std::vector<const ElixirAliases::Bound*> ElixirAliases::of(std::string_view name,
                                                            std::uint32_t at) const {
     std::vector<const Bound*> out;
@@ -82,8 +110,9 @@ std::vector<const ElixirAliases::Bound*> ElixirAliases::of(std::string_view name
     for (const auto row : named->second | std::views::reverse) {
         const Bound& each = bound_[row];
         if (each.seen.begin < at && at < each.seen.end &&
-            std::ranges::find(out, each.whole, [](const Bound* one) { return one->whole; }) ==
-                out.end()) {
+            std::ranges::none_of(out, [&](const Bound* one) {
+                return one->whole == each.whole || hides(*one, each, at);
+            })) {
             out.push_back(&each);
         }
     }

@@ -29,6 +29,18 @@ bool elixir_module(const SymbolTable& t, Row row) {
            t.language(row) == "elixir";
 }
 
+/// Whether module `def` may run a macro that is not the language's: what makes a module in it that
+/// no `defmodule` of its text says.
+static bool runs_macros(const FileFacts& facts, std::uint32_t def) {
+    const auto end = facts.defs.range[def].bytes.end;
+    for (std::uint32_t i = 0; i < facts.imports.size(); ++i) {
+        if (facts.imports.bound_count[i] == 0 && facts.imports.range[i].bytes.begin < end) {
+            return true; // `use`, `import` or `require`
+        }
+    }
+    return false;
+}
+
 RenamedModule::RenamedModule(const IndexSnapshot& snap, std::uint32_t node,
                              std::string_view new_name)
     : name(snap.symbols().name(snap.graph().ref(node).row)), renamed(new_name),
@@ -37,17 +49,21 @@ RenamedModule::RenamedModule(const IndexSnapshot& snap, std::uint32_t node,
     const auto& t = snap.symbols();
     for (const auto twin : snap.graph().entity(node)) {
         const Row own = snap.graph().ref(twin).row;
+        makes_more =
+            makes_more ||
+            runs_macros(snap.files()[snap.row_file(own)]->extracted->surface(), snap.row_def(own));
         for (const Row each : snap.rows_of_file(snap.row_file(own))) {
             auto around = t.parent[each];
             while (around != SymbolTable::kNoRow && around != own) {
                 around = t.parent[around];
             }
-            if (around == own && elixir_module(t, each)) {
+            if (around == own && elixir_module(t, each) &&
+                within_module(t.qualified_name(each), whole)) {
                 inside.emplace(t.qualified_name(each));
             }
         }
     }
-    for (Row row = 0; !inside.empty() && row < t.size(); ++row) {
+    for (Row row = 0; row < t.size(); ++row) {
         if (elixir_module(t, row) && within_module(t.qualified_name(row), whole) &&
             t.qualified_name(row) != whole && !inside.contains(t.qualified_name(row))) {
             apart.emplace(t.qualified_name(row));
@@ -66,6 +82,19 @@ bool RenamedModule::takes_along(std::string_view module) const {
         }
     }
     return module == whole;
+}
+
+bool RenamedModule::is_untold(std::string_view module) const {
+    if (!makes_more) {
+        return false;
+    }
+    for (auto end = module.size(); end != std::string_view::npos && end > whole.size();
+         end = module.rfind('.', end - 1)) {
+        if (inside.contains(module.substr(0, end)) || apart.contains(module.substr(0, end))) {
+            return false;
+        }
+    }
+    return module != whole && within_module(module, whole);
 }
 
 bool ElixirFiles::holds_code(const FileRecord& record) {

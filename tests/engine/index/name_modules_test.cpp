@@ -89,15 +89,19 @@ TEST_F(NameModules, WhatNoEdgeTellsIsUnexplained) {
                       "  scope \"/\", Shop.Desk do\n    get \"/x\", Braces, :open\n  end\n",
                       {third}},
                      {"a name in two lines", "  def b, do: [Shop.Desk.\n    Braces]\n", {third}},
-                     {"one of two",
-                      "  alias Shop.Desk.Braces\n  alias Shop.Mall.Braces\n  def b, do: [Braces]\n",
-                      {second, "lib/street.ex:4"}}});
+                     {"one of two, which the last may hide",
+                      "  alias Shop.Desk.Braces\n  def b(x) do\n    if x do\n"
+                      "      alias Shop.Mall.Braces\n    else\n      [Braces]\n    end\n  end\n",
+                      {second, "lib/street.ex:7"}}});
 }
 
 TEST_F(NameModules, AnotherModuleOfElixirIsNotCalledSo) {
     each_of(whole_,
             {{"another parent", "  alias Shop.Mall\n  def b, do: Mall.Braces.open(1)\n", {}},
              {"another's", "  alias Shop.Mall.{Braces}\n  def b, do: Braces.open(1)\n", {}},
+             {"the last of two",
+              "  alias Shop.Desk.Braces\n  alias Shop.Mall.Braces\n  def b, do: [Braces]\n",
+              {"lib/street.ex:2"}},
              {"a name given", "  alias Shop.Mall, as: Braces\n  def b, do: Braces.open(1)\n", {}},
              {"nobody gives it one", "  def b, do: Braces.open(1)\n", {}},
              {"nor does the language", "  use GenServer\n  def b, do: Braces.open(1)\n", {}},

@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -86,8 +87,11 @@ private:
         return places_ ? places_->quoted(at) : in_a_body(facts_, at);
     }
 
-    /// Whether the file has macros of a module of this workspace at hand.
-    bool uses_macros();
+    /// The files with the modules of this workspace whose macros the file has at hand.
+    const std::set<std::uint32_t>& macros_from();
+    /// Whether what `file` quotes may be code of this one: it is one of those, or some code that
+    /// makes code leads from them to it.
+    bool may_run(std::uint32_t file);
 
     const IndexSnapshot& snap_;
     std::uint32_t file_;
@@ -96,7 +100,8 @@ private:
     Handed handed_;
     ElixirAliases aliases_;
     std::optional<ModulePlaces> places_;
-    std::optional<bool> uses_macros_;
+    std::optional<std::set<std::uint32_t>> macros_from_;
+    std::optional<std::set<std::uint32_t>> may_run_;
     std::optional<bool> routes_;
 };
 

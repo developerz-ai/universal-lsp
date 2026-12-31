@@ -229,6 +229,26 @@ TEST_F(QuietHostTest, NorIsOneThatMayNotBeRead) {
     EXPECT_EQ(shut, there);
     EXPECT_TRUE(problem.starts_with("this user may not read the directory")) << problem;
 }
+
+// It was looked at again every 30 s, in case it could be read by then: a workspace with one never
+// came to rest. Time goes on by an hour with each tick here.
+TEST_F(QuietHostTest, NorIsWhatMayNotBeReadInIt) {
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "root may read all of it";
+    }
+    test::write_file(repo() / "shut/till.ts", "export function till(): void {}\n");
+    test::write_file(repo() / "alone.ts", "export function alone(): void {}\n");
+    session::WorkspaceRegistry registry(options());
+    const session::Lease lease = registry.acquire(repo());
+    const std::uint64_t there = tick_at_rest(lease);
+    fs::permissions(repo() / "shut", fs::perms::none);
+    fs::permissions(repo() / "alone.ts", fs::perms::none);
+    const std::uint64_t shut = tick_at_rest(lease);
+    const std::size_t unreadable = lease.host().status().watch.unreadable;
+    fs::permissions(repo() / "shut", fs::perms::owner_all);
+    EXPECT_EQ(shut, there);
+    EXPECT_GE(unreadable, 1U);
+}
 #endif
 
 #if defined(__linux__)

@@ -30,9 +30,13 @@ protected:
     }
 
     Reply rename(std::uint32_t line, std::uint32_t character) {
-        const auto here = uri("till/open.ts");
-        open(here, slurp(repo() / "till/open.ts"), "typescript");
-        return request("textDocument/rename", R"({"textDocument":{"uri":")" + here +
+        open(uri("till/open.ts"), slurp(repo() / "till/open.ts"), "typescript");
+        return rename_again(line, character);
+    }
+
+    /// Of the document that is open.
+    Reply rename_again(std::uint32_t line, std::uint32_t character) {
+        return request("textDocument/rename", R"({"textDocument":{"uri":")" + uri("till/open.ts") +
                                                   R"("},"position":)" + position(line, character) +
                                                   R"(,"newName":"total"})");
     }
@@ -44,6 +48,15 @@ TEST_F(LspUnreadable, ARenameIsRefusedWithThePath) {
     EXPECT_NE(std::string(refused.message()).find("cannot be read, and may use the name (shut/: "),
               std::string::npos)
         << refused.message();
+}
+
+// No event says that it can be read, and an editor asks for no `settle`: the rename itself looks.
+TEST_F(LspUnreadable, OnceItCanBeReadItIsRenamedToo) {
+    EXPECT_NE(rename(0, 18).error(), 0);
+    fs::permissions(repo() / "shut", fs::perms::owner_all);
+    const auto r = rename_again(0, 18);
+    ASSERT_EQ(r.error(), 0) << r.message();
+    EXPECT_TRUE(r.result().require("changes").field(uri("shut/there.ts")).present());
 }
 
 TEST_F(LspUnreadable, OneOfALocalIsNot) {

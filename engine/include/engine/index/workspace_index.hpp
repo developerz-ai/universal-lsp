@@ -425,6 +425,7 @@ private:
     /// `ws_->left_out()` at that version of it.
     std::shared_ptr<const workspace::LeftOutReport> left_out_;
     std::uint64_t left_out_version_ = 0;
+    std::uint64_t looks_ = 0;  // Workspace::looks, as of the last publish_since()
     std::uint64_t proofs_ = 0; // Workspace::proofs() as published
     HeldFiles held_;
     IncludedFiles included_;

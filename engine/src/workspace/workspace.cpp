@@ -116,14 +116,6 @@ void Workspace::pump(std::chrono::milliseconds max_wait) {
         look_at_unwatched();
         next_degraded_rescan_ = now + degraded_rescan_interval;
     }
-    if (unlisted_.empty() && unread_.empty()) {
-        next_unread_look_.reset();
-    } else if (!next_unread_look_ || now >= *next_unread_look_) {
-        if (next_unread_look_) {
-            look_at_unwatched();
-        }
-        next_unread_look_ = now + degraded_rescan_interval;
-    }
     auto wait = max_wait;
     if (const auto due = debouncer_.due()) {
         const auto until_due = std::chrono::ceil<std::chrono::milliseconds>(*due - now);
@@ -204,6 +196,7 @@ void Workspace::feed(const watch::WatchEvent& event) {
 
 void Workspace::commit(const watch::Batch& batch) {
     const std::int64_t verified = wall_ns(); // before any stat: the racy-clean reference
+    ++looks_;
     Scan scan;
     scan.subtrees = batch.subtrees;
     bool full = unlisted_above("") != nullptr ||
@@ -425,6 +418,10 @@ void Workspace::walk_into(std::vector<WalkStart> starts, Scan& scan) {
         }
     }
     keep_outermost(unlisted_);
+    std::erase_if(result.problems, [this](const WalkProblem& each) {
+        const std::string* above = unlisted_above(each.path);
+        return above != nullptr && *above != each.path; // what is wrong with that says it
+    });
     for (WalkedFile& file : result.files) {
         scan.candidates.insert_or_assign(std::move(file.path), file.stat);
     }

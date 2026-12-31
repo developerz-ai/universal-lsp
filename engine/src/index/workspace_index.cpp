@@ -479,9 +479,10 @@ bool WorkspaceIndex::look_again() {
 }
 
 void WorkspaceIndex::publish_since(workspace::Epoch before) {
+    const bool looked = std::exchange(looks_, ws_->looks()) != ws_->looks();
     if (ws_->epoch() != before || ws_->left_out_version() != left_out_version_ ||
         snapshot()->status().config != ws_->shared_config() || ws_->proofs() != proofs_ ||
-        !says_unreadable(snapshot()->status(), *ws_, *options_.registry)) {
+        (looked && !says_unreadable(snapshot()->status(), *ws_, *options_.registry))) {
         publish(false);
     }
 }

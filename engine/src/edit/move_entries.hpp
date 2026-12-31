@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -18,6 +19,17 @@ namespace fs = std::filesystem;
 
 /// Anything, a link that leads nowhere too.
 bool is_there(const fs::path& path);
+
+/// The path of `path` from `root`.
+fs::path below(const fs::path& path, const fs::path& root);
+
+/// Whether `path` is one more name of the file `old`. With that one out of its place it is no other
+/// way to the one entry, by a mount, a link on the way or another spelling: it would lead nowhere.
+bool is_same_file(const fs::path& root, const fs::path& path, const fs::path& old);
+
+/// The text of `path`, a file and not `old`, which is out of its place.
+std::optional<std::string> another_file(const fs::path& root, const fs::path& path,
+                                        const fs::path& old);
 
 /// A name on the way that is written in two ways and is one entry of its directory.
 struct Respelling {
@@ -36,13 +48,14 @@ std::string respell(const Respelling& name);
 struct Target {
     enum class Is : std::uint8_t {
         nothing,
-        done,      // the old file by a name of its own, or another one with the planned text
+        done,      // the old file by a name of its own, or the new one of a call that was stopped
         respelled, // the old file itself, by another spelling
         in_the_way,
     };
 
     Is is = Is::nothing;
-    MoveProblem problem; // in_the_way
+    MoveProblem problem;           // in_the_way
+    std::vector<fs::path> records; // done: those that say who put it there (records_of_new)
 };
 
 Target target_of(const fs::path& root, const FileMove& move);
@@ -55,12 +68,14 @@ struct FileText {
 /// Removes the name `old` once `kept` is proven to be there without it: reached from `root` by
 /// directories alone, and either the same file, by a name that is there while the old one is not,
 /// or another one with the text it is to hold, where `old` holds its own still. Else `old` stays or
-/// goes back. nullopt: it is gone. Windows lets nobody move a file that a process has open, unless
+/// goes back. nullopt: it is gone. `proven` is called in between: the record of `old`, out of its
+/// place, says all from then on. Windows lets nobody move a file that a process has open, unless
 /// that shares its removal: with `wait` it is tried for a second, and `wait` is false once that was
 /// in vain, for one process may have all of a directory open.
 std::optional<MoveOutcome::Left> take_away(const fs::path& root, const FileText& old,
                                            const FileText& kept, bool& wait,
-                                           const ReplaceFault& fault = {});
+                                           const ReplaceFault& fault = {},
+                                           const std::function<void()>& proven = {});
 
 /// The directories that a move makes, and those that it leaves.
 class MovedDirectories {

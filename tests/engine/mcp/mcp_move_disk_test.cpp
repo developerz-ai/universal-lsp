@@ -1,16 +1,13 @@
-// What `rename` of a path does to the disk where two paths are one file, where a call was stopped,
-// and to what is no file of code: whatever it answers, each text is there as often as before
-// (FileMoves::move counts).
-#include "engine/core/hash.hpp"
+// What `rename` of a path does to the disk where two paths are one file or say the same, and to
+// what is no file of code: whatever it answers, each text is there as often as before
+// (FileMoves::move counts). Where a call was stopped: mcp_move_stopped_test.cpp.
 #include "moved_files.hpp"
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <format>
 #include <fstream>
 #include <string>
-#include <string_view>
 #include <vector>
 
 #if !defined(_WIN32)
@@ -190,69 +187,42 @@ TEST_F(EngineMcpMoveDisk, AnotherSpellingThatIsNoAscii) {
     EXPECT_EQ(names("src"), (std::vector<std::string>{"\xC3\xA9t\xC3\xA9.ts"})) << r.text;
 }
 
-// Killed after the first of the old files was gone: `a` is nowhere now, and `.a` is right.
-TEST_F(EngineMcpMoveDisk, ACallStoppedWhileTheOldFilesGo) {
-    begin({{"app/__init__.py", ""},
-           {"app/core/__init__.py", ""},
-           {"app/core/b.py", "from . import a\nfrom .a import V\n"},
-           {"new/__init__.py", ""},
-           {"new/core/__init__.py", ""},
-           {"new/core/a.py", "V = 1\n"},
-           {"new/core/b.py", "from . import a\nfrom .a import V\n"},
-           {"src/a/x.ts", "import { y } from './y'\nimport { o } from '../o'\n"},
-           {"src/o.ts", "export const o = 1\n"},
-           {"lib/b/a/x.ts", "import { y } from './y'\nimport { o } from '../../../src/o'\n"},
-           {"lib/b/a/y.ts", "export const y = 1\n"}});
-    const auto r = move("app/core", "new/core", kApply, 2);
-    EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
-    EXPECT_FALSE(there("app/core")) << r.text;
-    settle_disk();
-    const auto scripts = move("src/a", "lib/b/a", kApply, 1);
-    EXPECT_TRUE(scripts.text.starts_with("status: applied\n")) << scripts.text;
-    EXPECT_FALSE(there("src/a")) << scripts.text;
-}
-
-// Killed with the old file out of its place. Its directory is named by the two texts, as the writer
-// names it (move_files_test.cpp has the kill itself).
-TEST_F(EngineMcpMoveDisk, ACallStoppedWithAnOldFileOutOfItsPlace) {
-    const std::string text = "export const a = 1\n";
-    const auto tag = [](std::string_view of) {
-        return std::format("{:016x}-", ulsp::core::hash64(of));
-    };
-    const auto aside = "src/.ulsp-tmp-" + tag(text) + tag(text) + "1/a.ts";
-    begin({{"src/b.ts", "export const b = 1\n"}, {"lib/a.ts", text}, {aside, text}});
-    const auto r = move("src/a.ts", "lib/a.ts", kApply, 1);
-    EXPECT_TRUE(r.text.starts_with("status: applied\nsummary: src/a.ts → lib/a.ts: a call that was "
-                                   "stopped had moved it"))
-        << r.text;
-    EXPECT_EQ(names("src"), (std::vector<std::string>{"b.ts"})) << r.text;
-
-    // The new file is another one by now: the old one comes back, and nothing else is done.
-    write_all({{"lib/a.ts", "export const a = 2\n"}, {aside, text}});
-    settle_disk();
-    const auto back = move("src/a.ts", "lib/a.ts", kApply);
-    EXPECT_TRUE(back.text.starts_with("status: refused\n")) << back.text;
-    EXPECT_NE(back.text.find("- src/a.ts\n"), std::string::npos) << back.text;
-    EXPECT_EQ(slurp(repo() / "src/a.ts"), text);
-}
-
-// Both hold a `same.ts` of one text, and each has one of its own.
+// Both hold a `same.ts` of one text, and an empty `none.ts`: two files each, of which nobody but
+// their owner knows the one that is wanted. They are told at once, and what does not meet goes in.
 TEST_F(EngineMcpMoveDisk, ADirectoryOntoOneThatIsThere) {
     begin({{"src/a/x.ts", "export const x = 1\n"},
+           {"src/a/none.ts", ""},
            {"src/a/same.ts", "export {}\n"},
            {"src/b/y.ts", "export const y = 1\n"},
+           {"src/b/none.ts", ""},
            {"src/b/same.ts", "export {}\n"}});
+    refuses("src/a", "src/b",
+            "src/b/none.ts is there already, with the text that was to go there, and nothing is "
+            "overwritten");
+    refuses("src/a", "src/b", "in the way too (1):\n- src/b/same.ts is there already");
+    for (const std::string gone : {"src/a/none.ts", "src/b/same.ts"}) {
+        fs::remove(repo() / gone);
+    }
+    settle_disk();
     const std::string merged =
         "\nsrc/b/ was there before: what is in it stays, beside what comes\n";
     const auto preview = move("src/a", "src/b");
     EXPECT_NE(preview.text.find(merged), std::string::npos) << preview.text;
-    const auto r = move("src/a", "src/b", kApply, 1);
+    const auto r = move("src/a", "src/b", kApply);
+    EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
     EXPECT_NE(r.text.find(merged), std::string::npos) << r.text;
-    EXPECT_NE(r.text.find("there before, with the text it was to have, and the old one is gone "
-                          "(1):\n- src/b/same.ts\n"),
-              std::string::npos)
+    EXPECT_EQ(names("src/b"), (std::vector<std::string>{"none.ts", "same.ts", "x.ts", "y.ts"}))
         << r.text;
-    EXPECT_EQ(names("src/b"), (std::vector<std::string>{"same.ts", "x.ts", "y.ts"})) << r.text;
+}
+
+// The mode of a script is a part of it, and so are its other names.
+TEST_F(EngineMcpMoveDisk, AFileOfTheSameTextIsAnotherFile) {
+    begin(kTill);
+    write_all({{"lib/till.ts", files_.at("src/till.ts")}});
+    fs::permissions(repo() / "src/till.ts", fs::perms::owner_all);
+    files_["lib/till.ts"] = files_.at("src/till.ts");
+    settle_disk();
+    refuses("src/till.ts", "lib/till.ts", "lib/till.ts is there already, with the text that was");
 }
 
 // A preview is agreed to, and then somebody puts one more file there.
@@ -300,59 +270,6 @@ TEST_F(EngineMcpMoveDisk, AFileThatAProcessWritesTo) {
 #endif
     process << "two\n" << std::flush;
     EXPECT_EQ(slurp(repo() / "lib/a/dev.log"), "one\ntwo\n");
-}
-
-// What a call that was killed had staged is no part of the directory, and does not stay.
-TEST_F(EngineMcpMoveDisk, WhatAStoppedCallHadStaged) {
-    begin({{"src/a/x.ts", "import { o } from '../o'\n"},
-           {"src/o.ts", "export const o = 1\n"},
-           {"src/m.ts", "import './a/x'\n"}});
-    const std::map<std::string, std::string> staged{
-        {"lib/a/.ulsp-tmp-1/x.ts", "import { o } from '../../src/o'\n"},
-        {"src/.ulsp-tmp-2/m.ts", "import '../lib/"}}; // the disk was full
-    write_all(staged);
-    fs::create_directories(repo() / "src/a/.ulsp-tmp-3");
-    write_all({{"src/.ulsp-tmp-4/n.ts", "somebody's\n"},          // of another edit: not known here
-               {"src/.ulsp-tmp-5/m.ts", files_.at("src/m.ts")}}); // perhaps the one copy of a save
-    const auto r = call("rename", to_move("src/a", "lib/a", kApply));
-    EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
-    EXPECT_EQ(names("lib/a"), (std::vector<std::string>{"x.ts"})) << r.text;
-    EXPECT_FALSE(there("src/a")) << r.text;
-    EXPECT_FALSE(there("src/.ulsp-tmp-2")) << r.text;
-    EXPECT_EQ(slurp(repo() / "src/.ulsp-tmp-4/n.ts"), "somebody's\n");
-    EXPECT_EQ(slurp(repo() / "src/.ulsp-tmp-5/m.ts"), files_.at("src/m.ts"));
-    EXPECT_EQ(slurp(repo() / "src/m.ts"), "import '../lib/a/x'\n");
-    for (const std::string left : {"src/.ulsp-tmp-4", "src/.ulsp-tmp-5"}) {
-        EXPECT_NE(r.text.find("\n- " + left + "/\n"), std::string::npos) << left << r.text;
-    }
-}
-
-// The old texts of the files that a killed process had written are beside them, in directories
-// that say so. Another process may be at work in the third one.
-TEST_F(EngineMcpMoveDisk, WhatAStoppedCallHadReplaced) {
-    begin({{"src/a.ts", "export const a = 1\n"}, {"src/use.ts", "import '../lib/b'\n"}});
-    const auto name = [](const std::string& before, const std::string& after,
-                         const std::string& process) {
-        return std::format("src/.ulsp-tmp-w{:016x}-{:016x}-p{}-1/use.ts",
-                           ulsp::core::hash64(before), ulsp::core::hash64(after), process);
-    };
-    const std::string nobody = "2147483646"; // no system gives out so high a number
-    const auto replaced = name("import './b'\n", "import '../lib/b'\n", nobody);
-    const auto saved = name("import './c'\n", "import '../lib/b'\n", nobody);
-    const auto at_work = name("import './d'\n", "import '../lib/b'\n", "1");
-    write_all({{replaced, "import './b'\n"}, {saved, "a save\n"}, {at_work, "import './d'\n"}});
-    const auto r = call("rename", to_move("src/a.ts", "lib/a.ts", kApply));
-    EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
-    EXPECT_FALSE(there(replaced)) << r.text;
-    EXPECT_EQ(slurp(repo() / saved), "a save\n");
-    EXPECT_NE(r.text.find("left by a call that was stopped: look what is in it, then remove it "
-                          "(1):\n- " +
-                          saved.substr(0, saved.rfind('/') + 1) + "\n"),
-              std::string::npos)
-        << r.text;
-#if !defined(_WIN32) // there no process has the number 1
-    EXPECT_TRUE(there(at_work)) << r.text;
-#endif
 }
 
 } // namespace

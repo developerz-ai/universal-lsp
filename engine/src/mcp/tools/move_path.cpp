@@ -192,6 +192,7 @@ private:
         std::vector<edit::FileMove> moves; // held for a write alone: a directory is up to 64 MiB
         std::size_t edits = 0;
         std::vector<std::string> writes; // for is_news
+        std::vector<edit::MoveProblem> ways;
         const auto text_after = [&](std::uint32_t file,
                                     const edit::ImportEdits& its) -> std::optional<std::string> {
             const FilePlan of_file{file, its.text, its.edits};
@@ -225,14 +226,18 @@ private:
                     return false;
                 }
             } // else nothing was planned on what is in it, and a process may be writing to it
-            if (const auto way = edit::in_the_way(env_.root, move)) {
-                f = move_refused(way->problem, way->fix);
-                audit(env_, request_, "refused");
-                return false;
-            }
-            if (asked_.apply) {
+            if (auto way = edit::in_the_way(env_.root, move)) {
+                ways.push_back(std::move(*way));
+            } else if (asked_.apply) {
                 moves.push_back(std::move(move));
             }
+        }
+        if (!ways.empty()) {
+            f = move_refused(ways.front().problem, ways.front().fix);
+            f.body += listed("in the way too", ways.size() - 1,
+                             [&](std::size_t i) { return ways[i + 1].problem; });
+            audit(env_, request_, "refused");
+            return false;
         }
         std::vector<edit::Replacement> replacements;
         std::vector<std::string> paths;
@@ -326,10 +331,11 @@ private:
         list("there before, with the text it was to have, and the old one is gone",
              done.there.size(),
              [&](std::size_t i) { return below_root(env_, moves[done.there[i]].to); });
-        list("copied, for it is on another file system there: a process that has the old one open "
-             "goes on writing to that",
-             done.copied.size(),
-             [&](std::size_t i) { return below_root(env_, moves[done.copied[i]].to); });
+        list(
+            "copied, for it is on another file system there, or can have no second name: a process "
+            "that has the old one open goes on writing to that",
+            done.copied.size(),
+            [&](std::size_t i) { return below_root(env_, moves[done.copied[i]].to); });
         std::vector<fs::path> stagings;
         stagings.reserve(plan_.stagings.size());
         for (const auto& path : plan_.stagings) {

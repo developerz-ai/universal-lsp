@@ -8,6 +8,7 @@
 #include "file_access_posix.hpp"
 #include "file_names_posix.hpp"
 #include "staged_swap.hpp"
+#include "staging_record.hpp"
 
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -35,7 +36,7 @@
 
 namespace ulsp::edit::detail {
 
-/// `tag` says something of what is held, for whoever finds it after a crash.
+/// `tag` is its record (staging_record.hpp), for whoever finds it after a crash.
 inline std::string random_staging_name(const std::string& tag = {}) {
     std::random_device random;
     return staging_prefix + tag + std::to_string(random());
@@ -66,12 +67,14 @@ public:
         core::UniqueFd dir;
     };
 
-    StagingDir(fs::path parent, const std::function<std::string()>& next_name)
-        : parent_(std::move(parent)) {
+    /// Below `root`, if there is one, `parent` is reached by directories alone (open_dir).
+    StagingDir(fs::path root, fs::path parent, const std::function<std::string()>& next_name)
+        : root_(std::move(root)), parent_(std::move(parent)) {
         const core::UniqueFd in = open_parent();
         constexpr int attempts = 16;
         for (int i = 1; in.valid(); ++i) {
             name_ = next_name();
+            in_hand_.emplace(name_); // before anybody can see it
             if (::mkdirat(in.get(), name_.c_str(), S_IRWXU) == 0) {
                 break;
             }
@@ -126,9 +129,7 @@ public:
     void keep() noexcept { kept_ = true; }
 
 private:
-    core::UniqueFd open_parent() const {
-        return core::UniqueFd(::open(parent_.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
-    }
+    core::UniqueFd open_parent() const { return open_dir(root_, parent_); }
 
     core::UniqueFd open_private(int parent) const {
         return core::UniqueFd(
@@ -166,8 +167,10 @@ private:
         return dir;
     }
 
+    fs::path root_;
     fs::path parent_;
     std::string name_;
+    std::optional<InHand> in_hand_;
     std::string file_;
     dev_t device_ = 0;
     ino_t inode_ = 0;
@@ -178,9 +181,10 @@ private:
 /// there, and what a crash leaves is known by its name.
 class AsideFile {
 public:
-    AsideFile(const fs::path& path, const std::string& tag)
+    /// `path` is below `root`.
+    AsideFile(const fs::path& root, const fs::path& path, const std::string& tag)
         : name_(core::path_to_utf8(path.filename())),
-          dir_(path.parent_path(), [&tag] { return random_staging_name(tag); }) {}
+          dir_(root, path.parent_path(), [&tag] { return random_staging_name(tag); }) {}
 
     fs::path path() const { return dir_.path() / name_; }
 
@@ -217,14 +221,31 @@ private:
     StagingDir dir_;
 };
 
+/// Why the disk of the directory `dir` cannot put a file back into its place for certain
+/// (move_new); no error: it can. Tried with a file of its own, for it does not say.
+inline std::error_code put_back_refused(const fs::path& root, const fs::path& dir) {
+    StagingDir probe(root, dir, [] { return random_staging_name(); });
+    const auto here = probe.open();
+    const core::UniqueFd file(
+        ::openat(here.dir.get(), "a", O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600));
+    if (!file.valid()) {
+        cannot("create", probe.path() / "a", errno, space_fix);
+    }
+    const auto refused = move_new(here.dir.get(), "a", here.dir.get(), "b");
+    probe.holds(refused ? "a" : "b");
+    return refused;
+}
+
 /// The target's new text, in its staging directory under the target's own name.
-/// `original` is the file whose access rules it takes, none for a new one. `tag` as for AsideFile.
+/// `original` is the file whose access rules it takes, none for a new one. `tag` as for AsideFile,
+/// `root` as for StagingDir.
 class StagedFile {
 public:
     StagedFile(const fs::path& target, std::string_view text,
-               const std::optional<fs::path>& original, const std::string& tag = {})
+               const std::optional<fs::path>& original, const std::string& tag = {},
+               const fs::path& root = {})
         : target_(target), name_(core::path_to_utf8(target.filename())),
-          dir_(target.has_parent_path() ? target.parent_path() : fs::path("."),
+          dir_(root, target.has_parent_path() ? target.parent_path() : fs::path("."),
                [&tag] { return random_staging_name(tag); }) {
         const auto here = open();
         link_ = link_text(here.parent.get());
@@ -318,6 +339,9 @@ public:
                 move_new(here.dir.get(), name_.c_str(), here.parent.get(), name_.c_str())) {
             if (refused == std::errc::file_exists) {
                 return false;
+            }
+            if (refused == std::errc::not_supported) {
+                cannot_keep(target_);
             }
             cannot("create", target_, refused.value(), space_fix);
         }

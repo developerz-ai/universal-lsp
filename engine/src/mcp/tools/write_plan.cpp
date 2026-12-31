@@ -355,7 +355,7 @@ render::Frame commit(const ToolEnv& env, const WriteRequest& request) {
             to_end(files);
             to_end(paths);
         }
-        const auto outcome = edit::replace_files(files, request.fault);
+        const auto outcome = edit::replace_files(files, request.fault, env.root);
         if (outcome.written != files.size()) {
             f = unfinished(request, paths, outcome);
             audit(env, request,

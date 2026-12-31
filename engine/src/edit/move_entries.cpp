@@ -14,13 +14,8 @@
 #include <system_error>
 #include <utility>
 
-namespace ulsp::edit {
-namespace detail {
+namespace ulsp::edit::detail {
 namespace {
-
-fs::path below(const fs::path& path, const fs::path& root) {
-    return path.lexically_relative(root);
-}
 
 /// Whether `dir` has an entry that is written `name`, whatever else the disk takes for it.
 bool lists(const fs::path& dir, const fs::path& name) {
@@ -36,21 +31,6 @@ bool lists(const fs::path& dir, const fs::path& name) {
 /// The directories around `path` say it leads below `root`, and it is a file there.
 bool is_file_of(const fs::path& root, const fs::path& path) {
     return core::stays_beneath(root, below(path, root)) && kind_of(path) == fs::file_type::regular;
-}
-
-/// Whether `path` is one more name of the file `old`. With that one out of its place it is no other
-/// way to the one entry, by a mount, a link on the way or another spelling: it would lead nowhere.
-bool is_same_file(const fs::path& root, const fs::path& path, const fs::path& old) {
-    const auto id = file_id(path);
-    return is_file_of(root, path) && id && id == file_id(old);
-}
-
-/// The text of `path`, a file and not `old`, which is out of its place.
-std::optional<std::string> another_file(const fs::path& root, const fs::path& path,
-                                        const fs::path& old) {
-    return is_file_of(root, path) && !is_same_file(root, path, old)
-               ? workspace::read_text_beneath(root, below(path, root))
-               : std::nullopt;
 }
 
 /// Why `old`, out of its place in `aside`, may not go; empty: `kept` is proven.
@@ -76,6 +56,22 @@ std::string unproven(const fs::path& root, const fs::path& aside, const FileText
 bool is_there(const fs::path& path) {
     std::error_code ec;
     return fs::exists(fs::symlink_status(path, ec));
+}
+
+fs::path below(const fs::path& path, const fs::path& root) {
+    return path.lexically_relative(root);
+}
+
+bool is_same_file(const fs::path& root, const fs::path& path, const fs::path& old) {
+    const auto id = file_id(path);
+    return is_file_of(root, path) && id && id == file_id(old);
+}
+
+std::optional<std::string> another_file(const fs::path& root, const fs::path& path,
+                                        const fs::path& old) {
+    return is_file_of(root, path) && !is_same_file(root, path, old)
+               ? workspace::read_text_beneath(root, below(path, root))
+               : std::nullopt;
 }
 
 std::vector<Respelling> respellings(const fs::path& root, const fs::path& from,
@@ -114,7 +110,7 @@ std::string respell(const Respelling& name) {
 
 Target target_of(const fs::path& root, const FileMove& move) {
     const auto blocked = [](std::string problem, std::string fix) {
-        return Target{Target::Is::in_the_way, {std::move(problem), std::move(fix)}};
+        return Target{Target::Is::in_the_way, {std::move(problem), std::move(fix)}, {}};
     };
     auto at = root;
     const auto way = below(move.to, root).parent_path();
@@ -139,11 +135,11 @@ Target target_of(const fs::path& root, const FileMove& move) {
     const auto name = core::path_beneath(root, move.to);
     if (id == file_id(move.from)) {
         if (!respellings(root, move.from, move.to).empty()) {
-            return {Target::Is::respelled, {}};
+            return {Target::Is::respelled, {}, {}};
         }
         // Without a second name it is there twice by a mount.
         return has_other_name(move.to) && !move.changes()
-                   ? Target{Target::Is::done, {}}
+                   ? Target{Target::Is::done, {}, {}}
                    : blocked(name + " and " + core::path_beneath(root, move.from) +
                                  " are one file, by two names",
                              "remove one of them, and move the other if it is not where it is to "
@@ -151,9 +147,17 @@ Target target_of(const fs::path& root, const FileMove& move) {
     }
     if (kind_of(move.to) == fs::file_type::regular) {
         const auto there = workspace::read_text_beneath(root, below(move.to, root));
-        if (there &&
-            there == (move.text() ? move.text() : workspace::read_text_if_exists(move.from))) {
-            return {Target::Is::done, {}};
+        const auto old = move.before ? move.before : workspace::read_text_if_exists(move.from);
+        if (there && old && there == (move.after ? move.after : old)) {
+            // The same text is no proof that it is the same file: this one has a mode and names of
+            // its own, and so has the old one.
+            auto records = records_of_new(move.to, *old, *there);
+            return !records.empty()
+                       ? Target{Target::Is::done, {}, std::move(records)}
+                       : blocked(name +
+                                     " is there already, with the text that was to go there, and "
+                                     "nothing is overwritten",
+                                 "remove it if it is not needed, settle, then make the same call");
         }
     }
     return blocked(name + " is there already, and nothing is overwritten",
@@ -162,10 +166,13 @@ Target target_of(const fs::path& root, const FileMove& move) {
 
 std::optional<MoveOutcome::Left> take_away(const fs::path& root, const FileText& old,
                                            const FileText& kept, bool& wait,
-                                           const ReplaceFault& fault) {
+                                           const ReplaceFault& fault,
+                                           const std::function<void()>& proven) {
     using Left = MoveOutcome::Left;
     try {
-        AsideFile aside(old.path, aside_tag(old.text.value_or(""), kept.text.value_or("")));
+        AsideFile aside(
+            root, old.path,
+            staging_tag(Staged::old, old.text.value_or(""), kept.text.value_or(""), old.path));
         if (const auto refused = aside.take(wait)) {
             if (!is_there(old.path)) {
                 return std::nullopt;
@@ -187,12 +194,20 @@ std::optional<MoveOutcome::Left> take_away(const fs::path& root, const FileText&
         } catch (const core::Error& e) {
             why = e.problem();
         }
-        if (why.empty() && aside.remove()) {
-            return std::nullopt;
+        if (why.empty()) {
+            if (proven) {
+                proven();
+            }
+            if (aside.remove()) {
+                return std::nullopt;
+            }
+            why = "it cannot be removed";
         }
-        why = why.empty() ? "it cannot be removed" : why;
-        return aside.put_back() ? Left{old.path, why}
-                                : Left{aside.path(), why + ", and another file is in its place"};
+        if (aside.put_back()) {
+            return Left{old.path, why};
+        }
+        return Left{aside.path(), why + (is_there(old.path) ? ", and another file is in its place"
+                                                            : ", nor be put back")};
     } catch (const core::Error& e) { // nothing can be made beside it
         return is_there(old.path) ? std::optional(Left{old.path, e.problem()}) : std::nullopt;
     }
@@ -205,25 +220,25 @@ MovedDirectories::~MovedDirectories() {
         return;
     }
     for (const auto& path : made_ | std::views::reverse) {
-        std::error_code ignored; // somebody put something in it
-        fs::remove(path, ignored);
+        static_cast<void>(remove_dir(root_, path)); // unless somebody put something in it
     }
 }
 
 void MovedDirectories::add(const fs::path& path) {
-    const auto kind = kind_of(path);
-    std::error_code ec;
-    if (kind == fs::file_type::not_found) {
-        if (fs::create_directory(path, ec)) {
+    if (kind_of(path) == fs::file_type::not_found) {
+        const auto refused = make_dir(root_, path);
+        if (!refused) {
             made_.push_back(path);
+            return;
         }
-    } else if (kind != fs::file_type::directory) {
+        if (refused != std::errc::file_exists) {
+            cannot("create", path, refused.value(), space_fix);
+        }
+    }
+    if (kind_of(path) != fs::file_type::directory) {
         throw core::IoError("edit::move_files",
                             core::path_beneath(root_, path) + " is no directory, or a link to one",
                             "name a place that is reached by directories alone");
-    }
-    if (ec) {
-        cannot("create", path, ec.value(), space_fix);
     }
 }
 
@@ -246,7 +261,7 @@ void MovedDirectories::make() {
             std::error_code ec;
             const auto mode = fs::status(move.from, ec).permissions();
             if (!ec) {
-                fs::permissions(move.to, mode | fs::perms::owner_all, ec);
+                ec = set_mode(root_, move.to, mode | fs::perms::owner_all);
             }
             if (ec) {
                 cannot("set the mode of", move.to, ec.value(), space_fix);
@@ -262,10 +277,8 @@ void MovedDirectories::make() {
 void MovedDirectories::keep(std::vector<MoveOutcome::Left>& left) {
     kept_ = true;
     for (const auto& [path, mode] : modes_ | std::views::reverse) {
-        std::error_code ec;
-        fs::permissions(path, mode, ec);
-        if (ec) {
-            left.push_back({path, "its mode could not be set: " + ec.message()});
+        if (const auto refused = set_mode(root_, path, mode)) {
+            left.push_back({path, "its mode could not be set: " + refused.message()});
         }
     }
 }
@@ -276,13 +289,13 @@ void MovedDirectories::leave(std::vector<MoveOutcome::Left>& left) const {
         if (kind_of(move.from) != fs::file_type::directory || (id && id == file_id(move.to))) {
             continue; // gone, or the new one itself by another spelling
         }
-        std::error_code ec;
-        if (fs::remove(move.from, ec)) {
+        const auto refused = remove_dir(root_, move.from);
+        if (!refused) {
             continue;
         }
         auto held = entries_of(move.from);
         if (held.empty()) {
-            left.push_back({move.from, "it is empty, and cannot be removed: " + ec.message()});
+            left.push_back({move.from, "it is empty, and cannot be removed: " + refused.message()});
             continue;
         }
         std::erase_if(held, [&](const fs::path& entry) {
@@ -297,59 +310,4 @@ void MovedDirectories::leave(std::vector<MoveOutcome::Left>& left) const {
     }
 }
 
-} // namespace detail
-
-Resumed finish_move(const std::filesystem::path& root, const std::filesystem::path& from,
-                    const std::filesystem::path& to) {
-    using namespace detail;
-    Resumed out;
-    const bool directory = kind_of(from) == fs::file_type::directory;
-    if (!core::stays_beneath(root, below(from, root))) {
-        return out;
-    }
-    std::vector<fs::path> stagings;
-    const auto look = [&](const fs::path& dir) {
-        std::ranges::move(stagings_in(dir), std::back_inserter(stagings));
-    };
-    look(directory ? from : from.parent_path());
-    if (directory) {
-        std::error_code ec;
-        for (fs::recursive_directory_iterator each(from, ec), end; !ec && each != end;
-             each.increment(ec)) {
-            if (is_staging(each->path().filename())) {
-                each.disable_recursion_pending();
-            } else if (kind_of(each->path()) == fs::file_type::directory) {
-                look(each->path());
-            }
-        }
-    }
-    for (const auto& staging : stagings) {
-        const auto tag = aside_tag_in(staging);
-        if (tag.empty()) {
-            continue;
-        }
-        for (const auto& file : entries_of(staging)) {
-            const auto old = staging.parent_path() / file.filename();
-            if (kind_of(file) != fs::file_type::regular || (!directory && old != from)) {
-                continue;
-            }
-            const auto now = directory ? to / below(old, from) : to;
-            const auto proven = [&] {
-                const auto text = workspace::read_text_if_exists(file);
-                const auto kept = another_file(root, now, file);
-                return text && kept && tag.starts_with(aside_tag(*text, *kept));
-            };
-            std::error_code ec;
-            if ((is_same_file(root, now, file) || proven()) && fs::remove(file, ec)) {
-                ++out.finished;
-            } else if (!is_there(old) && !move_new(file, old)) {
-                out.back.push_back(old);
-            }
-        }
-        std::error_code ignored; // something is in it still
-        fs::remove(staging, ignored);
-    }
-    return out;
-}
-
-} // namespace ulsp::edit
+} // namespace ulsp::edit::detail

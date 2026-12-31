@@ -76,7 +76,7 @@ function setOf(set: string, otherwise: Otherwise): string {
   if (named !== undefined) otherwise(`${named}]`, 'its characters', 'write them out, as [A-Za-z]');
   if (set.includes('\\')) otherwise(set, 'a backslash too', 'write the character without one');
   const [, not = '', characters = ''] = /^\[(\^?)([\s\S]*)\]$/.exec(set) ?? [];
-  const plain = (at: number) => (characters[at] as string).replace(/[\\\]^-]/, '\\$&');
+  const plain = (at: number) => (characters[at] as string).replace(/[\\\]^-]/g, '\\$&');
   let js = '';
   let ended = -1;
   for (let at = 0; at < characters.length; at++) {

@@ -262,7 +262,8 @@ export async function profiledSystems(): Promise<string[]> {
 export async function profdataOf(env: Record<string, string | undefined>): Promise<string> {
   const asked = [env.CXX ?? 'clang++', '-print-prog-name=llvm-profdata'];
   const { code, stdout, stderr } = await run(asked, undefined, env);
-  if (code !== 0) throw new Error(`\`${asked.join(' ')}\` exited ${code}: ${stderr.trim()}`);
+  if (code !== 0)
+    throw new Error(`\`$CXX -print-prog-name=llvm-profdata\` exited ${code}: ${stderr.trim()}`);
   return stdout.trim();
 }
 

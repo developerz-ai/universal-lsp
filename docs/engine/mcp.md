@@ -1165,7 +1165,10 @@ definitions that write the most of what is asked come first, a name as typed cou
 the question and what is on one line together counting twice. No word of the question that is a name
 elsewhere comes before them. The summary says where such a name stands: `no symbol is called
 "incomingCalls" (written at src/lsp/hierarchy.cpp:356)`. What names more than eight files names none, and
-two names that the file defines need no reading of it. A path alone is answered by what is in the file,
+two names that the file defines need no reading of it. Of several files 2 MiB are read, and none that
+changed since it was indexed: the others are named (`text not searched: app/log.py`), for what is asked
+may stand there. A path with a space in it is one in quotes (`"app/my tools.py"`), or as the whole query.
+A path alone is answered by what is in the file,
 not by the namespace around it; a file that defines nothing (`export * from './a'`) by its first 60
 lines, and one that was not read by why.
 
@@ -1223,7 +1226,8 @@ classes, then the heading).
 
 When no word of the query is known here, nor close to a name of six letters or more, the
 answer is `not_found` with the nearest names, never a page of guesses. Of a question some words
-of which are known, the summary names the others: `nothing here says "flurb"`.
+of which are known, the summary names the others: `no name, path or doc comment here has "flurb"`. The
+code itself is not searched for them, but in the files that the query names.
 
 Two shapes. **Focused** — a query term names a symbol exactly, or the query is a question
 (its best answers, up to 5): these symbols'

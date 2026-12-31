@@ -194,4 +194,68 @@ TEST_F(EngineMcpNamedFile, AModuleOfManyFilesIsNoAnswerWhereCodeIs) {
     EXPECT_FALSE(has(r, "- `ActionMail` (")) << r.text;
 }
 
+// Two MiB of the files are read for one answer. What stands in the rest nobody looked for, and it
+// read as if no file had it.
+TEST_F(EngineMcpNamedFile, WhatWasNotReadForTheQuestionIsNamed) {
+    std::string rest;
+    while (rest.size() < (std::size_t{5} << 20) / 4) {
+        rest += "# " + std::string(77, 'x') + "\n";
+    }
+    spit(repo() / "app/a.py", "def first():\n    return 1\n\n\n" + rest);
+    spit(repo() / "app/b.py", "def second():\n    return 'needle_word'\n\n\n" + rest);
+    start();
+    for (const std::string query :
+         {"app/a.py app/b.py needle_word", "where do app/a.py and app/b.py say needle_word"}) {
+        const auto r = explore(query, R"(,"budget_chars":4000)");
+        EXPECT_TRUE(has(r, "\nText not searched: `app/b.py` (the files before it are all that one "
+                           "answer reads). What is asked may stand there.\n"))
+            << r.text;
+        const auto summary = r.text.substr(0, r.text.find("\nindex: "));
+        EXPECT_NE(summary.find("; text not searched: app/b.py"), std::string::npos) << summary;
+    }
+    EXPECT_FALSE(has(explore("app/b.py needle_word"), "ext not searched")) << "alone it is";
+}
+
+// The lines of a file that was edited since are not those the index knows.
+TEST_F(EngineMcpNamedFile, AFileThatChangedSinceIsNotSearchedAndNamed) {
+    spit(repo() / "app/a.py", "def first():\n    return 'needle_word'\n");
+    start();
+    auto& host = session_->workspace("");
+    spit(repo() / "app/a.py", "def first():\n    return 1\n\n\nLAST = 'needle_word'\n");
+    const ulsp::mcp::ToolEnv env{
+        host.latest(), repo(), ulsp::mcp::Deadline(harness_.clock, ulsp::mcp::default_deadline),
+        nullptr,       &host,  {}};
+    ulsp::mcp::ExploreParams asked;
+    asked.query = "app/a.py needle_word";
+    const auto f = ulsp::mcp::explore(env, asked);
+    EXPECT_NE(f.body.find("Text not searched: `app/a.py` (changed on disk since it was indexed)."),
+              std::string::npos)
+        << f.body;
+    EXPECT_NE(f.summary.find("; text not searched: app/a.py"), std::string::npos) << f.summary;
+}
+
+// Its words are no names: `tools.py` is another file, and `my` nothing at all.
+TEST_F(EngineMcpNamedFile, APathWithASpaceIsOnePath) {
+    spit(repo() / "app/my tools.py",
+         "def open_till():\n    return 1\n\n\ndef shut():\n    return 2\n");
+    spit(repo() / "app/tools.py", "def tools():\n    return 1\n");
+    start();
+    for (const std::string query :
+         {R"(\"app/my tools.py\")", "`app/my tools.py`", "'./app/my tools.py'", "app/my tools.py",
+          R"(\"my tools.py\")", R"(what is in \"app/my tools.py\")", R"(\"app/my tools.py:5\")"}) {
+        SCOPED_TRACE(query);
+        const auto r = explore(query);
+        EXPECT_EQ(shown(r), std::vector<std::string>{"app/my tools.py"}) << r.text;
+        EXPECT_FALSE(has(r, "not indexed")) << r.text;
+        EXPECT_FALSE(has(r, "no exact match")) << r.text;
+    }
+    for (const std::string query : {R"(\"app/my tools.py:shut\")", R"(\"app/my tools.py\" shut)"}) {
+        const auto r = explore(query);
+        EXPECT_EQ(first(listed(r)), "shut") << query << r.text;
+    }
+    // Two files, and a message with one in it, are no such path.
+    EXPECT_TRUE(has(explore("app/tools.py app/none.py"), "`app/none.py` is not indexed"));
+    EXPECT_FALSE(has(explore(R"(\"cannot read app/tools.py\")"), "not indexed"));
+}
+
 } // namespace

@@ -94,12 +94,14 @@ std::string kinds_list(const IndexSnapshot& snap, const std::vector<Row>& rows) 
     return out;
 }
 
-/// A question is answered by the words it has that mean something here: which did not.
+/// A question is answered by the words it has that mean something here: which did not. The text of
+/// the code is not among what was looked at, but for files that the question names.
 std::string unknown_words(const indexer::ExploreRanking& ranking) {
     constexpr std::size_t shown = 3;
     std::string out;
     for (std::size_t i = 0; ranking.question && i < ranking.unknown.size() && i < shown; ++i) {
-        out += (i == 0 ? "; nothing here says " : ", ") + render::quote(ranking.unknown[i]);
+        out += (i == 0 ? "; no name, path or doc comment here has " : ", ") +
+               render::quote(ranking.unknown[i]);
     }
     return out;
 }
@@ -242,7 +244,8 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
 
     head += detail::not_indexed(snap, ranking.absent);
     head += "Found " + std::to_string(ranking.symbols.size()) + " symbols across " +
-            std::to_string(files.size()) + " files.\n\n" + detail::not_read(snap, ranking.files);
+            std::to_string(files.size()) + " files.\n\n" + detail::not_read(snap, ranking.files) +
+            detail::not_searched(snap, ranking.unsearched);
     std::vector<Row> blast;
     const bool code_named = std::ranges::any_of(files, &detail::FileGroup::code);
     for (const auto& r : ranking.symbols) {
@@ -393,6 +396,12 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
              ? ""
              : "; no exact match for " + std::to_string(ranking.unmatched.size()) + " terms") +
         written_words(snap, ranking) + unknown_words(ranking) +
+        (ranking.unsearched.empty()
+             ? ""
+             : "; text not searched: " + snap.files()[ranking.unsearched.front().file]->path +
+                   (ranking.unsearched.size() == 1
+                        ? ""
+                        : ", +" + std::to_string(ranking.unsearched.size() - 1) + " more")) +
         (ranking.absent.empty()
              ? ""
              : "; not indexed: " + core::one_line(ranking.absent.front().path) +

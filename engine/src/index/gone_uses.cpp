@@ -16,6 +16,7 @@
 #include "index/place_verdict.hpp"
 #include "index/single_refs.hpp"
 #include "index/workspace_words.hpp"
+#include "workspace/read_text.hpp"
 
 #include <algorithm>
 #include <array>
@@ -387,9 +388,11 @@ private:
     bool local(std::string_view name, std::uint32_t ref) {
         if (!asked_) {
             asked_ = true;
-            const auto file =
-                core::MappedFile::open_beneath(root_, core::path_from_utf8(record_.path));
-            text_ = file ? std::string(file.value().view()) : std::string();
+            const auto path = core::path_from_utf8(record_.path);
+            if (!workspace::over_index_limit(root_ / path)) { // else it is not what was indexed
+                const auto file = core::MappedFile::open_beneath(root_, path);
+                text_ = file ? std::string(file.value().view()) : std::string();
+            }
             if (core::hash128(text_) == record_.content && budget_.take(text_.size())) {
                 syntax_ = std::make_unique<NameSyntax>(
                     snap_.read_places(), record_.path, *language_, snap_.languages(), text_,

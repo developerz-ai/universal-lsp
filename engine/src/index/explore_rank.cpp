@@ -109,7 +109,7 @@ ExploreRanking rank_for_explore(const IndexSnapshot& snap, const std::filesystem
     ExploreRanking out;
     auto asked = snap.search().read(query);
     auto of_files = asked_files(snap, root, query, asked.question);
-    if (of_files.query != query) { // `./src//till.py`
+    if (of_files.query != query) { // `./src//till.py`, `"src/my till.py"`
         query = of_files.query;
         asked = snap.search().read(query);
     }
@@ -202,6 +202,9 @@ ExploreRanking rank_for_explore(const IndexSnapshot& snap, const std::filesystem
         bool as_code = false; // written as code is
     };
 
+    for (const std::string& path : of_files.spaced) {
+        seed_files(path);
+    }
     std::vector<Resolved> resolved_terms;
     for (const QueryTerm& term : out.terms) {
         if (term.kind == QueryTerm::Kind::path) {
@@ -264,6 +267,7 @@ ExploreRanking rank_for_explore(const IndexSnapshot& snap, const std::filesystem
         auto what = asked_text(query, spelled, out.question);
         if (!what.exact.empty() || !what.words.empty()) {
             text.emplace(snap, root, of, std::move(what));
+            out.unsearched = text->unsearched();
         }
         return text.has_value();
     };

@@ -176,9 +176,9 @@ TEST_F(EngineMcpExplore, OneWrongLetterStillFindsALongName) {
 TEST_F(EngineMcpExplore, AWordNothingHereSaysIsNamedBesideTheAnswer) {
     const auto r = call("explore", R"({"query":"how does the session flurb expire"})");
     EXPECT_TRUE(has(r, "status: ok")) << r.text;
-    EXPECT_TRUE(has(r, "; nothing here says \"flurb\"\n")) << r.text;
+    EXPECT_TRUE(has(r, "; no name, path or doc comment here has \"flurb\"\n")) << r.text;
     EXPECT_FALSE(has(call("explore", R"({"query":"what calls check_authentication"})"),
-                     "nothing here says"));
+                     "no name, path or doc comment here has"));
 }
 
 TEST_F(EngineMcpExplore, OfTwoCopiesOfAFileOneIsShownAndTheOtherNamed) {

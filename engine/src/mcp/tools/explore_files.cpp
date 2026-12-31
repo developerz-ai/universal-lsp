@@ -36,6 +36,20 @@ std::string not_read(const indexer::IndexSnapshot& snap, std::span<const std::ui
     return out.empty() ? out : out + ". No symbol and no use in it is known.\n\n";
 }
 
+std::string not_searched(const indexer::IndexSnapshot& snap,
+                         std::span<const indexer::UnsearchedFile> files) {
+    std::string out;
+    for (const auto& [file, changed] : files | std::views::take(files_shown)) {
+        out += (out.empty() ? "Text not searched: `" : ", `") + snap.files()[file]->path + "` (" +
+               (changed ? "changed on disk since it was indexed"
+                        : "the files before it are all that one answer reads") +
+               ")";
+    }
+    out += files.size() > files_shown ? ", +" + std::to_string(files.size() - files_shown) + " more"
+                                      : "";
+    return out.empty() ? out : out + ". What is asked may stand there.\n\n";
+}
+
 static std::string sentence(const indexer::AbsentFile& file) {
     return "`" + core::one_line(file.path) + "` is not indexed: " + file.why;
 }

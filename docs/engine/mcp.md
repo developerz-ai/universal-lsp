@@ -736,7 +736,7 @@ the lines of each file, which stop nothing (`indexer::NameUses::presumed`). It i
 whose type is of this workspace, not related, and has no such member itself, nor a base from outside,
 where so many types have an `open` that no edge guesses at it; or `api.open` for a function `open` whose
 module another file hands on as a value (`{ ...till }`, `[till]`). Of 1,480 renames that could be applied
-in five projects 8 leave such a line, and each is another's: to refuse those would say nothing. It is a
+in five projects 8 leave such a line, and those that were read are another's, so they are told. It is a
 question, as a guessed edge is, where the code around says more than the type does
 (`engine/src/index/name_checked.hpp`): the function names the type that has the symbol, or one related to
 it, `if (door is Till) door.open()` with a `door: Named`, or that very file hands the module on. A type

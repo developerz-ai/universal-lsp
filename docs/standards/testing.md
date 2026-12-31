@@ -188,7 +188,7 @@ Each layer has one home, cheapest first:
 | An index after a pull (`bin/qa pull`), four projects                   | `deep.yml`, release build                                      | before a release                           |
 | SCIP ground truth (`bin/qa scip <repo>`), 6 languages, each gated      | `deep.yml`, release build                                      | before a release                           |
 | SCIP ground truth, Rust: it runs the corpus project's build scripts    | `rust-truth.yml`, a disposable machine                         | every engine release, before it is built   |
-| Soak (`bin/qa soak 10`)                                                | `deep.yml`, release build                                      | before a release                           |
+| Soak (`bin/qa soak 30`)                                                | `deep.yml`, release build                                      | before a release                           |
 | ulsp built with GCC 13, the oldest that is promised, and questioned    | `deep.yml`, release build                                      | before a release                           |
 | TSan over the `concurrency`-labelled suites                            | `deep.yml` (`bin/dev tsan <regex>` for one)                    | before a release                           |
 | Random saves (`scripts/random-saves.ts`), 18,000 of them               | `deep.yml`, dev build                                          | before a release                           |

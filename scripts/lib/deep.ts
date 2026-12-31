@@ -16,7 +16,7 @@ export const FUZZ_SECONDS = 1800;
 export const FUZZ_PARTS = 3;
 /** Two runners take 20 minutes each for what one does in 45, beside its build. */
 export const RANDOM_SAVES_PARTS = 2;
-export const SOAK_MINUTES = 10;
+export const SOAK_MINUTES = 30;
 export const SHUFFLES = 3;
 /** The manifest rows flagged `deep`. */
 export const SMOKE_REPOS = ['fastapi', 'ripgrep'];

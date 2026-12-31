@@ -14,8 +14,3 @@ target_include_directories(vendor_mimalloc SYSTEM PUBLIC "${_dir}/include")
 target_compile_definitions(vendor_mimalloc PUBLIC MI_STATIC_LIB)
 target_link_libraries(vendor_mimalloc PUBLIC Threads::Threads)
 ulsp_third_party_target(vendor_mimalloc)
-if(NOT MSVC)
-    # In every build: by its types the soak reads what is in use of the heap
-    # (scripts/qa/lib/live-heap.gdb.py). One file, and what ships has it in the debug archive.
-    target_compile_options(vendor_mimalloc PRIVATE -g)
-endif()

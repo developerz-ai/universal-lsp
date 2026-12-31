@@ -5,7 +5,7 @@
 # nothing: the process goes on as it was.
 import gdb
 
-WORD = gdb.lookup_type("uintptr_t").sizeof
+WORD = gdb.lookup_type("mi_segment_t").pointer().sizeof
 SLICE = 1 << (13 + 3)  # MI_SEGMENT_SLICE_SIZE, on 64 bits
 SEGMENT = SLICE << 9  # MI_SEGMENT_SIZE
 memory = gdb.selected_inferior()

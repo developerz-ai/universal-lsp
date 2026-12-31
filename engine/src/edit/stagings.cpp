@@ -105,23 +105,24 @@ std::optional<std::string> known_text(const fs::path& file) {
     }
 }
 
-std::vector<fs::path> records_of_new(const fs::path& file, std::string_view before,
-                                     std::string_view after) {
+std::vector<fs::path> records_of_new(const fs::path& file, const fs::path& old,
+                                     std::string_view before, std::string_view after) {
     auto out = stagings_in(file.parent_path());
     std::erase_if(out, [&](const fs::path& staging) {
         const auto of = record_of(staging);
-        return !of || of->what != Staged::made || !of->names(file) || !of->was(before) ||
-               !of->becomes(after) || at_work(staging, *of) || !is_placed(staging, file);
+        return !of || of->what != Staged::made || !of->names(file) || !of->leads(file, old) ||
+               !of->was(before) || !of->becomes(after) || at_work(staging, *of) ||
+               !is_placed(staging, file);
     });
     return out;
 }
 
-std::optional<bool> is_as_it_was_put(const fs::path& file) {
+std::optional<bool> is_as_it_was_put(const fs::path& file, const fs::path& old) {
     std::optional<bool> out;
     for (const auto& staging : stagings_in(file.parent_path())) {
         const auto of = record_of(staging);
-        if (of && of->what == Staged::made && of->names(file) && !at_work(staging, *of) &&
-            is_placed(staging, file)) {
+        if (of && of->what == Staged::made && of->names(file) && of->leads(file, old) &&
+            !at_work(staging, *of) && is_placed(staging, file)) {
             const auto text = known_text(file);
             out = out.value_or(false) || (text && of->becomes(*text));
         }

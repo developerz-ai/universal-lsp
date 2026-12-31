@@ -16,6 +16,7 @@ namespace {
 
 namespace fs = std::filesystem;
 using ulsp::test::aside_name;
+using ulsp::test::new_name;
 using ulsp::test::slurp;
 using ulsp::test::staging_name;
 
@@ -59,7 +60,8 @@ TEST_F(EngineMcpMoveStopped, WhileTheOldFilesGo) {
                 {"lib/b/a/y.ts", "export const y = 1\n"}});
     link("app/core/__init__.py", "new/core/__init__.py");
     link("app/core/b.py", "new/core/b.py");
-    fs::create_directories(repo() / "lib/b/a" / staging_name('n', old_text, new_text, "x.ts"));
+    fs::create_directories(repo() / "lib/b/a" /
+                           new_name(old_text, new_text, "x.ts", "../../../src/a/x.ts"));
     start();
     const auto r = move("app/core", "new/core", kApply, 2);
     EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
@@ -140,6 +142,29 @@ TEST_F(EngineMcpMoveStopped, WithTheDeclarationsAtTheirOldPlace) {
         << half.text;
     EXPECT_EQ(slurp(repo() / "src/till.d.ts"), types);
     EXPECT_EQ(slurp(repo() / "lib/till.d.ts"), "export const till: string;\n");
+    // Whose they are, somebody has said by then. The script is there, so they go alone.
+    const std::string alone = "settle, then move src/till.d.ts to lib/till.d.ts by itself: ";
+    EXPECT_NE(half.text.find(alone), std::string::npos) << half.text;
+    fs::remove(repo() / "lib/till.d.ts");
+    settle_disk();
+    const auto rest = move("src/till.d.ts", "lib/till.d.ts", kApply);
+    EXPECT_TRUE(rest.text.starts_with("status: applied\n")) << rest.text;
+    EXPECT_EQ(slurp(repo() / "lib/till.d.ts"), types);
+    EXPECT_EQ(names("lib"), (std::vector<std::string>{"till.d.ts", "till.js"})) << rest.text;
+}
+
+// Only the declarations were still on their way, and somebody has removed the script since: it is
+// at neither place, and nothing says that it was moved.
+TEST_F(EngineMcpMoveStopped, WithTheDeclarationsOnTheirWayAndNoScript) {
+    const std::string types = "export const till: number;\n";
+    const auto aside = "src/" + aside_name(types, types, "till.d.ts", "../lib/till.d.ts");
+    write_only({{"src/b.ts", "export const b = 1\n"},
+                {"lib/till.d.ts", types},
+                {aside + "/till.d.ts", types}});
+    start();
+    const auto r = call("rename", to_move("src/till.js", "lib/till.js", kApply));
+    EXPECT_TRUE(r.text.starts_with("status: not_found\n")) << r.text;
+    EXPECT_EQ(slurp(repo() / "lib/till.d.ts"), types);
 }
 
 // What it had staged is no part of the directory. By its record it goes; without one it stays,
@@ -149,7 +174,7 @@ TEST_F(EngineMcpMoveStopped, WhatItHadStaged) {
                                                    {"src/o.ts", "export const o = 1\n"},
                                                    {"src/m.ts", "import './a/x'\n"}};
     const std::string new_x = "import { o } from '../../src/o'\n";
-    const auto whole = staging_name('n', files.at("src/a/x.ts"), new_x, "x.ts");
+    const auto whole = new_name(files.at("src/a/x.ts"), new_x, "x.ts", "../../src/a/x.ts");
     const auto part = staging_name('w', files.at("src/m.ts"), "import '../lib/a/x'\n", "m.ts");
     write_only(files);
     write_all({{"lib/a/" + whole + "/x.ts", new_x},
@@ -217,7 +242,8 @@ TEST_F(EngineMcpMoveStopped, WhatItHasPutThereIsInTheWay) {
                 {"other.ts", was},
                 {save + "/main.ts", was + "// a save\n"},
                 {part + "/other.ts", now}});
-    fs::create_directories(repo() / "lib" / staging_name('n', old_text, new_text, "till.ts"));
+    fs::create_directories(repo() / "lib" /
+                           new_name(old_text, new_text, "till.ts", "../src/till.ts"));
     start();
     const std::string told = "look what is in it, then remove it (1):\n- " + save + "/\n";
     const std::string ours =

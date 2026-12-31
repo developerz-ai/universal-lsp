@@ -26,15 +26,16 @@ std::vector<fs::path> stagings_in(const fs::path& dir);
 /// The text of a file itself; nullopt: it is something else, or nobody can read it.
 std::optional<std::string> known_text(const fs::path& file);
 
-/// The records of calls that were stopped and had put the new file `file` in its place, made of an
-/// old one that held `before`; `file` holds `after`. None: whoever put it there, no call of ours
-/// did.
-std::vector<fs::path> records_of_new(const fs::path& file, std::string_view before,
-                                     std::string_view after);
+/// The records of calls that were stopped and had put the new file `file` in its place, made of the
+/// file `old`, which held `before`; `file` holds `after`. None: whoever put it there, no call of
+/// ours did, or it was for another file with that text.
+std::vector<fs::path> records_of_new(const fs::path& file, const fs::path& old,
+                                     std::string_view before, std::string_view after);
 
-/// Of the file `file`, which a call that was stopped had put in its place, by whatever record:
-/// whether it still holds what was put there. nullopt: no such call says that it did.
-std::optional<bool> is_as_it_was_put(const fs::path& file);
+/// Of the file `file`, which a call that was stopped had made of `old` and put in its place, by
+/// whatever record: whether it still holds what was put there. nullopt: no such call says that it
+/// did.
+std::optional<bool> is_as_it_was_put(const fs::path& file, const fs::path& old);
 
 /// Removes `staging` if whoever made it is gone and nobody needs what is in it. That is a text that
 /// was not whole yet (unfinished_name), the whole one of a new file, or nothing at all; or one of

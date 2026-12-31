@@ -207,7 +207,7 @@ private:
         const auto& text = move.after ? *move.after : *old;
         staged_[i] = std::make_unique<detail::StagedFile>(
             move.to, text, move.from,
-            detail::staging_tag(detail::Staged::made, *old, text, move.to), root_);
+            detail::staging_tag(detail::Staged::made, *old, text, move.to, move.from), root_);
     }
 
     /// The old file of a copy is taken out of its place by a rename, and has to go back by one that

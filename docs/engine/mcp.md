@@ -1102,7 +1102,8 @@ Refused, with the reason and nothing written:
   would be elsewhere than the answer says. On Windows also a name that is another one there (`a.ts:b`,
   `a.ts.`);
 - a directory whose group or access list this account cannot give to the new one: others would get into it.
-  One that you make yourself first is used as it is;
+  One that you make yourself first is used as it is. On Windows a new directory has the list of the one it
+  is made in, and each file keeps its own;
 - a file whose directory this account may take nothing out of, read-only or like `/tmp`: the new one would
   come, and the old one stay. Windows says that only when it is tried, and there it is under `still there`;
 - a disk that can neither rename a file without replacing another nor give it a second name (exFAT on
@@ -1159,7 +1160,8 @@ same call goes on from there.
   else the old one goes back, and the answer lists it under `still there` with the reason, status
   `error`: there are two files then, and somebody has to take over what the old one has. An empty
   `.ulsp-tmp-n*` directory beside the new one is then kept as the record of it, for the same call: that,
-  or the next move of the file, removes it. Who deletes the old file by hand removes it too. Of a process
+  or the next move of the file, removes it. It is of that old file alone: another one with the same text
+  finds the new one in its way. Who deletes the old file by hand removes it too. Of a process
   killed at that moment the same call finishes the file or puts it back, and one to another place puts it
   back: a file with the same text there is not its new one. A script whose declarations
   could not follow it is an error that names them, not `applied`.

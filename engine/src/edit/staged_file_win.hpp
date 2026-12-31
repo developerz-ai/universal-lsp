@@ -144,6 +144,11 @@ inline std::error_code set_mode(const fs::path& /*root*/, const fs::path& /*dir*
     return {};
 }
 
+/// Not compared here: the two would have the lists of their directories in them.
+inline bool has_access_of(const fs::path& /*file*/, const fs::path& /*other*/) {
+    return true;
+}
+
 /// Moves a file to where nothing may be; Windows says that something is by one of two errors.
 inline std::error_code move_new(const fs::path& from, const fs::path& to) {
     return core::when_free([&]() -> std::error_code {

@@ -44,8 +44,8 @@ file it leads to. Editors ask the same before they move a file (`workspace/willR
   the only one there is of it: it is kept, and the answer has its path. A process that dies half way leaves a workspace that works, and the same call goes on:
   [the states](#what-is-on-the-disk-when-a-call-is-killed).
 - **The record is the name of the staging directory**, and no journal beside it
-  (`engine/src/edit/staging_record.hpp`): what it is for, a hash of both texts and of the file's name,
-  the process and when that was started. One `mkdir` writes it whole, before what it speaks of. What is found later is ours,
+  (`engine/src/edit/staging_record.hpp`): what it is for, a hash of both texts, of the file's name and of
+  the way to the other file of the move, the process and when that was started. One `mkdir` writes it whole, before what it speaks of. What is found later is ours,
   and may go, only by it. The first versions asked for a prefix and for equal bytes. They removed a
   user's own `.ulsp-tmp-notes/`, the last copy of a file whose new text somebody had deleted, and an
   executable script for one with the same text and another mode.
@@ -117,7 +117,10 @@ file it leads to. Editors ask the same before they move a file (`workspace/willR
   and its default list: with the mode alone, files that everybody may read would be open to that group. Where
   this account cannot give a directory the old group, and that may do more or less than everybody, the
   move is refused. A directory that is there already is used as it is, and one on the way is made like any
-  other.
+  other. On Windows a new directory has the list of the one it is made in. Each file keeps its own there, and
+  that is what is asked for a file: the lists of the directories above it are passed by (`SeChangeNotifyPrivilege`,
+  which everybody has unless a policy takes it). Who may list the names, and who may read what is made in
+  it later, the new place says.
 - **A script's declarations go along.** `till.d.ts` beside `till.js` is what an import of either finds,
   so the two are one thing to move, and the declarations alone are refused. So are `till.pyi` and
   `till.py`.
@@ -153,7 +156,11 @@ with, and so an old file that a longer text was to replace went as a part of tha
 stays, and the answer names it: one without a record (from before 1.7), one whose file was deleted or
 saved since, one with something else in it. What a later step needs as a proof is kept: `n` while `T` is
 there, `o` until it is put back or proven. `o` says for which `T` it is, by the way there from `F`: asked to go
-elsewhere after the kill, `F` comes back, though a file with the same text may be there. A move that could not take an old name away (Windows, a file that
+elsewhere after the kill, `F` comes back, though a file with the same text may be there. `n` says the same of
+`F`: another file with its text, asked to go to `T`, finds that in its way. Killed right behind the `mkdir`, `n` is
+empty with no `T`. Who makes that by hand then, with the very text, has made what the call would have: on Linux
+and macOS it counts as done only with the owner, the group, the mode and the access list of `F`, as a copy of ours
+has them, and else it is in the way. Windows does not compare them. A move that could not take an old name away (Windows, a file that
 somebody has open), or stopped with importers that could not go back or a new file that could not be taken
 back, leaves `n` on purpose, for the same call to go on by. That an old name cannot go is asked before
 anything is written where the system tells it: of a directory that is read-only, on Linux and macOS.

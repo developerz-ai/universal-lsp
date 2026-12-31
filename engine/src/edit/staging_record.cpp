@@ -78,16 +78,16 @@ bool StagingRecord::names(const fs::path& file) const {
     return digits_of_name(file.filename()) == name;
 }
 
-bool StagingRecord::leads(const fs::path& from, const fs::path& now) const {
-    return digits_of_way(from, now) == to;
+bool StagingRecord::leads(const fs::path& at, const fs::path& other) const {
+    return digits_of_way(at, other) == to;
 }
 
 std::string staging_tag(Staged what, std::string_view before, std::string_view after,
-                        const fs::path& file, const fs::path& now) {
+                        const fs::path& file, const fs::path& other) {
     const auto start = digits_of_start(own_process());
     return static_cast<char>(what) + digits_of(before) + "-" + digits_of(after) + "-" +
            digits_of_name(file.filename()) + "-" +
-           (what == Staged::old ? digits_of_way(file, now) + "-" : std::string{}) + "p" +
+           (what != Staged::written ? digits_of_way(file, other) + "-" : std::string{}) + "p" +
            std::to_string(own_process()) + (start.empty() ? "" : ".") + start + "-";
 }
 
@@ -108,11 +108,11 @@ std::optional<StagingRecord> record_of(const fs::path& staging) {
         out.before = take_digits(name, digits_of_a_text);
         out.after = take_digits(name, digits_of_a_text);
         out.name = take_digits(name, digits_of_a_name);
-        if (what == Staged::old) {
+        if (what != Staged::written) {
             out.to = take_digits(name, digits_of_a_name);
         }
         if (out.before.empty() || out.after.empty() || out.name.empty() ||
-            (what == Staged::old && out.to.empty()) || !name.starts_with('p')) {
+            (what != Staged::written && out.to.empty()) || !name.starts_with('p')) {
             return std::nullopt;
         }
         name.remove_prefix(1);

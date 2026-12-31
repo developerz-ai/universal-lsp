@@ -87,7 +87,7 @@ void end_one(const fs::path& root, const fs::path& staging, const fs::path& was,
         const auto other = another_file(root, kept, file);
         proven = text && other && of->was(*text) && of->becomes(*other);
         if (proven) {
-            for (const auto& record : records_of_new(kept, *text, *other)) {
+            for (const auto& record : records_of_new(kept, old, *text, *other)) {
                 fs::remove(record, ignored);
             }
         }

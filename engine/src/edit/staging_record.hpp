@@ -9,8 +9,9 @@
 //   o  an old file, out of its place until the new one is proven to be there
 // <old> and <new> are hashes of the two texts, <name> one of the file's name, and <start> one of
 // when the process was started, left out with its dot where the system does not say
-// (process_start.hpp). <to>, of `o` alone, is one of the way from there to the new file: for no
-// other file with that text does the old one go.
+// (process_start.hpp). <to> is one of the way from there to the other file of the move: of `o` to
+// the new one, for no other with that text does the old one go; of `n` to the old one, for no other
+// with that text is the new one made. `w` has none.
 //   .ulsp-tmp-<random>  has no record: what is written is in no workspace, or a version before 1.7
 //                       wrote it. Nobody but its owner may say what becomes of it.
 #ifndef ULSP_ENGINE_SRC_EDIT_STAGING_RECORD_HPP
@@ -32,7 +33,7 @@ struct StagingRecord {
     std::string before;
     std::string after;
     std::string name;
-    std::string to; // of an old file
+    std::string to; // empty: of a text that is written
     long process = 0;
     std::string start; // empty: not known
 
@@ -40,14 +41,14 @@ struct StagingRecord {
     bool becomes(std::string_view text) const;
     /// Whether it is of a file called `file`.
     bool names(const fs::path& file) const;
-    /// Whether it is of an old file that was at `from` and goes for the one at `now`.
-    bool leads(const fs::path& from, const fs::path& now) const;
+    /// Whether the file that it is of belongs to `at`, and the other one of the move is `other`.
+    bool leads(const fs::path& at, const fs::path& other) const;
 };
 
 /// What stands between the prefix and the random end of the name. `file` gives the file's name;
-/// `now` is where the new one of an old file is, and is of no use to the others.
+/// `other` is the other file of a move: the new one of an old file, the old one of a new file.
 std::string staging_tag(Staged what, std::string_view before, std::string_view after,
-                        const fs::path& file, const fs::path& now = {});
+                        const fs::path& file, const fs::path& other = {});
 
 /// nullopt: its name has none, or not one of ours.
 std::optional<StagingRecord> record_of(const fs::path& staging);

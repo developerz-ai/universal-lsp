@@ -355,6 +355,9 @@ Has FileNames::takes(const NameSubject& subject, const NamePlace& place, std::ui
 
 std::optional<bool> FileNames::by_use(const NameSubject& subject, const NamePlace& place,
                                       std::uint32_t begin, std::uint32_t end) {
+    if (language_->id() == "elixir") {
+        return by_arity(subject, begin, end);
+    }
     if (language_->id() != "rust" || !import_at(begin, end)) {
         return std::nullopt;
     }

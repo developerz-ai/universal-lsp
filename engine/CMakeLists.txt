@@ -423,6 +423,7 @@ add_library(ulsp_index
     src/index/module_values.cpp
     src/index/name_family.cpp
     src/index/name_kin.cpp
+    src/index/delegates.cpp
     src/index/name_handed_on.cpp
     src/index/python_files.cpp
     src/index/name_attributes.cpp

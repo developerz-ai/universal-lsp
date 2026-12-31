@@ -111,6 +111,11 @@ struct SymbolParts::Traits {
         part = (modifiers & modifier::partial) != 0;
         overloads = indexer::overloads(language);
         one_meaning = indexer::one_meaning(language);
+        if (analysis::extract::named_by_arity(language)) { // nothing of what is no function
+            const auto told = analysis::extract::takes_of(facts, def);
+            takes = told ? std::optional(told->most) : std::nullopt;
+            callback = (modifiers & modifier::abstract_) != 0;
+        }
         example = analysis::index::in_document(t, row);
     }
 
@@ -134,7 +139,11 @@ struct SymbolParts::Traits {
     bool part = false; // modifier::partial
     bool overloads = false;
     bool one_meaning = false;
-    bool example = false; // of a document, or of a program quoted in a string
+    /// How many arguments an Elixir function takes, with those that have a default. It is part of
+    /// the name: the clauses of `open/1` are one function, and `open/2` is another.
+    std::optional<unsigned> takes;
+    bool callback = false; // `@callback open(..)`: what others define, and no clause of `open/1`
+    bool example = false;  // of a document, or of a program quoted in a string
 };
 
 namespace {
@@ -220,6 +229,10 @@ Kin kin(const IndexSnapshot& snap, Row a, Row b, const auto& of_a, const auto& o
              : of_a.internal || of_b.internal || !shared(snap, a, b, of_a)) {
         return Kin::none;
     }
+    if (of_a.takes && of_b.takes && of_a.takes != of_b.takes) {
+        return Kin::none;
+    }
+    const bool clauses = of_a.takes && of_b.takes && of_a.callback == of_b.callback;
     const bool one_owner = here && t.parent[a] == t.parent[b];
     if (!scope(of_a.role)) {
         // `X::run` of two traits; of one, each is built under its own condition.
@@ -234,8 +247,8 @@ Kin kin(const IndexSnapshot& snap, Row a, Row b, const auto& of_a, const auto& o
     if (here && of_a.example) {
         return Kin::none;
     }
-    const bool one =
-        scope(of_a.role) || of_a.one_meaning || (of_a.overloads && of_a.role != KindRole::callable);
+    const bool one = scope(of_a.role) || of_a.one_meaning || clauses ||
+                     (of_a.overloads && of_a.role != KindRole::callable);
     return one && one_owner ? Kin::beside : Kin::likely;
 }
 
@@ -377,8 +390,9 @@ const SymbolParts::Family& SymbolParts::of(Row row, const NamesakeLists::List& c
         bool proven = part;
         if (what != Kin::none && written_so(row, other, subject)) {
             const auto together = what == Kin::beside ? one_scope(row, other) : std::nullopt;
-            // Two callbacks each have a `class Till` of their own. No block of Ruby's does.
-            part = together.value_or(true) || subject.language == "ruby";
+            // Two callbacks each have a `class Till` of their own. No block of Ruby's does, nor the
+            // `if` around a function of Elixir.
+            part = together.value_or(true) || subject.language == "ruby" || subject.takes;
             proven = together.value_or(false);
         }
         if (part) {

@@ -878,6 +878,12 @@ alone would be half a rename (`engine/index/symbol_parts.hpp`):
   that scope means one thing: a getter and its setter, the overload signatures of a
   TypeScript function, a class under each branch of a condition. Overloads of a language that
   has them are different functions, and so are the classes of two callbacks.
+- In Elixir a function is a name and how many arguments it takes: the clauses of `open/1` are one,
+  with the head that gives its defaults, and `open/2` is another. What names it so goes along: a
+  `@spec`, `defoverridable open: 1`, `@compile {:inline, open: 1}`, `import Till, only: [open: 1]`.
+  A `defdelegate open(n), to: Desk` is renamed with the `open/1` of `Desk`, which it calls by that
+  name (`index/delegates.hpp`); where that module is not indexed the rename is refused. A `@callback`
+  beside a function of its name is asked about.
 - Another file proves nothing: two programs of one repository may each have a
   `module Shop`. Where the language lets files share the name (its plugin's
   `receivers.unseen_names` and `directory_package`), the definitions there and their uses are

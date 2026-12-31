@@ -618,6 +618,11 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   the name has functions that differ in that: `apply(Shop, :load, all)`, `{Shop, :load, [1]}`,
   which something may put more before, an operator of a library (`x ~> load(1)`). Erlang's
   `fun load/2` and `-export([load/2])` are no uses. Pinned: `FunctionArity`.
+- **Elixir: what a rename of a function still asks about.** Its clauses, `@spec` and delegates go
+  along; a bare `open(1)` below `import Till` is a candidate, as is a clause under an `if` of the
+  module, and `[open: 1]` that no `import`, `defoverridable`, `@compile` or `@dialyzer` holds is
+  listed. A `defdelegate` to a module that is not indexed is refused: it would call a name that is
+  not there. Pinned: `EngineMcpElixirClauses`, `EngineMcpElixirDoubt`, `SymbolPartsOf`.
 - **Lua and Luau: what a module gives is known where its last line returns a name or a module.**
   `return d`, `return setmetatable(d, ..)` and `return require("real")` say whose functions
   `data.go()` means after `local data = require 'a'`. Of a module that returns anything else

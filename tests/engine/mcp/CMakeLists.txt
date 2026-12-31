@@ -25,6 +25,7 @@ set(_suites
     conformance
     dedup
     edit_extent
+    elixir_clauses
     elixir_modules
     explore
     explore_order

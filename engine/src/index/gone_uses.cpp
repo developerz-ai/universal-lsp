@@ -18,6 +18,7 @@
 #include "index/workspace_words.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -40,10 +41,6 @@ using analysis::extract::kNone;
 using analysis::extract::RefContext;
 using analysis::extract::UnseenNames;
 using analysis::index::Row;
-
-std::string_view directory_of(std::string_view path) {
-    return path.substr(0, path.rfind('/') + 1); // npos + 1 is 0
-}
 
 /// Whether the package of an import that brings `name`, or what is around it, is `spec`:
 /// `shop`, `shop.Till` and `shop.Till.open` of the `open` of `shop.Till`.
@@ -109,13 +106,17 @@ private:
     /// Whether `spec` ends in what an import calls the file that had it, or its directory where
     /// that is the package.
     bool names_file(std::string_view language, std::string_view spec, const GoneName& name) const {
-        const std::string_view path = name.told.path;
         const auto* rules = snap_.languages().find(language);
-        const auto directory = directory_of(path);
-        return spec_names(spec, path) ||
-               (rules != nullptr && rules->rules().receivers.directory_package &&
-                !directory.empty() &&
-                spec_names(spec, std::string(directory.substr(0, directory.size() - 1)) + ".x"));
+        const bool packages = rules != nullptr && rules->rules().receivers.directory_package;
+        return std::ranges::any_of(
+            std::array<std::string_view, 2>{name.told.path, name.since}, [&](auto path) {
+                const auto directory = directory_of(path);
+                return !path.empty() &&
+                       (spec_names(spec, path) ||
+                        (packages && !directory.empty() &&
+                         spec_names(spec, std::string(directory.substr(0, directory.size() - 1)) +
+                                              ".x")));
+            });
     }
 
     static std::vector<std::string_view> members(const FileFacts& facts, std::uint32_t import) {
@@ -143,7 +144,7 @@ private:
             const auto at = queue.front();
             queue.pop_front();
             const auto& record = *snap_.files()[at];
-            if (record.path == name.told.path) {
+            if (name.was_in(record.path)) {
                 return true;
             }
             if (record.is_config() || defines(at, name.name)) {
@@ -194,7 +195,7 @@ public:
     /// Whether reference `ref`, which writes the name, may be of what is gone.
     bool may_mean(const GoneName& name, std::uint32_t ref) {
         const auto& refs = facts_.refs;
-        if (language_ == nullptr || (name.file_only && record_.path != name.told.path) ||
+        if (language_ == nullptr || (name.file_only && !name.was_in(record_.path)) ||
             refs.keyword_owner(ref) != nullptr) {
             return false;
         }
@@ -256,14 +257,16 @@ private:
             return false;
         }
         const auto& rules = language_->rules().receivers;
-        if (name.member) {
-            return rules.implicit_self && in_its_type(name, ref);
+        if ((name.member ? !moved(name) : name.anywhere) && rules.implicit_self &&
+            in_its_type(name, ref)) {
+            return true;
         }
-        return (record_.path == name.told.path || seen_unsaid(name)) && !local(name.name, ref);
+        return !name.member && (name.was_in(record_.path) || seen_unsaid(name)) &&
+               !local(name.name, ref);
     }
 
     /// Whether code here may write the bare name of another file's definition that no statement
-    /// binds.
+    /// binds. Of one that moved: whether it could not do that any more.
     bool seen_unsaid(const GoneName& name) {
         const auto& rules = language_->rules().receivers;
         const bool script = is_script(record_.language());
@@ -271,16 +274,19 @@ private:
             rules.directory_package && directory_of(record_.path) == directory_of(name.told.path);
         switch (script ? UnseenNames::es_module : rules.unseen_names) {
         case UnseenNames::module:
-            return beside || all_of_it(name) || record_.language() == "rust";
+            return beside || all_of_it(name) || (!moved(name) && record_.language() == "rust");
         case UnseenNames::es_module:
             return false;
         case UnseenNames::package:
             return beside || all_of_it(name) ||
                    (!name.package.empty() && facts_.package == name.package);
         default:
-            return true;
+            return !moved(name);
         }
     }
+
+    /// Whether it is there all the same, for who does not go by the file, or the package, it is in.
+    static bool moved(const GoneName& name) { return !name.told.now.empty(); }
 
     /// Whether a statement takes all that the file, or the package, of `name` had.
     bool all_of_it(const GoneName& name) {
@@ -301,13 +307,21 @@ private:
 
     /// `x.delta`, `x::delta`.
     bool behind(const GoneName& name, std::uint32_t ref) {
+        if (name.member && moved(name)) {
+            return false; // a value has it wherever its type is written
+        }
         const auto receiver = facts_.str(facts_.refs.receiver[ref]);
         const auto last = last_part(receiver);
         const auto rows = binding(first_part(receiver));
-        const bool ours = !name.owner.empty() && last == name.owner;
+        const bool ours = !name.owner.empty() && !moved(name) && last == name.owner;
         if (!name.member) {
-            return ours || (!name.package.empty() && last == last_part(name.package)) ||
-                   spec_names(receiver, name.told.path) || brings(rows, name);
+            const bool of_its_module =
+                ours || (!name.package.empty() && last == last_part(name.package)) ||
+                spec_names(receiver, name.told.path) ||
+                (!name.since.empty() && spec_names(receiver, name.since)) || brings(rows, name);
+            if (of_its_module || !name.anywhere) {
+                return of_its_module;
+            }
         }
         if (ours) {
             return true;
@@ -360,7 +374,8 @@ private:
             const auto type = analysis::extract::names_type(defs.kind[d]) ? facts_.str(defs.name[d])
                               : outside ? owner_part(facts_.str(defs.qualified_name[d]))
                                         : std::string_view{};
-            if (!type.empty() && !name.owner.empty() && related_types(snap_, type, name.owner)) {
+            if (!type.empty() &&
+                (name.owner.empty() ? name.anywhere : related_types(snap_, type, name.owner))) {
                 return true;
             }
         }
@@ -415,9 +430,11 @@ bool find_uses(const IndexSnapshot& snap, const std::filesystem::path& root,
     }
     Brought brought(snap, root);
     ParseBudget budget(named_parses);
+    bool every_file = true;
     for (std::uint32_t file = 0; file < snap.files().size() && !names.empty(); ++file) {
         if (expired && expired()) {
-            return false;
+            every_file = false;
+            break;
         }
         const auto& record = *snap.files()[file];
         if (record.is_config() || analysis::index::is_document(record.language()) ||
@@ -472,7 +489,7 @@ bool find_uses(const IndexSnapshot& snap, const std::filesystem::path& root,
         const auto again = std::ranges::unique(uses);
         uses.erase(again.begin(), again.end());
     }
-    return true;
+    return every_file;
 }
 
 } // namespace ulsp::indexer

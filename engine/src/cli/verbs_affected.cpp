@@ -160,8 +160,8 @@ Answer verb_affected(Session& s) {
         }
     } else {
         if (tests.all) {
-            const auto because =
-                render::why_every_test(*snap, unknown, tests.doubts, ask.outside.has_value());
+            const auto because = render::why_every_test(*snap, unknown, changed.gone, tests.doubts,
+                                                        ask.outside.has_value());
             a.summary += ": " + because;
             err << "ulsp: every test file is "
                 << (tests.files.size() > limit ? "selected" : "listed") << ": " << because << "; "
@@ -209,12 +209,7 @@ Answer verb_affected(Session& s) {
     if (const auto cut = note_cut(s, changed.cut); !cut.empty()) {
         misses(cut);
     }
-    if (changed.gone_unread != 0) {
-        misses("a definition that the diff takes out of one of " +
-               core::counted(changed.gone_unread, "file") +
-               " was not looked for: the file took too long to read");
-    }
-    render::add_gone(*snap, changed, {s.doc(), s.data()});
+    render::add_gone(*snap, changed.gone, {s.doc(), s.data()});
     set_fields(s, *snap, tests, unknown, unseen, read);
     return a;
 }

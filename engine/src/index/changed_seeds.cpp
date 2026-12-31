@@ -173,9 +173,7 @@ DiffSeeds seeds_for_diff(const IndexSnapshot& snap, const std::filesystem::path&
     const auto held = seeds_for_changes(snap, changes, out.unknown);
     tops.insert(held.begin(), held.end());
     out.nodes.assign(tops.begin(), tops.end());
-    auto gone = gone_from(snap, root, earlier, ask);
-    out.gone = std::move(gone.definitions);
-    out.gone_unread = gone.unread;
+    out.gone = gone_from(snap, root, earlier, ask);
     return out;
 }
 

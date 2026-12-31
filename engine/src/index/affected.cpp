@@ -43,11 +43,11 @@ public:
                 }
             }
         }
-        for (const GoneDefinition& each : ask_.gone) {
+        for (const GoneDefinition& each : ask_.gone.definitions) {
             walk_.start(each);
         }
         AffectedTests out;
-        out.all = ask_.unknown;
+        out.all = unbounded();
         walk(out);
         out.deeper = walk_.deeper();
         auto every = tests_.all();
@@ -99,6 +99,9 @@ private:
             }
         }
     }
+
+    /// Whether what changed is not all known, so that nothing bounds the list.
+    bool unbounded() const { return ask_.unknown || !ask_.gone.whole(); }
 
     bool bounded(const std::vector<Doubt>& doubts) const {
         return doubts.empty() ||
@@ -255,7 +258,7 @@ private:
         }
         // Whoever starts one is looked for in all the text there is, and beside a doubt that
         // nothing bounds it changes no list.
-        if (ask_.unknown || !bounded(out)) {
+        if (unbounded() || !bounded(out)) {
             out.insert(out.end(), by_name.begin(), by_name.end());
         } else {
             follow_names(by_name, out);

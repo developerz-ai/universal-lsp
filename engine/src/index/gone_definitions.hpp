@@ -3,15 +3,14 @@
 #ifndef ULSP_ENGINE_SRC_INDEX_GONE_DEFINITIONS_HPP
 #define ULSP_ENGINE_SRC_INDEX_GONE_DEFINITIONS_HPP
 
+#include "engine/index/gone.hpp"
 #include "engine/index/index_snapshot.hpp"
 #include "engine/index/queries.hpp"
 #include "index/diff_lines.hpp"
 
-#include <cstddef>
 #include <filesystem>
 #include <span>
 #include <string>
-#include <vector>
 
 namespace ulsp::indexer {
 
@@ -22,17 +21,10 @@ struct EarlierFile {
     EarlierText text;
 };
 
-struct GoneFrom {
-    /// By path, then line, each with its uses. One that has moved, and that nothing asks for where
-    /// it was, is not among them.
-    std::vector<GoneDefinition> definitions;
-    /// Files that were not read, for the time was over.
-    std::size_t unread = 0;
-};
-
-/// What of `files` is gone. `root`: where the workspace is.
-GoneFrom gone_from(const IndexSnapshot& snap, const std::filesystem::path& root,
-                   std::span<const EarlierFile> files, const DiffAsk& ask);
+/// What of `files` is gone, each definition with its uses. One that has moved, and that nothing
+/// asks for where it was, is not among them. `root`: where the workspace is.
+Gone gone_from(const IndexSnapshot& snap, const std::filesystem::path& root,
+               std::span<const EarlierFile> files, const DiffAsk& ask);
 
 } // namespace ulsp::indexer
 

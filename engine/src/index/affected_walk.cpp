@@ -62,10 +62,12 @@ static AffectedWalk::Row still_there(const IndexSnapshot& snap, std::uint32_t fi
 
 void AffectedWalk::start(const GoneDefinition& gone) {
     const auto file = snap_.file_index(gone.path);
+    // Who has one reaches the name of the class, as of a member that is there (had_by_name). Yet
+    // who writes the name of this one breaks for sure if it is the one that is meant, however the
+    // test came by what it calls it on: that is no guess among many to leave out.
     if (const Row type = file ? still_there(snap_, *file, gone) : SymbolTable::kNoRow;
         type != SymbolTable::kNoRow && made_.holds(type)) {
-        reach(snap_.row_node(type), 0); // as of a member that is there: had_by_name() says why
-        return;
+        reach(snap_.row_node(type), 0);
     }
     for (const GoneUse& use : gone.uses) {
         if (file && use.file != *file) {

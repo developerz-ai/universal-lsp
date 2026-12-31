@@ -302,10 +302,14 @@ bool cut_short(const DiffFile& diff, std::string_view text) {
 
 EarlierText lines_before(const DiffFile& diff) {
     EarlierText out{.text = {}, .whole = false};
-    for (const DiffHunk& hunk : diff.hunks) {
-        for (const DiffLine& line : hunk.lines) {
+    for (std::size_t i = 0; i < diff.hunks.size(); ++i) {
+        for (const DiffLine& line : diff.hunks[i].lines) {
             if (line.mark != DiffMark::after) {
                 out.text.append(line.text).append("\n");
+                out.lines.push_back({.hunk = i, .goes = line.mark == DiffMark::before});
+            }
+            if (line.mark != DiffMark::before) {
+                out.after.append(line.text).append("\n");
             }
         }
     }

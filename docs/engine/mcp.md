@@ -440,6 +440,14 @@ gone (1):
 Those places are uncertain dependents, and the tests among them possible ones: a name is all that ties
 them to it. `list: "tests"` has them too.
 
+It says no more than was looked at. Of a definition with no such place no use `was found`, and where
+the deadline ended the search `in the files that there was time for`: the answer is `partial`, and
+`list: "tests"` is every test file. A file that the diff only moves has its definitions still: one is
+listed where code asks for it by the old path or package, with `in app/desk.py now`. Of a diff that does
+not fit its file only the lines of the hunks are known. Where they do not show what a method was in and
+the file has another of the name, it `may be gone`; and where they do not parse without the class around
+them (a method of TypeScript) nothing is said of it.
+
 ### What a zero says
 
 An edge is a use the index recorded and resolved. "0 callers" is therefore a claim about

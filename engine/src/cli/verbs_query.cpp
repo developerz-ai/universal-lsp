@@ -364,7 +364,7 @@ Answer verb_impact(Session& s) {
         }
     }
     const auto im = indexer::impact(*q.snap, std::move(seeds), depth, args.has("--allow-heuristic"),
-                                    nullptr, changed.gone);
+                                    nullptr, changed.gone.definitions);
     const auto scan = name_scan(s);
     auto r = render::impact(*q.snap, im, indexer::test_evidence(*q.snap, im, scan), depth,
                             args.number("--limit"), q.out);

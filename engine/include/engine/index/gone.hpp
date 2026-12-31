@@ -9,6 +9,7 @@
 #ifndef ULSP_ENGINE_INDEX_GONE_HPP
 #define ULSP_ENGINE_INDEX_GONE_HPP
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -26,11 +27,28 @@ struct GoneUse {
 
 struct GoneDefinition {
     std::string path; // of the file that had it
-    std::string name; // qualified
+    std::string name; // qualified; simple where the diff does not show what it was in
     std::string kind;
     /// 1-based, in the text before the diff; 0 where the diff has too little of that to tell.
     std::uint32_t line = 0;
+    /// The file that has it since, of one that only moved; "" for none.
+    std::string now{};
+    /// False: the file still has a definition of the name, and the diff shows too little to tell
+    /// whether that is this one.
+    bool certain = true;
     std::vector<GoneUse> uses; // by path, then line, each line once for a user
+};
+
+/// All that a diff takes away, and what of it nobody looked at. An empty `uses` says "nobody", and
+/// an empty `definitions` "nothing", of a whole() one alone.
+struct Gone {
+    std::vector<GoneDefinition> definitions; // by path, then line
+    /// Files of the diff whose text before it was not read for want of time.
+    std::size_t unread = 0;
+    /// The time that was given ended first: who writes the names was not asked of every file.
+    bool cut = false;
+
+    bool whole() const noexcept { return unread == 0 && !cut; }
 };
 
 } // namespace ulsp::indexer

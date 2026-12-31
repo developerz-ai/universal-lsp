@@ -161,7 +161,7 @@ rpc::MutVal impact(Service& service, rpc::RequestContext& context) {
     const rpc::JsonValue allow = params.field("allowHeuristic");
     const indexer::Impact result =
         indexer::impact(*snap, seeds, uint_param(params, "depth", 3),
-                        allow.present() && allow.as_bool(), nullptr, changed.gone);
+                        allow.present() && allow.as_bool(), nullptr, changed.gone.definitions);
     const indexer::TestEvidence tests =
         indexer::test_evidence(*snap, result,
                                {.root = folder->root,
@@ -206,12 +206,13 @@ rpc::MutVal impact(Service& service, rpc::RequestContext& context) {
         out.push(possible, entry);
     }
     rpc::MutVal gone = out.array();
-    for (const indexer::GoneDefinition& each : changed.gone) {
+    for (const indexer::GoneDefinition& each : changed.gone.definitions) {
         rpc::MutVal entry = out.object();
         out.set(entry, "name", out.string(each.name));
         out.set(entry, "kind", out.string(each.kind));
         out.set(entry, "uri", out.string(service.uri_for(*folder, each.path)));
         out.set(entry, "line", out.integer(each.line == 0 ? 0 : each.line - 1));
+        out.set(entry, "certain", out.boolean(each.certain));
         rpc::MutVal uses = out.array();
         for (const indexer::GoneUse& use : each.uses) {
             rpc::MutVal place = out.object();
@@ -239,7 +240,7 @@ rpc::MutVal impact(Service& service, rpc::RequestContext& context) {
     out.set(answer, "takenWhole", strings(changed.taken_whole));
     out.set(answer, "cut", strings(changed.cut)); // what came after is not answered for
     out.set(answer, "gone", gone);                // no symbol of the index, so none of `seeds`
-    out.set(answer, "goneUnread", out.integer(static_cast<std::int64_t>(changed.gone_unread)));
+    out.set(answer, "goneUnread", out.integer(static_cast<std::int64_t>(changed.gone.unread)));
     out.set(answer, "total", out.integer(static_cast<std::int64_t>(result.items.size())));
     out.set(answer, "truncated", out.boolean(listed < result.items.size()));
     out.set(answer, "deeper", out.boolean(result.deeper));

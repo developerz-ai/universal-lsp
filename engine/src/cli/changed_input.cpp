@@ -82,8 +82,8 @@ std::string note_taken_whole(Session& s, const std::vector<std::string>& files) 
 
 void note_gone(Session& s, const indexer::IndexSnapshot& snap, const indexer::DiffSeeds& changed,
                render::Rendered& r) {
-    render::add_gone(snap, changed, {s.doc(), s.data()});
-    const auto count = render::gone_count(changed);
+    render::add_gone(snap, changed.gone, {s.doc(), s.data()});
+    const auto count = render::gone_count(changed.gone);
     if (count.empty()) {
         return;
     }

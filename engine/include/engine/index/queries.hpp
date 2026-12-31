@@ -272,9 +272,7 @@ struct DiffSeeds {
     std::vector<std::uint32_t> nodes;
     /// What it takes away, by path, then line. The index is of the text after it, so none of
     /// `nodes` stands for these.
-    std::vector<GoneDefinition> gone;
-    /// How many files of it were not looked at for that, for want of time.
-    std::size_t gone_unread = 0;
+    Gone gone;
     std::vector<std::string> unknown; // files that are not indexed
     /// Files whose text, as it was indexed, does not have the lines of the diff, or has them in
     /// several places. Which definition changed nobody knows: `nodes` has every one of them.

@@ -392,6 +392,7 @@ add_library(ulsp_index
     src/index/own_blocks.cpp
     src/index/impact.cpp
     src/index/gone_definitions.cpp
+    src/index/gone_left.cpp
     src/index/gone_uses.cpp
     src/index/graph_packing.cpp
     src/index/handles.cpp

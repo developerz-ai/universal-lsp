@@ -9,9 +9,11 @@
 #include "engine/index/queries.hpp"
 #include "index/unified_diff.hpp"
 
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace ulsp::indexer {
 
@@ -20,6 +22,18 @@ struct EarlierText {
     std::string text;
     /// False: the lines that the hunks have of it alone, for want of the others.
     bool whole = true;
+
+    /// Of a line of a text that is not whole.
+    struct Line {
+        std::size_t hunk = 0; // between two hunks nobody knows what is missing
+        bool goes = false;    // the diff takes it out
+
+        friend bool operator==(const Line&, const Line&) = default;
+    };
+
+    std::vector<Line> lines{};
+    /// Beside a text that is not whole: what the hunks have of the one after the diff.
+    std::string after{};
 
     friend bool operator==(const EarlierText&, const EarlierText&) = default;
 };
@@ -34,7 +48,7 @@ struct ChangedLines {
     std::optional<EarlierText> before;
 };
 
-/// What the hunks of `diff` have of the text before it.
+/// What the hunks of `diff` have of the text before it, and of the one after.
 EarlierText lines_before(const DiffFile& diff);
 
 /// Whether `diff` has fewer lines than its headers count, so that it is cut there, or they are

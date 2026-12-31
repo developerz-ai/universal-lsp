@@ -81,8 +81,9 @@ struct AffectedAsk {
     /// A changed path is in no index: the list is every test file, whatever the others reach.
     bool unknown = false;
     /// What the change takes away: `changed` has none of it, and who still writes its name may
-    /// break, one hop away.
-    std::vector<GoneDefinition> gone{};
+    /// break, one hop away. Of a search for that which did not end (Gone::whole) nobody knows who:
+    /// the list is every test file.
+    Gone gone{};
     /// The test files that start the program from outside (outside_tests()): those are added where
     /// a Doubt is `from_outside`, and it bounds the list then. nullopt: nobody said which.
     std::optional<std::vector<std::uint32_t>> outside{};
@@ -96,7 +97,8 @@ struct AffectedAsk {
 struct AffectedTests {
     /// The test files to run: `sure`, then the others by path.
     std::vector<std::string> files;
-    /// `files` is every test file the index knows, for `doubts` or AffectedAsk::unknown.
+    /// `files` is every test file the index knows, for `doubts`, AffectedAsk::unknown or a
+    /// AffectedAsk::gone that is not whole.
     bool all = false;
     /// How many test files the index knows.
     std::size_t known = 0;

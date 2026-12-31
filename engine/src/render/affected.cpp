@@ -2,6 +2,7 @@
 
 #include "engine/core/count.hpp"
 #include "engine/index/queries.hpp"
+#include "engine/render/gone.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -70,7 +71,8 @@ std::string guessed(const IndexSnapshot& snap, const Doubt& doubt) {
 /// First what was changed itself, then what it leads to: what is proven, the nearest of that, and
 /// then what a guess leads to, which most of a program is.
 std::string why_every_test(const IndexSnapshot& snap, const std::vector<std::string>& unknown,
-                           const std::vector<Doubt>& doubts, bool bounded) {
+                           const indexer::Gone& gone, const std::vector<Doubt>& doubts,
+                           bool bounded) {
     const auto rank = [&](const Doubt& doubt) {
         const int kind = doubt.kind == DoubtKind::unused_file    ? 0
                          : doubt.kind == DoubtKind::entry_point  ? 1
@@ -80,11 +82,14 @@ std::string why_every_test(const IndexSnapshot& snap, const std::vector<std::str
         return std::tuple(bounded && doubt.from_outside, kind == 3, !proven(doubt), kind,
                           doubt.hops);
     };
-    const auto others = unknown.size() + doubts.size() - 1;
+    const auto others = unknown.size() + (gone.whole() ? 0U : 1U) + doubts.size() - 1;
     const std::string more =
         others == 0 ? "" : " (and " + core::counted(others, "more reason") + ")";
     if (!unknown.empty()) {
         return unknown.front() + " is not indexed, so what depends on it is unknown" + more;
+    }
+    if (!gone.whole()) {
+        return gone_unread(gone) + more;
     }
     const Doubt& first = *std::ranges::min_element(doubts, {}, rank);
     return why(snap, first) + more +

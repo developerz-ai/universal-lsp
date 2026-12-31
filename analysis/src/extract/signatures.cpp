@@ -152,13 +152,19 @@ std::string kotlin_alias(TSNode alias, std::string_view source) {
     return out + ")";
 }
 
-/// `(to:Int,_:String)`: what a call has to write before an argument is part of the name.
+/// `(to:Int,_:String)`: what a call has to write before an argument is part of the name. Behind it,
+/// where a call may leave one out, a mark for each: `(to:Int,_:String)#.=` of `_ s: String = ""`.
 std::string swift(TSNode function, std::string_view source) {
     std::string out = "(";
-    for (const TSNode child : parse::named_children(function)) {
+    std::string defaults;
+    for (const TSNode child : parse::children(function)) {
+        if (type_of(child) == "=" && !defaults.empty()) { // beside what it is the default of
+            defaults.back() = kByDefault;
+        }
         if (type_of(child) != "parameter") {
             continue;
         }
+        defaults += '.';
         const auto text = parse::node_text(child, source);
         const auto colon = text.find(':');
         const auto outer = field(child, "external_name");
@@ -171,7 +177,8 @@ std::string swift(TSNode function, std::string_view source) {
         out += ':';
         add(out, text.substr(colon + 1));
     }
-    return out + ")";
+    out += ')';
+    return defaults.find(kByDefault) == std::string::npos ? out : out + kAccepts + defaults;
 }
 
 /// Adds the types of Go's `(a, b int, rest ...string)`: `(int,int,...string)`.

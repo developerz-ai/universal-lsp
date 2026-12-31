@@ -42,8 +42,10 @@ inline constexpr std::string_view kNotTold = "?";
 /// Between two such calls.
 inline constexpr char kOrPasses = '|';
 /// Behind the list in Defs::parameters: what each parameter of one of several signatures accepts,
-/// by the same marks (extract/typescript_accepts.hpp).
+/// by the same marks (extract/typescript_accepts.hpp). In Swift one mark for each parameter,
+/// kByDefault where it has a default.
 inline constexpr char kAccepts = '#';
+inline constexpr char kByDefault = '=';
 
 struct Called {
     std::string_view name;

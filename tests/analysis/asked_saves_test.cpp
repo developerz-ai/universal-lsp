@@ -237,6 +237,13 @@ const std::vector<test::Save> kSaves{
     {"SwiftALikelyBaseComes",
      {{"low.swift", kSwiftLow}, {"use.swift", "class Other {}\n"}},
      {{"use.swift", kSwiftUse}}},
+    // As many as before need an argument, and another one of them.
+    {"SwiftTheDefaultIsOfAnotherParameter",
+     {{"Package.swift", "let package = Package(name: \"Shop\")\n"},
+      {"Sources/Shop/low.swift", "class Low: Use {\n  func kit(b: String) {}\n"
+                                 "  func go() { self.kit(b: 1) }\n}\n"},
+      {"Sources/Shop/use.swift", "class Use { func kit(a: Int = 0, b: Int) {} }\n"}},
+     {{"Sources/Shop/use.swift", "class Use { func kit(a: Int, b: Int = 0) {} }\n"}}},
     {"JavaABaseComes",
      {{"Till.java", kJavaTill}, {"Mix.java", "interface Mix { default void shut() {} }\n"}},
      {{"Gone.java", "class Gone { void shut() {} }\n"}}},

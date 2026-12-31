@@ -71,11 +71,28 @@ TEST(TextRegex, AnswersTheSameForNamesOfEveryLength) {
     }
 }
 
-// To look back at what a group matched takes the function that calls itself.
-TEST(TextRegex, RefusesABackReference) {
-    const auto compile = [](std::string_view regex) { return matching(regex, "aa = 1\n"); };
-    EXPECT_THROW((void)compile(R"(^(a)\\1$)"), ulsp::core::ConfigError);
-    EXPECT_EQ(compile(R"(^a\\\\?1?a$)"), 1U) << "a backslash, and then a one";
+// To look back at what a group matched takes the function that calls itself. A pattern that does is
+// asked of a short text, and is taken for no match of a long one.
+TEST(TextRegex, LooksBackInAShortText) {
+    test::on_a_stack_of(kStack, [] {
+        EXPECT_EQ(matching(R"(^(a+)_\\1$)", "aa_aa = 1\naa_a = 1\n"), 1U);
+        EXPECT_EQ(matching(R"(^([a-z])\\1*$)", std::string(256, 'a') + " = 1\n"), 1U);
+        EXPECT_EQ(matching(R"(^([a-z])\\1*$)", std::string(257, 'a') + " = 1\n"), 0U);
+        EXPECT_EQ(matching(R"(^([a-z])\\1*$)", std::string(kLong, 'a') + " = 1\n"), 0U);
+        EXPECT_EQ(matching(R"(^a\\\\?1?a$)", "aa = 1\n"), 1U) << "a backslash, and then a one";
+    });
+}
+
+// Whoever wrote it is told which pattern of which query it is.
+TEST(TextRegex, NamesThePatternThatIsNone) {
+    try {
+        (void)matching("^(a$", "aa = 1\n");
+        FAIL() << "compiled";
+    } catch (const ulsp::core::ConfigError& error) {
+        const std::string said = error.what();
+        EXPECT_NE(said.find("test query"), std::string::npos) << said;
+        EXPECT_NE(said.find("'^(a$'"), std::string::npos) << said;
+    }
 }
 
 } // namespace

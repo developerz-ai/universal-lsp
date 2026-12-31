@@ -11,6 +11,7 @@
 #include "analysis/parse/query_runner.hpp"
 
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -44,6 +45,9 @@ public:
         bool whole = false;    // `@local.scope.whole`: its names are seen before their place too
         bool own = false;      // `@local.scope.class`: no scope inside it sees its names
         bool closed = false;   // `@local.scope.closed`: sees no name around it
+        /// Where its own name stands, which the scope around has (`@local.definition.outside`):
+        /// `run` of `def run():`.
+        std::uint32_t name = std::numeric_limits<std::uint32_t>::max();
     };
 
     struct Definition {
@@ -89,7 +93,7 @@ public:
     std::uint32_t scope_at(std::uint32_t position) const;
 
     /// Whether what stands at `at`, in `scope`, is read in the scope around that
-    /// (`@local.outside`).
+    /// (`@local.outside`, and the name of a function).
     bool outside(std::uint32_t scope, std::uint32_t at) const;
 
     struct Site {

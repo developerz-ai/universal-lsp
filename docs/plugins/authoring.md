@@ -398,7 +398,8 @@ plugin's query loads:
 - `@local.definition.assigned`: a definition only where no scope around has the name; there it
   writes that one. Ruby's `total = 1` in a block.
 - `@local.definition.outside`: the name of the scope it is written in, which the scope around that
-  one has: a function in a function (`def helper():`).
+  one has: a function in a function (`def helper():`). It is read there too:
+  the first `run` of `def run(run):` is not the parameter.
 - `@local.free` on a name: no definition, whatever else captures it as one. For a case told apart by
   what is missing: JavaScript's `export { a }` has no `source`, `export { a } from "x"` names an `a`
   of its own.

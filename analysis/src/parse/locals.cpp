@@ -133,7 +133,11 @@ void LocalsIndex::place(const LocalCaptures& captures) {
         while (enclosing != 0 && scopes_[enclosing].end <= d.position) {
             enclosing = scopes_[enclosing].parent;
         }
-        d.scope = d.outside ? scopes_[enclosing].parent : enclosing;
+        d.scope = enclosing;
+        if (d.outside && enclosing != 0) {
+            scopes_[enclosing].name = d.position;
+            d.scope = scopes_[enclosing].parent;
+        }
         if (const auto* a = after.innermost(d.position);
             a != nullptr && scope_at(a->region.begin) == enclosing) {
             d.from = std::max(d.from, a->from);
@@ -242,7 +246,8 @@ const LocalsIndex::Link* LocalsIndex::link(std::uint32_t scope, std::string_view
 }
 
 bool LocalsIndex::outside(std::uint32_t scope, std::uint32_t at) const {
-    return std::ranges::any_of(std::ranges::equal_range(outsides_, scope, {}, &Outside::scope),
+    return at == scopes_[scope].name ||
+           std::ranges::any_of(std::ranges::equal_range(outsides_, scope, {}, &Outside::scope),
                                [at](const Outside& o) { return o.begin <= at && at < o.end; });
 }
 

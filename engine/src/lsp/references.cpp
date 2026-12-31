@@ -58,7 +58,7 @@ void local_sites(Places& places, const Local& local, const FileFacts& facts,
 void leave_to_scopes(const Local& own, const FileFacts& facts, std::vector<Site>& sites) {
     const auto& name = own.meant().name;
     std::set<std::uint32_t> members;
-    for (std::uint32_t r = 0; r < facts.refs.size() && !of_a_type(facts, own.def); ++r) {
+    for (std::uint32_t r = 0; r < facts.refs.size() && !own.of_type; ++r) {
         if (facts.str(facts.refs.name[r]) == name && facts.refs.receiver_is_path[r] == 0 &&
             !facts.str(facts.refs.receiver[r]).empty()) {
             members.insert(identifier_in(own.view->text(), facts.refs.range[r].bytes, name).begin);

@@ -296,7 +296,8 @@ A frame's line is one of the text that ran. Where the trace also names the funct
 Desk.open (..)`, Go's and Rust's line above) and another one is at the line now, the function it names
 is answered for, and `not the text that ran:` says what is at the line. So does a line behind the last
 of the file. A name that no definition of the file has is told as `the trace says ..`; not of a
-JavaScript frame, where V8 makes names up (`_onTimeout`).
+JavaScript frame, where V8 makes names up (`_onTimeout`). A `get_Total` of .NET is the method of that
+name where the file has one, and else the property `Total`.
 
 A file that the question of `explore` names is found however it is written (`./src//till.py`, an
 absolute path). One that is not in the index is answered for first: `` `secrets/key.py` is not

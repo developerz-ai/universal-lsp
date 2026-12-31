@@ -53,6 +53,20 @@ protected:
         return out;
     }
 
+    /// Every place that the answer to a rename edits, in whatever document.
+    std::vector<Loc> edited_places(const Reply& r) const {
+        std::vector<Loc> out;
+        for (const auto& file : changed(r)) {
+            for (const auto& edit : r.result().require("changes").require(file).elements()) {
+                const auto start = edit.require("range").require("start");
+                out.emplace_back(relative(file), start.require("line").as_uint32(),
+                                 start.require("character").as_uint32());
+            }
+        }
+        std::ranges::sort(out);
+        return out;
+    }
+
     std::string main_;
 };
 

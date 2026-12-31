@@ -3,7 +3,6 @@
 // class that is called so here, and a rename of that one wrote the statement.
 #include "lsp_navigation_fixture.hpp"
 
-#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -75,23 +74,6 @@ protected:
                                                   R"(,"newName":"Drawer"})");
     }
 
-    std::vector<Loc> edits(const Reply& renamed, const std::vector<std::string>& paths) const {
-        std::vector<Loc> out;
-        for (const auto& path : paths) {
-            const auto there = renamed.result().require("changes").field(uri(path));
-            if (!there.present()) {
-                continue;
-            }
-            for (const auto& edit : there.elements()) {
-                const auto start = edit.require("range").require("start");
-                out.emplace_back(path, start.require("line").as_uint32(),
-                                 start.require("character").as_uint32());
-            }
-        }
-        std::ranges::sort(out);
-        return out;
-    }
-
     std::string use_;
     const std::vector<Loc> till_{{"shop/tills.py", 0, 6}};
     const std::vector<Loc> far_{{"shop/deep/er.py", 0, 4}};
@@ -138,14 +120,13 @@ TEST_F(LspPythonStar, HoverAndReferencesMeanWhatTheJumpDoes) {
 TEST_F(LspPythonStar, ARenameOfTheNamesakeLeavesTheImport) {
     const auto renamed = rename("use.py", 5, 7);
     ASSERT_EQ(renamed.error(), 0) << renamed.message();
-    EXPECT_EQ(edits(renamed, {"use.py", "shop/tills.py", "other.py"}),
-              (std::vector<Loc>{{"use.py", 5, 6}, {"use.py", 12, 4}}));
+    EXPECT_EQ(edited_places(renamed), (std::vector<Loc>{{"use.py", 5, 6}, {"use.py", 12, 4}}));
 }
 
 TEST_F(LspPythonStar, ARenameFromTheImportIsTheModulesAndWritesTheImport) {
     const auto renamed = rename("use.py", 0, 18);
     ASSERT_EQ(renamed.error(), 0) << renamed.message();
-    EXPECT_EQ(edits(renamed, {"use.py", "shop/tills.py", "other.py"}),
+    EXPECT_EQ(edited_places(renamed),
               (std::vector<Loc>{{"shop/tills.py", 0, 6}, {"use.py", 0, 17}, {"use.py", 14, 9}}));
 }
 
@@ -242,8 +223,7 @@ TEST_F(LspPythonRebound, ANameThatALibraryMayBringIsNotRenamed) {
 TEST_F(LspPythonRebound, WhatAModuleIsCalledIsNoUseOfTheFunctionHere) {
     const auto renamed = rename("parts.py", 2, 5);
     ASSERT_EQ(renamed.error(), 0) << renamed.message();
-    EXPECT_EQ(edits(renamed, {"parts.py"}),
-              (std::vector<Loc>{{"parts.py", 2, 4}, {"parts.py", 4, 0}}));
+    EXPECT_EQ(edited_places(renamed), (std::vector<Loc>{{"parts.py", 2, 4}, {"parts.py", 4, 0}}));
 }
 
 } // namespace

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <map>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -66,6 +67,7 @@ TEST_F(LspSameName, ARenameWritesTheOneThatIsProven) {
                                      R"({"textDocument":{"uri":")" + till + R"("},"position":)" +
                                          position(2, 13) + R"(,"newName":"dock"})");
         ASSERT_EQ(renamed.error(), 0) << renamed.message();
+        EXPECT_EQ(changed(renamed), (std::set{till, use}));
         const auto edits = renamed.result().require("changes").require(use).elements();
         ASSERT_EQ(edits.size(), 1U) << dump(renamed);
         EXPECT_EQ(edits.at(0).require("range").require("start").require("line").as_uint32(), 1U);
@@ -130,6 +132,7 @@ protected:
                                     position(line, character) + R"(,"newName":"fresh"})");
         std::vector<std::pair<std::uint32_t, std::uint32_t>> out;
         if (r.error() == 0) {
+            EXPECT_EQ(changed(r), std::set{uri(path)});
             for (const auto& edit : r.result().require("changes").require(uri(path)).elements()) {
                 const auto start = edit.require("range").require("start");
                 out.emplace_back(start.require("line").as_uint32(),

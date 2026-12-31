@@ -88,16 +88,9 @@ TEST_F(LspKeywordArguments, KeywordNavigationUsesTheOwningCall) {
                                            position(0, 6) + R"(,"newName":"options"})");
     // The parameter, its read, and the keyword of the call that is proven to be its own.
     ASSERT_EQ(rename.error(), 0) << dump(rename);
-    std::vector<Loc> edits;
-    for (const auto& edit : rename.result().require("changes").require(calls).elements()) {
-        const auto start = edit.require("range").require("start");
-        edits.emplace_back("pkg/keyword_calls.py", start.require("line").as_uint32(),
-                           start.require("character").as_uint32());
-    }
-    std::ranges::sort(edits);
-    EXPECT_EQ(edits, (std::vector<Loc>{{"pkg/keyword_calls.py", 0, 6},
-                                       {"pkg/keyword_calls.py", 1, 11},
-                                       {"pkg/keyword_calls.py", 6, 6}}));
+    EXPECT_EQ(edited_places(rename), (std::vector<Loc>{{"pkg/keyword_calls.py", 0, 6},
+                                                       {"pkg/keyword_calls.py", 1, 11},
+                                                       {"pkg/keyword_calls.py", 6, 6}}));
 }
 
 class LspAttributeOfABase : public LspNavigation {
@@ -122,16 +115,7 @@ protected:
                                R"({"textDocument":{"uri":")" + built_ + R"("},"position":)" +
                                    position(line, character) + R"(,"newName":"kind"})");
         EXPECT_EQ(r.error(), 0) << dump(r);
-        std::vector<Loc> out;
-        for (const std::string path : {"pkg/bases.py", "pkg/built.py"}) {
-            for (const auto& edit : r.result().require("changes").require(uri(path)).elements()) {
-                const auto start = edit.require("range").require("start");
-                out.emplace_back(path, start.require("line").as_uint32(),
-                                 start.require("character").as_uint32());
-            }
-        }
-        std::ranges::sort(out);
-        return out;
+        return edited_places(r);
     }
 
     std::string built_;

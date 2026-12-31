@@ -3,6 +3,8 @@
 // so it is a local there: one that every importer of the class may name.
 #include "lsp_navigation_fixture.hpp"
 
+#include <set>
+
 namespace ulsp::test {
 namespace {
 
@@ -81,6 +83,7 @@ TEST_P(LspTypeConstantRename, ReachesTheFilesThatNameItThroughTheType) {
     ASSERT_EQ(reply.error(), 0) << reply.message();
     EXPECT_EQ(edits(reply, uri(c.path)), c.here) << dump(reply);
     EXPECT_EQ(edits(reply, uri(c.user)), 1U) << dump(reply);
+    EXPECT_EQ(edited_places(reply).size(), c.here + 1) << dump(reply);
 }
 
 INSTANTIATE_TEST_SUITE_P(Languages, LspTypeConstantRename, testing::ValuesIn(type_constants()),
@@ -107,6 +110,7 @@ TEST_F(LspShortAttribute, IsRenamedAsItIsWritten) {
     ASSERT_EQ(reply.error(), 0) << reply.message();
     const auto edits = reply.result().require("changes").field(uri("Use.cs"));
     ASSERT_TRUE(edits.present()) << dump(reply);
+    EXPECT_EQ(changed(reply), (std::set{uri("Audit.cs"), uri("Use.cs")}));
     ASSERT_EQ(edits.elements().size(), 1U) << dump(reply);
     EXPECT_EQ(edits.elements().front().require("newText").as_string(), "Trace");
 }

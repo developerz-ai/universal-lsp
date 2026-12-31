@@ -4,7 +4,6 @@
 // lsp_same_name_test.cpp asks the same of files that are indexed.
 #include "lsp_unsaved_fixture.hpp"
 
-#include <algorithm>
 #include <optional>
 #include <string>
 #include <vector>
@@ -92,11 +91,11 @@ TEST_F(LspInSight, OfAnotherTypeIsThatTypesBehindAnArrow) {
     create("bay/quay.cpp", "#include \"boat.hpp\"\nstruct Quay {\n  int veer() { return 0; }\n"
                            "  int turn(Boat* other) { return other->veer(); }\n"
                            "  int own() { return veer() + this->veer(); }\n};\n");
-    const auto own = places("bay/quay.cpp", {0, 2, 3});
-    EXPECT_EQ(renamed(spot("bay/quay.cpp", "veer")).value_or(own), own);
-    const auto theirs = renamed(spot("bay/boat.hpp", "veer")).value_or(Places{});
-    EXPECT_EQ(std::ranges::count(theirs, spot("bay/quay.cpp", "veer", 2)), 0);
-    EXPECT_EQ(std::ranges::count(theirs, spot("bay/quay.cpp", "veer", 3)), 0);
+    EXPECT_EQ(renamed(spot("bay/quay.cpp", "veer")), places("bay/quay.cpp", {0, 2, 3}))
+        << refusal(spot("bay/quay.cpp", "veer"));
+    EXPECT_EQ(renamed(spot("bay/boat.hpp", "veer")),
+              (Places{spot("bay/boat.hpp", "veer"), spot("bay/quay.cpp", "veer", 1)}))
+        << refusal(spot("bay/boat.hpp", "veer"));
     EXPECT_EQ(callers("bay/quay.cpp"), (Places{spot("bay/quay.cpp", "own")}));
 }
 
@@ -105,10 +104,8 @@ TEST_F(LspInSight, OfAnotherTypeIsNotTheOneInSightOfPython) {
                          "        return 0\n\n    def turn(self, other: Two):\n"
                          "        return other.veer()\n\n    def own(self):\n"
                          "        return self.veer()\n");
-    const auto own = places("bay/new.py", {0, 2});
-    EXPECT_EQ(renamed(spot("bay/new.py", "veer")).value_or(own), own);
-    const auto theirs = renamed(spot("bay/two.py", "veer")).value_or(Places{});
-    EXPECT_EQ(std::ranges::count(theirs, spot("bay/new.py", "veer", 2)), 0);
+    refused_for(spot("bay/new.py", "veer"), "bay/new.py:9");
+    refused_for(spot("bay/two.py", "veer"), "bay/new.py:9");
 }
 
 // Nobody knows what `other` is: no answer calls it proven, and no rename goes past it in silence.
@@ -192,8 +189,9 @@ TEST_F(LspInSight, ANameThatStandsAloneIsNoMethodOfAScript) {
     EXPECT_EQ(renamed(spot("bay/dock.ts", "dock")),
               (Places{spot("bay/dock.ts", "dock"), spot("bay/new.ts", "dock"), alone}))
         << refusal(spot("bay/dock.ts", "dock"));
-    const auto method = renamed(spot("bay/new.ts", "dock", 2)).value_or(Places{});
-    EXPECT_EQ(std::ranges::count(method, alone), 0);
+    EXPECT_EQ(renamed(spot("bay/new.ts", "dock", 2)),
+              (Places{spot("bay/new.ts", "dock", 2), spot("bay/new.ts", "dock", 4)}))
+        << refusal(spot("bay/new.ts", "dock", 2));
 }
 
 TEST_F(LspInSight, OfTheBaseIsNotTheOneBesideIt) {

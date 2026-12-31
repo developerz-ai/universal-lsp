@@ -110,20 +110,7 @@ protected:
         if (r.error() != 0) {
             return std::nullopt;
         }
-        std::vector<Loc> out;
-        for (const auto& [file, text] : files_) {
-            const auto edits = r.result().require("changes").field(uri(file));
-            if (!edits.present()) {
-                continue;
-            }
-            for (const auto& each : edits.elements()) {
-                const auto start = each.require("range").require("start");
-                out.emplace_back(file, start.require("line").as_uint32(),
-                                 start.require("character").as_uint32());
-            }
-        }
-        std::ranges::sort(out);
-        return out;
+        return edited_places(r);
     }
 
     std::vector<Loc> references(const Loc& from) {
@@ -143,6 +130,15 @@ protected:
                                                   R"("},"position":)" + position(line, character) +
                                                   R"(,"newName":"fresh"})")
             .message();
+    }
+
+    /// A rename from there is refused for one place alone, `bay/new.ts:3`: nothing proves what that
+    /// means. A test that would take a refusal for an answer says so by this.
+    void refused_for(const Loc& from, const std::string& place) {
+        EXPECT_EQ(renamed(from), std::nullopt);
+        const auto why = refusal(from);
+        EXPECT_NE(why.find(": 1 of "), std::string::npos) << why;
+        EXPECT_NE(why.find("/" + place + ")"), std::string::npos) << why;
     }
 
     /// `calls`: "incomingCalls" of what is there, or "outgoingCalls".

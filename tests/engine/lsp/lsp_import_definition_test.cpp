@@ -269,6 +269,7 @@ TEST_F(LspSeveralRequires, EachNameLeadsToItsModuleAndIsRenamedFromThere) {
         std::ranges::sort(out);
         return out;
     };
+    EXPECT_EQ(changed(renamed).size(), 3U) << dump(renamed);
     EXPECT_EQ(places("src/coins.js").size(), 1U) << dump(renamed);
     EXPECT_EQ(places("src/together.js"), (std::vector<Loc>{{"", 0, 50}, {"", 2, 0}}))
         << dump(renamed);

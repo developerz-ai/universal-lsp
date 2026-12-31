@@ -238,15 +238,8 @@ TEST_P(LspLabelRename, EditsTheProvenCallsOrRefuses) {
     }
     ASSERT_EQ(reply.error(), 0) << reply.message();
     std::vector<std::string> edits;
-    for (const auto& [file, unused] : p.files) {
-        const auto changes = reply.result().require("changes").field(uri(file));
-        if (!changes.present()) {
-            continue;
-        }
-        for (const auto& edit : changes.elements()) {
-            const auto start = edit.require("range").require("start");
-            edits.push_back(file + ":" + std::to_string(start.require("line").as_uint32() + 1));
-        }
+    for (const auto& [file, row_of, column] : edited_places(reply)) {
+        edits.push_back(file + ":" + std::to_string(row_of + 1));
     }
     std::ranges::sort(edits);
     EXPECT_EQ(edits, p.edits) << dump(reply);

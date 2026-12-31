@@ -58,6 +58,7 @@ TEST_F(LspModuleRename, TakesWhatAnAliasCallsIt) {
     write(use);
     const auto reply = rename("Shop.Desk.One");
     ASSERT_EQ(reply.error(), 0) << reply.message();
+    EXPECT_EQ(changed(reply), (std::set{uri("till.ex"), uri("use.ex")}));
     EXPECT_EQ(edited(reply, uri("till.ex"), kTill),
               "defmodule Shop.Desk.One do\n  def open(x), do: x\nend\n");
     EXPECT_EQ(edited(reply, uri("use.ex"), use),
@@ -72,6 +73,7 @@ TEST_F(LspModuleRename, TakesWhatStandsBehindItsParent) {
     write(use);
     const auto reply = rename("Shop.Desk.One");
     ASSERT_EQ(reply.error(), 0) << reply.message();
+    EXPECT_EQ(changed(reply), (std::set{uri("till.ex"), uri("use.ex")}));
     EXPECT_EQ(edited(reply, uri("use.ex"), use),
               "defmodule Use do\n  alias Shop.Desk\n  alias Desk.One\n"
               "  def go(x), do: [Desk.One, One.open(x)]\nend\n");

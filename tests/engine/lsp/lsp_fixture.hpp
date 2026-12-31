@@ -28,6 +28,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -279,6 +280,18 @@ protected:
             return p.require("uri").as_string() == doc_uri && p.field("version").present() &&
                    p.require("version").as_int() == version;
         };
+    }
+
+    /// The URI of each document that the answer to a rename edits. Whoever looks up the ones that
+    /// it expects passes beside an edit of another.
+    static std::set<std::string> changed(const Reply& r) {
+        const auto changes = r.result().require("changes");
+        std::set<std::string> out;
+        auto each = yyjson_obj_iter_with(changes.raw());
+        while (auto* const key = yyjson_obj_iter_next(&each)) {
+            out.emplace(yyjson_get_str(key), yyjson_get_len(key));
+        }
+        return out;
     }
 
     static std::string json_string(const std::string& text) {

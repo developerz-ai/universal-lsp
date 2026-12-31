@@ -108,8 +108,7 @@ TEST_F(LspUnsaved, AVariableOfAnotherTypeHasItsMembers) {
     EXPECT_EQ(references("moor/till.ts", 1, 21), door);
     EXPECT_EQ(renamed("moor/till.ts", 0, 21), till);
     edit("port/use.go", "a.Till", "a.Door");
-    const auto berth = renamed("port/a/a.go", 4, 14).value_or(Places{});
-    EXPECT_EQ(std::ranges::count(berth, Loc{"port/use.go", 5, 3}), 0) << "it is Door's by now";
+    refused_for({"port/a/a.go", 4, 14}, "port/use.go:6"); // it is Door's by now
 }
 
 // `moor()` twice in one function: a jump goes to the one's method, and not to both.
@@ -128,32 +127,32 @@ TEST_F(LspUnsaved, ACallMovedBelowAnotherImportMeansWhatThatBrings) {
     edit("quay/twice.py", "\n\ntie()", "\n\nfrom quay.b import tie, rope\n\ntie()");
     EXPECT_EQ(definition("quay/twice.py", 4, 1), (Places{{"quay/b.py", 0, 4}}));
     EXPECT_EQ(definition("quay/twice.py", 8, 15), (Places{{"quay/b.py", 0, 4}})) << "a default";
-    // It writes all that is the one's, or nothing.
-    const Places first{{"quay/a.py", 0, 4}, {"quay/twice.py", 0, 19}};
-    EXPECT_EQ(renamed("quay/a.py", 0, 5).value_or(first), first);
+    EXPECT_EQ(renamed("quay/a.py", 0, 5), (Places{{"quay/a.py", 0, 4}, {"quay/twice.py", 0, 19}}));
     const Places last{{"quay/b.py", 0, 4},
                       {"quay/twice.py", 2, 19},
                       {"quay/twice.py", 4, 0},
                       {"quay/twice.py", 8, 14}};
-    EXPECT_EQ(renamed("quay/b.py", 0, 5).value_or(last), last);
-    const Places knot{{"quay/a.py", 5, 8}};
-    EXPECT_EQ(renamed("quay/a.py", 5, 9).value_or(knot), knot);
-    const Places its{{"quay/b.py", 5, 8}, {"quay/twice.py", 5, 5}};
-    EXPECT_EQ(renamed("quay/b.py", 5, 9).value_or(its), its);
+    EXPECT_EQ(renamed("quay/b.py", 0, 5), last);
+    // Of which module the variable is, whose member that is, nothing proves.
+    refused_for({"quay/a.py", 5, 9}, "quay/twice.py:6");
+    refused_for({"quay/b.py", 5, 9}, "quay/twice.py:6");
 }
 
 TEST_F(LspUnsaved, ABlockThatHasAFunctionOfTheNameCallsThatOne) {
     edit("moor/use.ts", "  return dock();",
          "  {\n    function dock() { return 3; }\n    dock();\n  }\n  return dock();");
     const Places dock{{"moor/a.ts", 0, 16}, {"moor/use.ts", 0, 9}, {"moor/use.ts", 6, 9}};
-    EXPECT_EQ(renamed("moor/a.ts", 0, 17).value_or(dock), dock);
+    EXPECT_EQ(renamed("moor/a.ts", 0, 17), dock);
     // The function was there before: the call has come into its block.
     edit("quay/block.ts", "  }\n  tie();\n", "    tie();\n  }\n");
-    const auto tie = renamed("quay/a.ts", 0, 17).value_or(Places{});
-    EXPECT_EQ(std::ranges::count(tie, Loc{"quay/block.ts", 4, 4}), 0);
+    EXPECT_EQ(renamed("quay/a.ts", 0, 17), (Places{{"quay/a.ts", 0, 16},
+                                                   {"quay/alias.ts", 0, 9},
+                                                   {"quay/block.ts", 0, 9},
+                                                   {"quay/order.ts", 1, 9},
+                                                   {"quay/order.ts", 5, 2}}));
     edit("rust/src/run.rs", "    tether();", "    fn tether() {}\n    tether();");
-    const auto tether = renamed("rust/src/a.rs", 0, 8).value_or(Places{});
-    EXPECT_EQ(std::ranges::count(tether, Loc{"rust/src/run.rs", 3, 4}), 0);
+    EXPECT_EQ(renamed("rust/src/a.rs", 0, 8),
+              (Places{{"rust/src/a.rs", 0, 7}, {"rust/src/run.rs", 0, 14}}));
 }
 
 // What sorts the imports, or moves a method past another, changes the meaning of nothing.
@@ -171,8 +170,7 @@ TEST_F(LspUnsaved, AnotherOrderOfWhatHasOneMeaningProvesNoLess) {
 // The name in the block is as it was: what the block runs on is not.
 TEST_F(LspUnsaved, ABlockThatRunsOnAnotherObjectHasItsMembers) {
     edit("moor/run.kt", "with(t)", "with(d)");
-    const auto land = renamed("moor/run.kt", 1, 17).value_or(Places{});
-    EXPECT_EQ(std::ranges::count(land, Loc{"moor/run.kt", 4, 12}), 0);
+    refused_for({"moor/run.kt", 1, 17}, "moor/run.kt:5");
 }
 
 // An edit beside it proves no less, and a character of two UTF-16 units is two in every answer.

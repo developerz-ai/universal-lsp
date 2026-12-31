@@ -16,7 +16,9 @@ protected:
               {"bay/apart.ts", "export function apart() { const own = 1; return own; }\n"}});
     }
 
-    /// No version: the change is refused.
+    /// No version: the change is refused. What it says of that comes in no order with the answers
+    /// of other lanes; a rename or a definition, asked behind a change of any document, waits for
+    /// it (engine/src/lsp/method_reads.hpp, lsp_order_test.cpp).
     void lose(const std::string& path) {
         notify("textDocument/didChange",
                R"({"textDocument":{"uri":")" + uri(path) +

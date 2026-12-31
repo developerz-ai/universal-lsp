@@ -117,6 +117,7 @@ TEST_P(LspTypeRename, TakesWhatIsCalledTheSameFromWhicheverIsAsked) {
                                        position(row, static_cast<std::uint32_t>(cursor - line)) +
                                        R"(,"newName":"Drawer"})");
         ASSERT_EQ(reply.error(), 0) << reply.message();
+        EXPECT_EQ(changed(reply), (std::set{here, uri(c.other)}));
         EXPECT_EQ(edited(reply, here, text), renamed(text)) << "asked at line " << row + 1;
         EXPECT_EQ(edited(reply, uri(c.other), c.uses), renamed(c.uses));
     }
@@ -154,6 +155,7 @@ TEST_F(LspSymbolParts, OfOneScopeAreRenamedTogether) {
     for (const std::uint32_t line : {0U, 3U}) {
         const auto reply = rename(here, line, 17);
         ASSERT_EQ(reply.error(), 0) << reply.message();
+        EXPECT_EQ(changed(reply), std::set{here});
         EXPECT_EQ(edited(reply, here, merged_), renamed(merged_)) << "asked at line " << line + 1;
     }
 }
@@ -193,7 +195,7 @@ TEST_F(LspRivalRename, LeavesWhatIsProvenToBeTheOthers) {
     std::string used = use_;
     used.replace(used.find("a.shut"), 6, "a.dock");
     EXPECT_EQ(edited(reply, uri("till/use.ts"), use_), used);
-    EXPECT_FALSE(reply.result().require("changes").field(uri("till/b.ts")).present());
+    EXPECT_EQ(changed(reply), (std::set{here, uri("till/use.ts")}));
 }
 
 /// What runs an operator is not found, so a rename of one would leave it behind.
@@ -298,6 +300,7 @@ TEST_F(LspFamilyRename, AnOverrideAndItsBaseAreRenamedFromEither) {
     for (const auto& [path, text] : {std::pair{"gate/port.ts", port_}, {"gate/fake.ts", fake_}}) {
         const auto reply = rename(path, text, "typescript", "step");
         ASSERT_EQ(reply.error(), 0) << reply.message();
+        EXPECT_EQ(changed(reply), (std::set{uri("gate/port.ts"), uri("gate/fake.ts")}));
         EXPECT_EQ(edited(reply, uri("gate/port.ts"), port_), with(port_, "step", "Fresh"));
         EXPECT_EQ(edited(reply, uri("gate/fake.ts"), fake_), with(fake_, "step", "Fresh"));
     }
@@ -318,6 +321,7 @@ TEST_F(LspFamilyRename, ACallOfAnotherMethodBesideEachOfThemStays) {
     auto now = with(shapes, "draw", "Fresh");
     now = with(now, "o.Fresh", "o.draw");
     now = with(now, "class Other {\n  void Fresh", "class Other {\n  void draw");
+    EXPECT_EQ(changed(reply), std::set{uri("gate/Base.java")});
     EXPECT_EQ(edited(reply, uri("gate/Base.java"), shapes), now);
 }
 
@@ -338,12 +342,13 @@ TEST_F(LspFamilyRename, WhatAModuleCallsSoAgainStays) {
     const auto reply = rename("gate/fake.ts", fake_, "typescript", "Fake");
     ASSERT_EQ(reply.error(), 0) << reply.message();
     EXPECT_EQ(edited(reply, uri("gate/hub.ts"), hub), with(hub, "Fake as", "Fresh as"));
-    EXPECT_FALSE(reply.result().require("changes").field(uri("gate/use.ts")).present());
+    EXPECT_FALSE(changed(reply).contains(uri("gate/use.ts")));
 }
 
 TEST_F(LspFamilyRename, ACallOfAnyOverloadIsProven) {
     const auto reply = rename("gate/pick.ts", pick_, "typescript", "pick(");
     ASSERT_EQ(reply.error(), 0) << reply.message();
+    EXPECT_EQ(changed(reply), std::set{uri("gate/pick.ts")});
     EXPECT_EQ(edited(reply, uri("gate/pick.ts"), pick_), with(pick_, "pick(", "Fresh("));
 }
 
@@ -365,6 +370,7 @@ TEST_F(LspFamilyRename, WhatAFileHandsItOutByGoesAlong) {
         const auto till = directory(i) + "/till.js";
         const auto reply = rename(till, text, "javascript", "price");
         ASSERT_EQ(reply.error(), 0) << hands[i] << reply.message();
+        EXPECT_EQ(changed(reply), (std::set{uri(till), uri(directory(i) + "/use.js")}));
         EXPECT_EQ(edited(reply, uri(till), text), with(text, "price", "Fresh"));
         EXPECT_EQ(edited(reply, uri(directory(i) + "/use.js"), use), with(use, "price", "Fresh"));
     }
@@ -393,9 +399,12 @@ TEST_F(LspFamilyRename, AnAssociationStopsItAndABareSuperDoesNot) {
 
     const auto written = rename("app/models/customer.rb", model, "ruby", "Customer");
     ASSERT_EQ(written.error(), 0) << written.message();
+    EXPECT_EQ(changed(written),
+              (std::set{uri("app/models/customer.rb"), uri("app/models/order.rb")}));
     EXPECT_EQ(edited(written, uri("app/models/order.rb"), order), with(order, "Customer", "Fresh"));
     const auto along = rename("lib/port.rb", port, "ruby", "pace");
     ASSERT_EQ(along.error(), 0) << along.message();
+    EXPECT_EQ(changed(along), std::set{uri("lib/port.rb")});
     EXPECT_EQ(edited(along, uri("lib/port.rb"), port), with(port, "pace", "Fresh"));
 }
 
@@ -450,6 +459,7 @@ TEST_F(LspFamilyRename, ASwiftOverrideOfAGenericBasesMethodGoesAlong) {
     settle_index();
     const auto reply = rename("gate/Base.swift", base, "swift", "put");
     ASSERT_EQ(reply.error(), 0) << reply.message();
+    EXPECT_EQ(changed(reply), std::set{uri("gate/Base.swift")});
     EXPECT_EQ(edited(reply, uri("gate/Base.swift"), base),
               "class Base<T> { func Fresh(_ x: T) {} }\n"
               "class Own: Base<Int> { override func Fresh(_ x: Int) {} }\n"

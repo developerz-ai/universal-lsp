@@ -225,8 +225,7 @@ protected:
 
 TEST_F(LspBoundTwice, AStringIsNotOfTheClassThatTheFirstImportBrings) {
     edit("cove/use.py", "def use(one)", "def use(one: \"Item\")");
-    const auto written = renamed(spot("cove/item.py", "Item")).value_or(Places{});
-    EXPECT_EQ(std::ranges::count(written, spot("cove/use.py", "Item", 3)), 0);
+    refused_for(spot("cove/item.py", "Item"), "cove/use.py:8");
 }
 
 class LspRenamedByHand : public LspUnsavedRename {};

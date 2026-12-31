@@ -63,22 +63,16 @@ TEST_F(LspNavigation, RenameEditsEveryProvenSite) {
         request("textDocument/rename", R"({"textDocument":{"uri":")" + main_ + R"("},"position":)" +
                                            position(4, 18) + R"(,"newName":"loadConfig"})");
     ASSERT_EQ(r.error(), 0) << r.message();
-    std::vector<Loc> edits;
-    for (const auto& file : {"src/config.ts", "src/main.ts", "test/config.test.ts"}) {
-        const auto list = r.result().require("changes").require(uri(file));
-        for (const auto& edit : list.elements()) {
+    for (const auto& file : changed(r)) {
+        for (const auto& edit : r.result().require("changes").require(file).elements()) {
             EXPECT_EQ(edit.require("newText").as_string(), "loadConfig");
-            const auto s = edit.require("range").require("start");
-            edits.emplace_back(file, s.require("line").as_uint32(),
-                               s.require("character").as_uint32());
         }
     }
-    std::sort(edits.begin(), edits.end());
-    EXPECT_EQ(edits, (std::vector<Loc>{{"src/config.ts", 1, 16},
-                                       {"src/main.ts", 0, 9},
-                                       {"src/main.ts", 4, 17},
-                                       {"test/config.test.ts", 0, 9},
-                                       {"test/config.test.ts", 4, 4}}));
+    EXPECT_EQ(edited_places(r), (std::vector<Loc>{{"src/config.ts", 1, 16},
+                                                  {"src/main.ts", 0, 9},
+                                                  {"src/main.ts", 4, 17},
+                                                  {"test/config.test.ts", 0, 9},
+                                                  {"test/config.test.ts", 4, 4}}));
 }
 
 TEST_F(LspNavigation, RenameRefusesWhenAReferenceIsOnlyACandidate) {

@@ -43,17 +43,7 @@ TEST_F(LspBlockHeads, AreListedAndRenamedWithTheType) {
         const auto renamed =
             request("textDocument/rename", asked(line, character, R"("newName":"Drawer")"));
         ASSERT_EQ(renamed.error(), 0) << renamed.message();
-        std::vector<Loc> written;
-        for (const std::string file : {"src/far.rs", "src/lib.rs"}) {
-            const auto edits = renamed.result().require("changes").require(uri(file));
-            for (const auto& edit : edits.elements()) {
-                const auto from = edit.require("range").require("start");
-                written.emplace_back(file, from.require("line").as_uint32(),
-                                     from.require("character").as_uint32());
-            }
-        }
-        std::ranges::sort(written);
-        EXPECT_EQ(written, all);
+        EXPECT_EQ(edited_places(renamed), all);
     }
 }
 

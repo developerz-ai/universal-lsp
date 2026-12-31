@@ -6,6 +6,7 @@
 #include "generator.hpp"
 
 #include <algorithm>
+#include <array>
 
 namespace ulsp::analysis::types::detail {
 
@@ -41,21 +42,19 @@ void note_signatures(TypeStore& store, ClassInfo& klass, std::span<const TSNode>
             return !ts_node_is_named(part) && std::string_view(ts_node_type(part)) == "static";
         });
     };
-    std::string_view last;
-    TSNode before{};
+    // What the first of a name gives: of an object, and of the class.
+    std::array<FlatMap<std::string_view, std::string_view>, 2> first;
     for (const TSNode each : members) {
         const auto name = parse::node_text(field(each, "name"), source);
-        const auto type = !name.empty() && name == last ? returned(each, source) : "";
-        const auto gives = type.empty() ? type : returned(before, source);
-        if (!gives.empty() && type != gives && !ts_node_is_null(field(each, "parameters")) &&
-            !ts_node_is_null(field(before, "parameters"))) {
-            const bool itself = is_static(each);
-            if (itself == is_static(before)) {
-                (itself ? klass.several_statics : klass.several).insert(store.intern(name));
-            }
+        const auto type = name.empty() ? name : returned(each, source);
+        if (type.empty() || ts_node_is_null(field(each, "parameters"))) {
+            continue;
         }
-        last = name;
-        before = each;
+        const bool itself = is_static(each);
+        const auto [known, fresh] = first[itself ? 1 : 0].try_emplace(name, type);
+        if (!fresh && known->second != type) {
+            (itself ? klass.several_statics : klass.several).insert(store.intern(name));
+        }
     }
 }
 

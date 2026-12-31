@@ -248,6 +248,10 @@ INSTANTIATE_TEST_SUITE_P(
         near("and its own", kShop, "shop.find(1).run();", "Desk"),
         near("one of the class of the file", kShop, "Shop.find('a').run();", "Till"),
         near("an interface's of the file", kFace, "shop.find(1).run();", "Desk"),
+        near("where another member stands between them",
+             "export interface Shop { find(at: string): Row; shut(): void; find(at: number): Desk }"
+             "\nexport const shop: Shop = null as any;",
+             "shop.find(1).run();", "Row", "candidate"),
         EdgeCase{"in the class",
                  {{"types.ts", kTypes},
                   {"find.ts", "import { Desk, Row, Till } from './types';\n" + kShop}},

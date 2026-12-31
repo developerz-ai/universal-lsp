@@ -256,14 +256,15 @@ Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::st
                     core::counted(plan.size(), "file") +
                     " could not be put back: " + outcome.failed->problem +
                     " (fix: " + outcome.failed->fix + ")";
-        const auto not_written = d.array(); // from the one that stopped it on
-        const auto restored = d.array();    // before it: written, and put back
+        const auto not_written = d.array(); // all without the new text: what is left to do
+        const auto restored = d.array();    // those of them that were written, and put back
         for (std::size_t i = 0, next = 0; i < plan.size(); ++i) {
             if (next < done.size() && done[next] == i) {
                 split += "written: " + plan[i].path + " (" + outcome.left[next++].problem + ")\n";
             } else if (i < outcome.failed->file) {
                 split += "written, and put back: " + plan[i].path + "\n";
                 d.push(restored, d.string(plan[i].path));
+                d.push(not_written, d.string(plan[i].path));
             } else {
                 split += "not written: " + plan[i].path + "\n";
                 d.push(not_written, d.string(plan[i].path));

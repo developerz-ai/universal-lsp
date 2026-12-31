@@ -99,12 +99,19 @@ protected:
         return locations(r);
     }
 
+    /// What is renamed there is called from then on. Go shows its other packages what begins with a
+    /// capital alone.
+    static std::string fresh(const std::string& path) {
+        return path.ends_with(".go") ? "Fresh" : "fresh";
+    }
+
     /// What a rename from there writes; nullopt where it refuses.
     std::optional<std::vector<Loc>> renamed(const std::string& path, std::uint32_t line,
                                             std::uint32_t character) {
-        const Reply r = request("textDocument/rename",
-                                R"({"textDocument":{"uri":")" + uri(path) + R"("},"position":)" +
-                                    position(line, character) + R"(,"newName":"fresh"})");
+        const Reply r =
+            request("textDocument/rename", R"({"textDocument":{"uri":")" + uri(path) +
+                                               R"("},"position":)" + position(line, character) +
+                                               R"(,"newName":")" + fresh(path) + R"("})");
         EXPECT_NE(r.error(), static_cast<std::int64_t>(rpc::ErrorCode::content_modified))
             << "nobody edited anything: " << r.message();
         if (r.error() != 0) {
@@ -128,7 +135,7 @@ protected:
         const auto& [path, line, character] = from;
         return request("textDocument/rename", R"({"textDocument":{"uri":")" + uri(path) +
                                                   R"("},"position":)" + position(line, character) +
-                                                  R"(,"newName":"fresh"})")
+                                                  R"(,"newName":")" + fresh(path) + R"("})")
             .message();
     }
 

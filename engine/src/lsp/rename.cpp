@@ -284,6 +284,7 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
                                   "newName \"" + new_name + "\" is not a new identifier",
                                   "send an identifier different from \"" + cursor.name + "\"");
     }
+    refuse_reserved(target, *view, new_name);
     Places places(service);
     if (target.local && !target.local->shared) {
         return workspace_edit(service, context.out(),
@@ -323,6 +324,8 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
         !writes(edits, view->uri(), cursor.begin)) {
         refuse_another(cursor, symbol, view->uri(), sites);
     }
+    refuse_new_name(symbol, indexed_places(files, symbol, sites).places, new_name,
+                    name_scan(service, symbol, 0, stop));
     const auto names = new_texts(service, files, symbol, sites, new_name, stop);
     edits.reserve(edits.size() + sites.size());
     for (std::size_t i = 0; i < sites.size(); ++i) {

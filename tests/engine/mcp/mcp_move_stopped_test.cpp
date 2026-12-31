@@ -178,4 +178,65 @@ TEST_F(EngineMcpMoveStopped, WhatItHadReplaced) {
 #endif
 }
 
+// Killed right behind the swap that took a save out of its place, and then the old file was edited:
+// the new file is in the way of the same call. It is ours, and the save is in a directory that
+// nobody looks into, so both are said, whether the call is to write or not.
+TEST_F(EngineMcpMoveStopped, WhatItHasPutThereIsInTheWay) {
+    const std::string old_text = "import './o'\nexport const till = 1\n";
+    const std::string new_text = "import '../src/o'\nexport const till = 1\n";
+    const std::string was = "import './src/till'\n";
+    const std::string now = "import './lib/till'\n";
+    const auto save = staging_name('w', was, now, "main.ts");
+    const auto part = staging_name('w', was, now, "other.ts");
+    write_only({{"src/till.ts", old_text + "// more\n"},
+                {"src/o.ts", "export const o = 1\n"},
+                {"lib/till.ts", new_text},
+                {"main.ts", now},
+                {"other.ts", was},
+                {save + "/main.ts", was + "// a save\n"},
+                {part + "/other.ts", now}});
+    fs::create_directories(repo() / "lib" / staging_name('n', old_text, new_text, "till.ts"));
+    start();
+    const std::string told = "look what is in it, then remove it (1):\n- " + save + "/\n";
+    const std::string ours =
+        "lib/till.ts is there already: a call that was stopped has put it there";
+    for (const std::string more : {"", kApply}) {
+        const auto r = move("src/till.ts", "lib/till.ts", more);
+        EXPECT_TRUE(r.text.starts_with("status: refused\n")) << r.text;
+        EXPECT_NE(r.text.find(ours + ", and nobody has written to it since"), std::string::npos)
+            << r.text;
+        EXPECT_NE(r.text.find(told), std::string::npos) << r.text;
+        const auto other = move("src/o.ts", "lib/o.ts", "");
+        EXPECT_TRUE(other.text.starts_with("status: preview\n")) << other.text;
+        EXPECT_NE(other.text.find(told), std::string::npos) << other.text;
+    }
+    write_all({{"lib/till.ts", "mine\n"}});
+    settle_disk();
+    const auto r = move("src/till.ts", "lib/till.ts", kApply);
+    EXPECT_NE(r.text.find(ours + ", and it was saved since"), std::string::npos) << r.text;
+    EXPECT_NE(r.text.find(told), std::string::npos) << r.text;
+    EXPECT_EQ(slurp(repo() / save / "main.ts"), was + "// a save\n");
+}
+
+// Nor is a file gone that such a call has out of its place.
+TEST_F(EngineMcpMoveStopped, APreviewSaysWhereAnOldFileIs) {
+    const std::string text = "export const a = 1\n";
+    const auto aside = "src/" + staging_name('o', text, text, "a.ts");
+    write_only({{"src/b.ts", "export const b = 1\n"}, {aside + "/a.ts", text}});
+    start();
+    const auto told = "\n- " + aside + "/  the file of it belongs to src/a.ts\n";
+    const auto file = move("src/a.ts", "lib/a.ts");
+    EXPECT_TRUE(file.text.starts_with("status: refused\nsummary: src/a.ts is out of its place: a "
+                                      "call that was stopped has it in " +
+                                      aside + "/"))
+        << file.text;
+    EXPECT_NE(file.text.find(told), std::string::npos) << file.text;
+    const auto directory = move("src", "./lib");
+    EXPECT_TRUE(directory.text.starts_with("status: preview\n")) << directory.text;
+    EXPECT_NE(directory.text.find(told), std::string::npos) << directory.text;
+    const auto back = move("src/a.ts", "lib/a.ts", kApply);
+    EXPECT_NE(back.text.find("now put back"), std::string::npos) << back.text;
+    EXPECT_EQ(slurp(repo() / "src/a.ts"), text);
+}
+
 } // namespace

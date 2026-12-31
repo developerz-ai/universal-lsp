@@ -43,6 +43,13 @@ bool is_held_name(const StagingRecord& of, const fs::path& file) {
     return of.names(name) || name == staged_name || name == replaced_name;
 }
 
+/// Whether the new file `file` is in its place, by its record `staging`. With something in that it
+/// was not yet; but a name can be given by a link, and the other one taken away after that.
+bool is_placed(const fs::path& staging, const fs::path& file) {
+    const auto held = entries_of(staging);
+    return held.empty() || (held.size() == 1 && is_one_file(file, held.front()));
+}
+
 /// Whether nobody needs what `staging` holds, by what its record says and the disk has.
 bool is_done_with(const fs::path& staging, const StagingRecord& of,
                   const std::vector<fs::path>& held, std::span<const std::string_view> again) {
@@ -104,15 +111,22 @@ std::vector<fs::path> records_of_new(const fs::path& file, std::string_view befo
     auto out = stagings_in(file.parent_path());
     std::erase_if(out, [&](const fs::path& staging) {
         const auto of = record_of(staging);
-        if (!of || of->what != Staged::made || !of->names(file) || !of->was(before) ||
-            !of->becomes(after) || at_work(staging, *of)) {
-            return true;
-        }
-        // Not empty, it was not in its place yet. But a name can be given by a link, and the other
-        // one taken away after that.
-        const auto held = entries_of(staging);
-        return !held.empty() && (held.size() != 1 || !is_one_file(file, held.front()));
+        return !of || of->what != Staged::made || !of->names(file) || !of->was(before) ||
+               !of->becomes(after) || at_work(staging, *of) || !is_placed(staging, file);
     });
+    return out;
+}
+
+std::optional<bool> is_as_it_was_put(const fs::path& file) {
+    std::optional<bool> out;
+    for (const auto& staging : stagings_in(file.parent_path())) {
+        const auto of = record_of(staging);
+        if (of && of->what == Staged::made && of->names(file) && !at_work(staging, *of) &&
+            is_placed(staging, file)) {
+            const auto text = known_text(file);
+            out = out.value_or(false) || (text && of->becomes(*text));
+        }
+    }
     return out;
 }
 
@@ -150,6 +164,37 @@ void clear_staged(const fs::path& root,
 }
 
 } // namespace detail
+
+std::vector<fs::path> left_by_stopped(const fs::path& root, std::span<const fs::path> stagings) {
+    std::vector<fs::path> out;
+    for (const auto& staging : stagings) {
+        const auto of = detail::record_of(staging);
+        if (detail::kind_of(staging) != fs::file_type::directory ||
+            !core::stays_beneath(root, staging.lexically_relative(root)) ||
+            (of && detail::at_work(staging, *of))) {
+            continue;
+        }
+        const auto held = detail::entries_of(staging);
+        if (held.empty()) {
+            continue; // the record of a new file, or nothing at all
+        }
+        const bool known = of && of->what != detail::Staged::old;
+        if (!known || !(detail::is_done_with(staging, *of, held, {}) ||
+                        detail::is_one_file(detail::in_place(staging, *of), held.front()))) {
+            out.push_back(staging);
+        }
+    }
+    return out;
+}
+
+std::optional<fs::path> out_of_its_place(const fs::path& staging) {
+    const auto of = detail::record_of(staging);
+    const auto held = detail::entries_of(staging);
+    return of && of->what == detail::Staged::old && held.size() == 1 && of->names(held.front()) &&
+                   !detail::at_work(staging, *of)
+               ? std::optional(staging.parent_path() / held.front().filename())
+               : std::nullopt;
+}
 
 std::vector<fs::path> clear_stopped(const fs::path& root, std::span<const fs::path> stagings) {
     std::vector<fs::path> out;

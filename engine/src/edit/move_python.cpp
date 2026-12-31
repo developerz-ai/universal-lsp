@@ -5,9 +5,11 @@
 #include "analysis/parse/parser_pool.hpp"
 #include "edit/move_spelling.hpp"
 #include "edit/python_items.hpp"
+#include "edit/python_roots.hpp"
 #include "edit/python_statement.hpp"
 
 #include <algorithm>
+#include <set>
 
 namespace ulsp::edit::detail {
 namespace {
@@ -31,27 +33,20 @@ std::string under(std::string_view dir, std::string_view path) {
                                        : std::string(dir) + "/" + std::string(path);
 }
 
-/// The path that a module's name says: `app/till` for `app/till.py` and `app/till/__init__.py`.
-std::string module_path(std::string_view file) {
-    if (file.ends_with(".py")) {
-        file.remove_suffix(3);
-    }
-    return std::string(name_of(file) == "__init__" ? directory_of(file) : file);
-}
-
 class PythonImport {
 public:
     PythonImport(const analysis::extract::FileFacts& facts, std::uint32_t row,
                  std::string_view text, std::string_view importer, std::string_view after,
                  const Layouts& layouts)
-        : facts_(facts), row_(row), text_(text), importer_(importer), importer_after_(after),
+        : facts_(facts), text_(text), importer_(importer), importer_after_(after),
           layouts_(layouts), spec_(facts.str(facts.imports.spec[row])),
           range_(facts.imports.range[row].bytes),
+          taken_(analysis::resolve::taken_names(facts, row)),
           statement_(StatementReader(text, facts.imports.range[row].bytes).read()) {}
 
     PythonEdit run() {
         if (said(statement_.module) != spec_ || !find_base()) {
-            out_.why = "it is written in a way that is not read here";
+            out_.why = out_.why.empty() ? "it is written in a way that is not read here" : out_.why;
             return out_;
         }
         if (statement_.from) {
@@ -83,6 +78,20 @@ private:
         return !path.empty() && files.has(module) ? module : std::string{};
     }
 
+    /// The files that an absolute `spec` names.
+    std::vector<std::string> named(std::string_view spec,
+                                   std::span<const std::string_view> taken) const {
+        auto files = layouts_.before.named({.language = "python",
+                                            .importer = importer_,
+                                            .spec = spec,
+                                            .taken = taken,
+                                            .facts = &facts_});
+        if (is_own_name(spec, importer_)) {
+            std::erase(files, importer_);
+        }
+        return files;
+    }
+
     /// Where the module of the statement is, and below which directory its name is read.
     bool find_base() {
         if (relative()) {
@@ -99,44 +108,41 @@ private:
             base_ = under(dir, rest);
             return true;
         }
-        const auto taken = analysis::resolve::taken_names(facts_, row_);
-        const auto files = layouts_.before.named({.language = "python",
-                                                  .importer = importer_,
-                                                  .spec = spec_,
-                                                  .taken = taken,
-                                                  .facts = &facts_});
-        const auto module = slashed(spec_);
+        const auto files = named(spec_, taken_);
+        if (python_roots(files, spec_, taken_).size() > 1) {
+            out_.why = "it may be of " + files.front() + " or of " + files.back() +
+                       ", by where the program is started";
+            return false;
+        }
         for (const auto& file : files) {
-            if (file == importer_ && is_own_name(spec_, importer_)) {
-                continue;
-            }
-            for (auto path = module_path(file); !path.empty(); path = directory_of(path)) {
-                if (path == module || path.ends_with("/" + module)) {
-                    base_ = path;
-                    root_ = path.substr(0, path.size() - module.size());
-                    if (root_.ends_with('/')) {
-                        root_.pop_back();
-                    }
-                    return true;
-                }
+            if (auto place = python_place(file, spec_, taken_)) {
+                base_ = std::move(place->module);
+                root_ = std::move(place->root);
+                return true;
             }
         }
         return false;
     }
 
-    /// The directory that holds the outermost package around the file at `path`: who imports the
-    /// file as a part of the package has Python search there. nullopt: it is in no package.
-    static std::optional<std::string> searched(const analysis::resolve::ImportFiles& files,
-                                               std::string_view path) {
-        auto dir = std::string(directory_of(path));
-        const auto packaged = [&] { return files.has(under(dir, "__init__.py")); };
-        if (dir.empty() || !packaged()) {
-            return std::nullopt;
-        }
-        while (!dir.empty() && packaged()) {
-            dir = directory_of(dir);
-        }
-        return dir;
+    /// Whether anything says that Python searches `root`, where this file's own package is: the
+    /// package may be a part of a directory without an `__init__.py`, which is searched further up.
+    bool is_searched(std::string_view root) const {
+        return root.empty() || root == "src" ||
+               std::ranges::any_of(facts_.imports.spec, [&](const auto& ref) {
+                   const auto spec = facts_.str(ref);
+                   const auto roots = spec.starts_with('.')
+                                          ? std::vector<std::string>{}
+                                          : python_roots(named(spec, {}), spec, {});
+                   return roots.size() == 1 &&
+                          (roots.front() == root || now(roots.front()) == root);
+               });
+    }
+
+    /// The directory that holds this file's outermost package, if Python searches it.
+    std::optional<std::string> searched(const analysis::resolve::ImportFiles& files,
+                                        std::string_view path) const {
+        auto root = package_holder(files, path);
+        return root && is_searched(*root) ? root : std::nullopt;
     }
 
     /// Whether an import can write `path`, a part of a module's; else `why` has it.
@@ -383,14 +389,20 @@ private:
             return;
         }
         const auto first = spec_.substr(0, spec_.find('.'));
+        const bool same_first = to.substr(0, to.find('.')) == first;
         const auto& im = facts_.imports;
-        std::vector<std::string_view> others; // that `import app.lamp` gives `app` too
+        std::vector<std::string_view> others;        // that `import app.lamp` gives `app` too
+        std::set<std::uint32_t> held{own->variable}; // each variable that holds that `app`
         for (std::uint32_t i = 0; i < im.size(); ++i) {
             const auto other = facts_.str(im.spec[i]);
             const auto read = StatementReader(text_, im.range[i].bytes).read();
-            if (other != spec_ && !read.from && !read.renamed &&
-                other.substr(0, other.find('.')) == first) {
-                others.push_back(other);
+            if (read.from || read.renamed || other == spec_ || // which says its own uses
+                other.substr(0, other.find('.')) != first) {
+                continue;
+            }
+            others.push_back(other);
+            if (const auto* name = names.at(read.module.begin)) {
+                held.insert(name->variable);
             }
         }
         for (const auto& use : names.uses()) {
@@ -398,15 +410,17 @@ private:
             const bool imports = std::ranges::any_of(im.range, [&](const auto& range) {
                 return range.bytes.begin <= at && at < range.bytes.end;
             });
-            if (use.variable != own->variable || use.name != first || imports) {
+            if (!held.contains(use.variable) || use.name != first || imports) {
                 continue;
             }
+            const bool here = use.variable == own->variable;
             const bool another = std::ranges::any_of(others, [&](std::string_view other) {
                 return other.size() > spec_.size() && has(at, other);
             });
-            if (has(at, spec_) && !another) {
+            const bool module = has(at, spec_) && !another;
+            if (module && (here || same_first)) {
                 out_.edits.push_back({at, at + static_cast<std::uint32_t>(spec_.size()), to});
-            } else if (use.write || (others.empty() && to.substr(0, to.find('.')) != first)) {
+            } else if (module || (here && (use.write || (others.empty() && !same_first)))) {
                 out_.why = "`" + std::string(first) + "` is used here for more than this module";
                 return;
             }
@@ -414,13 +428,13 @@ private:
     }
 
     const analysis::extract::FileFacts& facts_;
-    std::uint32_t row_;
     std::string_view text_;
     std::string_view importer_;
     std::string_view importer_after_;
     const Layouts& layouts_;
     std::string_view spec_;
     Span range_;
+    std::vector<std::string_view> taken_;
     ImportStatement statement_;
     std::string base_;    // the module, as a path without an ending
     std::string root_;    // absolute: the directory it is read below

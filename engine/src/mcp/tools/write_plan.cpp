@@ -10,6 +10,7 @@
 #include "engine/session/workspace_host.hpp"
 #include "mcp/tools/bounded_lists.hpp"
 #include "mcp/tools/common.hpp"
+#include "mcp/tools/move_outcome.hpp"
 
 #include <algorithm>
 #include <functional>
@@ -143,24 +144,6 @@ render::Frame unfinished(const WriteRequest& request, const std::vector<std::str
     }
     f.next.push_back({"settle", {}});
     return f;
-}
-
-/// Writes `files`, and `moved` to its new path; that one is the first in what comes of it. `stays`:
-/// what is at one of its two paths and was to go.
-edit::ReplaceOutcome write_and_move(const ToolEnv& env, const edit::FileMove& moved,
-                                    const std::vector<edit::Replacement>& files,
-                                    const edit::ReplaceFault& fault, std::string& stays) {
-    auto done = edit::move_files(env.root, std::span(&moved, 1), files, {}, fault);
-    for (const auto& each : done.left) {
-        stays += "still there: " + core::path_to_utf8(each.path.lexically_relative(env.root)) +
-                 "  " + each.why + "\n";
-    }
-    edit::ReplaceOutcome out;
-    out.written = done.moved && !done.failed ? files.size() + 1 : done.stuck.size();
-    out.blocked = std::move(done.blocked);
-    out.failed = std::move(done.failed);
-    out.left = std::move(done.stuck);
-    return out;
 }
 
 /// The diff of a file that has another path from then on.
@@ -402,7 +385,7 @@ render::Frame commit(const ToolEnv& env, const WriteRequest& request) {
     }
     const std::string what =
         core::counted(edits, "edit") + " in " + core::counted(request.files.size(), "file");
-    std::string stays;
+    std::string told; // of the file that goes along
     const bool news = is_news(env, request, std::move(writes));
     if (request.apply && !news) {
         if (request.last) {
@@ -412,25 +395,36 @@ render::Frame commit(const ToolEnv& env, const WriteRequest& request) {
                 std::rotate(list.begin() + at, list.begin() + std::min(at + 1, std::ssize(list)),
                             list.end());
             };
-            if (moved) { // the first, as write_and_move() counts them
-                std::rotate(paths.begin(), paths.begin() + at, paths.begin() + at + 1);
+            if (moved) { // which is no edit of a file where it is
+                paths.erase(paths.begin() + at);
             } else {
                 to_end(files);
                 to_end(paths);
             }
         }
-        const auto outcome = moved ? write_and_move(env, *moved, files, request.fault, stays)
-                                   : edit::replace_files(files, request.fault, env.root);
-        if (outcome.written != paths.size()) {
-            f = unfinished(request, paths, outcome);
-            f.body += stays;
+        const auto stopped = [&](render::Frame why, std::size_t written) {
             audit(env, request,
-                  f.status + " written=" + std::to_string(outcome.written) + "/" +
-                      std::to_string(paths.size()));
-            return f;
-        }
+                  why.status + " written=" + std::to_string(written) + "/" +
+                      std::to_string(request.files.size()));
+            return why;
+        };
         f.status = "applied";
         f.summary = request.target + ": wrote " + what;
+        if (moved) {
+            const std::span<const edit::FileMove> one(&*moved, 1);
+            const auto done = edit::move_files(env.root, one, files, {}, request.fault);
+            if (!done.moved || done.failed) {
+                return stopped(unfinished_move(env.root, request.target, done, one, paths),
+                               done.stuck.size());
+            }
+            say_of_move(f, env.root, done, one);
+            told = std::exchange(f.body, {});
+        } else {
+            const auto outcome = edit::replace_files(files, request.fault, env.root);
+            if (outcome.written != paths.size()) {
+                return stopped(unfinished(request, paths, outcome), outcome.written);
+            }
+        }
         f.next.push_back({"settle", {}});
     } else {
         f.status = "preview";
@@ -443,7 +437,7 @@ render::Frame commit(const ToolEnv& env, const WriteRequest& request) {
     if (moved) {
         f.summary += "; its file goes along: " + request.last_to;
     }
-    f.body = stays + diff.text() + (notes.empty() ? "" : "\n" + notes);
+    f.body = told + diff.text() + (notes.empty() ? "" : "\n" + notes);
     audit(env, request, f.status + " " + what);
     return f;
 }

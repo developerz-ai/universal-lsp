@@ -91,12 +91,28 @@ TEST(RubyRequires, ARelativeOneIsOfTheFilesOwnDirectory) {
         << edges(loaded);
 }
 
+// Blanks may stand around the dots of a name, and a line may end there.
+TEST(PythonImports, WithBlanksInAName) {
+    for (const std::string code :
+         {"import app . till", "from app . till import open", "import app. \\\n    till as t"}) {
+        const auto found =
+            edges({{"main.py", code + "\n"}, {"app/till.py", "def open():\n    pass\n"}});
+        EXPECT_NE(found.find("main.py -imports[resolved]-> app/till.py\n"), std::string::npos)
+            << code << "\n"
+            << found;
+    }
+}
+
 // What a module is run for has no name, and is needed all the same.
 TEST(ScriptRequires, OfEveryForm) {
     for (const std::string code :
          {"require('./till');", "try { require('./till'); } catch {}", "if (x) require('./till');",
           "require(`./till`);", "const { open } = require(`./till`);", "import(`./till`);",
-          "module.require('./till');", "const till = module.require('./till');"}) {
+          "module.require('./till');", "const till = module.require('./till');",
+          "import(/* webpackChunkName: \"a\" */ './till');", "import(\n  // lazy\n  './till'\n);",
+          "const { open } = await import(/* a */ /* b */ './till');", "require(/* a */ './till');",
+          "const till = require(/* a */ './till');", "module.require(/* a */ `./till`);",
+          "import('./till' /* a */);"}) {
         for (const std::string file : {"src/main.js", "src/main.ts", "src/main.tsx"}) {
             const auto found =
                 edges({{file, code + "\n"}, {"src/till.js", "module.exports = { open() {} };\n"}});
@@ -106,8 +122,8 @@ TEST(ScriptRequires, OfEveryForm) {
         }
     }
     for (const std::string code :
-         {"require(`./${name}`);", "require(name);", "shop.require('./till');",
-          "function load(require) { require('./till'); }",
+         {"require(`./${name}`);", "require(name);", "import(/* './till' */ name, './till');",
+          "shop.require('./till');", "function load(require) { require('./till'); }",
           "function load(module) { module.require('./till'); }"}) {
         const auto found = edges(
             {{"src/main.js", code + "\n"}, {"src/till.js", "module.exports = { open() {} };\n"}});
@@ -123,6 +139,64 @@ TEST(ScriptRequires, OfJsonThatComesLater) {
     const auto found = test::reference_edges(g);
     EXPECT_NE(found.find("src/main.js -imports[resolved]-> src/cfg.json\n"), std::string::npos)
         << found;
+}
+
+// Wherever a value may stand, each `require` is one import, with a name for it or without.
+TEST(LuaRequires, OfEveryForm) {
+    const std::vector<std::string> forms{"local t = %",
+                                         "local t, u = %, 1",
+                                         "local a, t = 1, %",
+                                         "%",
+                                         "return %",
+                                         "return 1, %",
+                                         "return %, 1",
+                                         "%.setup({})",
+                                         "%:open()",
+                                         "local k = %.K",
+                                         "print(%.K)",
+                                         "%()",
+                                         "M.t = %",
+                                         "t = %",
+                                         "M.a, M.b = 1, %",
+                                         "local m = { till = % }",
+                                         "local m = { % }",
+                                         "m[%] = 1",
+                                         "if % then end",
+                                         "if x then % end",
+                                         "x = y and %",
+                                         "for _, v in % do end",
+                                         "for _, v in ipairs(%) do end",
+                                         "local function f() return % end",
+                                         "local f = function() %.setup() end",
+                                         "local function f() M.t = % end"};
+    const auto filled = [](std::string form, const std::string& with) {
+        return form.replace(form.find('%'), 1, with) + "\n";
+    };
+    const auto expect_one = [](const std::string& file, const std::string& till,
+                               const std::string& code) {
+        const auto found = edges({{file, code}, {till, "return { K = 1 }\n"}});
+        EXPECT_NE(found.find(file + " -imports[resolved]-> " + till + "\n"), std::string::npos)
+            << code << found;
+        const auto facts = test::extract(file.substr(file.find('.') + 1), code);
+        EXPECT_EQ(facts.imports.size(), 1U) << code;
+    };
+    for (const auto& form : forms) {
+        for (const std::string call : {"require('app.till')", "require 'app.till'"}) {
+            expect_one("main.lua", "app/till.lua", filled(form, call));
+        }
+        expect_one("main.luau", "app/till.luau", filled(form, "require('./app/till')"));
+    }
+    for (const std::string code : {"local ok, t = pcall(require, '%')", "pcall(require, '%')",
+                                   "local t = vim.F.npcall(require, '%')"}) {
+        expect_one("main.lua", "app/till.lua", filled(code, "app.till"));
+        expect_one("main.luau", "app/till.luau", filled(code, "./app/till"));
+    }
+    for (const std::string code :
+         {"load('app.till')", "local t = require(name)", "M.require('app.till')",
+          "require('app.' .. name)", "pcall(load, 'app.till')"}) {
+        const auto found = edges({{"main.lua", code + "\n"}, {"app/till.lua", "return {}\n"}});
+        EXPECT_EQ(found.find("-imports["), std::string::npos) << code << "\n" << found;
+    }
 }
 
 class ImportFilesTest : public ::testing::Test {
@@ -191,6 +265,32 @@ TEST_F(ImportFilesTest, OfAScriptMayBeJsonWithoutItsEnding) {
     }
     EXPECT_EQ(with("src/a.js", {"src/cfg.json", "src/cfg/index.js"}), Paths{"src/cfg.json"});
     EXPECT_EQ(with("src/a.ts", {"src/cfg.json", "src/cfg/index.ts"}), Paths{"src/cfg/index.ts"});
+}
+
+// `./a/` and `..` are a directory, for Node, a bundler and a compiler alike, whatever stands
+// beside.
+TEST_F(ImportFilesTest, OfAScriptThatSaysADirectoryAreItsIndex) {
+    ASSERT_TRUE(
+        project_.set("tsconfig.json", R"({"compilerOptions":{"paths":{"@/*":["./src/*"]}}})"));
+    resolve::ImportFiles files(parse::LanguageRegistry::builtin(), project_);
+    for (const char* path : {"src/a.ts", "src/a.json", "src/a/index.ts", "src/b.ts", "index.ts"}) {
+        files.add(path);
+    }
+    for (const char* language : {"typescript", "javascript", "tsx"}) {
+        for (const auto& [importer, spec] :
+             std::vector<std::pair<const char*, const char*>>{{"src/main.ts", "./a/"},
+                                                              {"src/main.ts", "@/a/"},
+                                                              {"src/a/x.ts", "."},
+                                                              {"src/a/x.ts", "./"},
+                                                              {"src/a/q/x.ts", ".."},
+                                                              {"src/a/q/x.ts", "../"},
+                                                              {"src/a/q/x.ts", "../../a/"}}) {
+            EXPECT_EQ(named(files, language, importer, spec), Paths{"src/a/index.ts"}) << spec;
+        }
+        EXPECT_EQ(named(files, language, "src/main.ts", "./a"), Paths{"src/a.ts"});
+        EXPECT_EQ(named(files, language, "src/main.ts", ".."), Paths{"index.ts"});
+        EXPECT_EQ(named(files, language, "src/main.ts", "./b/"), Paths{}) << "it has no directory";
+    }
 }
 
 TEST_F(ImportFilesTest, OfPythonHaveTheModulesThatAreTaken) {

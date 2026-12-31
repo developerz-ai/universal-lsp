@@ -144,7 +144,7 @@ std::vector<Declared> Owners::exported(std::string_view name, const Source& from
                 }
             }
         }
-    } else {
+    } else if (from.file) {
         for (const auto& edge : snap.graph().out(snap.file_node(*from.file))) {
             const auto file = snap.graph().ref(edge.node).file;
             const std::string_view path = snap.files()[file]->path;

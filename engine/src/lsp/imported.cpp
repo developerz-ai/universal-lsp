@@ -1,5 +1,6 @@
 #include "lsp/imported.hpp"
 
+#include "analysis/parse/children.hpp"
 #include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "lsp/asked.hpp"
@@ -44,7 +45,15 @@ bool names_a_module(const DocView& view, TSNode literal, const std::stop_token& 
     const auto parent = ts_node_parent(literal);
     if (type_of(parent) == "arguments") {
         const auto callee = field(ts_node_parent(parent), "function");
-        if (ts_node_is_null(callee) || !ts_node_eq(ts_node_named_child(parent, 0), literal)) {
+        // Behind the comments: `import(/* webpackChunkName: "a" */ "./a")`.
+        TSNode first{};
+        for (const TSNode child : analysis::parse::named_children(parent)) {
+            if (!ts_node_is_extra(child)) {
+                first = child;
+                break;
+            }
+        }
+        if (ts_node_is_null(callee) || !ts_node_eq(first, literal)) {
             return false;
         }
         return type_of(callee) == "import" ||

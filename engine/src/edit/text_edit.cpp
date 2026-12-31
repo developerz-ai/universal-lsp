@@ -2,6 +2,7 @@
 
 #include "analysis/parse/parser_pool.hpp"
 #include "analysis/parse/ts_handles.hpp"
+#include "engine/edit/closed_places.hpp"
 #include "staged_write.hpp"
 #include "staging_record.hpp"
 #include "workspace/read_text.hpp"
@@ -263,6 +264,12 @@ ReplaceOutcome replace_files(std::span<const Replacement> files, const ReplaceFa
     Staged staged(files.size()); // null: blocked
     // core::Error below, not IoError: a read that fails throws its base (Result).
     for (std::size_t i = 0; i < files.size(); ++i) {
+        const auto path = core::path_to_utf8(files[i].path.lexically_relative(root));
+        if (!root.empty() && !repository_data(path).empty()) { // an ulsp.toml can have it indexed
+            out.blocked.push_back(
+                {i, path + " is version control's own, and is not written", "edit it by hand"});
+            continue;
+        }
         try {
             detail::require_writable(files[i].path);
             staged[i] = std::make_unique<detail::StagedWrite>(

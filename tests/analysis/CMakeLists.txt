@@ -237,6 +237,14 @@ if(NOT BUILD_SHARED_LIBS)
 endif()
 
 # Release rehearsal. Keep the cases discovered individually for the normal test gate.
+# A bare CTest command belongs to shard 1. Give it a default build output whose
+# dependencies keep every launched binary in that shard's build, even on --platform.
+add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/save_equivalence.ready"
+    COMMAND ${CMAKE_COMMAND} -E touch "${CMAKE_CURRENT_BINARY_DIR}/save_equivalence.ready"
+    DEPENDS analysis_random_saves_test analysis_resolve_test
+            engine_one_change_test engine_symbol_spec_test)
+add_custom_target(save_equivalence_binaries ALL
+    DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/save_equivalence.ready")
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/save_equivalence.cmake" [=[
 set(RANDOM_cases VersionedHeadSeeds LegacySeed)
 set(RESOLVE_cases KotlinExpectOrderAndSave CppTypedMemberWriters PhpTraitUsersCrossTheCap MinimalReplay)

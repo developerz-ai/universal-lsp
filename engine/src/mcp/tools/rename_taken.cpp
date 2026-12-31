@@ -219,6 +219,9 @@ TakenName taken_name(const ToolEnv& env, const RenameParams& params,
                 list(env, meant, title + ", as keep says that it may be", "") +
                 list(env, found.beside, title + ", and may stand beside it",
                      "fix: read those: where one use could mean either, choose another name\n") +
+                (found.more_beside ? title + ", and may stand beside it at more places than an "
+                                             "answer lists\n"
+                                   : std::string()) +
                 unread_lines(env, found.unread, name)};
 }
 

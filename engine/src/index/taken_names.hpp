@@ -31,8 +31,10 @@ struct TakenNames {
     /// The files that may have one and were not read, or not to their end, by path: `expired` said
     /// so, one took too long, or is not what was indexed.
     std::vector<std::uint32_t> unread{};
-    /// The new name is used at more places than anybody is told of.
+    /// There are more of `declared` than anybody is told of.
     bool more = false;
+    /// The same of `beside`, which stops nothing.
+    bool more_beside = false;
 };
 
 /// Where what `name` means now at one of `places` is declared, and who would see the symbol by it.

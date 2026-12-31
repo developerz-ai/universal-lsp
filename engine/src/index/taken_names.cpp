@@ -139,6 +139,7 @@ public:
             newly_seen(in, region);
         }
         out.more = out.more || in.more;
+        out.more_beside = out.more_beside || in.more_beside;
         for (const auto& [at, one] : in.found) {
             (one ? out.declared : out.beside).push_back(use_at(file, text, at, name_.size()));
         }
@@ -161,8 +162,9 @@ private:
         std::map<std::uint32_t, bool>
             found; // where it is declared, and whether one hides the other
         std::map<analysis::index::Row, bool>
-            elsewhere;     // the same of what the text does not declare
-        bool more = false; // than are told of
+            elsewhere;            // the same of what the text does not declare
+        bool more = false;        // that one hides, than are told of
+        bool more_beside = false; // the same of the others
     };
 
     /// Adds what the name at `begin`, one of the symbol's, would mean, or who would mean it.
@@ -254,13 +256,17 @@ private:
                 continue;
             }
             const auto told = now ? now->at : *at;
+            const bool one = region.proven && (!now || now->one) &&
+                             !may_be_another(in, spoken, i, *at, region.within);
             if (told_of == kUsesTold && !in.found.contains(told)) {
-                in.more = true;
-                return;
+                (one ? in.more : in.more_beside) = true;
+                if (one) {
+                    return;
+                }
+                continue; // for one that is hidden, which is worth more than all of these
             }
             const auto [known, fresh] = in.found.try_emplace(told, false);
-            known->second = known->second || (region.proven && (!now || now->one) &&
-                                              !may_be_another(in, spoken, i, *at, region.within));
+            known->second = known->second || one;
             told_of += fresh ? 1 : 0;
         }
     }
@@ -456,7 +462,12 @@ TakenNames taken_names(const IndexSnapshot& snap, std::uint32_t node,
         }
         const bool may = analysis::extract::may_have(record.extracted->beside().words, name);
         const auto told = out.declared.size();
-        if (asked.begins.empty() && (!may || out.more)) {
+        const auto beside = out.beside.size();
+        // What no proven region has hides nothing, and enough of that is told of.
+        const bool enough =
+            out.more ||
+            (out.more_beside && std::ranges::none_of(asked.regions, &FarNames::Region::proven));
+        if (asked.begins.empty() && (!may || enough)) {
             continue;
         }
         late = late || search.expired();
@@ -470,6 +481,10 @@ TakenNames taken_names(const IndexSnapshot& snap, std::uint32_t node,
         if (asked.begins.empty() && told >= kUsesTold && out.declared.size() > told) {
             out.declared.resize(told);
             out.more = true;
+        }
+        if (asked.begins.empty() && beside >= kUsesTold && out.beside.size() > beside) {
+            out.beside.resize(beside);
+            out.more_beside = true;
         }
     }
     const auto path = [&](std::uint32_t file) -> const std::string& {

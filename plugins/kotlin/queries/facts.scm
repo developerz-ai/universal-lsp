@@ -275,10 +275,10 @@
   (function_declaration "fun" . (simple_identifier) @definition.implicit .
     (function_value_parameters) @_takes)
   (#eq? @definition.implicit "main")
-  (#match? @_takes "^\\(\\s*(\\w+\\s*:\\s*([\\w.]+\\.)?Array<[^,>]*String>[^,]*,?|vararg\\s+\\w+\\s*:\\s*([\\w.]+\\.)?String,?)?\\s*\\)$"))
+  (#match? @_takes "^\\(\\s*(\\w+\\s*:\\s*([\\w.]+\\.)?Array<\\s*(out\\s+)?([\\w.]+\\.)?String\\s*>[^,]*,?|vararg\\s+\\w+\\s*:\\s*([\\w.]+\\.)?String,?)?\\s*\\)$"))
 ((function_declaration
   (modifiers (annotation (user_type (type_identifier) @_static)))
   "fun" . (simple_identifier) @definition.implicit . (function_value_parameters) @_takes)
   (#eq? @_static "JvmStatic")
   (#eq? @definition.implicit "main")
-  (#match? @_takes "^\\(\\s*(\\w+\\s*:\\s*([\\w.]+\\.)?Array<[^,>]*String>[^,]*,?|vararg\\s+\\w+\\s*:\\s*([\\w.]+\\.)?String,?)?\\s*\\)$"))
+  (#match? @_takes "^\\(\\s*(\\w+\\s*:\\s*([\\w.]+\\.)?Array<\\s*(out\\s+)?([\\w.]+\\.)?String\\s*>[^,]*,?|vararg\\s+\\w+\\s*:\\s*([\\w.]+\\.)?String,?)?\\s*\\)$"))

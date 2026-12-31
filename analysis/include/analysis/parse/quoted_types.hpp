@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -25,20 +26,26 @@ public:
     /// that is no type: a sentence, one with an escape or a prefix, two that are written as one.
     TSNode in(TSNode string);
 
-    /// Whether a type is expected where `string`, a node of `source`'s tree or of one that in() has
+    /// Whether a type is expected where `string`, a node of the file's tree or of one that in() has
     /// made, stands: in an annotation, and not where that has a value (types_until).
-    static bool expected(TSNode string, std::string_view source);
+    bool expected(TSNode string);
 
     /// Up to where `node` of an annotation, or of a type in quotes, may have types in it: its end
     /// for `list[Till]`, `[Till, int]` and `Till | None`, that of the first argument for
-    /// `Annotated[Till, "text"]`, its begin for what has none, as `Literal["asc"]`.
-    static std::uint32_t types_until(TSNode node, std::string_view source);
+    /// `Annotated[Till, "text"]`, its begin for what has none, as `Literal["asc"]`; also where the
+    /// file imports one of these by another name.
+    std::uint32_t types_until(TSNode node);
 
     /// Whether `assignment`, with a type, is one that in() read that type in: the text has none.
     static bool made(TSNode assignment, std::string_view source);
 
 private:
+    /// `Literal` where `name` is what the file calls it, else `name`; so of `Annotated`.
+    std::string_view meant(std::string_view name);
+
     std::string_view source_;
+    /// The names that meant() knows, with what each is; none before it had to look.
+    std::optional<std::map<std::string_view, std::string_view>> renamed_;
     std::string shown_; // `source_`, but for `_:` before the types asked of last
     std::map<std::uint32_t, TreeHandle> trees_; // by where the string begins; null for no type
 };

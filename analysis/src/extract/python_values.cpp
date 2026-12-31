@@ -190,7 +190,7 @@ private:
             if (is == "elif_clause") {
                 add(kElseArm, field(each, "consequence"));
             } else if (is == "else_clause") {
-                add(on_condition ? kElseArm : kExceptArm, field(each, "body"));
+                add(kElseArm, field(each, "body"));
             } else if (is.starts_with("except")) {
                 if (type_of(ts_node_child(each, 1)).starts_with('*')) {
                     return; // `except* OSError:`, of which several may run

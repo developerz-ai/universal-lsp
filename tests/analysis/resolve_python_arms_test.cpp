@@ -30,6 +30,7 @@ EdgeCase calls(const char* what, const std::string& text, const std::string& to,
 const std::string kRun = "    def run():\n        return 2\n\n";
 const std::string kGo = "    def go():\n        run()\n\n";
 const std::string kKit = "    from kit import run\n\n";
+const std::string kOwn = "def run():\n    return 2\n\n\n";
 
 INSTANTIATE_TEST_SUITE_P(
     OfAnIf, PythonArms,
@@ -101,7 +102,21 @@ INSTANTIATE_TEST_SUITE_P(
               "try:\n    import far\nexcept* ImportError:\n    if OLD:\n    " + kKit +
                   "except* OSError:\n    if NEW:\n        def run():\n" +
                   "            return 2\n\n" + kGo,
-              "kit.py", "candidate")));
+              "kit.py", "candidate"),
+        // The `else` runs once the try is at its end.
+        calls("the else has what the try binds",
+              kOwn + "try:\n" + kKit + "except ImportError:\n    pass\nelse:\n" + kGo, "kit.py",
+              "certain"),
+        calls("and not what is above both",
+              kOwn + "try:\n" + kKit + "except ImportError:\n    pass\nelse:\n" + kGo, "use.py",
+              "none"),
+        calls("what the try only may bind",
+              kOwn + "try:\n    if NEW:\n    " + kKit + "except ImportError:\n    pass\nelse:\n" +
+                  kGo,
+              "use.py", "candidate"),
+        calls("and what the except binds, the else has not",
+              "try:\n    import far\nexcept ImportError:\n" + kKit + "else:\n" + kRun + kGo,
+              "kit.py", "none")));
 
 const std::string kBases = "class Old:\n    def open(self):\n        return 1\n\n\n"
                            "class New:\n    def open(self):\n        return 1\n";

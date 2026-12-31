@@ -126,9 +126,9 @@ TEST(TypeCounts, AreToldByTheTypesOfTheParametersAlone) {
     }
     EXPECT_EQ(meant(till("<T>(string label = \"T\")"), "Ext.Till();"), guess);
     const Lines certain{"Pipe.cs:Ext.Till"};
-    for (const auto* head :
-         {"<T>(T a)", "<T>(T? a)", "<T>(params T[] all)", "<T>(Shop.Box<T> a)",
-          "<T>((T One, int) a)", "<T, U>(Func<T, U> a)", "<T, U>(in T a, params U[] all)"}) {
+    for (const auto* head : {"<T>(T a)", "<T>(T? a)", "<T>(params T[] all)", "<T>(Shop.Box<T> a)",
+                             "<T>((T One, int) a)", "<T, U>(Func<T, U> a)",
+                             "<T, U>(in T a, params U[] all)", "<T>(@T a)", "<@T>(List<T> a)"}) {
         EXPECT_EQ(meant(till(head), "Ext.Till(1);"), certain) << head;
     }
 }

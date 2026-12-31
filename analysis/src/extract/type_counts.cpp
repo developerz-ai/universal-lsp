@@ -14,6 +14,12 @@ namespace {
 
 using parse::type_of;
 
+/// `T` of the C# `@T`, which is the same name.
+std::string_view name_of(TSNode identifier, std::string_view source) {
+    const auto written = parse::node_text(identifier, source);
+    return written.substr(written.starts_with('@') ? 1 : 0);
+}
+
 /// The names that stand in the C# type `written` for a type of their own: not `T` of `Shop.T`,
 /// which is one of Shop's, nor that of the pair `(int T, string U)`.
 void add_named(TSNode written, std::string_view source, std::vector<std::string_view>& out) {
@@ -23,7 +29,7 @@ void add_named(TSNode written, std::string_view source, std::vector<std::string_
         open.pop_back();
         const auto kind = type_of(node);
         if (kind == "identifier") {
-            out.push_back(parse::node_text(node, source));
+            out.push_back(name_of(node, source));
             continue;
         }
         const bool named =
@@ -97,8 +103,7 @@ void add_types(Arity& arity, TSNode function, std::string_view language, std::st
             }
             ++types;
             if (!ts_node_is_null(parameters) &&
-                !std::ranges::binary_search(told,
-                                            parse::node_text(parse::field(type, "name"), source))) {
+                !std::ranges::binary_search(told, name_of(parse::field(type, "name"), source))) {
                 shape |= type_shape::written;
             }
         }

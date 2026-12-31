@@ -11,6 +11,18 @@ namespace {
 
 constexpr std::string_view kWord = "instanceof";
 
+/// `Till` of `(Till)`.
+TSNode bare(TSNode value) {
+    while (parse::type_of(value) == "parenthesized_expression") {
+        TSNode inner{};
+        for (const TSNode each : parse::named_children(value)) {
+            inner = ts_node_is_null(inner) && !ts_node_is_extra(each) ? each : inner;
+        }
+        value = inner;
+    }
+    return value;
+}
+
 } // namespace
 
 CheckedClasses::CheckedClasses(std::string_view source) {
@@ -41,7 +53,7 @@ void CheckedClasses::read(TSNode root) {
         if (parse::type_of(check) != "binary_expression") {
             continue;
         }
-        const auto right = parse::field(check, "right");
+        const auto right = bare(parse::field(check, "right"));
         names_.push_back(right.id);
         if (parse::type_of(right) == "member_expression") {
             for (const TSNode part : parse::children(right)) {

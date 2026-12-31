@@ -353,10 +353,11 @@
   name: (identifier) @definition.implicit
   parameters: [
     (parameter_list "(" . ")")
-    (parameter_list . (parameter type: (array_type type: (_) @_of)) .)
-    (parameter_list "(" . "params" . type: (array_type type: (_) @_of))
+    (parameter_list . (parameter type: (array_type type: (_) @_of rank: (_) @_rank)) .)
+    (parameter_list "(" . "params" . type: (array_type type: (_) @_of rank: (_) @_rank))
   ])
   (#eq? @definition.implicit "Main")
   (#eq? @_static "static")
   (#any-of? @_of "string" "String")
+  (#match? @_rank "^\\[\\s*\\]$") ; and no `string[,]`
   (#match? @_gives "^(void|int|([\\w.]+\\.)?Task(<int>)?)$"))

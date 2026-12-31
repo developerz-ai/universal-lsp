@@ -294,11 +294,9 @@ std::vector<ReadBetween> read_between(const FileFacts& facts) {
         const auto star = std::ranges::upper_bound(stars, at, {}, &TopBinding::end);
         const bool above =
             star != stars.begin() || (below != own.begin() && std::prev(below)->by.end != 0);
-        const bool inside = below != own.end() && below->by.end != kNone && below->by.begin <= at;
         const auto place = std::tuple(known->first, static_cast<std::size_t>(below - own.begin()),
                                       static_cast<std::size_t>(star - stars.begin()));
-        if (above && !inside && (below != own.end() || star != stars.end()) &&
-            said.insert(place).second) {
+        if (above && (below != own.end() || star != stars.end()) && said.insert(place).second) {
             out.push_back({.name = name, .at = refs.range[r]});
         }
     }

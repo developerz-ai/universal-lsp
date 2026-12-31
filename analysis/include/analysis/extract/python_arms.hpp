@@ -16,7 +16,7 @@
 namespace ulsp::analysis::extract {
 
 /// The labels of FileFacts::literals for one, whose range is its statements: the first of an `if`,
-/// its `elif` and `else`; the first of a `try`, its `except` and its `else`. None for what is in a
+/// its `elif`; the first of a `try`, its `except`; the `else` of either. None for what is in a
 /// loop, which may run one and then the other, nor for a statement that binds nothing or imports
 /// alone.
 inline constexpr std::string_view kIfArm = "arm.if";
@@ -74,6 +74,9 @@ private:
     bool tried(std::uint32_t at) const;
     /// Whether `by` runs whenever the arm that it is in does, if that comes to it.
     bool plain(const TopBinding& by) const;
+    /// Whether `by` stands in the first arm of a `try`, in none further in, and the code at `at` in
+    /// the `else`, which runs once that arm is at its end.
+    bool done_before(const TopBinding& by, std::uint32_t at) const;
 
     std::vector<Arm> arms_; // in the order of the text
 };

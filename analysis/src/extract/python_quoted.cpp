@@ -17,7 +17,6 @@ namespace {
 
 using Text = std::string_view;
 
-using parse::QuotedTypes;
 using parse::type_of;
 
 constexpr Text kQuotes = "\"'";
@@ -86,7 +85,7 @@ std::span<const TSNode> PythonQuoted::read(TSNode root) {
             if (inside && kind == "string" && begin == at) {
                 add(node);
             }
-            typed = inside && at < QuotedTypes::types_until(node, text);
+            typed = inside && at < read_.types_until(node);
             if (!typed && (inside || of_values(kind))) {
                 after = ts_node_end_byte(node);
                 break;
@@ -117,7 +116,7 @@ void PythonQuoted::add(TSNode string) {
         while (!nodes.empty()) {
             const auto [node, around] = nodes.back();
             nodes.pop_back();
-            const auto end = std::min(around, QuotedTypes::types_until(node, source_));
+            const auto end = std::min(around, read_.types_until(node));
             for (const TSNode child : parse::named_children(node)) {
                 if (ts_node_start_byte(child) >= end) {
                     break;

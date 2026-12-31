@@ -83,6 +83,12 @@ INSTANTIATE_TEST_SUITE_P(
                  {{"use.py", kTill + kPlain + "\n\nfrom lib import Till\n"}},
                  "use.py:line",
                  "use.py:Till",
+                 "candidate"},
+        EdgeCase{"of the function that takes the name",
+                 {{"kit.py", kTill},
+                  {"use.py", "from kit import Till\n\n\ndef Till(till: Till):\n    return till\n"}},
+                 "use.py:Till",
+                 "kit.py:Till",
                  "candidate"}));
 
 const std::string kOpens = "class Till:\n    def open(self):\n        return 1\n\n\n";
@@ -107,6 +113,19 @@ const std::string kHolds = "class Box:\n    def __init__(self, till: Till):\n"
                            "        self.till = till\n\n    def go(self):\n"
                            "        self.till.open()\n\n\n";
 
+/// The same of a method of the Till of use.py: its body runs, and only then has the name the class.
+EdgeCase within(const char* what, const std::string& to, const std::string& expected,
+                const std::string& above = "") {
+    return {what,
+            {{"kit.py", kOpens},
+             {"use.py", above + "from kit import Till\n\n\nclass Till:\n    def open(self):\n"
+                                "        return 2\n\n    def go(self, till: Till):\n"
+                                "        till.open()\n"}},
+            "use.py:Till.go",
+            to + ":Till.open",
+            expected};
+}
+
 INSTANTIATE_TEST_SUITE_P(
     WhatIsCalledOnIt, PythonAnnotations,
     ::testing::Values(
@@ -118,6 +137,9 @@ INSTANTIATE_TEST_SUITE_P(
         opened("of what a function gives, below", kGives, "use.py", "candidate", "", kGiven),
         opened("where nothing stands between the two", "LIMIT = 3\n\n\n", "use.py", "certain", "",
                kGoes),
+        within("in a method of the class below, the one above", "kit.py", "candidate"),
+        within("in a method of the class below, that one", "use.py", "candidate"),
+        within("the last there too, by the import that says so", "use.py", "certain", kFuture),
         EdgeCase{"of an attribute",
                  {{"kit.py", kOpens}, {"use.py", "from kit import Till\n\n\n" + kHolds + kOpens}},
                  "use.py:Box.go",

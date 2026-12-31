@@ -18,6 +18,10 @@ constexpr std::string_view keyword = "defdelegate";
 std::string_view option(std::string_view text, std::string_view key) {
     for (auto at = text.find(key); at != std::string_view::npos; at = text.find(key, at + 1)) {
         const auto begin = text.find_first_not_of(" \t\r\n", at + key.size());
+        const auto line = text.substr(0, at).rfind('\n') + 1; // npos + 1 is 0
+        if (text.substr(line, at - line).find('#') != std::string_view::npos) {
+            continue; // a comment: `# to: Other`
+        }
         if (std::string_view(" \t\r\n,[(").find(text[at - 1]) != std::string_view::npos &&
             begin != std::string_view::npos) {
             return text.substr(begin, text.find_first_of(" \t\r\n,])", begin) - begin);

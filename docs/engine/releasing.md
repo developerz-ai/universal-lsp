@@ -579,10 +579,13 @@ editor. It has to be the runners: a static function is known by the path of its 
 reads the counts has to be of the version that wrote them, or later. It writes over no profile that git
 does not have as it is: `git add` yours first.
 
-A system fails when a command of ulsp exits with an error, also when it wrote its counts, or does not end
-in five minutes. It then keeps the file it has, and `bin/dev profile-release` is red. The run holds what was
-counted all the same, and the binary, which is most of the time: `gh run download <id> -n unfinished-linux`,
-and on a machine of that system `bun run scripts/release/profile.ts <the binary>` does the work again.
+A system fails when a command of ulsp exits with an error or a tool answers with one, also when the counts
+were written, or when one does not end in five minutes. It then keeps the file it has, and `bin/dev
+profile-release` is red. The run holds what was counted all the same, and the binary, which is most of the
+time: `gh run download <id> -n unfinished-linux`, and on a machine of that system `bun run
+scripts/release/profile.ts <the binary>` does the work again, in any checkout of that commit: what merges
+the counts is the `llvm-profdata` of the compiler there, which has to be the version of the runner's. On
+Linux and macOS `chmod +x` the binary first: an artifact keeps no modes.
 
 **The whole profile, and not `llvm-profdata merge --sparse`.** That one is half as large and leaves out what
 never ran, and the binary is then 5 % larger: only of a function with a count of zero does the compiler know

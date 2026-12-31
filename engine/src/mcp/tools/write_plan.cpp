@@ -302,13 +302,10 @@ std::string written_in(std::string_view path, std::string_view before,
     return out;
 }
 
-/// The call of `request` as every way to write it has it: in one order, without what is said beside
-/// it (the root it is in) and what holds anyway, a flag that is not set.
-static render::Call asked_for(const WriteRequest& request) {
-    auto out = request.again.without("apply").without("projectPath");
-    if (!request.keeps_edits) {
-        out = out.without("keep");
-    }
+/// `call` as every way to write it has it: in one order, without what is said beside it (the root
+/// it is in) and what holds anyway, a flag that is not set.
+static render::Call asked_for(const render::Call& call) {
+    auto out = call.without("apply").without("projectPath");
     std::erase_if(out.arguments, [](const auto& each) { return each.second == "false"; });
     std::ranges::sort(out.arguments);
     return out;
@@ -326,13 +323,30 @@ std::string_view to_show_first(const ToolEnv& env, const WriteRequest& request,
         all.append(each).append("\0\n", 2);
     }
     const auto shown = core::hash128(all);
-    const auto call =
-        core::hash128(core::path_to_utf8(env.root) + "\n" + render::to_string(asked_for(request)));
-    const auto known = env.session->preview_of(call, shown);
+    const auto key = [&](const render::Call& call) {
+        return core::hash128(core::path_to_utf8(env.root) + "\n" +
+                             render::to_string(asked_for(call)));
+    };
+    // Where `keep` leaves no edit out the call is also the one without it. Not that alone: what it
+    // names may have become an edit by the time the same call is applied.
+    std::vector<core::Hash128> calls{key(request.again)};
+    if (!request.keeps_edits) {
+        calls.push_back(key(request.again.without("keep")));
+    }
+    const auto is = [&](Preview what) {
+        return std::ranges::any_of(calls, [&](const core::Hash128& call) {
+            return env.session->preview_of(call, shown) == what;
+        });
+    };
+    const auto known = is(Preview::same)    ? Preview::same
+                       : is(Preview::other) ? Preview::other
+                                            : env.session->preview_of(calls.front(), shown);
     if (request.apply && (known == Preview::none || known == Preview::same)) {
         return {};
     }
-    env.session->note_preview(call, shown);
+    for (const auto& call : calls) {
+        env.session->note_preview(call, shown);
+    }
     if (!request.apply) {
         return {};
     }
@@ -439,7 +453,9 @@ render::Frame commit(const ToolEnv& env, const WriteRequest& request) {
             told = std::exchange(f.body, {});
         } else {
             const auto outcome = edit::replace_files(files, request.fault, env.root);
-            if (outcome.written != paths.size()) {
+            // Each file may have its new text, and the write have failed all the same: `failed`
+            // says what is still to be put right.
+            if (outcome.failed || outcome.written != paths.size()) {
                 return stopped(unfinished(request, paths, outcome), outcome.written);
             }
         }

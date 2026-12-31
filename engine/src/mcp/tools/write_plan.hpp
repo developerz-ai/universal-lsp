@@ -130,7 +130,7 @@ std::string written_in(std::string_view path, std::string_view before,
 /// that showed. "" where it may be written: it was shown, or the session never had a preview of it.
 /// Any tool that shows a plan before it writes asks here, once it shows `writes` whatever this
 /// says: it is kept as shown. A `keep` that says more than the preview's makes no other call,
-/// unless it `keeps_edits`.
+/// unless it `keeps_edits`. The same `keep` never does, whatever stands in its places since.
 std::string_view to_show_first(const ToolEnv& env, const WriteRequest& request,
                                std::vector<std::string> writes);
 

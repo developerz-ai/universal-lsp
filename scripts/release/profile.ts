@@ -28,7 +28,6 @@ import { join, resolve, sep } from 'node:path';
 
 import { cli } from '../lib/cli.ts';
 import { run } from '../lib/cmd.ts';
-import { argvOf, type CompileCommand } from '../lib/compile-commands.ts';
 import { REPO_ROOT } from '../lib/git.ts';
 import { fail, ok, step } from '../lib/log.ts';
 import { scratchDir } from '../lib/scratch.ts';
@@ -38,14 +37,28 @@ import { questionsOf } from '../qa/lib/questions.ts';
 import { QaError } from '../qa/lib/stats.ts';
 import { LspClient } from '../qa/lsp/client.ts';
 import { McpClient } from '../qa/mcp/client.ts';
-import { resultOf, toolsOf } from '../qa/mcp/shapes.ts';
+import { type Obj, resultOf, textOf, toolsOf } from '../qa/mcp/shapes.ts';
 import { settleAll } from '../qa/soak.ts';
-import { toolchain } from './native-build.ts';
+import { profdataOf, toolchain } from './native-build.ts';
 
 /** A project of each language that most people have, pinned in tests/corpus/manifest.json. */
 const CORPUS = ['fastapi', 'ripgrep', 'hono', 'rack', 'chi', 'javapoet', 'fmt'];
 /** What may end with 1, which says that nothing matches. Of any other command it says that it failed. */
 const MAY_FIND_NOTHING = ['explore', 'search', 'path', 'affected'];
+/**
+ * What a tool is asked beside the arguments that it requires: without these it answers with an error, and
+ * the profile has nothing of its work. `rename` and `edit_symbol` write nothing without `apply`.
+ */
+const alsoAsked = ([symbol = '']: string[], file: string): Record<string, Obj> => ({
+  symbol: { handle: symbol },
+  impact: { handles: [symbol] },
+  structural_search: { pattern: '$F($$$ARGS)', lang: file.split('.').at(-1) ?? '' },
+  edit_symbol: { op: 'delete' },
+  rename: { new_name: 'called_otherwise' },
+  trace_to_symbols: { trace: `  at ${file}:1` },
+});
+/** Of these an error may be the answer: whether the call fits depends on the symbol, or on its language. */
+const MAY_NOT_FIT = ['structural_search', 'edit_symbol', 'rename'];
 /** One question of the binary may take: it counts, and that takes it several times as long. */
 const PATIENCE_MS = 300_000;
 /**
@@ -152,8 +165,15 @@ class Work {
       });
       client.notify('notifications/initialized');
       await settleAll(client);
-      for (const { tool, args } of questionsOf(toolsOf(await ask('tools/list', {})), [about]))
-        await ask('tools/call', { name: tool, arguments: args });
+      const also = alsoAsked(about.symbols, about.files[0] ?? '');
+      for (const { tool, args } of questionsOf(toolsOf(await ask('tools/list', {})), [about])) {
+        const asked = { ...args, ...also[tool] };
+        const said = await ask('tools/call', { name: tool, arguments: asked });
+        if (said?.isError === false || (said?.isError === true && MAY_NOT_FIT.includes(tool)))
+          continue;
+        const call = `${tool} ${JSON.stringify(asked)}`;
+        throw new ProfileError(`${call} was answered with an error: ${textOf(said).trim()}`);
+      }
       const { code } = await client.closeAndTimeExit(this.patienceMs);
       if (code !== 0) throw new ProfileError(`ulsp serve --mcp exited ${code} at its end`);
     });
@@ -280,25 +300,37 @@ export function mergeOf(at: string, whole = true): string[] {
   return ['merge', ...files, '-o', `${at}/profdata`, `${at}/counts`];
 }
 
-/** Everything under `<dir>/counts` as one profile, by the tool of the compiler that will read it. */
-async function merged(dir: string, whole: boolean): Promise<Uint8Array> {
-  if (process.platform === 'linux') {
-    // The compiler is the container's. No other LLVM may write what an older one reads.
+/** An llvm-profdata of this machine, and the environment it runs in. */
+interface Tool {
+  path: string;
+  env: Record<string, string | undefined>;
+}
+
+/**
+ * Everything under `<dir>/counts` as one profile, by the tool of the compiler that will read it. Without
+ * `tool` that is the one of the container that builds for Linux.
+ */
+export async function merged(dir: string, whole: boolean, tool?: Tool): Promise<Uint8Array> {
+  if (tool !== undefined) await must([tool.path, ...mergeOf(dir, whole)], tool.env);
+  else {
+    // No other LLVM may write what an older one reads.
     const dockerfile = await Bun.file(`${REPO_ROOT}/docker/release.Dockerfile`).text();
     const image = /^FROM (\S+) AS build$/m.exec(dockerfile)?.[1];
     if (image === undefined) throw new ProfileError('docker/release.Dockerfile has no stage build');
     const command = `apk add --no-cache llvm > /dev/null && llvm-profdata ${mergeOf('/w', whole).join(' ')}`;
     await must(['docker', 'run', '--rm', '-v', `${dir}:/w`, image, 'sh', '-c', command]);
-  } else {
-    const env = await toolchain();
-    const built = join(REPO_ROOT, 'build/release-static/compile_commands.json');
-    const [first] = (await Bun.file(built).json()) as CompileCommand[];
-    const compiler = first === undefined ? undefined : argvOf(first)[0];
-    if (compiler === undefined) throw new ProfileError(`${built} compiles nothing`);
-    const tool = (await must([compiler, '-print-prog-name=llvm-profdata'], env)).trim();
-    await must([tool, ...mergeOf(dir, whole)], env);
   }
   return Bun.file(join(dir, 'profdata')).bytes();
+}
+
+/**
+ * The one of the compiler that builds here (native-build.ts), asked for and not read from a build tree:
+ * whoever goes on with the binary of a run that failed has none.
+ */
+async function toolHere(): Promise<Tool | undefined> {
+  if (process.platform === 'linux') return undefined;
+  const env = await toolchain();
+  return { path: await profdataOf(env), env };
 }
 
 /**
@@ -358,10 +390,12 @@ if (import.meta.main) {
   // As the server spells it: a link on macOS, a short name on Windows.
   const dir = realpathSync.native(scratch.dir);
   try {
+    // Before the work, which is for nothing without it.
+    const tool = await toolHere();
     mkdirSync(join(dir, 'projects'));
     const failed = await count(binary, await projects(join(dir, 'projects')), dir);
     const whole = failed.length === 0;
-    const profile = await merged(dir, whole);
+    const profile = await merged(dir, whole, tool);
     const out = `${whole ? 'cmake/profiles' : UNFINISHED}/${system.name}.tar.zst`;
     await Bun.write(join(REPO_ROOT, out), packed(`${system.name}.profdata`, profile));
     const kib = (bytes: number) => `${Math.round(bytes / 1024)} KiB`;

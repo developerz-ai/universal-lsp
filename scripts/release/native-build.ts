@@ -258,6 +258,14 @@ export async function profiledSystems(): Promise<string[]> {
   return systems.split(' ');
 }
 
+/** What merges the counts of a program that the compiler of `env` made: its own, no older one reads them. */
+export async function profdataOf(env: Record<string, string | undefined>): Promise<string> {
+  const asked = [env.CXX ?? 'clang++', '-print-prog-name=llvm-profdata'];
+  const { code, stdout, stderr } = await run(asked, undefined, env);
+  if (code !== 0) throw new Error(`\`${asked.join(' ')}\` exited ${code}: ${stderr.trim()}`);
+  return stdout.trim();
+}
+
 /**
  * Whether this compiler can make a program that counts, asked of one that does nothing: the build
  * would say it at its last step, a quarter of an hour from now.
@@ -269,8 +277,8 @@ export async function expectCounts(env: Record<string, string | undefined>): Pro
   const compiler = env.CXX ?? 'clang++';
   const made = [compiler, '-fprofile-generate', source, '-o', join(scratch.dir, 'counts.exe')];
   const done = await run(made, scratch.dir, env);
-  const tool = await run([compiler, '-print-prog-name=llvm-profdata'], scratch.dir, env);
-  const merge = done.code === 0 && (await run([tool.stdout.trim(), '--version'], scratch.dir, env));
+  const merge =
+    done.code === 0 && (await run([await profdataOf(env), '--version'], scratch.dir, env));
   if (merge !== false && merge.code === 0) return;
   const version = (await run([compiler, '--version'], scratch.dir, env)).stdout.split('\n')[0];
   throw new Error(

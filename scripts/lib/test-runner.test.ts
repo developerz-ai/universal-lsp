@@ -179,6 +179,11 @@ describe('a batch of tests in one process', () => {
       'failed',
       'printed something else',
     ]);
+    // A property says what CMake reads: a brace is one, where `-R` takes it for a typing error.
+    expect(await one({ passes: ['value{2}'] }, { output: 'a value{2}\n' })).toEqual([
+      'passed',
+      undefined,
+    ]);
     // What it printed is no excuse for how it ended. Windows has a crash as an exit code.
     for (const died of ['SIGSEGV', 'exit 3221225477'])
       expect(await one({ passes }, { ...refusal, died })).toEqual(['failed', died]);

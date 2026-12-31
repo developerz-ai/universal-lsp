@@ -422,6 +422,20 @@ TEST(EngineReplaceFiles, AFileThatGoesBackIsTheOneThatWasThere) {
     EXPECT_EQ(entries(dir), 4);
 }
 
+// It holds its new text, which is the old one: that says nothing of whether it was written.
+TEST(EngineReplaceFiles, AFileThatWasToStayAsItIsIsNotLeftWritten) {
+    const TempDir dir;
+    const std::vector<ulsp::edit::Replacement> files{{dir.write("a.ts", "old"), "old", "old"}};
+    const auto out = ulsp::edit::replace_files(files, [](const fs::path& path) {
+        throw ulsp::core::IoError("test", "cannot replace " + path.string(), "injected");
+    });
+    EXPECT_EQ(out.written, 0U);
+    EXPECT_FALSE(out.failed);
+    EXPECT_EQ(out.blocked.size(), 1U);
+    EXPECT_EQ(slurp(files[0].path), "old");
+    EXPECT_EQ(entries(dir), 1);
+}
+
 // As every rename over a file does: the other names of it keep the old text.
 TEST(EngineReplaceFiles, AReplacedHardLinkLeavesItsOtherNamesAlone) {
     const TempDir dir;

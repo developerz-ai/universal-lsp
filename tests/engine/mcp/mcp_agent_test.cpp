@@ -174,7 +174,11 @@ TEST_F(EngineMcpAgent, ATraceOfATextThatIsNoMoreSaysSo) {
                         R"(  File \"/srv/app/pkg/store.py\", line 7, in get\n)"
                         R"(  File \"/srv/app/pkg/store.py\", line 3, in fetch\n)"
                         R"(  File \"/srv/app/pkg/store.py\", line 900, in open_store\n"})");
-    EXPECT_NE(r.text.find(", 3 not of its file as it is\n"), std::string::npos) << r.text;
+    // No definition is called `fetch`: a runtime has names of its own, so that shows nothing for
+    // sure.
+    EXPECT_NE(r.text.find(", 2 not of its file as it is, 1 perhaps not of its file as it is\n"),
+              std::string::npos)
+        << r.text;
     EXPECT_NE(r.text.find("    not the text that ran: the trace says `get`, and at that line is "
                           "function open_store (pkg/store.py:6)"),
               std::string::npos)

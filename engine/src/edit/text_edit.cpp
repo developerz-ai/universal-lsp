@@ -238,7 +238,9 @@ std::vector<ReplaceOutcome::Problem> take_back(std::span<const Replacement> file
                                                const ReplaceOutcome::Problem& stopped,
                                                const ReplaceFault& fault) {
     std::vector<ReplaceOutcome::Problem> left;
-    if (!stopped.drifted && holds(files[stopped.file].path, files[stopped.file].after)) {
+    const Replacement& last = files[stopped.file];
+    // One that was to hold what it held is as it was, whatever stopped it.
+    if (!stopped.drifted && last.before != last.after && holds(last.path, last.after)) {
         left.push_back(stopped); // in place, and what it took the place of could not go back
     }
     for (std::size_t i = stopped.file; i-- > 0;) {

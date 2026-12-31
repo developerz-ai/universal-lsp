@@ -8,6 +8,7 @@
 #include <sstream>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 namespace ulsp::core {
@@ -108,70 +109,102 @@ std::optional<fs::path> way_down(std::string_view root, std::string_view group) 
     return above.empty() ? std::optional(fs::path()) : std::nullopt;
 }
 
+/// A line of mountinfo: the directory `root` of a filesystem stands at `at`, on what `parent`
+/// mounted.
+struct Mount {
+    std::string_view id;
+    std::string_view parent;
+    std::string root;
+    std::string at;
+    std::string_view type;
+    std::string_view options;
+};
+
+std::vector<Mount> mounts_in(std::string_view mountinfo) {
+    std::vector<Mount> out;
+    while (!mountinfo.empty()) {
+        // 31 23 0:28 /job /sys/fs/cgroup/memory rw,nosuid shared:9 - cgroup cgroup rw,memory
+        std::string_view line = next_field(mountinfo, '\n');
+        const std::size_t dash = line.find(" - ");
+        if (dash == std::string_view::npos) {
+            continue;
+        }
+        std::string_view filesystem = line.substr(dash + 3);
+        Mount mount;
+        mount.id = next_field(line, ' ');
+        mount.parent = next_field(line, ' ');
+        next_field(line, ' '); // its device
+        mount.root = unescaped(next_field(line, ' '));
+        mount.at = unescaped(next_field(line, ' '));
+        mount.type = next_field(filesystem, ' ');
+        next_field(filesystem, ' '); // its source
+        mount.options = filesystem;
+        out.push_back(std::move(mount));
+    }
+    return out;
+}
+
+/// Whether the path `dir` leads into `mount`, which stands there or above. A path goes on in
+/// whatever is mounted where it comes by, so another mount may take it elsewhere: on `dir` or above
+/// it, and before it comes to this one. Not what is mounted over "/": a path begins below that.
+bool seen(const std::vector<Mount>& mounts, const Mount& mount, std::string_view dir) {
+    const Mount* in = &mount;
+    std::string_view onward;
+    // No path goes through more mounts than there are, whatever the text says of their parents.
+    for (std::size_t left = mounts.size(); in != nullptr && left > 0; --left) {
+        const auto takes = [&](const Mount& other) {
+            return other.parent == in->id && other.at != onward && dir.starts_with(other.at) &&
+                   (dir.size() == other.at.size() || dir[other.at.size()] == '/');
+        };
+        if (std::any_of(mounts.begin(), mounts.end(), takes)) {
+            return false;
+        }
+        dir = onward = in->at;
+        const auto below = std::find_if(mounts.begin(), mounts.end(),
+                                        [&](const Mount& other) { return other.id == in->parent; });
+        in = below == mounts.end() ? nullptr : &*below;
+    }
+    return true;
+}
+
 /// The directories whose limits hold for this process, by the version of their files.
 struct Levels {
     std::vector<fs::path> v1;
     std::vector<fs::path> v2;
 };
 
-/// `line` of mountinfo from the root of what is mounted on: that, and where.
-std::string_view from_root(std::string_view line) {
-    for (int skipped = 0; skipped < 3; ++skipped) {
-        next_field(line, ' ');
-    }
-    return line;
-}
-
-/// Whether one of the mounts in `later` lies over `at`: what is mounted last at a place is what is
-/// seen there.
-bool covered(std::string_view at, std::string_view later) {
-    while (!later.empty()) {
-        std::string_view line = from_root(next_field(later, '\n'));
-        next_field(line, ' ');
-        if (next_field(line, ' ') == at) {
-            return true;
-        }
-    }
-    return false;
-}
-
-/// Of each mount that has `controller`, the directory of this process's group and each above it. A
-/// level without the file (the root never has one) sets no limit of its own.
+/// Of each mount that has `controller`, the directory of this process's group and each above it,
+/// but for those that another mount hides. A level without the file (the root never has one) sets
+/// no limit of its own.
 Levels levels(const fs::path& system, std::string_view controller) {
     Levels out;
     const std::string groups = read_text(system / "proc/self/cgroup").value_or("");
-    const std::string mounts = read_text(system / "proc/self/mountinfo").value_or("");
-    std::string_view rest = mounts;
-    while (!rest.empty()) {
-        // 31 23 0:28 /job /sys/fs/cgroup/memory rw,nosuid shared:9 - cgroup cgroup rw,memory
-        std::string_view line = next_field(rest, '\n');
-        const std::size_t dash = line.find(" - ");
-        if (dash == std::string_view::npos) {
+    const std::string mountinfo = read_text(system / "proc/self/mountinfo").value_or("");
+    const std::vector<Mount> mounts = mounts_in(mountinfo);
+    for (const Mount& mount : mounts) {
+        const bool v2 = mount.type == "cgroup2";
+        if (!v2 && mount.type != "cgroup") {
             continue;
         }
-        std::string_view filesystem = line.substr(dash + 3);
-        const std::string_view type = next_field(filesystem, ' ');
-        const bool v2 = type == "cgroup2";
-        if (!v2 && type != "cgroup") {
-            continue;
-        }
-        next_field(filesystem, ' '); // its source
         const auto group = own_group(groups, v2, controller);
-        if (!group || (!v2 && !lists(filesystem, controller))) {
+        if (!group || (!v2 && !lists(mount.options, controller))) {
             continue;
         }
-        line = from_root(line);
-        const std::string root = unescaped(next_field(line, ' '));
-        const std::string_view place = next_field(line, ' ');
-        const auto way = way_down(root, *group);
-        if (!way || covered(place, rest)) {
+        const auto way = way_down(mount.root, *group);
+        if (!way) {
             continue;
         }
-        const fs::path at = unescaped(place);
         auto& dirs = v2 ? out.v2 : out.v1;
-        dirs.push_back(system / at.relative_path());
+        std::string dir = mount.at;
+        const auto add = [&] {
+            if (seen(mounts, mount, dir)) {
+                dirs.push_back(system / fs::path(dir).relative_path());
+            }
+        };
+        add();
         for (const fs::path& part : *way) {
-            dirs.push_back(dirs.back() / part);
+            dir += '/' + part.string();
+            add();
         }
     }
     return out;
@@ -185,9 +218,9 @@ void tighten(std::optional<Limit>& tightest, const std::optional<Limit>& limit) 
     }
 }
 
-/// The bytes a file of a memory cgroup allows; nullopt when it is not there or sets no limit.
-std::optional<std::uint64_t> memory_limit_in(const fs::path& file) {
-    const std::string text = read_text(file).value_or("max");
+/// The bytes that `text`, of the file `name` of a memory cgroup, allows; nullopt when it sets no
+/// limit.
+std::optional<std::uint64_t> memory_limit(std::string_view text, std::string_view name) {
     if (text == "max") {
         return std::nullopt;
     }
@@ -195,11 +228,30 @@ std::optional<std::uint64_t> memory_limit_in(const fs::path& file) {
     const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), bytes);
     if (ec != std::errc{} || end != text.data() + text.size()) {
         throw ConfigError("core::cgroup_memory_limit",
-                          "cgroup " + file.filename().string() + " reads '" + text +
+                          "cgroup " + std::string(name) + " reads '" + std::string(text) +
                               "', expected '<bytes|max>'",
                           "report the kernel version; set ULSP_MEMORY_BUDGET meanwhile");
     }
     return bytes < unlimited ? std::optional(bytes) : std::nullopt;
+}
+
+/// The same of the file itself; nullopt too when it is not there.
+std::optional<std::uint64_t> memory_limit_in(const fs::path& file) {
+    return memory_limit(read_text(file).value_or("max"), file.filename().string());
+}
+
+/// The least limit of a group of v1 and of all above it, as the kernel has them: those that are not
+/// mounted here too. nullopt when `stat`, its memory.stat, does not say it, or there is none.
+std::optional<std::uint64_t> hierarchical_limit_in(const fs::path& stat) {
+    const std::string text = read_text(stat).value_or("");
+    std::string_view rest = text;
+    while (!rest.empty()) {
+        std::string_view line = next_field(rest, '\n');
+        if (next_field(line, ' ') == "hierarchical_memory_limit") {
+            return memory_limit(line, "memory.stat");
+        }
+    }
+    return std::nullopt;
 }
 
 } // namespace
@@ -266,6 +318,7 @@ std::optional<std::uint64_t> cgroup_memory_limit(const fs::path& system) {
     }
     for (const fs::path& dir : all.v1) {
         tighten(tightest, memory_limit_in(dir / "memory.limit_in_bytes"));
+        tighten(tightest, hierarchical_limit_in(dir / "memory.stat"));
     }
     return tightest;
 }

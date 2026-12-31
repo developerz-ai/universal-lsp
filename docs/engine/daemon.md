@@ -208,8 +208,7 @@ file again, and the first that fits comes after one that says how many are missi
   `min(25 % RAM, half of the cgroup's memory limit, 4 GiB)`), the least recently used —
   idle ones first — checkpoints and drops its heap; its next request reloads warm from the
   cache. `status` reports anonymous and mapped RSS apart, and both it and `stats` what the
-  budget came to. A limit of cgroup v1 counts as none: set the variable there, and
-  `ULSP_MAX_THREADS` for its CPU limit.
+  budget came to. [Which limits count](config.md#environment): v1 and v2 alike.
 
 ### Idle offload
 

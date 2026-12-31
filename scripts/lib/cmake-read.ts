@@ -4,7 +4,8 @@
  * directories that an `add_subdirectory` leads to from the first one. A file that none leads to is
  * one CMake never opens.
  *
- * Every branch of an `if` is taken for one that runs. What only a configure knows, a generator
+ * Every branch of an `if` is taken for one that runs, and a command in one that Windows passes over
+ * says so (`offWindows`). What only a configure knows, a generator
  * expression, a variable of another file, or an argument of a function, stays as it is written. The
  * body of a loop over nothing does not run: that is a list which is empty here for certain.
  */
@@ -20,8 +21,38 @@ export interface Command {
   name: string;
   /** Its arguments, quotes and parentheses taken off: in a loop, each with all it is in turn. */
   args: string[][];
+  /** The same as the file has them, `${suite}_test.cpp`: which of them go with a loop. */
+  written: string[];
   /** In the body of a function or a macro: only a call of it runs this, and with other values. */
   called: boolean;
+  /** In a branch of an `if`, here or around the `add_subdirectory` of this file, not run on Windows. */
+  offWindows: boolean;
+}
+
+/** Of what a condition asks about the system: whether it holds on Windows. */
+const ON_WINDOWS = new Map([
+  ['WIN32', true],
+  ['UNIX', false],
+  ['APPLE', false],
+  ['LINUX', false],
+]);
+
+/** Whether the condition of an `if` holds on Windows; undefined where it asks for more than that. */
+function holdsOnWindows(condition: readonly string[]): boolean | undefined {
+  if (condition.some((word) => /^(?:OR|[()])$/.test(word))) return undefined;
+  const parts = condition.join(' ').split(' AND ');
+  const said = parts.map((part) => {
+    const [, not, name = '', system] = /^(NOT )?(\w+)(?: STREQUAL "?(\w+)"?)?$/.exec(part) ?? [];
+    const holds =
+      system === undefined
+        ? ON_WINDOWS.get(name)
+        : name === 'CMAKE_SYSTEM_NAME'
+          ? system === 'Windows'
+          : undefined;
+    return holds === undefined ? undefined : holds !== (not !== undefined);
+  });
+  if (said.includes(false)) return false;
+  return said.includes(undefined) ? undefined : true;
 }
 
 /** What the variables of a CMakeLists.txt hold where it is read to. */
@@ -60,13 +91,14 @@ function itemsOf([variable = '', ...words]: string[], values: Values): string[] 
   });
 }
 
-/** The commands of one CMakeLists.txt, in order. */
-export function commandsOf(text: string): Command[] {
+/** The commands of one CMakeLists.txt, in order. `offWindows`: of one that Windows does not come to. */
+export function commandsOf(text: string, offWindows = false): Command[] {
   const values: Values = new Map([['CMAKE_CURRENT_SOURCE_DIR', ['.']]]);
   const loops: Array<{ variable: string; outside: string[] | undefined }> = [];
   const commands: Command[] = [];
   let called = 0;
-  let branches = 0;
+  /** Of each `if` that is open: whether Windows passes over this branch, and has had its own. */
+  const branches: Array<{ off: boolean; had: boolean }> = [];
   /** Loops that are open, from one over nothing on. */
   let skipped = 0;
   for (const { name, args } of callsOf(text)) {
@@ -75,29 +107,34 @@ export function commandsOf(text: string): Command[] {
       else if (name === 'endforeach') skipped--;
       continue;
     }
+    if (/^(?:if|elseif|else)$/i.test(name)) {
+      const had = /^if$/i.test(name) ? false : (branches.pop()?.had ?? false);
+      const holds = /^else$/i.test(name) ? true : holdsOnWindows(args.slice(1, -1));
+      branches.push({ off: had || holds === false, had: had || holds === true });
+    } else if (/^endif$/i.test(name)) branches.pop();
+    const off = offWindows || branches.some((branch) => branch.off);
     if (/^(?:function|macro)$/i.test(name)) called++;
     else if (/^end(?:function|macro)$/i.test(name)) called--;
     const written = args
       .filter((word) => word !== '(' && word !== ')')
       .flatMap((word) => word.replace(/^"|"$/g, '').split(';'));
     if (called > 0) {
-      commands.push({ name, args: written.map((word) => [word]), called: true });
+      const args = written.map((word) => [word]);
+      commands.push({ name, args, written, called: true, offWindows: off });
       continue;
     }
     const each = written.map((word) => filled(word, values));
-    commands.push({ name, args: each, called: false });
+    commands.push({ name, args: each, written, called: false, offWindows: off });
     const words = each.flat();
     const [first = '', ...rest] = words;
-    if (name === 'if') branches++;
-    else if (name === 'endif') branches--;
     // Empty in one branch, and maybe not in the other.
-    else if (name === 'set' && isEmpty(rest) && branches > 0)
+    if (name === 'set' && isEmpty(rest) && branches.length > 0)
       values.set(first, isEmpty(values.get(first)) ? undefined : values.get(first));
     // Of two branches one runs, and which one is not known: it holds what either gives it.
     else if (name === 'set')
       values.set(
         first,
-        branches > 0 ? [...new Set([...(values.get(first) ?? []), ...rest])] : rest,
+        branches.length > 0 ? [...new Set([...(values.get(first) ?? []), ...rest])] : rest,
       );
     else if (name === 'list' && first === 'APPEND') {
       const [list = '', ...more] = rest;
@@ -125,14 +162,16 @@ export function commandsOf(text: string): Command[] {
 export function filesRead(tree: SourceTree): Map<string, Command[]> {
   const there = new Set(tree.files('**/CMakeLists.txt'));
   const read = new Map<string, Command[]>();
-  const open = [FIRST];
-  for (let file = open.pop(); file !== undefined; file = open.pop()) {
+  const open = [{ file: FIRST, off: false }];
+  for (let next = open.pop(); next !== undefined; next = open.pop()) {
+    const { file, off } = next;
     if (read.has(file) || !there.has(file)) continue;
-    const commands = commandsOf(tree.text(file));
+    const commands = commandsOf(tree.text(file), off);
     read.set(file, commands);
-    for (const { name, args, called } of commands)
+    for (const { name, args, called, offWindows } of commands)
       if (name === 'add_subdirectory' && !called)
-        for (const dir of args[0] ?? []) open.push(posix.join(posix.dirname(file), dir, FIRST));
+        for (const dir of args[0] ?? [])
+          open.push({ file: posix.join(posix.dirname(file), dir, FIRST), off: offWindows });
   }
   return read;
 }

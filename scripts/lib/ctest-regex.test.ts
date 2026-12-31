@@ -60,7 +60,26 @@ describe('a regex in JavaScript', () => {
     expect(ctestPattern('^[^]a]_test$').test('b_test')).toBe(true);
     // And a `.` for any character, a new line too: a test may be asked for what it prints.
     expect(ctestPattern('^a.b$').test('a\nb')).toBe(true);
-    expect(() => ctestPattern('\\w')).toThrow("ctest reads '\\w' in '\\w' as the plain character");
+    expect(() => ctestPattern('(a')).toThrow(
+      "ctest reads '(' in '(a' as a group that nothing ends",
+    );
+  });
+
+  it('takes what is a typing error on the command line for what CMake reads in a property', () => {
+    for (const [regex, matched, not] of [
+      ['value{2}', 'a value{2}', 'valuee'],
+      ['^{2}$', '{2}', ''],
+      ['\\w+$', 'ww', 'a'],
+      ['^[\\d]$', '\\', '0'],
+      ['^[a-c-e]$', 'd', '-'],
+      ['^[[:alpha:]]$', 'p]', 'b'],
+      ['^?b', 'ab', 'a'],
+    ] as const)
+      expect({
+        regex,
+        matched: ctestPattern(regex).test(matched),
+        not: ctestPattern(regex).test(not),
+      }).toEqual({ regex, matched: true, not: false });
   });
 
   it('matches what CMake matches, and begins as is said of it, whatever the regex', async () => {
@@ -83,17 +102,27 @@ describe('a regex in JavaScript', () => {
       '[^]b]',
     ];
     pieces.push('[a_]', '[^_a-b]', '[b-]', '(^a)?', '(a|b_)', '(^b|a)', '^', 'a', '_');
+    // What nobody means who types it, and a property of a test may.
+    pieces.push('{', '{2}', '\\b', '[\\.]', '[.-_-b]', '[[:a:]', '^?');
     let state = 7;
     const next = (below: number) => {
       state = (state * 48271) % 2147483647;
       return state % below;
     };
-    const made = Array.from({ length: 3000 }, () =>
+    const made = Array.from({ length: 4000 }, () =>
       Array.from({ length: 1 + next(7) }, () => pieces[next(pieces.length)]).join(''),
     );
-    const regexes = [...new Set(made)].filter((regex) => unreadable(regex) === undefined);
+    const compiles = (regex: string) => {
+      try {
+        return ctestPattern(regex) instanceof RegExp;
+      } catch {
+        return false;
+      }
+    };
+    const regexes = [...new Set(made)].filter(compiles);
     expect(regexes.length).toBeGreaterThan(1000);
     const names = ['a', 'b_', 'a_b.a', 'ab', '_ba', 'aa.b', ']a', 'b-', '.', '__a'];
+    names.push('a{2}', '{', 'b\\', ':', '[a');
 
     using scratch = scratchDir('ulsp-ctest-regex-');
     const script = join(scratch.dir, 'match.cmake');
@@ -109,7 +138,7 @@ describe('a regex in JavaScript', () => {
         .join('')}`,
     );
     const done = await run(['cmake', '-P', script]);
-    // CMake stops at one that it does not compile: then it is none that is readable.
+    // CMake stops at one that it does not compile: then it is none that it compiles.
     const said = done.stderr.trim().split('\n');
     expect({ code: done.code, stopped: regexes[said.length] ?? 'nowhere' }).toEqual({
       code: 0,

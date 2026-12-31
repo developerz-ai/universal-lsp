@@ -23,7 +23,7 @@ constexpr std::uint32_t lines_around_words = 6;
 
 /// One "**Uses of `name`** (N; ...)" of call_sites.
 struct UseSection {
-    std::string_view name;    // as the heading has it
+    std::string_view name;    // as the heading has it, in its backticks
     std::string_view place;   // ` at a.py`, of one of two that are called so; else ""
     std::string_view heading; // with the empty line after it
     std::vector<std::string_view> places;
@@ -65,7 +65,8 @@ std::vector<UseSection> sections_of(std::string_view uses) {
         uses.remove_prefix(std::min(uses.size(), text.size() + 1));
         UseSection section;
         section.heading = text.substr(0, text.find("\n\n") + 2);
-        section.name = text.substr(opens.size(), text.find("**", opens.size()) - opens.size());
+        // To the backtick that closes it: an operator may be called `**` itself.
+        section.name = text.substr(opens.size(), text.find("`**", opens.size()) + 1 - opens.size());
         const auto behind = section.heading.substr(opens.size() + section.name.size() + 2);
         section.place = behind.substr(0, behind.rfind(" ("));
         for (auto lines = text.substr(section.heading.size()); !lines.empty();) {

@@ -41,7 +41,7 @@ public:
 
     /// `open` of a path the index names: `relative` below `root`, refused when it
     /// or a directory on the way is a link by now (core/beneath.hpp). On Windows that is
-    /// looked at before the file is opened, and not in one step.
+    /// looked at before the file is opened, and after it whether what was opened is below `root`.
     static Result<MappedFile>
     open_beneath(const std::filesystem::path& root, const std::filesystem::path& relative,
                  std::pmr::memory_resource* small_buffer = std::pmr::new_delete_resource(),

@@ -2,7 +2,14 @@
 
 #include <system_error>
 
-#if !defined(_WIN32)
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
+#include <string>
+#else
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -37,7 +44,46 @@ bool stays_beneath(const fs::path& root, const fs::path& relative) {
     return !relative.is_absolute();
 }
 
-#if !defined(_WIN32)
+#if defined(_WIN32)
+namespace {
+
+/// Where the file or the directory that `open` is open on stands, through no link; empty where
+/// Windows cannot say.
+std::wstring place_of(HANDLE open) {
+    std::wstring out(MAX_PATH, L'\0');
+    for (;;) {
+        // By the device: a disk that a driver makes up may have no other name.
+        const DWORD length =
+            ::GetFinalPathNameByHandleW(open, out.data(), static_cast<DWORD>(out.size()),
+                                        FILE_NAME_NORMALIZED | VOLUME_NAME_NT);
+        const bool fits = length < out.size();
+        out.resize(length);
+        if (fits) {
+            return out;
+        }
+    }
+}
+
+} // namespace
+
+bool opened_beneath(const fs::path& root, void* file) {
+    const WinHandle directory = own_handle(::CreateFileW(
+        root.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr));
+    if (!directory) {
+        return false;
+    }
+    std::wstring above = place_of(directory.get());
+    const std::wstring at = place_of(file);
+    if (above.empty() || at.empty()) {
+        return true;
+    }
+    if (!above.ends_with(L'\\')) { // the root of a disk has one
+        above += L'\\';
+    }
+    return at.starts_with(above);
+}
+#else
 namespace {
 
 #if defined(O_PATH)

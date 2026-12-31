@@ -17,12 +17,13 @@ export interface SuiteName {
   goesOn: 'tests' | 'no' | 'unknown';
 }
 
-/** Of `ulsp_add_test(a ..)`, `gtest_discover_tests(a ..)` and `add_test(NAME a ..)`. */
+/** Of `ulsp_add_test(a ..)`, `gtest_discover_tests(a ..)`, `add_test(NAME a ..)` and `add_test(a ..)`. */
 export function suiteNames(tree: SourceTree): SuiteName[] {
   return [...filesRead(tree).values()].flat().flatMap(({ name: command, args }): SuiteName[] => {
     const plain = command === 'add_test';
     if (!plain && command !== 'ulsp_add_test' && command !== 'gtest_discover_tests') return [];
-    const written = args[plain ? args.findIndex(([word]) => word === 'NAME') + 1 : 0] ?? [];
+    // A keyword where it comes first alone: behind the name it is an argument of the command.
+    const written = args[plain && args[0]?.[0] === 'NAME' ? 1 : 0] ?? [];
     return written.flatMap((all): SuiteName[] => {
       const [name = ''] = all.split('$');
       // All of the name is an argument, as in ulsp_add_test itself: its calls say it.

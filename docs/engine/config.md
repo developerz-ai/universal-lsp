@@ -273,7 +273,9 @@ Read when a process starts: a running daemon keeps what it started with (`ulsp d
 A `switch` is on when it has any value. A malformed value is exit 2, never a silent default.
 
 A cgroup's limit is the tightest from the process's own group up to the top of what is mounted, of v1
-and v2 alike: a container may see its own group there, the machine's whole tree, or a part of it.
+and v2 alike: a container may see its own group there, the machine's whole tree, or a part of it. A group
+above that has its say only for the memory of v1, where the kernel repeats its limit in `memory.stat`. A
+directory that another mount hides is not read.
 
 `ULSP_DAEMON_IDLE_EXIT_MS`, `ULSP_WORKSPACE_GRACE_MS` and `ULSP_WORKSPACE_IDLE_MS` are the 0.x
 names of three of these. `ulsp serve` and `ulsp daemon run` refuse them and name the new one with

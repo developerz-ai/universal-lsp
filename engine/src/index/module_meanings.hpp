@@ -76,7 +76,8 @@ public:
     /// Of what stands before `place`, which is `behind` it, or `routed`.
     Way before(const ModulePlace& place) const;
 
-    /// Whether the text may have a `scope "/", Shop do`, which goes before what stands in it.
+    /// Whether the text may have a `scope "/", Shop do` or a `resources "/", Till, alias: Shop do`,
+    /// which goes before what stands in it.
     bool routes();
 
     /// Whether `whole` may be the module `subject`: is it, or ends like it below what is unknown.

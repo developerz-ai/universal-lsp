@@ -121,6 +121,31 @@ INSTANTIATE_TEST_SUITE_P(
                       beside("one of several of the class", "Till.find('a').run();", "Row"),
                       beside("another of them", "Till.find(1).run();", "Desk")));
 
+/// What a class or an interface says of its methods without a body: `static` is of the class, but
+/// where the method is called so.
+EdgeCase declared(const char* what, const std::string& body, const std::string& to) {
+    return {what,
+            {{"a.ts", "class Row { run() {} }\nclass Desk { run() {} }\ndeclare class Till {\n"
+                      "  static make(): Row;\n  static wrap<T>(at: T): T;\n"
+                      "  wrap<T>(at: T): T[];\n}\n"
+                      "class Files { static<T>(at: T): T { return at; } }\n"
+                      "interface Kit { static<T>(at: T): T }\n"
+                      "function go(till: Till, files: Files, kit: Kit) { " +
+                          body + " }\n"}},
+            "a.ts:go",
+            "a.ts:" + to + ".run",
+            "certain"};
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    WithoutABody, MemberSides,
+    ::testing::Values(
+        declared("the class's", "Till.make().run();", "Row"),
+        declared("the class's, beside an object's", "Till.wrap(new Desk()).run();", "Desk"),
+        declared("an object's, beside the class's", "till.wrap(new Desk())[0].run();", "Desk"),
+        declared("a method that is called `static`", "files.static(new Desk()).run();", "Desk"),
+        declared("a signature that is", "kit.static(new Desk()).run();", "Desk")));
+
 /// Gate has an `open` of its instances alone and Yard, which extends it, a `shut` of its own alone:
 /// where the side that is asked for has none, the other one's may be meant.
 EdgeCase alone(const char* what, const std::string& inside, const std::string& below,

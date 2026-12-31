@@ -16,12 +16,54 @@ TEST_F(MutationSafety, GoOtherPackage) {
     check(input, "fetch", "store/a.go:2", {}, "load", after, false);
 }
 
+TEST_F(MutationSafety, GoInitDestinationWithoutCollision) {
+    check({{"a.go", "package store\nfunc setup() {}\n"}}, "setup", "a.go:2",
+          "Go initialization hook", "init", {}, false);
+}
+
 TEST_F(MutationSafety, GoExportLoss) {
     check({{"go.mod", "module example.org/shop\n\ngo 1.23\n"},
            {"store/a.go", "package store\nfunc Load() {}\n"},
            {"client/a.go", "package client\nimport \"example.org/shop/store\"\n"
                            "func run() { store.Load() }\n"}},
-          "Load", "store/a.go:2", "hide a Go export", "load", {}, true, "client/a.go:");
+          "Load", "store/a.go:2", "hide a Go export", "load", {}, true, "client/a.go:", {}, false,
+          true, false);
+}
+
+TEST_F(MutationSafety, GoUnicodeExportLoss) {
+    check({{"go.mod", "module example.org/shop\n\ngo 1.23\n"},
+           {"store/a.go", "package store\nfunc Éclair() {}\n"},
+           {"client/a.go", "package client\nimport \"example.org/shop/store\"\n"
+                           "func run() { store.Éclair() }\n"}},
+          "Éclair", "store/a.go:2", "hide a Go export", "éclair", {}, false);
+}
+
+TEST_F(MutationSafety, GoUnicodeExportPreserved) {
+    const Files input{{"go.mod", "module example.org/shop\n\ngo 1.23\n"},
+                      {"store/a.go", "package store\nfunc Load() {}\n"},
+                      {"client/a.go", "package client\nimport \"example.org/shop/store\"\n"
+                                      "func run() { store.Load() }\n"}};
+    auto after = input;
+    after.at("store/a.go") = "package store\nfunc Éclair() {}\n";
+    after.at("client/a.go") = "package client\nimport \"example.org/shop/store\"\n"
+                              "func run() { store.Éclair() }\n";
+    check(input, "Load", "store/a.go:2", {}, "Éclair", after, false);
+}
+
+TEST_F(MutationSafety, GoAstralExportLoss) {
+    check({{"go.mod", "module example.org/shop\n\ngo 1.23\n"},
+           {"store/a.go", "package store\nfunc 𐐀pen() {}\n"},
+           {"client/a.go", "package client\nimport \"example.org/shop/store\"\n"
+                           "func run() { store.𐐀pen() }\n"}},
+          "𐐀pen", "store/a.go:2", "hide a Go export", "open", {}, false);
+}
+
+TEST_F(MutationSafety, GoTitlecaseIsNotExported) {
+    check({{"go.mod", "module example.org/shop\n\ngo 1.23\n"},
+           {"store/a.go", "package store\nfunc Load() {}\n"},
+           {"client/a.go", "package client\nimport \"example.org/shop/store\"\n"
+                           "func run() { store.Load() }\n"}},
+          "Load", "store/a.go:2", "hide a Go export", "ǅata", {}, false);
 }
 
 TEST_F(MutationSafety, QualifiedAttribute) {
@@ -62,6 +104,15 @@ TEST_F(MutationSafety, GlobalAugmentationMember) {
     check(input, "launch", "base.ts:1", "extra.ts:2");
 }
 
+TEST_F(MutationSafety, ModuleLocalInterfaceWithGlobalAugmentation) {
+    const Files input{
+        {"base.ts", "export interface Window { launch(): void; }\n"},
+        {"extra.ts", "export {};\ndeclare global { interface Window { launch(): void; } }\n"}};
+    auto after = input;
+    after.at("base.ts") = "export interface Panel { launch(): void; }\n";
+    check(input, "Window", "base.ts:1", {}, "Panel", after, false);
+}
+
 TEST_F(MutationSafety, UnrelatedGlobalAugmentationMember) {
     const auto extra = "export {};\ndeclare global { interface Window { launch(): void; } }\n";
     const Files input{{"base.ts", "interface Panel { launch(): void; }\n"}, {"extra.ts", extra}};
@@ -87,24 +138,27 @@ TEST_F(MutationSafety, ElixirMacroAlias) {
 
 TEST_F(MutationSafety, DartExtension) {
     check({{"till.dart", "class Till {}\nextension Things on Till {}\n"}}, "Till", "till.dart:1",
-          "till.dart:2", "Counter");
+          "till.dart:2", "Counter", {}, true, std::nullopt, {}, false, false, false);
 }
 
 TEST_F(MutationSafety, GraphqlExtension) {
     check({{"till.graphql", "type Till { id: ID }\nextend type Till { size: Int }\n"}}, "Till",
-          "till.graphql:1", "till.graphql:2", "Counter");
+          "till.graphql:1", "till.graphql:2", "Counter", {}, true, std::nullopt, {}, false, false,
+          false);
 }
 
 TEST_F(MutationSafety, ClojureExtendType) {
     check({{"till.clj", "(ns till)\n(defrecord Till [id])\n"
                         "(extend-type Till Object (toString [x] \"Till\"))\n"}},
-          "Till", "till.clj:2", "till.clj:3", "Counter");
+          "Till", "till.clj:2", "till.clj:3", "Counter", {}, true, std::nullopt, {}, false, false,
+          false);
 }
 
 TEST_F(MutationSafety, CppSpecialization) {
     check({{"till.cpp", "template<class T> struct Till {};\n"
                         "template<> struct Till<int> {};\n"}},
-          "Till", "till.cpp:1", "till.cpp:2", "Counter");
+          "Till", "till.cpp:1", "till.cpp:2", "Counter", {}, true, std::nullopt, {}, false, false,
+          false);
 }
 
 } // namespace

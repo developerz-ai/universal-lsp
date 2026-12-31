@@ -4,9 +4,12 @@
 #include "engine/index/index_snapshot.hpp"
 #include "engine/index/name_uses.hpp"
 
+#include <tree_sitter/api.h>
+
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <string_view>
 
@@ -29,11 +32,16 @@ struct MutationDefinition {
     std::string_view text;
 };
 
+std::string_view mutation_node_hazard(const MutationDefinition& from, const std::string& path,
+                                      std::string_view text, std::string_view language,
+                                      TSNode node);
+
 std::optional<MutationBlocker> mutation_hook(const analysis::parse::Language& language,
                                              const MutationDefinition& definition,
-                                             std::optional<std::string_view> destination);
+                                             std::optional<std::string_view> destination,
+                                             const std::stop_token& stop);
 std::optional<MutationBlocker> mutation_uses(const IndexSnapshot& snap,
-                                             const MutationDefinition& definition,
+                                             std::span<const MutationDefinition> definitions,
                                              const NameScan& scan);
 /// No destination means delete. A rename also checks the entity parts of its family.
 std::optional<MutationBlocker> mutation_blocker(const IndexSnapshot& snap, analysis::index::Row row,

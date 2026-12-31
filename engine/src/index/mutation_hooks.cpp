@@ -66,7 +66,8 @@ bool present(TSNode node) {
 }
 
 std::string_view signature_hook(const parse::Language& language, const MutationDefinition& from,
-                                std::string_view name, std::optional<std::string_view> to) {
+                                std::string_view name, std::optional<std::string_view> to,
+                                const std::stop_token& stop) {
     const auto& f = from.facts;
     const auto wanted = [&](std::string_view hook) { return name == hook || to == hook; };
     const bool gd = f.language == "gdscript" && wanted("_ready");
@@ -77,18 +78,20 @@ std::string_view signature_hook(const parse::Language& language, const MutationD
         return {};
     }
 
-    const auto tree = parse::parse({language.ts_language(), from.text, nullptr, {}}, {});
-    if (!tree) {
-        return {};
+    const std::string_view candidate = gd ? "_ready" : java ? "readObject" : "build";
+    const auto tree = parse::parse({language.ts_language(), from.text, nullptr, {}}, stop);
+    if (!tree || stop.stop_requested()) {
+        return candidate;
     }
     const auto range = f.defs.name_range[from.def].bytes;
     const auto root = ts_tree_root_node(tree.value().get());
     const auto selected = ts_node_named_descendant_for_byte_range(root, range.begin, range.end);
     const auto declaration = parse::parent_of(selected);
     const auto declared_name = parse::field(declaration, "name");
-    if (!present(declared_name) || ts_node_start_byte(declared_name) != range.begin ||
+    if (ts_node_has_error(declaration) || !present(declared_name) ||
+        ts_node_start_byte(declared_name) != range.begin ||
         ts_node_end_byte(declared_name) != range.end) {
-        return {};
+        return candidate;
     }
     const auto kind = parse::type_of(declaration);
     auto parameters = parse::field(declaration, "parameters");
@@ -96,7 +99,7 @@ std::string_view signature_hook(const parse::Language& language, const MutationD
         parameters = child_of_type(declaration, "parameters");
     }
     if (!present(parameters) || ts_node_has_error(parameters)) {
-        return {};
+        return candidate;
     }
     TSNode parameter{};
     unsigned arity = 0;
@@ -125,7 +128,10 @@ std::string_view signature_hook(const parse::Language& language, const MutationD
         const auto owner = parse::parent_of(parse::parent_of(declaration));
         const auto interfaces = child_of_type(owner, "super_interfaces");
         const auto implements = parse::node_text(interfaces, from.text);
-        if (implements.find("Serializable") != std::string_view::npos &&
+        // A superclass can inherit Serializable outside this file. Without a
+        // workspace proof, its serialization signature cannot be renamed safely.
+        const bool inherited = present(child_of_type(owner, "superclass"));
+        if ((implements.find("Serializable") != std::string_view::npos || inherited) &&
             present(child_of_type(modifiers, "private")) &&
             !present(child_of_type(modifiers, "static"))) {
             return "readObject";
@@ -134,15 +140,26 @@ std::string_view signature_hook(const parse::Language& language, const MutationD
     return {};
 }
 
-bool runtime_role(const MutationDefinition& from, std::string_view name, std::string_view head,
-                  std::string_view owner_head) {
+bool runtime_role(const MutationDefinition& from, std::string_view name) {
     const auto& f = from.facts;
     const auto kind = f.defs.kind[from.def];
     const auto line = f.defs.name_range[from.def];
     if (f.language == "swift") {
-        return name == "description" && holds_value(kind) &&
-               owner_head.find("CustomStringConvertible") != std::string_view::npos &&
-               (f.defs.modifiers[from.def] & modifier::static_) == 0;
+        if (name != "description" || !holds_value(kind) ||
+            (f.defs.modifiers[from.def] & modifier::static_) != 0) {
+            return false;
+        }
+        const auto owner = f.defs.parent[from.def];
+        if (owner == kNone) {
+            return false;
+        }
+        for (std::uint32_t r = 0; r < f.refs.size(); ++r) {
+            if (f.refs.context[r] == RefContext::inherit && f.refs.enclosing[r] == owner &&
+                f.str(f.refs.name[r]) == "CustomStringConvertible") {
+                return true;
+            }
+        }
+        return false;
     }
     if (!callable(kind)) {
         return false;
@@ -166,7 +183,7 @@ bool runtime_role(const MutationDefinition& from, std::string_view name, std::st
         return !enclosing_instance(from.text, line.bytes.begin - line.start_col).empty();
     }
     if (f.language == "r") {
-        return name.starts_with("print.") && head.find("function(") != std::string_view::npos;
+        return name.starts_with("print.");
     }
     return false;
 }
@@ -175,7 +192,8 @@ bool runtime_role(const MutationDefinition& from, std::string_view name, std::st
 
 std::optional<MutationBlocker> mutation_hook(const analysis::parse::Language& language,
                                              const MutationDefinition& from,
-                                             std::optional<std::string_view> destination) {
+                                             std::optional<std::string_view> destination,
+                                             const std::stop_token& stop) {
     const auto& f = from.facts;
     const auto& defs = f.defs;
     const auto def = from.def;
@@ -193,17 +211,14 @@ std::optional<MutationBlocker> mutation_hook(const analysis::parse::Language& la
         return MutationBlocker{"destination would declare a constructor", path,
                                range.start_line + 1};
     }
-    const auto head = line_at(from.text, range.bytes.begin);
-    const auto owner_head =
-        member ? line_at(from.text, defs.name_range[owner].bytes.begin) : std::string_view{};
     const auto name = f.str(defs.name[def]);
-    const auto hook = signature_hook(language, from, name, destination);
-    if ((!hook.empty() && name == hook) || runtime_role(from, name, head, owner_head)) {
+    const auto hook = signature_hook(language, from, name, destination, stop);
+    if ((!hook.empty() && name == hook) || runtime_role(from, name)) {
         return MutationBlocker{"runtime hook is dispatched by its name", path,
                                range.start_line + 1};
     }
     const bool gains_hook = !hook.empty() && destination == hook;
-    if (destination && (gains_hook || runtime_role(from, *destination, head, owner_head))) {
+    if (destination && (gains_hook || runtime_role(from, *destination))) {
         return MutationBlocker{"destination would declare a runtime hook", path,
                                range.start_line + 1};
     }

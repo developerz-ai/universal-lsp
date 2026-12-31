@@ -78,7 +78,8 @@ protected:
                std::string_view why, const std::string& destination = "renamed",
                const Files& after = {}, bool both = true,
                std::optional<std::string_view> delete_why = std::nullopt,
-               const Files& after_delete = {}, bool force_rename = false) {
+               const Files& after_delete = {}, bool force_rename = false,
+               bool hard_rename_preview = true, bool hard_delete_preview = true) {
         fs::remove_all(repo());
         fs::create_directories(repo());
         for (const auto& [path, text] : input) {
@@ -90,7 +91,7 @@ protected:
         const auto snapshot = bytes();
         ASSERT_EQ(snapshot, input);
         const auto probe = [&](const std::string& tool, const std::string& args,
-                               std::string_view blocker, const Files& expected) {
+                               std::string_view blocker, const Files& expected, bool hard) {
             const auto preview_request = args + '}';
             const auto preview = call(tool, preview_request);
             const auto preview_bytes = bytes();
@@ -103,6 +104,17 @@ protected:
             EXPECT_FALSE(preview.is_error) << preview.text;
             EXPECT_FALSE(result.is_error) << result.text;
             if (!blocker.empty()) {
+                EXPECT_NE(preview.text.find(blocker), std::string::npos) << preview.text;
+                if (hard) {
+                    EXPECT_TRUE(preview.text.starts_with("status: refused\n")) << preview.text;
+                    EXPECT_EQ(preview.text.find("--- a/"), std::string::npos) << preview.text;
+                    EXPECT_EQ(preview.text.find("+++ b/"), std::string::npos) << preview.text;
+                    EXPECT_EQ(preview.text.find("@@ "), std::string::npos) << preview.text;
+                } else {
+                    EXPECT_TRUE(preview.text.starts_with("status: preview\n")) << preview.text;
+                    EXPECT_NE(preview.text.find("so apply is refused"), std::string::npos)
+                        << preview.text;
+                }
                 EXPECT_TRUE(result.text.starts_with("status: refused\n")) << result.text;
                 EXPECT_NE(result.text.find(blocker), std::string::npos) << result.text;
                 EXPECT_EQ(preview.text.find("\"apply\":true"), std::string::npos) << preview.text;
@@ -116,7 +128,7 @@ protected:
         const auto keep = force_rename ? R"(,"keep":["driver.c"])" : "";
         const auto guesses = force_rename ? R"(,"allow_heuristic":true)" : "";
         const auto rename_args = subject + R"(,"new_name":")" + destination + '"' + guesses + keep;
-        probe("rename", rename_args, why, after);
+        probe("rename", rename_args, why, after, hard_rename_preview);
         if (both) {
             const auto current = bytes();
             if (current != snapshot) {
@@ -135,7 +147,8 @@ protected:
             const auto delete_handle = handle_at(name, where);
             ASSERT_FALSE(delete_handle.empty());
             const auto delete_args = R"({"handle":")" + delete_handle + R"(","op":"delete")" + keep;
-            probe("edit_symbol", delete_args, delete_why.value_or(why), after_delete);
+            probe("edit_symbol", delete_args, delete_why.value_or(why), after_delete,
+                  hard_delete_preview);
         }
     }
 };

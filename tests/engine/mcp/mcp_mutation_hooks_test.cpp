@@ -1,3 +1,4 @@
+#include "index/mutation_safety.hpp"
 #include "mutation_safety.hpp"
 
 namespace ulsp::test {
@@ -141,6 +142,148 @@ TEST_F(MutationSafety, TypescriptConstructorDestination) {
 TEST_F(MutationSafety, TypescriptOrdinaryConstructorDestination) {
     check({{"till.ts", "export function setup() {}\n"}}, "setup", "till.ts:1", {}, "constructor",
           {{"till.ts", "export function constructor() {}\n"}}, false);
+}
+
+TEST_F(MutationSafety, GodotSpacedReady) {
+    check({{"panel.gd", "extends Node\nfunc _ready ( ):\n\tpass\n"}}, "_ready", "panel.gd:2",
+          "runtime hook");
+}
+
+TEST_F(MutationSafety, GodotSpacedReadyDestination) {
+    check({{"panel.gd", "extends Node\nfunc setup ( ):\n\tpass\n"}}, "setup", "panel.gd:2",
+          "runtime hook", "_ready", {}, false);
+}
+
+TEST_F(MutationSafety, GodotSpacedOrdinaryReadyDestination) {
+    check({{"panel.gd", "extends Node\nfunc setup (x):\n\treturn x\n"}}, "setup", "panel.gd:2", {},
+          "_ready", {{"panel.gd", "extends Node\nfunc _ready (x):\n\treturn x\n"}}, false);
+}
+
+TEST_F(MutationSafety, SwiftMultilineDescription) {
+    check({{"Till.swift", "struct Till:\n    CustomStringConvertible {\n"
+                          "    var description: String { \"till\" }\n}\n"}},
+          "description", "Till.swift:3", "runtime hook");
+}
+
+TEST_F(MutationSafety, SwiftMultilineDescriptionDestination) {
+    check({{"Till.swift", "struct Till:\n    CustomStringConvertible {\n"
+                          "    var detail: String { \"till\" }\n}\n"}},
+          "detail", "Till.swift:3", "runtime hook", "description", {}, false);
+}
+
+TEST_F(MutationSafety, SwiftOrdinaryDescriptionDestination) {
+    check({{"Till.swift", "struct Till {\n    var detail = 0\n}\n"}}, "detail", "Till.swift:2", {},
+          "description", {{"Till.swift", "struct Till {\n    var description = 0\n}\n"}}, false);
+}
+
+TEST_F(MutationSafety, RSpacedPrintMethod) {
+    check({{"till.R", "print.till <- function (x, ...) { invisible(x) }\n"}}, "print.till",
+          "till.R:1", "runtime hook");
+}
+
+TEST_F(MutationSafety, RMultilinePrintMethod) {
+    check({{"till.R", "print.till <-\n    function (x, ...) { invisible(x) }\n"}}, "print.till",
+          "till.R:1", "runtime hook");
+}
+
+TEST_F(MutationSafety, RSpacedPrintMethodDestination) {
+    const std::string text = "detail <- function (x, ...) { invisible(x) }\n";
+    fs::remove_all(repo());
+    spit(repo() / "till.R", text);
+    start();
+    const auto snap = session_->workspace("").settle({}, std::chrono::minutes{1}).snapshot;
+    ASSERT_TRUE(snap);
+    const auto& facts = snap->files().front()->extracted->facts();
+    const auto* language = snap->languages().find("r");
+    ASSERT_NE(language, nullptr);
+    ASSERT_EQ(facts.defs.size(), 1U);
+    const auto reason =
+        indexer::mutation_hook(*language, {facts, 0, "till.R", text}, "print.till", {});
+    ASSERT_TRUE(reason);
+    EXPECT_NE(reason->reason.find("runtime hook"), std::string::npos);
+}
+
+TEST_F(MutationSafety, ROrdinaryPrintSpellingDestination) {
+    const std::string text = "detail <- 1\n";
+    fs::remove_all(repo());
+    spit(repo() / "till.R", text);
+    start();
+    const auto snap = session_->workspace("").settle({}, std::chrono::minutes{1}).snapshot;
+    ASSERT_TRUE(snap);
+    const auto& facts = snap->files().front()->extracted->facts();
+    const auto* language = snap->languages().find("r");
+    ASSERT_NE(language, nullptr);
+    ASSERT_EQ(facts.defs.size(), 1U);
+    EXPECT_FALSE(indexer::mutation_hook(*language, {facts, 0, "till.R", text}, "print.till", {}));
+}
+
+TEST_F(MutationSafety, JavaMultilineReadObject) {
+    check({{"Till.java", "class Till implements\n    java.io.Serializable {\n"
+                         "    private void readObject(\n        java.io.ObjectInputStream in\n"
+                         "    ) {}\n}\n"}},
+          "readObject", "Till.java:3", "runtime hook");
+}
+
+TEST_F(MutationSafety, JavaMultilineReadObjectDestination) {
+    check({{"Till.java", "class Till implements\n    java.io.Serializable {\n"
+                         "    private void load(\n        java.io.ObjectInputStream in\n"
+                         "    ) {}\n}\n"}},
+          "load", "Till.java:3", "runtime hook", "readObject", {}, false);
+}
+
+TEST_F(MutationSafety, JavaInheritedReadObject) {
+    check({{"Till.java", "class Base implements java.io.Serializable {}\n"
+                         "class Till extends Base {\n"
+                         "    private void readObject(java.io.ObjectInputStream in) {}\n}\n"}},
+          "readObject", "Till.java:3", "runtime hook");
+}
+
+TEST_F(MutationSafety, JavaInheritedReadObjectDestination) {
+    check({{"Till.java", "class Base implements java.io.Serializable {}\n"
+                         "class Till extends Base {\n"
+                         "    private void load(java.io.ObjectInputStream in) {}\n}\n"}},
+          "load", "Till.java:3", "runtime hook", "readObject", {}, false);
+}
+
+TEST_F(MutationSafety, JavaOrdinaryReadObjectDestination) {
+    check({{"Till.java",
+            "class Till {\n    private void load(java.io.ObjectInputStream in) {}\n}\n"}},
+          "load", "Till.java:2", {}, "readObject",
+          {{"Till.java",
+            "class Till {\n    private void readObject(java.io.ObjectInputStream in) {}\n}\n"}},
+          false);
+}
+
+TEST_F(MutationSafety, CancelledJavaHookParseRefuses) {
+    const std::string text = "class Till {\n    private void load(int x) {}\n}\n";
+    fs::remove_all(repo());
+    spit(repo() / "Till.java", text);
+    start();
+    const auto snap = session_->workspace("").settle({}, std::chrono::minutes{1}).snapshot;
+    ASSERT_TRUE(snap);
+    const auto& facts = snap->files().front()->extracted->facts();
+    const auto* language = snap->languages().find("java");
+    ASSERT_NE(language, nullptr);
+    std::stop_source cancelled;
+    cancelled.request_stop();
+    bool checked = false;
+    for (std::uint32_t def = 0; def < facts.defs.size(); ++def) {
+        if (facts.str(facts.defs.name[def]) == "load") {
+            const auto reason = indexer::mutation_hook(*language, {facts, def, "Till.java", text},
+                                                       "readObject", cancelled.get_token());
+            ASSERT_TRUE(reason);
+            EXPECT_NE(reason->reason.find("runtime hook"), std::string::npos);
+            checked = true;
+        }
+    }
+    EXPECT_TRUE(checked);
+}
+
+TEST_F(MutationSafety, JavaInheritedOrdinaryReadObjectDestination) {
+    check({{"Till.java", "class Till extends Base {\n    private void load(int x) {}\n}\n"}},
+          "load", "Till.java:2", {}, "readObject",
+          {{"Till.java", "class Till extends Base {\n    private void readObject(int x) {}\n}\n"}},
+          false);
 }
 
 } // namespace

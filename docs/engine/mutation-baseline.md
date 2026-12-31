@@ -45,9 +45,20 @@ The independent verifier reported applied MCP renames for `_ready( )` to `setup`
 `load` to `readObject` with a multiline `ObjectInputStream` parameter, and applied deletes for
 both formatted hooks. Those reports describe the mutation-enabled build before this repair,
 not the clean base. The raw probe transcripts and clean-base mutation matrix were not found.
-There is no observed post-repair result for either formatting variant yet. The earlier 60-case
-pass cannot establish a clean-base to fixed conversion or prove which cases were already safe
-on the clean base.
+The review repair ran 95 mutation tests successfully in the current checkout. The verbose
+rehearsal transcript is `tmp/dz/final-matrix.log`: spaced GDScript source and destination cases
+(714 to 753) and multiline Java source and destination cases (934 to 973) refuse previews and
+apply requests without changing bytes. The source cases also exercise delete. The matrix now
+includes these formatting variants, inherited Java serialization, multiline Swift conformance,
+spaced R functions, cross-file Swift projections, Unicode Go export loss and evidence budgets.
+Hard blockers require a diagnostic preview without a diff; the retained soft refusals require
+their existing diagnostic preview and an unchanged-byte apply refusal.
+
+R dotted destination names are rejected by MCP's identifier validation before mutation planning;
+the R destination signature controls exercise the shared hook guard directly, not a write.
+The earlier 60-case pass and this rehearsal cannot establish a clean-base to fixed conversion
+or prove which cases were already safe on the clean base. Sanitizers and the clean-base comparison
+remain unproven in this review round.
 
 To complete the comparison, run
 `ctest --test-dir <configured-build> --no-tests=error -V -R '^engine_mcp_mutation_test\.ulsp_18_mutation_safety$'`.

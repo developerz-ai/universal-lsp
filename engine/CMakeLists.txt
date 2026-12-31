@@ -381,6 +381,7 @@ add_library(ulsp_index
     src/index/name_runs.cpp
     src/index/mutation_safety.cpp
     src/index/mutation_hooks.cpp
+    src/index/mutation_evidence.cpp
     src/index/mutation_uses.cpp
     src/index/name_bindings.cpp
     src/index/name_places.cpp

@@ -415,7 +415,7 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
         const auto& doc = *t.symbol.view;
         if (const auto reason = indexer::mutation_hook(
                 *doc.language(), {doc.facts(context.stop()), t.symbol.def, doc.uri(), doc.text()},
-                new_name)) {
+                new_name, context.stop())) {
             refuse(reason->message(), "edit the declaration and its dependent code together");
         }
     }

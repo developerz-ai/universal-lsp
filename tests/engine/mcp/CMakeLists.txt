@@ -114,7 +114,9 @@ set(safety
     IncludedCStatic IncludedCStaticFromCpp TokenPaste MacroMember SwiftProjection SwiftBacking
     SwiftState SwiftBinding PythonStub PythonEntryPoint PythonPatch PythonCast PythonBound
     UnrelatedPythonStubAndString UnrelatedTokenPaste
-    GoPackageCollision GoOtherPackage GoExportLoss QualifiedAttribute GenericAttribute
+    GoPackageCollision GoOtherPackage GoExportLoss GoInitDestinationWithoutCollision
+    GoUnicodeExportLoss GoUnicodeExportPreserved GoAstralExportLoss GoTitlecaseIsNotExported
+    ModuleLocalInterfaceWithGlobalAugmentation QualifiedAttribute GenericAttribute
     GdscriptOverride ObjcMessage GlobalAugmentation GlobalAugmentationMember
     UnrelatedGlobalAugmentationMember ElixirSpecAlias ElixirMacroAlias DartExtension
     GraphqlExtension ClojureExtendType CppSpecialization
@@ -123,7 +125,19 @@ set(safety
     ErlangHandleCallDestination HaskellInstanceMethod HaskellOrdinaryShow SwiftDescription
     SwiftOrdinaryDescription SwiftInitDestination RPrintMethod ROrdinaryPrintSpelling ZigBuild
     ZigOrdinaryBuild JavaReadObject JavaOrdinaryReadObject JavaReadObjectDestination
-    TypescriptConstructorDestination TypescriptOrdinaryConstructorDestination)
+    TypescriptConstructorDestination TypescriptOrdinaryConstructorDestination
+    GodotSpacedReady GodotSpacedReadyDestination GodotSpacedOrdinaryReadyDestination
+    SwiftMultilineDescription SwiftMultilineDescriptionDestination SwiftOrdinaryDescriptionDestination
+    RSpacedPrintMethod RMultilinePrintMethod RSpacedPrintMethodDestination
+    ROrdinaryPrintSpellingDestination JavaMultilineReadObject JavaMultilineReadObjectDestination
+    JavaInheritedReadObject JavaInheritedReadObjectDestination JavaOrdinaryReadObjectDestination
+    JavaInheritedOrdinaryReadObjectDestination CancelledJavaHookParseRefuses
+    SwiftProjectionOtherFile PythonCommentedEntryPoint
+    SwiftBackingOtherFile PythonCommentedGuiEntryPoint PythonCommentedPluginEntryPoint
+    MutationFamilyReadsAndParsesFileOnce CsharpMethodNeedsNoMutationEvidenceReads
+    CsharpTypeSkipsUnrelatedEvidenceParsing ModuleLocalMemberWithGlobalAugmentation
+    SelectedGlobalAugmentationStillRefuses SelectedGlobalAugmentationMemberStillRefuses
+    ElixirAliasEvidenceReadsEachFileOnce)
 set(lsp RefusesSavedRuntimeHook ChecksDestinationInOpenClass OrdinaryMethodReturnsExactEdit
     RefusesPythonEntryPoint)
 list(TRANSFORM safety PREPEND "MutationSafety.")

@@ -1,3 +1,4 @@
+#include "index/mutation_safety.hpp"
 #include "mutation_safety.hpp"
 
 namespace ulsp::test {
@@ -35,6 +36,12 @@ TEST_F(MutationSafety, SwiftProjection) {
           "isOpen", "View.swift:2", "wrapped property");
 }
 
+TEST_F(MutationSafety, SwiftProjectionOtherFile) {
+    check({{"View.swift", "struct Panel {\n    @Wrapped var isOpen = false\n}\n"},
+           {"Use.swift", "func use(panel: Panel) { let copy = panel.$isOpen }\n"}},
+          "isOpen", "View.swift:2", "wrapped property");
+}
+
 TEST_F(MutationSafety, SwiftBacking) {
     check({{"View.swift", "struct Panel {\n    @Wrapped var isOpen = false\n"
                           "    var copy: Bool { _isOpen.wrappedValue }\n}\n"}},
@@ -59,6 +66,12 @@ TEST_F(MutationSafety, PythonStub) {
 TEST_F(MutationSafety, PythonEntryPoint) {
     check({{"main.py", "def load():\n    return 1\n"},
            {"pyproject.toml", "[project.scripts]\nx = \"main:load\"\n"}},
+          "load", "main.py:1", "pyproject.toml:2");
+}
+
+TEST_F(MutationSafety, PythonCommentedEntryPoint) {
+    check({{"main.py", "def load():\n    return 1\n"},
+           {"pyproject.toml", "[project.scripts] # installed commands\nx = \"main:load\"\n"}},
           "load", "main.py:1", "pyproject.toml:2");
 }
 
@@ -96,6 +109,187 @@ TEST_F(MutationSafety, UnrelatedTokenPaste) {
                                 "int fetch(void) { return 1; }\n"}};
     check(input, "fetch", "app.c:2", {}, "renamed",
           {{"app.c", "#define OTHER(x) other_ ## x\nint renamed(void) { return 1; }\n"}}, false);
+}
+
+TEST_F(MutationSafety, SwiftBackingOtherFile) {
+    check({{"View.swift", "struct Panel {\n    @Wrapped var isOpen = false\n}\n"},
+           {"Use.swift", "extension Panel { var copy: Bool { _isOpen.wrappedValue } }\n"}},
+          "isOpen", "View.swift:2", "wrapped property");
+}
+
+TEST_F(MutationSafety, PythonCommentedGuiEntryPoint) {
+    check({{"main.py", "def load():\n    return 1\n"},
+           {"pyproject.toml", "[project.gui-scripts] # desktop commands\nx = 'main:load'\n"}},
+          "load", "main.py:1", "pyproject.toml:2");
+}
+
+TEST_F(MutationSafety, PythonCommentedPluginEntryPoint) {
+    check({{"main.py", "def load():\n    return 1\n"},
+           {"pyproject.toml",
+            "[project.entry-points.\"plugins#tools\"] # plugins\nx = 'main:load'\n"}},
+          "load", "main.py:1", "pyproject.toml:2");
+}
+
+TEST_F(MutationSafety, MutationFamilyReadsAndParsesFileOnce) {
+    fs::remove_all(repo());
+    const std::string text = "def first():\n    return 1\ndef second():\n    return 2\n";
+    spit(repo() / "app.py", text);
+    start();
+    const auto snap = session_->workspace("").settle({}, std::chrono::minutes{1}).snapshot;
+    ASSERT_TRUE(snap);
+    ASSERT_EQ(snap->files().size(), 1U);
+    const auto& rec = *snap->files().front();
+    ASSERT_TRUE(rec.extracted);
+    const auto& facts = rec.extracted->facts();
+    ASSERT_EQ(facts.defs.size(), 2U);
+    const std::vector<indexer::MutationDefinition> family{{facts, 0, rec.path, text},
+                                                          {facts, 1, rec.path, text}};
+    std::size_t reads = 0;
+    indexer::NameScan scan{.root = repo()};
+    scan.buffer = [&](std::string_view path) -> std::optional<std::string> {
+        EXPECT_EQ(path, "app.py");
+        ++reads;
+        return text;
+    };
+    scan.most_parsed = text.size();
+    EXPECT_FALSE(indexer::mutation_uses(*snap, family, scan));
+    EXPECT_EQ(reads, 1U);
+    scan.most_parsed = text.size() - 1;
+    const auto blocked = indexer::mutation_uses(*snap, family, scan);
+    ASSERT_TRUE(blocked);
+    EXPECT_EQ(blocked->reason, "mutation evidence exceeds the scan budget");
+}
+
+TEST_F(MutationSafety, CsharpMethodNeedsNoMutationEvidenceReads) {
+    fs::remove_all(repo());
+    const std::string text = "class Till { public int Open() { return 1; } }\n";
+    spit(repo() / "App.cs", text);
+    start();
+    const auto snap = session_->workspace("").settle({}, std::chrono::minutes{1}).snapshot;
+    ASSERT_TRUE(snap);
+    ASSERT_EQ(snap->files().size(), 1U);
+    const auto& rec = *snap->files().front();
+    ASSERT_TRUE(rec.extracted);
+    const auto& facts = rec.extracted->facts();
+    std::vector<indexer::MutationDefinition> family;
+    for (std::uint32_t def = 0; def < facts.defs.size(); ++def) {
+        if (facts.str(facts.defs.name[def]) == "Open") {
+            family.push_back({facts, def, rec.path, text});
+        }
+    }
+    ASSERT_EQ(family.size(), 1U);
+    std::size_t reads = 0;
+    indexer::NameScan scan{.root = repo()};
+    scan.buffer = [&](std::string_view) -> std::optional<std::string> {
+        ++reads;
+        return text;
+    };
+    scan.most_parsed = 0;
+    EXPECT_FALSE(indexer::mutation_uses(*snap, family, scan));
+    EXPECT_EQ(reads, 0U);
+}
+
+TEST_F(MutationSafety, CsharpTypeSkipsUnrelatedEvidenceParsing) {
+    fs::remove_all(repo());
+    const std::string text = "class AuditAttribute : System.Attribute {}\n";
+    spit(repo() / "App.cs", text);
+    spit(repo() / "Other.cs", "class Other { int Value = 1; }\n" + std::string(1000, ' '));
+    start();
+    const auto snap = session_->workspace("").settle({}, std::chrono::minutes{1}).snapshot;
+    ASSERT_TRUE(snap);
+    std::vector<indexer::MutationDefinition> family;
+    for (const auto& rec : snap->files()) {
+        if (rec->path == "App.cs") {
+            ASSERT_TRUE(rec->extracted);
+            const auto& facts = rec->extracted->facts();
+            ASSERT_EQ(facts.defs.size(), 1U);
+            family.push_back({facts, 0, rec->path, text});
+        }
+    }
+    ASSERT_EQ(family.size(), 1U);
+    indexer::NameScan scan{.root = repo()};
+    scan.most_parsed = text.size();
+    EXPECT_FALSE(indexer::mutation_uses(*snap, family, scan));
+}
+
+TEST_F(MutationSafety, ModuleLocalMemberWithGlobalAugmentation) {
+    const Files input{
+        {"base.ts", "export interface Window { launch(): void; }\n"},
+        {"extra.ts", "export {};\ndeclare global { interface Window { launch(): void; } }\n"}};
+    auto after = input;
+    after.at("base.ts") = "export interface Window { start(): void; }\n";
+    check(input, "launch", "base.ts:1", {}, "start", after, false);
+}
+
+TEST_F(MutationSafety, SelectedGlobalAugmentationStillRefuses) {
+    check({{"base.ts", "export {};\ndeclare global { interface Window { launch(): void; } }\n"},
+           {"extra.ts", "export {};\ndeclare global { interface Window { launch(): void; } }\n"}},
+          "Window", "base.ts:2", "global augmentation", "Panel");
+}
+
+TEST_F(MutationSafety, SelectedGlobalAugmentationMemberStillRefuses) {
+    check({{"base.ts", "export {};\ndeclare global { interface Window { launch(): void; } }\n"},
+           {"extra.ts", "export {};\ndeclare global { interface Window { launch(): void; } }\n"}},
+          "launch", "base.ts:2", "global augmentation", "start");
+}
+
+TEST_F(MutationSafety, ElixirAliasEvidenceReadsEachFileOnce) {
+    fs::remove_all(repo());
+    const std::string target = "defmodule Shop.Till do\n  def open(), do: 1\nend\n";
+    const std::string library =
+        "defmodule Library do\n  defmacro __using__(_) do\n"
+        "    quote do\n      alias Shop.Till, as: Box\n    end\n  end\nend\n";
+    const Files input{
+        {"till.ex", target},
+        {"library.ex", library},
+        {"other.ex", "defmodule Other do\n  use Library\n  def get(), do: Box.open()\nend\n"}};
+    for (const auto& [path, text] : input) {
+        spit(repo() / path, text);
+    }
+    start();
+    const auto snap = session_->workspace("").settle({}, std::chrono::minutes{1}).snapshot;
+    ASSERT_TRUE(snap);
+    std::vector<indexer::MutationDefinition> family;
+    for (const auto& rec : snap->files()) {
+        if (rec->path != "till.ex") {
+            continue;
+        }
+        ASSERT_TRUE(rec->extracted);
+        const auto& facts = rec->extracted->facts();
+        for (std::uint32_t def = 0; def < facts.defs.size(); ++def) {
+            if (facts.str(facts.defs.name[def]) == "open") {
+                family.push_back({facts, def, rec->path, target});
+            }
+        }
+    }
+    ASSERT_EQ(family.size(), 1U);
+    std::map<std::string, std::size_t> reads;
+    indexer::NameScan scan{.root = repo()};
+    scan.buffer = [&](std::string_view path) -> std::optional<std::string> {
+        ++reads[std::string(path)];
+        return input.at(std::string(path));
+    };
+    const auto blocked = indexer::mutation_uses(*snap, family, scan);
+    ASSERT_TRUE(blocked);
+    EXPECT_EQ(blocked->reason, "Elixir macro can inject the alias used here");
+    EXPECT_EQ(blocked->path, "other.ex");
+    ASSERT_EQ(reads.size(), input.size());
+    for (const auto& [path, count] : reads) {
+        EXPECT_EQ(count, 1U) << path;
+    }
+    // Same apparent alias call, but no importing macro: no injected alias is evidence.
+    reads.clear();
+    scan.buffer = [&](std::string_view path) -> std::optional<std::string> {
+        ++reads[std::string(path)];
+        if (path == "other.ex") {
+            return "defmodule Other do\n  def get(), do: Box.open()\nend\n";
+        }
+        return input.at(std::string(path));
+    };
+    EXPECT_FALSE(indexer::mutation_uses(*snap, family, scan));
+    for (const auto& [path, count] : reads) {
+        EXPECT_EQ(count, 1U) << path;
+    }
 }
 
 } // namespace

@@ -74,7 +74,7 @@ MovedNames::MovedNames(const indexer::IndexSnapshot& snap, const std::filesystem
     for (const auto& file : snap.files()) {
         if (file->is_config()) {
             if (name_of(file->path) == "package.json") {
-                packages_.push_back(&file->config);
+                packages_.emplace(directory_of(file->path), &file->config);
             }
             continue;
         }
@@ -123,16 +123,29 @@ const MovedNames::Named* MovedNames::ending_in(std::string_view path) const {
     return nullptr;
 }
 
-/// `name` is a package that somebody else publishes: a package.json asks for it, or it is there for
-/// `importer`, which it may not be for another file.
+/// `name` is a package that somebody else publishes: `importer` is in one that asks for it, or it
+/// is there for that file, which it may not be for another.
 bool MovedNames::known_package(const std::string& name, std::string_view importer) const {
-    if (!asked_for_) {
-        asked_for_.emplace();
-        for (const auto* text : packages_) {
-            add_asked_for(*text, *asked_for_);
+    return asked_for(name, importer) || installed(name, directory_of(importer));
+}
+
+/// The package.json of a directory further up counts too: what it asks for is in a node_modules
+/// there, where Node looks as well. One beside or below says nothing of the file.
+bool MovedNames::asked_for(const std::string& name, std::string_view importer) const {
+    for (auto dir = directory_of(importer);; dir = directory_of(dir)) {
+        if (const auto package = packages_.find(dir); package != packages_.end()) {
+            const auto [known, first] = asked_for_.try_emplace(package->first);
+            if (first) {
+                add_asked_for(*package->second, known->second);
+            }
+            if (known->second.contains(name)) {
+                return true;
+            }
+        }
+        if (dir.empty()) {
+            return false;
         }
     }
-    return asked_for_->contains(name) || installed(name, directory_of(importer));
 }
 
 bool MovedNames::installed(const std::string& name, std::string_view directory) const {
@@ -206,7 +219,7 @@ MovedNames::Fit MovedNames::script(std::string_view spec, std::string_view impor
     } else if (bare.starts_with('@') && fits(behind_first(rest))) {
         out = Fit::may; // `@acme/shop/till` of a workspace's packages: the last word alone
     }
-    // Asked last: the first time every package.json is read.
+    // Asked last: the first time a package.json is read.
     return out != Fit::none && known_package(std::string(package), importer) ? Fit::none : out;
 }
 

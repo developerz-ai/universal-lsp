@@ -13,6 +13,7 @@
 #include "engine/index/name_family.hpp"
 #include "engine/index/name_uses.hpp"
 #include "engine/render/uses.hpp"
+#include "index/mutation_safety.hpp"
 #include "lsp/features.hpp"
 #include "lsp/navigation.hpp"
 #include "lsp/rename_local.hpp"
@@ -410,12 +411,29 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
                                   "send an identifier different from \"" + t.cursor.name + "\"");
     }
     Places places(service);
-    if (t.symbol.local && !t.symbol.local->shared) {
+    if (t.symbol.view && t.symbol.def != kNone && t.symbol.view->language()) {
+        const auto& doc = *t.symbol.view;
+        if (const auto reason = indexer::mutation_hook(
+                *doc.language(), {doc.facts(context.stop()), t.symbol.def, doc.uri(), doc.text()},
+                new_name)) {
+            refuse(reason->message(), "edit the declaration and its dependent code together");
+        }
+    }
+    const bool local_only = t.symbol.local && !t.symbol.local->shared;
+    const auto family =
+        local_only ? indexer::NameFamily{} : family_of(service, t.symbol, context.stop());
+    if (t.symbol.snap && t.symbol.row != kNoRow) {
+        if (const auto reason = indexer::mutation_blocker(
+                *t.symbol.snap, t.symbol.row, new_name,
+                name_scan(service, t.symbol, 0, context.stop()), family.nodes)) {
+            refuse(reason->message(), "edit the declaration and its dependent code together");
+        }
+    }
+    if (local_only) {
         return workspace_edit(service, context.out(),
                               rename_local(service, places, t.symbol, new_name, context.stop()));
     }
     const auto own = own_local(service, t.symbol, context.stop());
-    const auto family = family_of(service, t.symbol, context.stop());
     const auto files = files_by_uri(service, t.symbol);
     std::vector<Site> sites =
         family_references(service, places, files, t.symbol, own, family, context.stop());

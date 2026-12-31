@@ -1,0 +1,58 @@
+# Issue 562 mutation evidence
+
+## Retained pre-repair results
+
+The mutation-enabled dev build in run `run_917360af0fb449359b54279600727098` ran
+`ulsp_18_mutation_safety` at 08:26 UTC on December 31, 2026. The retained transcript is
+`build/dev/Testing/Temporary/LastTest.log`, lines 3 to 1811. It records 60 passed tests and
+includes diagnostic text, MCP before and after bytes (or confirmation that every file matched),
+and LSP responses and saved bytes. The transcript identifies the run, not a commit SHA.
+
+These results precede the parsed-signature repair. MCP case names omit the `MutationSafety.`
+prefix. Refused means apply returned a diagnostic and did not change bytes. Exact means the
+applied edit matched the asserted workspace bytes.
+
+- Rename and delete refused: `GodotReady`, `ElixirInit`, `ElixirHandleCall`, `ErlangInit`,
+  `ErlangHandleCall`, `HaskellInstanceMethod`, `SwiftDescription`, `RPrintMethod`, `ZigBuild`,
+  `JavaReadObject` (lines 15 to 600).
+- Rename refused, delete not tested: `GodotReadyDestination`, `ElixirInitDestination`,
+  `ErlangHandleCallDestination`, `SwiftInitDestination`, `JavaReadObjectDestination`,
+  `TypescriptConstructorDestination` (lines 41 to 670), and `GoPackageCollision` (705 to 718).
+- Rename exact, delete not tested: `GodotOrdinaryReady`, `ElixirOrdinaryInit`,
+  `ErlangOrdinaryHandleCall`, `HaskellOrdinaryShow`, `SwiftOrdinaryDescription`,
+  `ROrdinaryPrintSpelling`, `ZigOrdinaryBuild`, `JavaOrdinaryReadObject`,
+  `TypescriptOrdinaryConstructorDestination` (lines 55 to 704), `GoOtherPackage` (719 to 756),
+  `UnrelatedGlobalAugmentationMember` (955 to 988), and `UnrelatedTokenPaste` (1713 to 1750).
+- `GoExportLoss`: rename refused because it would hide an export; delete refused because it
+  would leave a use (lines 757 to 798).
+- Rename and delete refused: `QualifiedAttribute`, `GenericAttribute`, `GdscriptOverride`,
+  `ObjcMessage`, `GlobalAugmentation`, `GlobalAugmentationMember` (lines 799 to 954),
+  `ElixirSpecAlias` and `ElixirMacroAlias` (989 to 1040).
+- Rename refused for unproven uses and delete refused for leftover uses: `DartExtension`,
+  `GraphqlExtension`, `ClojureExtendType`, `CppSpecialization` (lines 1041 to 1298).
+- Rename and delete refused: `IncludedCStatic`, `IncludedCStaticFromCpp`, `TokenPaste`,
+  `MacroMember` (lines 1299 to 1402); `SwiftProjection`, `SwiftBacking`, `SwiftState`,
+  `SwiftBinding` (1403 to 1506); `PythonStub`, `PythonEntryPoint`, `PythonPatch`, `PythonCast`,
+  `PythonBound` (1507 to 1636).
+- `UnrelatedPythonStubAndString`: rename and delete were both exact (lines 1637 to 1712).
+- LSP: `RefusesSavedRuntimeHook`, `ChecksDestinationInOpenClass`, and `RefusesPythonEntryPoint`
+  returned diagnostics and no WorkspaceEdit (lines 1754 to 1799). `OrdinaryMethodReturnsExactEdit`
+  returned the exact WorkspaceEdit and left the saved bytes unchanged (1778 to 1789).
+
+## Missing comparison
+
+The independent verifier reported applied MCP renames for `_ready( )` to `setup` and for
+`load` to `readObject` with a multiline `ObjectInputStream` parameter, and applied deletes for
+both formatted hooks. Those reports describe the mutation-enabled build before this repair,
+not the clean base. The raw probe transcripts and clean-base mutation matrix were not found.
+There is no observed post-repair result for either formatting variant yet. The earlier 60-case
+pass cannot establish a clean-base to fixed conversion or prove which cases were already safe
+on the clean base.
+
+To complete the comparison, run
+`ctest --test-dir <configured-build> --no-tests=error -V -R '^ulsp_18_mutation_safety$'`.
+Use the same fixture sources and names against the clean committed base and the repaired build.
+Preserve both verbose outputs, including failed assertions on the base. Use the named inventory
+in `tests/engine/mcp/CMakeLists.txt` to match the implementation revision, outcome, diagnostic and
+transcript location for each operation. Distinguish exact edits, unchanged-byte refusals, unsafe
+partial writes and setup failures. A missing subject or wrong selector is not a refusal.

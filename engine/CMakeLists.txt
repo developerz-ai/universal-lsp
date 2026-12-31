@@ -379,6 +379,9 @@ add_library(ulsp_index
     src/index/python_files.cpp
     src/index/name_attributes.cpp
     src/index/name_runs.cpp
+    src/index/mutation_safety.cpp
+    src/index/mutation_hooks.cpp
+    src/index/mutation_uses.cpp
     src/index/name_bindings.cpp
     src/index/name_places.cpp
     src/index/name_prefixes.cpp

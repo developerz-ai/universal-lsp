@@ -99,6 +99,55 @@ ulsp_add_test(engine_mcp_structural_test
     SOURCES structural_test.cpp
     LINK    ulsp::index)
 
+ulsp_add_test(engine_mcp_mutation_test
+    SOURCES mcp_mutation_uses_test.cpp mcp_mutation_targets_test.cpp
+            mcp_mutation_hooks_test.cpp mutation_lsp_test.cpp
+    LINK    ulsp::index
+    LABELS  concurrency)
+target_compile_definitions(engine_mcp_mutation_test PRIVATE
+    ULSP_POLYGLOT_FIXTURE="${_polyglot}" ULSP_CLI_GOLDEN="${_goldens}")
+target_include_directories(engine_mcp_mutation_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+# Also expose the complete issue 562 matrix under its rehearsal name.
+# The ordinary per-case discovery above remains the sharded gate's entry point.
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/mutation-matrix-$<CONFIG>.cmake" CONTENT [=[
+set(safety
+    IncludedCStatic IncludedCStaticFromCpp TokenPaste MacroMember SwiftProjection SwiftBacking
+    SwiftState SwiftBinding PythonStub PythonEntryPoint PythonPatch PythonCast PythonBound
+    UnrelatedPythonStubAndString UnrelatedTokenPaste
+    GoPackageCollision GoOtherPackage GoExportLoss QualifiedAttribute GenericAttribute
+    GdscriptOverride ObjcMessage GlobalAugmentation GlobalAugmentationMember
+    UnrelatedGlobalAugmentationMember ElixirSpecAlias ElixirMacroAlias DartExtension
+    GraphqlExtension ClojureExtendType CppSpecialization
+    GodotReady GodotReadyDestination GodotOrdinaryReady ElixirInit ElixirHandleCall
+    ElixirOrdinaryInit ElixirInitDestination ErlangInit ErlangHandleCall ErlangOrdinaryHandleCall
+    ErlangHandleCallDestination HaskellInstanceMethod HaskellOrdinaryShow SwiftDescription
+    SwiftOrdinaryDescription SwiftInitDestination RPrintMethod ROrdinaryPrintSpelling ZigBuild
+    ZigOrdinaryBuild JavaReadObject JavaOrdinaryReadObject JavaReadObjectDestination
+    TypescriptConstructorDestination TypescriptOrdinaryConstructorDestination)
+set(lsp RefusesSavedRuntimeHook ChecksDestinationInOpenClass OrdinaryMethodReturnsExactEdit
+    RefusesPythonEntryPoint)
+list(TRANSFORM safety PREPEND "MutationSafety.")
+list(TRANSFORM lsp PREPEND "MutationLsp.")
+set(cases ${safety} ${lsp})
+list(JOIN cases ":" filter)
+execute_process(COMMAND "${test_binary}" "--gtest_filter=${filter}" --gtest_color=no
+    RESULT_VARIABLE status OUTPUT_VARIABLE transcript ERROR_VARIABLE errors)
+message("${transcript}${errors}")
+foreach(case IN LISTS cases)
+    string(FIND "${transcript}" "[       OK ] ${case} (" passed)
+    if(passed EQUAL -1)
+        message(SEND_ERROR "Mutation case did not pass: ${case}")
+    endif()
+endforeach()
+if(NOT status STREQUAL "0")
+    message(FATAL_ERROR "Mutation test executable returned ${status}")
+endif()
+]=])
+add_test(NAME ulsp_18_mutation_safety COMMAND ${CMAKE_COMMAND}
+    -Dtest_binary=$<TARGET_FILE:engine_mcp_mutation_test>
+    -P "${CMAKE_CURRENT_BINARY_DIR}/mutation-matrix-$<CONFIG>.cmake")
+set_tests_properties(ulsp_18_mutation_safety PROPERTIES LABELS integration)
+
 # The built binary over stdio: `ulsp init`, then `ulsp serve --mcp --no-daemon`
 # with scripted requests (explore, impact, a bad call), checked end to end.
 add_test(NAME engine_mcp_stdio_e2e

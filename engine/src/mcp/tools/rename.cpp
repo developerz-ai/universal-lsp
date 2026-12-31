@@ -1,14 +1,5 @@
-// `rename` (write): renames a symbol at its definition and at every reference
-// the resolver proved means it. What is not proven stops it: a reference the
-// index only guessed (a candidate edge, a heuristic receiver, a caller that
-// also uses another symbol of the name), and a use of the name no edge explains
-// (index/name_uses.hpp) — either one renamed wrongly or left behind breaks the
-// code. So does another definition that may be the symbol's too (index/symbol_parts.hpp):
-// a C# partial class is not renamed by halves. A method is renamed with what it overrides and
-// what overrides it (index/name_family.hpp), and a base that is not indexed and may declare it
-// stops it. The caller reads the listed lines and says which are which: `allow_heuristic` renames
-// them, `keep` leaves them. A use through an accessor of another language (`cart.getSize()` of
-// Kotlin's `size`) is proven and not the name: `keep` alone passes it.
+// Rename the selected family and its proven uses. The write planner surfaces
+// uncertain references and hard semantic blockers before committing edits.
 #include "engine/core/count.hpp"
 #include "engine/index/callers.hpp"
 #include "engine/index/name_family.hpp"
@@ -17,6 +8,7 @@
 #include "engine/index/symbol_parts.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "engine/session/workspace_host.hpp"
+#include "index/mutation_safety.hpp"
 #include "mcp/tools/common.hpp"
 #include "mcp/tools/rename_accessors.hpp"
 #include "mcp/tools/rename_family.hpp"
@@ -81,6 +73,13 @@ public:
                         core::counted(uses_.unread, "file") + " not read yet; nothing was written";
             f.body = "fix: ask again: the search goes on where it stopped\n";
             f.next.push_back(p_.apply ? again().with("apply", "true") : again());
+            return f;
+        }
+        if (const auto reason = indexer::mutation_blocker(
+                snap_, row_, p_.new_name, detail::name_scan_to_write(env_, scan_limit),
+                family_.nodes)) {
+            f.status = "refused";
+            f.summary = reason->message() + "; nothing was written";
             return f;
         }
         detail::OpenSites open; // not proven, and not kept

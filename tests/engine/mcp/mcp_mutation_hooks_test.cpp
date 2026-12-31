@@ -1,0 +1,147 @@
+#include "mutation_safety.hpp"
+
+namespace ulsp::test {
+namespace {
+
+TEST_F(MutationSafety, GodotReady) {
+    check({{"panel.gd", "extends Node\nfunc _ready():\n\tpass\n"}}, "_ready", "panel.gd:2",
+          "runtime hook");
+}
+
+TEST_F(MutationSafety, GodotReadyDestination) {
+    check({{"panel.gd", "extends Node\nfunc setup():\n\tpass\n"}}, "setup", "panel.gd:2",
+          "runtime hook", "_ready", {}, false);
+}
+
+TEST_F(MutationSafety, GodotOrdinaryReady) {
+    check({{"panel.gd", "extends Node\nstatic func _ready(x):\n\treturn x\n"}}, "_ready",
+          "panel.gd:2", {}, "setup",
+          {{"panel.gd", "extends Node\nstatic func setup(x):\n\treturn x\n"}}, false);
+}
+
+TEST_F(MutationSafety, ElixirInit) {
+    check(
+        {{"server.ex", "defmodule Server do\n  use GenServer\n  def init(x), do: {:ok, x}\nend\n"}},
+        "init", "server.ex:3", "runtime hook");
+}
+
+TEST_F(MutationSafety, ElixirHandleCall) {
+    check({{"server.ex", "defmodule Server do\n  @behaviour GenServer\n"
+                         "  def handle_call(x, _from, s), do: {:reply, x, s}\nend\n"}},
+          "handle_call", "server.ex:3", "runtime hook");
+}
+
+TEST_F(MutationSafety, ElixirOrdinaryInit) {
+    check({{"helper.ex", "defmodule Helper do\n  def init(x), do: x\nend\n"}}, "init",
+          "helper.ex:2", {}, "setup",
+          {{"helper.ex", "defmodule Helper do\n  def setup(x), do: x\nend\n"}}, false);
+}
+
+TEST_F(MutationSafety, ElixirInitDestination) {
+    check({{"server.ex", "defmodule Server do\n  use GenServer\n"
+                         "  def setup({x, y}), do: {:ok, {x, y}}\nend\n"}},
+          "setup", "server.ex:3", "runtime hook", "init", {}, false);
+}
+
+TEST_F(MutationSafety, ErlangInit) {
+    check({{"server.erl", "-module(server).\n-behaviour(gen_server).\ninit(X) -> {ok, X}.\n"}},
+          "init", "server.erl:3", "runtime hook");
+}
+
+TEST_F(MutationSafety, ErlangHandleCall) {
+    check({{"server.erl", "-module(server).\n-behavior(gen_server).\n"
+                          "handle_call(X, _From, S) -> {reply, X, S}.\n"}},
+          "handle_call", "server.erl:3", "runtime hook");
+}
+
+TEST_F(MutationSafety, ErlangOrdinaryHandleCall) {
+    check({{"helper.erl", "-module(helper).\nhandle_call(X) -> X.\n"}}, "handle_call",
+          "helper.erl:2", {}, "setup", {{"helper.erl", "-module(helper).\nsetup(X) -> X.\n"}},
+          false);
+}
+
+TEST_F(MutationSafety, ErlangHandleCallDestination) {
+    check({{"server.erl", "-module(server).\n-behaviour(gen_server).\n"
+                          "setup({X, Y}, _From, S) -> {reply, {X, Y}, S}.\n"}},
+          "setup", "server.erl:3", "runtime hook", "handle_call", {}, false);
+}
+
+TEST_F(MutationSafety, HaskellInstanceMethod) {
+    check({{"Till.hs", "module Till where\ndata Till = Till\ninstance Show Till where\n"
+                       "    show Till = \"till\"\n"}},
+          "show", "Till.hs:4", "runtime hook");
+}
+
+TEST_F(MutationSafety, HaskellOrdinaryShow) {
+    check({{"Till.hs", "module Till where\nshow x = x\n"}}, "show", "Till.hs:2", {}, "display",
+          {{"Till.hs", "module Till where\ndisplay x = x\n"}}, false);
+}
+
+TEST_F(MutationSafety, SwiftDescription) {
+    check({{"Till.swift", "struct Till: CustomStringConvertible {\n"
+                          "    var description: String { \"till\" }\n}\n"}},
+          "description", "Till.swift:2", "runtime hook");
+}
+
+TEST_F(MutationSafety, SwiftOrdinaryDescription) {
+    check({{"Till.swift", "struct Till {\n    var description = 0\n}\n"}}, "description",
+          "Till.swift:2", {}, "detail", {{"Till.swift", "struct Till {\n    var detail = 0\n}\n"}},
+          false);
+}
+
+TEST_F(MutationSafety, SwiftInitDestination) {
+    check({{"Till.swift", "struct Till {\n    func setup() {}\n}\n"}}, "setup", "Till.swift:2",
+          "constructor", "init", {}, false);
+}
+
+TEST_F(MutationSafety, RPrintMethod) {
+    check({{"till.R", "print.till <- function(x, ...) { invisible(x) }\n"}}, "print.till",
+          "till.R:1", "runtime hook");
+}
+
+TEST_F(MutationSafety, ROrdinaryPrintSpelling) {
+    check({{"till.R", "print.till <- 1\n"}}, "print.till", "till.R:1", {}, "detail",
+          {{"till.R", "detail <- 1\n"}}, false);
+}
+
+TEST_F(MutationSafety, ZigBuild) {
+    check({{"build.zig", "const std = @import(\"std\");\n"
+                         "pub fn build(b: *std.Build) void { _ = b; }\n"}},
+          "build", "build.zig:2", "runtime hook");
+}
+
+TEST_F(MutationSafety, ZigOrdinaryBuild) {
+    check({{"till.zig", "pub fn build() void {}\n"}}, "build", "till.zig:1", {}, "setup",
+          {{"till.zig", "pub fn setup() void {}\n"}}, false);
+}
+
+TEST_F(MutationSafety, JavaReadObject) {
+    check({{"Till.java", "class Till implements java.io.Serializable {\n"
+                         "    private void readObject(java.io.ObjectInputStream in) {}\n}\n"}},
+          "readObject", "Till.java:2", "runtime hook");
+}
+
+TEST_F(MutationSafety, JavaOrdinaryReadObject) {
+    check({{"Till.java", "class Till {\n    void readObject(int x) {}\n}\n"}}, "readObject",
+          "Till.java:2", {}, "load", {{"Till.java", "class Till {\n    void load(int x) {}\n}\n"}},
+          false);
+}
+
+TEST_F(MutationSafety, JavaReadObjectDestination) {
+    check({{"Till.java", "class Till implements java.io.Serializable {\n"
+                         "    private void load(java.io.ObjectInputStream in) {}\n}\n"}},
+          "load", "Till.java:2", "runtime hook", "readObject", {}, false);
+}
+
+TEST_F(MutationSafety, TypescriptConstructorDestination) {
+    check({{"till.ts", "export class Till {\n    setup() {}\n}\n"}}, "setup", "till.ts:2",
+          "constructor", "constructor", {}, false);
+}
+
+TEST_F(MutationSafety, TypescriptOrdinaryConstructorDestination) {
+    check({{"till.ts", "export function setup() {}\n"}}, "setup", "till.ts:1", {}, "constructor",
+          {{"till.ts", "export function constructor() {}\n"}}, false);
+}
+
+} // namespace
+} // namespace ulsp::test

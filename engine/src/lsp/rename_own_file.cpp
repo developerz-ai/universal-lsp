@@ -1,0 +1,64 @@
+#include "lsp/rename_own_file.hpp"
+
+#include "engine/core/path_encoding.hpp"
+#include "engine/lsp/uri.hpp"
+#include "index/own_file.hpp"
+#include "lsp/rename_refusals.hpp"
+
+#include <filesystem>
+#include <system_error>
+#include <utility>
+
+namespace ulsp::lsp::detail {
+namespace {
+
+/// Whether `path` is something already that is not `own` by another spelling: `till.java` is
+/// `Till.java` to a file system that goes by no case.
+bool taken(const std::filesystem::path& path, const std::filesystem::path& own) {
+    std::error_code ec;
+    return std::filesystem::exists(std::filesystem::symlink_status(path, ec)) &&
+           !std::filesystem::equivalent(path, own, ec);
+}
+
+} // namespace
+
+std::optional<FileRename> rename_own_file(Service& service, Places& places, const Symbol& symbol,
+                                          const std::string& new_name,
+                                          const std::stop_token& stop) {
+    const auto at = place(places, symbol, stop);
+    const auto path =
+        at && at->facts != nullptr && at->def != kNone ? uri_to_path(at->text.uri) : std::nullopt;
+    if (!path) {
+        return std::nullopt;
+    }
+    const auto own = core::path_to_utf8(path->filename());
+    const auto name = indexer::java_file_after(*at->facts, at->def, own, new_name);
+    if (name.empty()) {
+        return std::nullopt;
+    }
+    const auto refused = [&](const std::string& why, std::string fix) {
+        refuse("rename of `" + symbol.name +
+                   "` refused: a public type of Java is in a file of its "
+                   "name, so " +
+                   own + " has to be " + name + " then, " + why + "; nothing was changed",
+               std::move(fix));
+    };
+    const auto to = path->parent_path() / core::path_from_utf8(name);
+    std::error_code ec;
+    if (!std::filesystem::exists(*path, ec)) {
+        refused("and is not saved yet", "save the file and retry");
+    }
+    if (service.documents().find_path(to) || taken(to, *path)) {
+        refused("and there is one of that name", "choose another name, or move that file first");
+    }
+    if (!service.client().renames_files) {
+        refused("and this client does not say that it renames files "
+                "(workspace.workspaceEdit.resourceOperations)",
+                "use the MCP rename tool, which renames the file too");
+    }
+    const auto& from = at->text.uri; // the client's own spelling of the directory
+    const auto made = path_to_uri(to);
+    return FileRename{from, from.substr(0, from.rfind('/')) + made.substr(made.rfind('/'))};
+}
+
+} // namespace ulsp::lsp::detail

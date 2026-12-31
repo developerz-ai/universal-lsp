@@ -22,6 +22,7 @@
 #include "lsp/rename_family.hpp"
 #include "lsp/rename_local.hpp"
 #include "lsp/rename_modules.hpp"
+#include "lsp/rename_own_file.hpp"
 #include "lsp/rename_refusals.hpp"
 #include "lsp/rename_short.hpp"
 #include "lsp/rename_sites.hpp"
@@ -322,6 +323,7 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
     refuse_unexplained(symbol, uses);
     refuse_accessors(symbol, family, uses);
     refuse_module_file(symbol);
+    const auto file = rename_own_file(service, places, symbol, new_name, stop);
     if (!keys.stay.contains({view->uri(), cursor.begin}) &&
         !writes(edits, view->uri(), cursor.begin)) {
         refuse_another(cursor, symbol, view->uri(), sites);
@@ -358,7 +360,7 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
                             "changed",
                             "ask again");
     }
-    return workspace_edit(service, context.out(), edits, texts);
+    return workspace_edit(service, context.out(), edits, texts, file);
 }
 
 } // namespace

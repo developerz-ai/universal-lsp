@@ -471,6 +471,7 @@ add_library(ulsp_index
     src/index/nearest_symbols.cpp
     src/index/open_uses.cpp
     src/index/other_case.cpp
+    src/index/own_file.cpp
     src/index/override_uses.cpp
     src/index/path_scope.cpp
     src/index/paths.cpp
@@ -567,6 +568,7 @@ add_library(ulsp_index
     src/lsp/rename_labels.cpp
     src/lsp/rename_macros.cpp
     src/lsp/rename_modules.cpp
+    src/lsp/rename_own_file.cpp
     src/lsp/rename_local.cpp
     src/lsp/rename_refusals.cpp
     src/lsp/rename_short.cpp

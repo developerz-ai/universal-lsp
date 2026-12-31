@@ -264,6 +264,13 @@ may mean something else at a place (`sizes{total: 1}` in Go), one that is a memb
 callers name (`total(items=1)`) is renamed in the calls proven to be of its function,
 and refused when one is not.
 
+**The file of a public type of Java goes along**, as [the MCP tool](mcp.md) renames it: the answer has
+`{"kind": "rename"}` behind the edits in `documentChanges`, for a client that says in `initialize` that it
+renames files (`workspace.workspaceEdit.resourceOperations`: VS Code, Neovim, Helix). For any other the
+rename is refused, and so it is where the file is not saved yet or another has its new name. The file of
+Rust's `mod title;` is not moved: that rename is refused and the tool does it. What an autoloader finds
+by its file (Rails, PSR-4) is not moved either, and not told of here as the tool does.
+
 **A name that says two things.** `path` of `const { path } = route` binds a variable and
 reads a property. `definition` goes to the property when the type of `route` is known (from
 its declaration or its annotation), to the variable otherwise; `references` and `rename`

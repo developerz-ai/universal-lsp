@@ -21,15 +21,34 @@ namespace {
 using detail::ViewPtr;
 using Told = detail::DiagnosticsPublisher::Told;
 
-bool flag(const rpc::JsonValue& root, std::initializer_list<std::string_view> path) {
+/// What `root` has at `path`; an absent value where it has not all of that.
+rpc::JsonValue value_at(const rpc::JsonValue& root, std::initializer_list<std::string_view> path) {
     rpc::JsonValue at = root;
     for (const std::string_view key : path) {
         if (!at.is_object()) {
-            return false;
+            return {};
         }
         at = at.field(key);
     }
+    return at;
+}
+
+bool flag(const rpc::JsonValue& root, std::initializer_list<std::string_view> path) {
+    const auto at = value_at(root, path);
     return at.present() && !at.is_null() && at.as_bool();
+}
+
+/// Whether the list at `path` has `word`.
+bool lists(const rpc::JsonValue& root, std::initializer_list<std::string_view> path,
+           std::string_view word) {
+    const auto at = value_at(root, path);
+    if (!at.present() || !at.is_array()) {
+        return false;
+    }
+    const auto all = at.elements();
+    return std::ranges::any_of(all, [&](const rpc::JsonValue& each) {
+        return each.is_string() && each.as_string() == word;
+    });
 }
 
 class IndexBackend final : public Backend {
@@ -98,6 +117,8 @@ public:
         client.markdown = markdown_hover(document);
         client.document_changes =
             flag(capabilities, {"workspace", "workspaceEdit", "documentChanges"});
+        client.renames_files =
+            lists(capabilities, {"workspace", "workspaceEdit", "resourceOperations"}, "rename");
         client.pulls_diagnostics = document.is_object() && document.field("diagnostic").is_object();
         client.refreshes_diagnostics =
             client.pulls_diagnostics &&

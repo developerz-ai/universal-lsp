@@ -200,6 +200,17 @@ render::Frame not_alone(const std::string& target, const std::string& path,
     return f;
 }
 
+/// The refusal of a text that says by its indentation that it belongs somewhere else.
+render::Frame not_there(const std::string& target, const std::string& why) {
+    render::Frame f;
+    f.status = "refused";
+    f.summary = target + ": the text would not stand where it is asked for; nothing was written";
+    f.body = "cause: " + why +
+             "\nfix: indent all of the text as the definition is, or none of it, and put what "
+             "belongs elsewhere there with a call of its own\n";
+    return f;
+}
+
 render::Frame edit_symbol(const ToolEnv& env, const EditParams& p) {
     const auto& snap = *env.snap;
     render::Frame f;
@@ -236,10 +247,16 @@ render::Frame edit_symbol(const ToolEnv& env, const EditParams& p) {
     request.tool = "edit_symbol";
     request.target = p.op + " " + v.name + " " + indexer::symbol_handle(snap, *row) + " (" +
                      v.path + ":" + std::to_string(v.line) + ")";
+    request.apply = p.apply;
     const auto plan =
         detail::plan_symbol_edit(snap.languages(), language, was, {p.op, p.text}, stop);
     if (!plan.refused.empty()) {
+        detail::audit(env, request, "refused_not_alone file=" + v.path);
         return not_alone(request.target, v.path, was, plan.refused);
+    }
+    if (!plan.astray.empty()) {
+        detail::audit(env, request, "refused_astray file=" + v.path);
+        return not_there(request.target, plan.astray);
     }
     request.files.push_back({file, *before, plan.edits, plan.aim});
     const auto name = snap.symbols().qualified_name(*row);
@@ -255,7 +272,6 @@ render::Frame edit_symbol(const ToolEnv& env, const EditParams& p) {
     const LeftBehind left =
         removes ? left_behind(env, *row, plan.edits, p.op == "delete", p.keep) : LeftBehind{};
     request.again = env.call.with("handle", render::quote(indexer::symbol_handle(snap, *row)));
-    request.apply = p.apply;
     if (removes && left.all) {
         if (auto refused = detail::refuse_idle(env, request, p.keep)) {
             return std::move(*refused);

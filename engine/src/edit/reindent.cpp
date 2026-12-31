@@ -46,6 +46,10 @@ std::vector<String> strings_of(const TSTree* tree) {
 
 } // namespace
 
+bool indentation_nests(std::string_view language) {
+    return language == "python" || language == "gdscript" || language == "yaml";
+}
+
 std::string_view indentation(std::string_view text, std::size_t at) {
     const auto line = text.substr(0, at).rfind('\n') + 1; // npos + 1 is 0
     const auto end = std::min(text.find_first_not_of(" \t", line), text.size());

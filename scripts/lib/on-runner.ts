@@ -136,10 +136,20 @@ async function announce(commit: string, start: string, brings: string) {
 }
 
 interface Run {
-  databaseId: number;
   status: string;
   conclusion: string;
   url: string;
+}
+
+/** What the REST API lists. */
+interface Listed {
+  workflow_runs: Array<{
+    id: number;
+    path: string;
+    status: string;
+    conclusion: string;
+    html_url: string;
+  }>;
 }
 
 /** Pushes the snapshot, waits for the run it starts, and takes the branch away again. */
@@ -160,8 +170,15 @@ export async function onRunner(asked: Asked): Promise<Ended> {
   const commit = await snapshot(asked, branch);
   await announce(commit, given?.sha ?? 'HEAD', brings);
 
-  // Not by the workflow's name: GitHub knows one by name only once main has it.
-  const runs = ['run', 'list', '--commit', commit, '--event', 'push'];
+  // Of this branch and by the file of its workflow: another one may run over that commit too. Not by
+  // the workflow's name, as `gh run list` asks: GitHub knows one by name only once main has it.
+  const query = new URLSearchParams({ head_sha: commit, branch, event: 'push' });
+  const listing = ['api', `repos/{owner}/{repo}/actions/runs?${query}`];
+  const ours = (listed?: Listed) =>
+    listed?.workflow_runs.find(
+      ({ path }) => path.split('@')[0] === `.github/workflows/${workflow}`,
+    );
+  let id: number | undefined;
   let over = false;
   let refused = false;
   // However this ends, Ctrl-C included, no branch stays and nothing runs for nobody.
@@ -170,10 +187,12 @@ export async function onRunner(asked: Asked): Promise<Ended> {
     if (refused) return;
     const quiet = { cwd: REPO_ROOT, stderr: 'ignore' } as const;
     if (!over) {
-      // Asked again: it may have started since the last look.
-      const listed = ['gh', ...runs, '--json', 'databaseId', '--jq', '.[].databaseId'];
-      const id = Bun.spawnSync(listed, quiet).stdout.toString().trim();
-      if (id !== '') Bun.spawnSync(['gh', 'run', 'cancel', id], quiet);
+      if (id === undefined) {
+        // Asked again: it may have started since the last look.
+        const { exitCode, stdout } = Bun.spawnSync(['gh', ...listing], quiet);
+        if (exitCode === 0) id = ours(JSON.parse(stdout.toString()))?.id;
+      }
+      if (id !== undefined) Bun.spawnSync(['gh', 'run', 'cancel', `${id}`], quiet);
     }
     const gone = ['git', 'push', '--quiet', 'origin', '--delete', branch];
     if (Bun.spawnSync(gone, quiet).exitCode !== 0)
@@ -186,24 +205,24 @@ export async function onRunner(asked: Asked): Promise<Ended> {
     process.exit(1);
   }
 
-  const look = async () =>
-    (await gh<Run[]>([...runs, '--json', 'databaseId,status,conclusion,url']))?.[0];
   let found: Run | undefined;
   for (let i = 0; found === undefined && i < LOOKS_FOR_RUN; i++) {
     if (i > 0) await Bun.sleep(POLL_MS);
-    found = await look();
+    const started = ours(await gh<Listed>(listing));
+    if (started === undefined) continue;
+    id = started.id;
+    found = { ...started, url: started.html_url };
   }
-  if (found === undefined) {
+  if (found === undefined || id === undefined) {
     fail(
       `GitHub started no ${workflow} for ${branch}. Fix: see the Actions page of the repository`,
     );
     process.exit(1);
   }
-  const id = found.databaseId;
   step(`${on}, ${commit.slice(0, 9)}: ${found.url}`);
   while (found.status !== 'completed') {
     await Bun.sleep(POLL_MS);
-    const fields = ['--json', 'databaseId,status,conclusion,url'];
+    const fields = ['--json', 'status,conclusion,url'];
     found = (await gh<Run>(['run', 'view', `${id}`, ...fields])) ?? found;
   }
   over = true;

@@ -23,11 +23,12 @@ async function release(made: string[], conclusion = 'success', meanwhile = ':') 
     `${base}/bin/gh`,
     `#!/bin/sh
 case "$2" in
-  list)
+  repos/*)
+    commit=$(echo "$2" | sed 's/.*head_sha=\\([0-9a-f]*\\).*/\\1/')
     ${meanwhile}
-    git -C ${base}/origin.git for-each-ref --points-at "$4" --format='%(refname:short)' >> ${base}/pushed
-    git -C ${base}/origin.git show "$4:kept" > ${base}/kept
-    echo '[{"databaseId":7,"status":"completed","conclusion":"${conclusion}","url":"https://run/7"}]' ;;
+    git -C ${base}/origin.git for-each-ref --points-at "$commit" --format='%(refname:short)' >> ${base}/pushed
+    git -C ${base}/origin.git show "$commit:kept" > ${base}/kept
+    echo '{"workflow_runs":[{"id":7,"path":".github/workflows/profile.yml","status":"completed","conclusion":"${conclusion}","html_url":"https://run/7"}]}' ;;
   download)
     for last; do :; done
     for system in ${made.join(' ')}; do

@@ -493,7 +493,8 @@ Scala that code names by its end (`Desk\Till` below `use Shop\Desk`).
 
 What a file that was not read means by the name nobody says: one that was not parsed is told of where
 its text has the name, and source over the size limit, which is in no index, too. `map` leaves out of
-`unreferenced` what such a file may use, and a rename names those it leaves as they are. `affected`
+`unreferenced` what such a file may use, and while a path cannot be read all that another file can
+name; a rename names those it leaves as they are. `affected`
 lists a test that was not parsed. One over the size limit it cannot list, for the index does not have
 it: it names the file, and ends with exit 1 for a pipeline to run every test.
 

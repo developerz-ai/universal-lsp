@@ -58,11 +58,14 @@ TEST_F(TableReadsTest, AWholeNameIsAskedForByItsLastPart) {
     }
 }
 
-TEST_F(TableReadsTest, AnOperatorIsAPartOfItsOwn) {
+TEST_F(TableReadsTest, ANameThatHoldsWhatSeparatesNamesIsOnePart) {
     for (const auto& [whole, name] : {std::pair<std::string_view, std::string_view>{"Row./", "/"},
                                       {"Row.::", "::"},
                                       {"Shop.Row.operator /", "operator /"},
                                       {"Row::r#match", "r#match"},
+                                      {"Row.x\\u0078", "x\\u0078"},
+                                      {"Row.x\\u{78}y", "x\\u{78}y"},
+                                      {"Shop\\util", "util"},
                                       {"Row..", "."}}) {
         read(1, whole);
         EXPECT_NO_THROW(check(1, {names_.intern(name)})) << whole;

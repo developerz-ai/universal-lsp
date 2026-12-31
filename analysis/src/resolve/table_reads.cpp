@@ -13,11 +13,26 @@ namespace {
 
 constexpr std::string_view kBetweenParts = ".:\\#/";
 
+/// Where a part ends in `text`, from `at`: not at the `\` of a letter that JavaScript's `x\u0078`
+/// spells by its number.
+std::size_t part_end(std::string_view text, std::size_t at = 0) {
+    constexpr std::string_view hex = "0123456789abcdefABCDEF";
+    for (at = text.find_first_of(kBetweenParts, at); at != std::string_view::npos;
+         at = text.find_first_of(kBetweenParts, at + 1)) {
+        const auto rest = text.substr(at);
+        if (!rest.starts_with("\\u{") &&
+            !(rest.starts_with("\\u") && rest.size() >= 6 && rest.find_first_not_of(hex, 2) >= 6)) {
+            break;
+        }
+    }
+    return at;
+}
+
 /// No part of a name stands behind another in `text`: `open`, `/`, `operator /`, Rust's `r#match`,
 /// not `Till.open`.
 bool one_part(std::string_view text) {
     text.remove_prefix(text.starts_with("r#") ? 2 : 0);
-    const auto cut = text.find_first_of(kBetweenParts, text.find_first_not_of(kBetweenParts));
+    const auto cut = part_end(text, text.find_first_not_of(kBetweenParts));
     return cut == std::string_view::npos ||
            text.find_first_not_of(kBetweenParts, cut) == std::string_view::npos;
 }
@@ -31,7 +46,7 @@ bool is_told(std::string_view name, std::span<const Sid> consulted, StringPool& 
         if (sid && std::ranges::binary_search(consulted, *sid)) {
             return true;
         }
-        const auto cut = part.find_first_of(kBetweenParts);
+        const auto cut = part_end(part);
         if (cut == std::string_view::npos) {
             return false;
         }

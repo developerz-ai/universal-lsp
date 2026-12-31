@@ -60,7 +60,7 @@ std::string of_two(const std::string& own, const std::string& longer) {
         const auto at = "]-> Two.cs:Shop." + name + "\n";
         if (found.find("Use.cs:Web.A -decorates[resolved" + at) != std::string::npos) {
             out += name + " ";
-        } else if (found.find("Use.cs:Web.A -decorates_candidate[heuristic" + at) !=
+        } else if (found.find("Use.cs:Web.A -decorates_candidate[heuristic of 2" + at) !=
                    std::string::npos) {
             out += name + "? ";
         }

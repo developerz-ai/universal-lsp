@@ -16,8 +16,8 @@ struct ModuleFile {
     /// written by a build or too large.
     std::optional<std::uint32_t> file;
     /// Whether all that has to be renamed with the module is this one file: not where its own
-    /// modules lie in a folder that is called after it, nor where another `mod` declares it too,
-    /// by its name or by a `#[path]`.
+    /// modules lie in a folder that is called after it, whether an index has them or not, nor where
+    /// another `mod` declares it too, by its name or by a `#[path]`.
     bool alone = false;
 };
 

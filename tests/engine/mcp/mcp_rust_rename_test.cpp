@@ -209,6 +209,8 @@ INSTANTIATE_TEST_SUITE_P(
     testing::Values(
         Together{"InItsFolder", "src/title/mod.rs", "src/other.rs", "pub fn far() {}\n"},
         Together{"WithAFolder", "src/title.rs", "src/title/row.rs", "pub fn row() {}\n"},
+        Together{"WithAModuleThatIsNotIndexed", "src/title.rs", "src/title.rs",
+                 "mod row;\n\npub fn text() -> u32 {\n    1\n}\n"},
         Together{"OfTwo", "src/title.rs", "src/main.rs",
                  "mod title;\n\nfn main() {\n    title::text();\n}\n"},
         Together{"ByItsPath", "src/title.rs", "src/main.rs",

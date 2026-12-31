@@ -13,11 +13,23 @@ namespace ulsp::lsp::detail {
 namespace {
 
 /// Whether `path` is something already that is not `own` by another spelling: `till.java` is
-/// `Till.java` to a file system that goes by no case.
+/// `Till.java` to a file system that goes by no case. A link to `own` is another entry of the
+/// directory.
 bool taken(const std::filesystem::path& path, const std::filesystem::path& own) {
     std::error_code ec;
-    return std::filesystem::exists(std::filesystem::symlink_status(path, ec)) &&
-           !std::filesystem::equivalent(path, own, ec);
+    if (!std::filesystem::exists(std::filesystem::symlink_status(path, ec))) {
+        return false;
+    }
+    if (!std::filesystem::equivalent(path, own, ec)) {
+        return true;
+    }
+    std::filesystem::directory_iterator entry(path.parent_path(), ec);
+    for (; !ec && entry != std::filesystem::directory_iterator(); entry.increment(ec)) {
+        if (entry->path().filename() == path.filename()) {
+            return true;
+        }
+    }
+    return static_cast<bool>(ec);
 }
 
 } // namespace

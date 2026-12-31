@@ -41,6 +41,33 @@ bool place(const fs::path& from, const fs::path& to, bool& linked) {
     return true;
 }
 
+/// Empties `dir` again when no snapshot came of it: a copy that a full disk cut short holds the
+/// space, and the next try would find a directory that is not empty.
+class Unfinished {
+public:
+    explicit Unfinished(const fs::path& dir) : dir_(dir) {}
+
+    ~Unfinished() {
+        std::error_code ec;
+        for (fs::directory_iterator it(dir_, ec), end; !ec && !done_ && it != end;
+             it.increment(ec)) {
+            std::error_code ignored;
+            fs::remove(it->path(), ignored);
+        }
+    }
+
+    Unfinished(const Unfinished&) = delete;
+    Unfinished& operator=(const Unfinished&) = delete;
+    Unfinished(Unfinished&&) = delete;
+    Unfinished& operator=(Unfinished&&) = delete;
+
+    void done() noexcept { done_ = true; }
+
+private:
+    const fs::path& dir_;
+    bool done_ = false;
+};
+
 } // namespace
 
 SnapshotExport export_snapshot(const fs::path& from, const fs::path& to,
@@ -52,6 +79,7 @@ SnapshotExport export_snapshot(const fs::path& from, const fs::path& to,
                                "pass a new or empty directory");
     }
     ensure_private_dir(to);
+    Unfinished unfinished(to); // it was empty: what is in there from now on is ours
 #if defined(_WIN32)
     const detail::CheckpointLock lock(from, false);
 #endif
@@ -79,6 +107,7 @@ SnapshotExport export_snapshot(const fs::path& from, const fs::path& to,
         static_cast<void>(load_checkpoint(to, base));
         out.meta = meta;
         out.linked = linked;
+        unfinished.done();
         return out;
     }
     throw core::IoError("cache::export_snapshot",

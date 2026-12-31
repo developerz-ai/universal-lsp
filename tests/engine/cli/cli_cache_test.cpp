@@ -8,7 +8,9 @@
 #include "engine/session/cache_writer.hpp"
 #include "engine/version.h"
 
+#include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <set>
 
 namespace ulsp::test {
@@ -41,6 +43,43 @@ TEST_F(CliCacheTest, SnapshotCopiesDoNotCreateLocksInTheirSource) {
     EXPECT_NO_THROW(static_cast<void>(cache::export_snapshot(source, dest, {})));
     EXPECT_TRUE(fs::exists(dest / cache::index_file));
     EXPECT_FALSE(fs::exists(source / "lock"));
+}
+
+/// Spoils the second half of each pack of `cache`, as a disk or a file server does.
+void damage(const fs::path& cache) {
+    for (const auto& file : fs::directory_iterator(cache)) {
+        if (file.path().filename().string().starts_with("pack-")) {
+            auto bytes = slurp(file.path());
+            std::fill(bytes.begin() + static_cast<std::ptrdiff_t>(bytes.size() / 2), bytes.end(),
+                      'x');
+            spit(file.path(), bytes);
+        }
+    }
+}
+
+// What was damaged was found after the files were looked at, and none had changed: `init` said
+// "indexed 0 files" with exit 0, and left no index at all.
+TEST_F(CliCacheTest, InitBuildsADamagedIndexAnew) {
+    ASSERT_EQ(run({"init"}).exit, cli::Exit::ok);
+    damage(cache_dir());
+    const auto anew = run({"init"});
+    EXPECT_EQ(anew.exit, cli::Exit::ok) << anew.err;
+    EXPECT_EQ(anew.out.find("indexed 0 files"), std::string::npos) << anew.out;
+    const auto answer = run({"relations", "parseConfig"});
+    EXPECT_EQ(answer.exit, cli::Exit::ok) << answer.err;
+}
+
+// As one does that a full disk ends half way: what was there took the space, and the next try found
+// a directory that is not empty.
+TEST_F(CliCacheTest, ASnapshotThatFailsLeavesNothingInItsDirectory) {
+    ASSERT_EQ(run({"init"}).exit, cli::Exit::ok);
+    damage(cache_dir());
+    const auto to = scratch_.path() / "snapshot";
+    EXPECT_EQ(run({"index", "snapshot", to.string()}).exit, cli::Exit::unusable);
+    EXPECT_TRUE(!fs::exists(to) || fs::is_empty(to));
+    ASSERT_EQ(run({"init"}).exit, cli::Exit::ok);
+    const auto again = run({"index", "snapshot", to.string()});
+    EXPECT_EQ(again.exit, cli::Exit::ok) << again.err;
 }
 
 TEST_F(CliCacheTest, LsWithNoCacheSaysSo) {

@@ -74,6 +74,12 @@ std::vector<std::string> not_read(const indexer::WorkspaceIndex& index) {
 Answer update(Session& s, Mode mode) {
     const auto start = s.env().clock.now();
     auto& index = s.open_for_update(mode == Mode::rebuild);
+    // init and rebuild report what the index holds, which needs its body; a
+    // no-op sync must stay cheap and never decodes it.
+    const bool counts = mode == Mode::init || mode == Mode::rebuild;
+    if (counts) {
+        index.load_answers(); // first: one that is damaged is gone with it, and built anew here
+    }
     const auto report = index.settle();
     const auto written = index.checkpoint();
     const bool complete = index.complete();
@@ -88,12 +94,6 @@ Answer update(Session& s, Mode mode) {
                            "tools that look for one need: "
                         << e.problem() << "; --no-marker asks for none\n";
         }
-    }
-    // init and rebuild report what the index holds, which needs its body; a
-    // no-op sync must stay cheap and never decodes it.
-    const bool counts = mode == Mode::init || mode == Mode::rebuild;
-    if (counts) {
-        index.load_answers();
     }
     const auto ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(s.env().clock.now() - start).count();

@@ -248,7 +248,8 @@ void refuse_module_file(const Symbol& symbol) {
                          : std::nullopt;
     if (its) {
         refuse("rename of `" + symbol.name + "` refused: `mod " + symbol.name +
-                   ";` finds its file " + symbol.snap->files()[its->file]->path +
+                   ";` finds its file" +
+                   (its->file ? " " + symbol.snap->files()[*its->file]->path : std::string()) +
                    " by that name, which this rename does not move; nothing was changed",
                its->alone ? "use the MCP rename tool, which renames the file too"
                           : "rename the file, its folder and the `mod` by hand, or use the MCP "

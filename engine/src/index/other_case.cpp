@@ -90,6 +90,12 @@ std::string_view qualifier(std::string_view text, std::uint32_t at) {
     return text.substr(from, at - from);
 }
 
+/// Whether the word at `at` is a member: `$t->area()`, `T::area()`.
+bool behind_an_object(std::string_view text, std::uint32_t at) {
+    const auto before = text.substr(0, text.find_last_not_of(" \t\r\n", at - 1) + 1);
+    return before.ends_with("->") || before.ends_with("::");
+}
+
 /// What a file of PHP says of the words that spell a name otherwise.
 class PhpFile {
 public:
@@ -158,24 +164,10 @@ private:
         const bool own = receiver == "$this" || receiver == "self" || receiver == "static" ||
                          receiver == "parent";
         const auto told = facts_.str(refs.receiver_type[ref]);
-        if (!own && refs.receiver_is_path[ref] == 0 && told.empty() && spelled_so(ref)) {
-            return false; // nobody says of what it is, and another method has the very name
-        }
         return kin(own                               ? class_around(refs.enclosing[ref])
                    : refs.receiver_is_path[ref] != 0 ? receiver
                                                      : told,
                    asked);
-    }
-
-    /// Whether a method of PHP is called exactly as `ref` spells it.
-    bool spelled_so(std::uint32_t ref) const {
-        const auto& t = snap_.symbols();
-        const auto name = facts_.str(facts_.refs.name[ref]);
-        const auto known = snap_.exact(name);
-        return std::ranges::any_of(known, [&](Row row) {
-            return t.kind[row] == NodeKind::method && t.name(row) == name &&
-                   t.language(row) == "php";
-        });
     }
 
     bool declares_one(const Asked& asked, Span word) const {
@@ -193,8 +185,8 @@ private:
         const auto context = facts_.refs.context[ref];
         const bool called = context == RefContext::call;
         const bool value = context == RefContext::read || context == RefContext::write;
-        if (asked.type ? called || value : !called) {
-            return false; // a constant, or a function of a type's name
+        if (asked.type ? called || value : !called || behind_an_object(text_, word.begin)) {
+            return false; // a constant, a method, or a function of a type's name
         }
         const auto space = asked.whole.substr(0, asked.whole.size() - asked.name.size());
         const auto before = qualifier(text_, word.begin);
@@ -202,9 +194,7 @@ private:
             return same_but_for_case(before.substr(1), space);
         }
         if (!before.empty()) {
-            // `Sub\TILL` below a `use` or in a namespace of any name: that its last part fits.
-            return same_but_for_case(last_part(before.substr(0, before.size() - 1)),
-                                     last_part(space.substr(0, space.size() - !space.empty())));
+            return same_but_for_case(whole_of(before, ref), space);
         }
         const auto& imports = facts_.imports;
         for (std::uint32_t i = 0; i < imports.size(); ++i) {
@@ -218,21 +208,37 @@ private:
             }
         }
         // Of its own namespace; and a function that this has not is the global one.
-        return (space.empty() && !asked.type) || in_namespace(space);
+        return (space.empty() && !asked.type) || same_but_for_case(space_of(ref), space);
     }
 
-    bool in_namespace(std::string_view space) const {
-        bool any = false;
-        for (std::uint32_t d = 0; d < facts_.defs.size(); ++d) {
-            if (facts_.defs.kind[d] == DefKind::module) {
-                any = true;
-                if (same_but_for_case(std::string(facts_.str(facts_.defs.qualified_name[d])) + "\\",
-                                      space)) {
-                    return true;
+    /// The namespace that reference `ref` stands in, `Shop\`; "" for none.
+    std::string space_of(std::uint32_t ref) const {
+        const auto& defs = facts_.defs;
+        auto def = facts_.refs.enclosing[ref];
+        while (def != kNone && defs.kind[def] != DefKind::module) {
+            def = defs.parent[def];
+        }
+        return def == kNone ? std::string{}
+                            : std::string(facts_.str(defs.qualified_name[def])) + '\\';
+    }
+
+    /// `Shop\Sub\` of the `S\Sub\` in front of reference `ref` below `use Shop as S;`, else that in
+    /// its own namespace.
+    std::string whole_of(std::string_view before, std::uint32_t ref) const {
+        const auto first = before.substr(0, before.find('\\'));
+        const auto rest = before.substr(first.size() + 1);
+        const auto& imports = facts_.imports;
+        for (std::uint32_t i = 0; i < imports.size(); ++i) {
+            auto spec = facts_.str(imports.spec[i]);
+            spec.remove_prefix(spec.starts_with('\\') ? 1 : 0);
+            for (std::uint32_t k = 0; k < imports.bound_count[i]; ++k) {
+                const auto bound = facts_.str(imports.bound_names[imports.first_bound[i] + k]);
+                if (same_but_for_case(bound, first) && spec.find(' ') == std::string_view::npos) {
+                    return std::string(spec) + '\\' + std::string(rest);
                 }
             }
         }
-        return !any && space.empty();
+        return space_of(ref) + std::string(before);
     }
 
     const IndexSnapshot& snap_;

@@ -25,8 +25,8 @@ using analysis::index::Row;
 using analysis::index::SymbolTable;
 
 bool elixir_module(const SymbolTable& t, Row row) {
-    return t.language(row) == "elixir" &&
-           (t.kind[row] == NodeKind::module || t.kind[row] == NodeKind::interface);
+    return (t.kind[row] == NodeKind::module || t.kind[row] == NodeKind::interface) &&
+           t.language(row) == "elixir";
 }
 
 RenamedModule::RenamedModule(const IndexSnapshot& snap, std::uint32_t node,
@@ -47,6 +47,12 @@ RenamedModule::RenamedModule(const IndexSnapshot& snap, std::uint32_t node,
             }
         }
     }
+    for (Row row = 0; !inside.empty() && row < t.size(); ++row) {
+        if (elixir_module(t, row) && within_module(t.qualified_name(row), whole) &&
+            t.qualified_name(row) != whole && !inside.contains(t.qualified_name(row))) {
+            apart.emplace(t.qualified_name(row));
+        }
+    }
 }
 
 bool RenamedModule::takes_along(std::string_view module) const {
@@ -54,6 +60,9 @@ bool RenamedModule::takes_along(std::string_view module) const {
          end = module.rfind('.', end - 1)) {
         if (inside.contains(module.substr(0, end))) {
             return true;
+        }
+        if (apart.contains(module.substr(0, end))) {
+            return false;
         }
     }
     return module == whole;
@@ -128,10 +137,14 @@ std::vector<HandedAlias> ElixirFiles::handed() const {
     std::set<HandedAlias> out;
     for (std::uint32_t file = 0; file < snap_.files().size(); ++file) {
         const auto& record = *snap_.files()[file];
-        if (!holds_code(record) || !binds_a_part(record.extracted->surface())) {
+        if (!holds_code(record)) {
             continue;
         }
         const FileText text(scan_, record.path);
+        if (!binds_a_part(record.extracted->surface()) &&
+            core::hash128(text.view()) == record.content) {
+            continue; // else it was saved since, and may have an `alias` that no index knows of
+        }
         const auto now = facts(record, text.view());
         std::optional<ModulePlaces> read; // for its quotes, once a statement may be in one
         add_handed(

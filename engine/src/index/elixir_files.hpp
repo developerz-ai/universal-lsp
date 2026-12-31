@@ -28,7 +28,8 @@ bool elixir_module(const analysis::index::SymbolTable& t, analysis::index::Row r
 struct RenamedModule {
     RenamedModule(const IndexSnapshot& snap, std::uint32_t node, std::string_view new_name);
 
-    /// Whether `module` has another name once this one has: it is it, or stands in it.
+    /// Whether `module` has another name once this one has: it is it, or stands in it. One that
+    /// nothing here declares does where what is around it does, for a macro may have made it.
     bool takes_along(std::string_view module) const;
 
     std::string name; // as its statement says it
@@ -36,6 +37,9 @@ struct RenamedModule {
     std::string whole;
     std::string now;                             // the whole name it is to have
     std::set<std::string, std::less<>> inside{}; // the whole names of the modules that stand in it
+    /// Those of the others below its name, `Shop.Desk.Till` with a `defmodule` of its own beside a
+    /// `Desk` that stands in `Shop`: they keep them.
+    std::set<std::string, std::less<>> apart{};
 };
 
 /// What the aliases of all files that are indexed may give to the code of another, in the order of

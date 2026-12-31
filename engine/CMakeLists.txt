@@ -397,6 +397,7 @@ add_library(ulsp_index
     src/index/taken_names.cpp
     src/index/taken_beside.cpp
     src/index/far_names.cpp
+    src/index/seen_packages.cpp
     src/index/type_scopes.cpp
     src/index/declared_names.cpp
     src/index/side_by_side.cpp

@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <utility>
 #include <vector>
 
 namespace ulsp::indexer {
@@ -61,11 +62,16 @@ std::optional<std::uint32_t> declared_by_receiver(TSNode method, std::string_vie
     if (type_of(method) != "method_declaration" || ts_node_is_null(receiver)) {
         return std::nullopt;
     }
-    const std::size_t end = ts_node_end_byte(receiver);
-    for (auto at = text.find('[', ts_node_start_byte(receiver)); at < end;) {
-        at = text.find(name, at + 1);
-        if (at < end && whole_word(text, at, at + name.size())) {
-            return static_cast<std::uint32_t>(at);
+    std::vector<std::pair<TSNode, bool>> open{{receiver, false}}; // and whether it is in brackets
+    while (!open.empty()) {
+        const auto [of, given] = open.back();
+        open.pop_back();
+        for (const TSNode child : analysis::parse::named_children(of)) {
+            const auto type = type_of(child);
+            if (given && type.ends_with("identifier") && node_text(child, text) == name) {
+                return ts_node_start_byte(child);
+            }
+            open.emplace_back(child, given || type == "type_arguments");
         }
     }
     return std::nullopt;

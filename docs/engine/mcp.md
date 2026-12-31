@@ -664,14 +664,16 @@ given, or a table or an object that is written out (`const kit = {}`), is not
 **A class that fits a type by its shape** says nothing of it: `class Job { run() {} }` is given where an
 `interface Runs { run(): void }` of TypeScript is wanted, or a `Protocol` of Python. Where the class has
 each member of the type, and something calls the method through that, a rename of either method lists
-where the other is declared, and `allow_heuristic` renames both. A class that fits another class, or whose
+where the other is declared, and `allow_heuristic` renames both. So it is with a hook that need not be there,
+`run?(): void`; a field of a table of options, `name?: string`, is not asked about, for any class with a
+`name` fits that. A class that fits another class, or whose
 base is not here, is not asked about: `relations` says so of it (`engine/src/index/shape_kin.hpp`).
 
 **PHP takes `OPEN()` for `open()`**, and `new TILL` for a `Till`: a function, a class or a method that is
 spelled in another case is a use all the same. A rename and `op: delete` list each such place as
 unexplained, and `allow_heuristic` writes it, where the receiver, the namespace or the `use` of the file
-does not say that it is another. `$x->OPEN()` of a `$x` that nobody tells the type of is left to the method
-that is called exactly so, where there is one (`engine/src/index/other_case.hpp`).
+does not say that it is another. So is `$x->OPEN()` of a `$x` that nobody tells the type of, also where
+another class has a method that is called exactly so (`engine/src/index/other_case.hpp`).
 
 **A module of Elixir** is called `Shop.Desk.Till`, and `alias Shop.Desk.Till` binds `Till`, for that
 is what the name ends in. So a rename to `Shop.Desk.One` writes `One.open(1)` below the statement as
@@ -679,7 +681,7 @@ well, and `%One{}`, `[One]`, `<One.card />` in a `~H`, `Desk.One` below `alias S
 One}` in braces and `get "/", One, :open` in a `scope "/", Shop.Desk`. A name that `as:` gives stays.
 `new_name` is the whole name of a module whose statement says its whole name: `One` takes it out of
 `Shop.Desk`, and the answer says so. The modules that stand in it go along; `Shop.Desk.Till.Far` with
-a `defmodule` of its own keeps its name. `apply` is refused, with each place listed
+a `defmodule` of its own keeps its name, also below one that goes along. `apply` is refused, with each place listed
 
 - as unproven, which `allow_heuristic` writes: where the name is bound to two modules, where a macro's
   `quote` has the `alias` (there, and in a file that has `use` of a module of the workspace), and in a
@@ -726,8 +728,10 @@ autoloader finds by its file, a model of Rails or a class of PHP that its file i
 `rename app/models/customer.rb in the same change` (`engine/src/mcp/tools/rename_own_file.hpp`).
 
 **The file of a module of Rust goes along** in the same way: `mod title;` finds `title.rs` by its name
-(`engine/src/index/module_file.hpp`). Where more would have to move, `title/mod.rs` or a folder `title/`, or
-where another `mod` declares the same file, none does and the answer names it. An editor's rename moves no
+(`engine/src/index/module_file.hpp`). Where more would have to move, `title/mod.rs` or a folder `title/`, where another `mod`
+declares the same file, by its name or by a `#[path]`, or where its file is not indexed, `apply` is refused:
+nothing compiles before the rest is done too. The answer names the file, and the line of the definition in
+`keep` says that you do that: then the names are written and no file moves. An editor's rename moves no
 file and is refused for such a module. One with `#[path]` keeps its file. Each path that goes through the
 module is written, `title::text()`, `crate::title::Row`, for the tree of modules says which one it is.
 
@@ -792,10 +796,10 @@ too ``:
   import in sight of a place where the new name is written, `fetch(fetch)`
   (`engine/src/index/taken_names.hpp`); a member that a type around that place has from what it is built on,
   `load()` in a `class Till : Base()` whose `Base` has a `fetch`, or that another place which opens the
-  namespace has, and in Java and Kotlin what the file's own package has, which is nearer than an
-  `import till.*`, all of it whether that file writes the name or not (`engine/src/index/far_names.hpp`); a second `export { fetch } from './b'`; a member of the
+  namespace has, and in Java and Kotlin what the file's own package has in any source root that it is compiled with
+  (`engine/src/index/seen_packages.hpp`), which is nearer than an `import till.*`, all of it whether that file writes the name or not (`engine/src/index/far_names.hpp`); a second `export { fetch } from './b'`; a member of the
   same type, or of one that is proven to be above or below it, which would override or be overridden; what
-  another file of the same package has in Go, Java, Kotlin, Scala and C#; and a member of the type that an
+  another file of the same package has in Go, Java, Kotlin, Scala and C#, in `src/test/java` for `src/main/java` too; and a member of the type that an
   extension of Kotlin or C# is written for, which always wins (`engine/src/index/taken_beside.hpp`). And
   the other way round what uses the name with nothing that declares it, `fetch("/till")` of the browser's
   own beside a `load` that becomes `fetch`: see below. Choose another name, or rename that one first.
@@ -821,8 +825,10 @@ Kotlin, and in C++ at the top of a file.
 
 A name of another kind is none of these where the language tells the two apart: a type and a function of
 Rust, a field and a method of Java, `$fetch` and `fetch()` of PHP (`engine/src/index/side_by_side.hpp`).
-The search gets half of the time that the one for the uses leaves: a file that was not read for it, or
-took too long, is named under ``not read for a `fetch` of its own``, and stops nothing either.
+The search gets half of the time that the one for the uses leaves. A file that it did not read, or that took
+too long, is named under ``not read for a `fetch` of its own``, and `apply` is refused: what is in there may
+hide the symbol. The same call again has more time for it, for the search for the uses goes on where it
+stopped; `keep` of the file says that somebody looked.
 
 A place that is not written, not listed as a question and not proven to be another's is still
 named, under `left as they are, for what the name is read of there is taken to be something else`:

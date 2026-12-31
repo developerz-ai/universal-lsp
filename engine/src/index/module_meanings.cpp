@@ -104,6 +104,14 @@ std::vector<Way> ModuleMeanings::of(const ModulePlace& place) {
         return of(path, place.at);
     }
     Way out = before(place);
+    if (place.kind == Kind::routed) { // unless the workspace has a `scope` of its own
+        out.sure =
+            out.sure && std::ranges::none_of(snap_.exact("scope"), [&](analysis::index::Row row) {
+                const auto& t = snap_.symbols();
+                return t.kind[row] == analysis::graph::NodeKind::macro && t.name(row) == "scope" &&
+                       t.language(row) == "elixir";
+            });
+    }
     out.whole.append(".").append(
         place.kind == Kind::routed ? aliases_.whole(path, place.at, &out.sure) : path);
     return {std::move(out)};

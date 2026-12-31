@@ -187,9 +187,13 @@ std::optional<std::vector<std::uint32_t>> Shapes::fits(std::uint32_t node) {
             return true;
         }
         const Type& asked = type(snap_.row_node(wanted));
-        const bool any = std::ranges::all_of(
-            asked.members, [&](const auto& member) { return optional(member.second); });
-        return any || !has_all(has, asked); // a table of options is fitted by whatever there is
+        // A table of options is fitted by whatever there is. Hooks, `run?(): void`, are by who has
+        // the one that is asked about: called by its new name it would not run, without a word.
+        const bool options = t.kind[snap_.graph().ref(other).row] == NodeKind::field &&
+                             std::ranges::all_of(asked.members, [&](const auto& member) {
+                                 return optional(member.second);
+                             });
+        return options || !has_all(has, asked);
     });
     return cut_ ? std::nullopt : std::move(out);
 }
@@ -216,8 +220,9 @@ std::optional<std::vector<std::uint32_t>> Shapes::stood_for(std::uint32_t node) 
         for (const Row other : members) {
             const Row wanted = t.parent[other];
             // An interface called as the class beside it is more of that.
-            const bool itself = wanted == own || (t.name(wanted) == t.name(own) &&
-                                                  snap_.row_file(wanted) == snap_.row_file(own));
+            const bool itself =
+                wanted == own || (t.qualified_name(wanted) == t.qualified_name(own) &&
+                                  snap_.row_file(wanted) == snap_.row_file(own));
             if (!itself && (has.open_ended || has_all(has, type(snap_.row_node(wanted))))) {
                 out.push_back(snap_.row_node(other));
             }

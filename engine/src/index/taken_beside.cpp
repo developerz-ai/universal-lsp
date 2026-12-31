@@ -4,6 +4,7 @@
 #include "analysis/extract/vocabulary.hpp"
 #include "analysis/graph/vocabulary.hpp"
 #include "index/name_subject.hpp"
+#include "index/seen_packages.hpp"
 #include "index/side_by_side.hpp"
 #include "index/type_scopes.hpp"
 #include "index/workspace_words.hpp"
@@ -98,12 +99,10 @@ public:
         if (const auto own = own_.find(node); own != own_.end()) {
             return judged(own->second, other, Where::there, true);
         }
-        if (own_alone(other)) {
-            return std::nullopt;
-        }
-        if (const auto base = above_.find(node); base != above_.end()) {
+        if (const auto base = above_.find(node); base != above_.end() && !own_alone(other)) {
             return judged(base->second.first, other, Where::above, base->second.second);
         }
+        // A private one below hides it all the same, or is taken for one that overrides it.
         std::optional<TakenBeside> out;
         for (const auto& [base, proven] : scopes_.above(node)) {
             const auto own = own_.find(base);
@@ -236,8 +235,11 @@ private:
             !seen.empty() || !analysis::extract::seen_within(*two.facts, two.def).empty()) {
             return std::nullopt;
         }
-        if (shares_packages(language) &&
-            directory_of(t_.path(row)) == directory_of(t_.path(other))) {
+        const auto sees = [&](Row from, Row of) {
+            return seen_in_package(t_.path(from), t_.path(of), language, snap_.languages()) ==
+                   InPackage::seen;
+        };
+        if (shares_packages(language) && (sees(row, other) || sees(other, row))) {
             return true;
         }
         return shares_types(language) &&

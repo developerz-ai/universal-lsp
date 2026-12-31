@@ -17,8 +17,11 @@ namespace ulsp::mcp::detail {
 struct TakenName {
     /// Why nothing is written, for the summary: something is proven to hide the symbol or to be
     /// hidden by it, or the name says more than what the definition is called (indexer::new_name),
-    /// and no line of `keep` by itself says that this is meant. "" where nothing stops it.
+    /// and no line of `keep` by itself says that this is meant. Or a file was not read for that,
+    /// and `keep` does not list it. "" where nothing stops it.
     std::string reason;
+    /// The last is all there is of it: the same call finds more time for it.
+    bool ask_again = false;
     /// All of that, what may stand beside the symbol, and the files that were not read for one,
     /// with what to do; "" for nothing.
     std::string lines;

@@ -65,6 +65,20 @@ INSTANTIATE_TEST_SUITE_P(
             {{"a.py", kProtocol}, {"b.py", "class Job:\n    def run(self):\n        return 1\n"}},
             "Runs.run",
             {"b.py:2"}},
+        // The class need not have it, and has it: by another name it is no longer called.
+        Fit{"the hook that may be missing, of the class",
+            {{"a.ts", "export interface Hooks { run?(): number; stop?(): void }\n"
+                      "export function go(h: Hooks) { return h.run?.(); }\n"},
+             {"b.ts", "export class Job {\n  run() { return 1; }\n}\n"}},
+            "Job.run",
+            {"a.ts:1"}},
+        Fit{"the interface of another namespace, of the class that is called so too",
+            {{"a.ts",
+              "export namespace A {\n  export class Foo {\n    run() { return 1; }\n  }\n}\n"
+              "export namespace B {\n  export interface Foo { run(): number }\n"
+              "  export function go(f: Foo) { return f.run(); }\n}\n"}},
+            "A.Foo.run",
+            {"a.ts:7"}},
         // Counter-examples.
         Fit{"none, where the class lacks a member",
             {{"a.ts", "export interface Runs { run(): number; stop(): void }\n"
@@ -72,11 +86,11 @@ INSTANTIATE_TEST_SUITE_P(
              {"b.ts", "export class Job {\n  run() { return 1; }\n}\n"}},
             "Job.run",
             {}},
-        Fit{"none, where nothing of the type has to be there",
-            {{"a.ts", "export interface Runs { run?(): number; stop?(): void }\n"
-                      "export function go(r: Runs) { return r.run?.(); }\n"},
-             {"b.ts", "export class Job {\n  run() { return 1; }\n}\n"}},
-            "Job.run",
+        Fit{"none, where nothing of a table of options has to be there",
+            {{"a.ts", "export interface Look { name?: string; width?: number }\n"
+                      "export function go(l: Look) { return l.name; }\n"},
+             {"b.ts", "export class Job {\n  name = 'job';\n}\n"}},
+            "Job.name",
             {}},
         Fit{"none, where the other is a class as well",
             {{"a.ts", "export class Runs { run() { return 1; } }\n"

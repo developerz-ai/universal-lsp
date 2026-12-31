@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <ostream>
 #include <string>
 #include <utility>
 
@@ -173,24 +174,72 @@ TEST_F(EngineMcpRustRename, TheFileOfAModuleIsEditedAndNotPutInThePlaceOfAnother
               std::string::npos);
 }
 
-// Its folder would have to go too, or another `mod` with it: that is told, and nothing moves.
-TEST_F(EngineMcpRustRename, TheFolderOfAModuleIsNamed) {
+struct Together {
+    std::string test;
+    std::string path;   // of the module's file
+    std::string beside; // a file more
+    std::string text;   // of that
+};
+
+std::ostream& operator<<(std::ostream& out, const Together& c) {
+    return out << c.test;
+}
+
+class EngineMcpRustFiles : public EngineMcpRustRename,
+                           public testing::WithParamInterface<Together> {};
+
+// Its folder would have to go too, or another `mod` with it: written without that nothing compiles.
+TEST_P(EngineMcpRustFiles, OfAModuleThatDoesNotGoAloneRefuseIt) {
+    const auto& c = GetParam();
+    with_title(c.path);
+    spit(repo() / c.beside, c.text);
+    start();
+    const auto before = slurp(repo() / "src/lib.rs");
+    const auto r = rename("src/lib.rs:title", "heading");
+    EXPECT_TRUE(r.starts_with("status: refused\n")) << r;
+    EXPECT_NE(r.find("more than one file has to be renamed with it"), std::string::npos) << r;
+    EXPECT_NE(r.find("its file is found by its name: rename " + c.path), std::string::npos) << r;
+    EXPECT_EQ(slurp(repo() / "src/lib.rs"), before);
+    EXPECT_EQ(slurp(repo() / c.beside), c.text);
+    EXPECT_TRUE(there(c.path));
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Rust, EngineMcpRustFiles,
+    testing::Values(
+        Together{"InItsFolder", "src/title/mod.rs", "src/other.rs", "pub fn far() {}\n"},
+        Together{"WithAFolder", "src/title.rs", "src/title/row.rs", "pub fn row() {}\n"},
+        Together{"OfTwo", "src/title.rs", "src/main.rs",
+                 "mod title;\n\nfn main() {\n    title::text();\n}\n"},
+        Together{"ByItsPath", "src/title.rs", "src/main.rs",
+                 "#[path = \"title.rs\"]\nmod other;\n\nfn main() {\n    other::text();\n}\n"}),
+    [](const auto& each) { return each.param.test; });
+
+// The line of the definition in `keep` says that whoever asks does the rest.
+TEST_F(EngineMcpRustRename, AModuleWhoseFileDoesNotGoAloneIsWrittenWhereKeepSaysSo) {
     with_title("src/title/mod.rs");
     start();
-    const auto r = rename("src/lib.rs:title", "heading");
+    const auto r = call("rename", R"({"handle":"src/lib.rs:title","new_name":"heading",)"
+                                  R"("apply":true,"keep":["src/lib.rs:1"]})")
+                       .text;
     EXPECT_TRUE(r.starts_with("status: applied\n")) << r;
     EXPECT_NE(r.find("its file is found by its name: rename src/title/mod.rs"), std::string::npos)
         << r;
+    EXPECT_TRUE(slurp(repo() / "src/lib.rs").starts_with("pub mod heading;\n"));
     EXPECT_TRUE(there("src/title/mod.rs"));
 }
 
-TEST_F(EngineMcpRustRename, AFileThatTwoModulesAreIsNamed) {
+// A file that a build writes, or one that is too large, is there and in no index.
+TEST_F(EngineMcpRustRename, AModuleWhoseFileIsNotKnownIsRefused) {
     with_title("src/title.rs");
-    spit(repo() / "src/main.rs", "mod title;\n\nfn main() {\n    title::text();\n}\n");
+    fs::remove(repo() / "src/title.rs");
     start();
     const auto r = rename("src/lib.rs:title", "heading");
-    EXPECT_NE(r.find("its file is found by its name: rename src/title.rs"), std::string::npos) << r;
-    EXPECT_TRUE(there("src/title.rs"));
+    EXPECT_TRUE(r.starts_with("status: refused\n")) << r;
+    EXPECT_NE(r.find("its file has to be renamed with it, and none here is known to be it"),
+              std::string::npos)
+        << r;
+    EXPECT_TRUE(slurp(repo() / "src/lib.rs").starts_with("pub mod title;\n"));
 }
 
 // Counter-examples: a module that says which file it is, and one that has its items in braces.

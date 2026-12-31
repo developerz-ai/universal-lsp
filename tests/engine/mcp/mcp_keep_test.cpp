@@ -143,4 +143,21 @@ TEST_F(EngineMcpKeep, AMoveLeavesTheImportsThere) {
     EXPECT_EQ(slurp(repo() / "desk/user.py"), "from till.b import save\n\nsave()\n");
 }
 
+class EngineMcpKeptKey : public ulsp::test::McpFixture {};
+
+// The key that a file hands it out by has no edge, and is a question at first. That who imports it
+// is written by the new name proves it: then it is a use that still says the old one, and is told
+// so.
+TEST_F(EngineMcpKeptKey, IsToldAsTheProvenUseThatItIs) {
+    spit(repo() / "a.js", "function open() { return 1; }\nexports.open =\n  open;\n");
+    spit(repo() / "b.js", "const m = require('./a');\nm.open();\n");
+    start();
+    const auto r = call("rename", R"({"handle":"a.js:open","new_name":"start","apply":true,)"
+                                  R"("keep":["a.js:2"]})");
+    EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
+    EXPECT_TRUE(has(r, "kept as they are: 1\nproven uses among them, which still say `open` (1):\n"
+                       "- a.js:2  exports.open =\n"))
+        << r.text;
+}
+
 } // namespace

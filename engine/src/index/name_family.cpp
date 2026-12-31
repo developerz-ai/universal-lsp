@@ -5,6 +5,7 @@
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/symbol_parts.hpp"
+#include "index/base_names.hpp"
 #include "index/code_halves.hpp"
 #include "index/contracts.hpp"
 #include "index/delegates.hpp"
@@ -131,19 +132,21 @@ private:
         const auto [known, fresh] = named_.try_emplace(type);
         Named& out = known->second;
         for (const Row part : fresh ? parts(type) : std::vector<Row>{}) {
-            std::set<std::string_view> found;
+            std::set<Row> here;
+            std::multiset<std::string_view> linked;
             for (const QueryEdge& e : snap_.graph().out(snap_.row_node(part))) {
                 const Row base = snap_.graph().ref(e.node).row;
                 const auto kind = analysis::graph::certain_of(e.kind);
                 if (base != kNoIndex &&
-                    (kind == EdgeKind::extends || kind == EdgeKind::implements)) {
-                    found.insert(t.name(base));
+                    (kind == EdgeKind::extends || kind == EdgeKind::implements) &&
+                    here.insert(base).second) {
+                    linked.insert(t.name(base));
                     out.here.push_back(base);
                 }
             }
-            for (const auto name : written_in(snap_.row_file(part))[snap_.row_def(part)]) {
-                if (out.outside.empty() && !found.contains(name) &&
-                    may_declare(name, t.language(part))) {
+            const auto& written = written_in(snap_.row_file(part))[snap_.row_def(part)];
+            for (const auto name : not_linked(written, std::move(linked))) {
+                if (out.outside.empty() && may_declare(name, t.language(part))) {
                     out.outside = name;
                 }
             }
@@ -159,23 +162,17 @@ private:
                                          std::isupper(static_cast<unsigned char>(base[1])) != 0));
     }
 
-    /// The names of bases as the types of a file write them, by the definition that does.
-    using Written = std::map<std::uint32_t, std::vector<std::string_view>>;
-
-    Written& written_in(std::uint32_t file) {
+    WrittenBases& written_in(std::uint32_t file) {
         const auto [known, fresh] = written_.try_emplace(file);
-        const auto& facts = snap_.files()[file]->extracted->facts();
-        for (std::uint32_t r = 0; fresh && r < facts.refs.size(); ++r) {
-            if (facts.refs.context[r] == RefContext::inherit) {
-                known->second[facts.refs.enclosing[r]].push_back(facts.str(facts.refs.name[r]));
-            }
+        if (fresh) {
+            known->second = written_bases(snap_.files()[file]->extracted->facts());
         }
         return known->second;
     }
 
     const IndexSnapshot& snap_;
-    std::map<Row, Named> named_;               // by type
-    std::map<std::uint32_t, Written> written_; // by file
+    std::map<Row, Named> named_;                    // by type
+    std::map<std::uint32_t, WrittenBases> written_; // by file
 };
 
 /// Whether `node`'s definition has the word `override`.

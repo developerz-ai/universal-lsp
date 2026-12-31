@@ -9,6 +9,7 @@
 #include <iterator>
 #include <optional>
 #include <set>
+#include <utility>
 
 namespace ulsp::indexer {
 
@@ -84,16 +85,47 @@ std::vector<std::uint32_t> assigned_to(const IndexSnapshot& snap, std::uint32_t 
 
 } // namespace
 
-BaseNames::File& BaseNames::file(const IndexSnapshot& snap, std::uint32_t index) {
-    const auto [known, fresh] = files_.try_emplace(index);
-    const auto& facts = surface(snap, index);
-    for (std::uint32_t r = 0; fresh && r < facts.refs.size(); ++r) {
-        if (facts.refs.context[r] == RefContext::inherit) {
-            const auto name = facts.str(facts.refs.name[r]);
+WrittenBases written_bases(const FileFacts& facts) {
+    const auto& refs = facts.refs;
+    WrittenBases out;
+    analysis::FlatMap<std::uint32_t, std::vector<std::uint32_t>> rows; // of `refs`, by the same
+    for (std::uint32_t r = 0; r < refs.size(); ++r) {
+        if (refs.context[r] != RefContext::inherit ||
+            refs.enclosing[r] == analysis::extract::kNone) {
+            continue;
+        }
+        const auto name = facts.str(refs.name[r]);
+        auto& its = rows[refs.enclosing[r]];
+        if (std::ranges::none_of(its, [&](std::uint32_t other) {
+                return facts.str(refs.name[other]) == name &&
+                       facts.str(refs.receiver[other]) == facts.str(refs.receiver[r]);
+            })) {
+            its.push_back(r);
             const auto last = name.find_last_of(".:\\");
-            known->second.bases[facts.refs.enclosing[r]].push_back(
+            out[refs.enclosing[r]].push_back(
                 last == std::string_view::npos ? name : name.substr(last + 1));
         }
+    }
+    return out;
+}
+
+std::vector<std::string_view> not_linked(std::span<const std::string_view> written,
+                                         std::multiset<std::string_view> linked) {
+    std::vector<std::string_view> out;
+    for (const auto name : written) {
+        if (const auto its = linked.find(name); its != linked.end()) {
+            linked.erase(its);
+        } else {
+            out.push_back(name);
+        }
+    }
+    return out;
+}
+
+BaseNames::File& BaseNames::file(const IndexSnapshot& snap, std::uint32_t index) {
+    const auto [known, fresh] = files_.try_emplace(index);
+    if (fresh) {
+        known->second.bases = written_bases(surface(snap, index));
     }
     return known->second;
 }
@@ -106,16 +138,15 @@ std::vector<std::string_view> BaseNames::unlinked(const IndexSnapshot& snap, std
     if (written == bases.end()) {
         return {};
     }
-    std::set<std::string_view> found;
+    std::set<Row> bases_here;
+    std::multiset<std::string_view> linked;
     for (const QueryEdge& e : g.out(node)) {
-        if (const Row to = g.ref(e.node).row; is_base(e.kind) && to != kNoIndex) {
-            found.insert(snap.symbols().name(to));
+        if (const Row to = g.ref(e.node).row;
+            is_base(e.kind) && to != kNoIndex && bases_here.insert(to).second) {
+            linked.insert(snap.symbols().name(to));
         }
     }
-    std::vector<std::string_view> out;
-    std::ranges::copy_if(written->second, std::back_inserter(out),
-                         [&](std::string_view name) { return !found.contains(name); });
-    return out;
+    return not_linked(written->second, std::move(linked));
 }
 
 void BaseNames::add_named(const IndexSnapshot& snap, std::uint32_t index, std::string_view name,

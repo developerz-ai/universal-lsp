@@ -61,8 +61,11 @@ bool has_value(std::string_view text, std::string_view name,
         const auto last = at == 0 ? std::string_view::npos : text.find_last_not_of(space, at - 1);
         const auto after = text.substr(std::min(next, text.size()));
         const auto before = text.substr(0, last == std::string_view::npos ? 0 : last + 1);
+        // `ready ? till : other`, and no key, parameter or `if till:`.
+        const bool picked =
+            before.ends_with('?') || before.ends_with("||") || before.ends_with("&&");
         const bool read = after.starts_with('.') || after.starts_with('[') ||
-                          after.starts_with("?.") || after.starts_with(':') ||
+                          after.starts_with("?.") || (after.starts_with(':') && !picked) ||
                           (after.starts_with('=') && !after.starts_with("=="));
         const bool member = before.ends_with('.') && !before.ends_with("...");
         if (!read && !member) {

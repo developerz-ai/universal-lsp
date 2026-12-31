@@ -60,6 +60,10 @@ const std::vector<Renamed>& cases() {
               "          (integer, atom -> {atom, any}),\n          <<_::8, _::_*8>>\n"
               "        ) :: integer\n  def @@(a, b, c), do: b.(a, c)\n  def open(a), do: a\n"),
          "Till.open/3"},
+        {"ASpecWithQuotedAtoms",
+         till("  @spec @@(:'a,b' | :'it\\'s, (') :: integer\n  def @@(n), do: n\n"
+              "  def open(n, m), do: n + m\n"),
+         "Till.open/1"},
         {"AHeadWithDefaults",
          till("  @spec @@(integer, integer) :: integer\n  def @@(n, m \\\\ 1)\n"
               "  def @@(0, _), do: 0\n  def @@(n, m), do: n + m\n"
@@ -99,6 +103,16 @@ const std::vector<Renamed>& cases() {
               "  @dialyzer {:nowarn_function,\n             open: 2,\n             @@: 1}\n"
               "  def @@(n), do: n\n  def open(n, m), do: n + m\n  defoverridable @@: 1, open: 2\n"),
          "Till.open/1"},
+        {"AnOptionOfAWordThatBeginsSo",
+         till("  @compile_options [:warn, open: 1]\n  def @@(n), do: n\n"
+              "  def open(n, m), do: n + m\n  def go, do: @compile_options\n"),
+         "Till.open/1"},
+        // The number is not read as the 0 that it begins with.
+        {"AnImportByAnArityWrittenAnotherWay",
+         {{"till.ex", "defmodule Till do\n  def @@, do: 0\n  def open(n, m), do: n + m\nend\n"},
+          {"box.ex", "defmodule Box do\n  import Till, only: [open: 0x2]\n"
+                     "  def go, do: 1\nend\n"}},
+         "Till.open/0"},
         {"AnImportByItsArity",
          {{"till.ex", "defmodule Till do\n  def @@(0), do: 0\n  def @@(n), do: n\n"
                       "  def open(n, m), do: n + m\nend\n"},

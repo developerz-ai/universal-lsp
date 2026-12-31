@@ -14,39 +14,69 @@ using analysis::index::Row;
 
 namespace {
 
-/// The files that `mod title;`, definition `row`, may be; none where it is no such one.
-std::vector<std::uint32_t> files_of(const IndexSnapshot& snap, Row row) {
+bool is_module(const IndexSnapshot& snap, Row row) {
     const auto& t = snap.symbols();
+    return t.kind[row] == analysis::graph::NodeKind::module && t.language(row) == "rust";
+}
+
+const analysis::extract::Defs& defs_of(const IndexSnapshot& snap, Row row) {
+    return snap.files()[snap.row_file(row)]->extracted->surface().defs;
+}
+
+/// Whether module `row` says by a `#[path]` which file it is.
+bool relocated(const IndexSnapshot& snap, Row row) {
+    return (defs_of(snap, row).modifiers[snap.row_def(row)] &
+            analysis::extract::modifier::relocated) != 0;
+}
+
+/// The files that module `row` may be; none where it has its items in braces.
+std::vector<std::uint32_t> files_of(const IndexSnapshot& snap, Row row) {
     std::vector<std::uint32_t> out;
-    if (t.language(row) != "rust" || t.kind[row] != analysis::graph::NodeKind::module) {
-        return out;
-    }
-    const auto file = snap.row_file(row);
+    const auto& defs = defs_of(snap, row);
     const auto def = snap.row_def(row);
-    const auto& defs = snap.files()[file]->extracted->surface().defs;
-    if ((defs.modifiers[def] & analysis::extract::modifier::relocated) != 0) {
-        return out;
-    }
-    const auto found =
-        snap.rust().reached(snap, file, defs.parent[def], defs.name_range[def].bytes.begin,
-                            "self::" + std::string(t.name(row)));
+    const auto found = snap.rust().reached(snap, snap.row_file(row), defs.parent[def],
+                                           defs.name_range[def].bytes.begin,
+                                           "self::" + std::string(snap.symbols().name(row)));
     for (const auto& space : found.spaces) {
-        if (space.def == kNone) { // else the module has its items in braces
+        if (space.def == kNone) {
             out.push_back(space.file);
         }
     }
     return out;
 }
 
+/// Whether a module other than `row` is `file` too: one of its name, or one that a `#[path]` ties
+/// to it, `#[path = "title.rs"] mod other;`.
+bool declared_again(const IndexSnapshot& snap, Row row, std::uint32_t file) {
+    const auto& t = snap.symbols();
+    for (Row other = 0; other < t.size(); ++other) {
+        if (other == row || !is_module(snap, other) ||
+            (t.name(other) != t.name(row) && !relocated(snap, other))) {
+            continue;
+        }
+        const auto its = files_of(snap, other);
+        if (std::ranges::find(its, file) != its.end()) {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace
 
 std::optional<ModuleFile> module_file(const IndexSnapshot& snap, Row row) {
-    const auto files = files_of(snap, row);
-    if (files.empty()) {
+    if (!is_module(snap, row) || relocated(snap, row)) {
         return std::nullopt;
     }
-    const auto& t = snap.symbols();
-    const std::string name(t.name(row));
+    const auto files = files_of(snap, row);
+    if (files.empty()) {
+        const auto& defs = defs_of(snap, row);
+        const auto def = snap.row_def(row);
+        // Up to its `;`, the statement is all that the module has here.
+        return defs.signature[def].end == defs.range[def].bytes.end ? std::optional(ModuleFile{})
+                                                                    : std::nullopt;
+    }
+    const std::string name(snap.symbols().name(row));
     const std::string& path = snap.files()[files.front()]->path;
     const auto folder = path.substr(0, path.rfind('/') + 1); // npos + 1 is 0
     const auto below = folder + name + "/";
@@ -54,13 +84,7 @@ std::optional<ModuleFile> module_file(const IndexSnapshot& snap, Row row) {
         files.size() > 1 || path != folder + name + ".rs" ||
         std::ranges::any_of(snap.files(),
                             [&](const auto& each) { return each->path.starts_with(below); }) ||
-        std::ranges::any_of(snap.exact(name), [&](Row other) {
-            if (other == row || t.name(other) != name) {
-                return false;
-            }
-            const auto its = files_of(snap, other);
-            return std::ranges::find(its, files.front()) != its.end();
-        });
+        declared_again(snap, row, files.front());
     return ModuleFile{files.front(), !with_more};
 }
 

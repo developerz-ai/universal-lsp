@@ -30,9 +30,9 @@ public:
     std::optional<std::vector<std::uint32_t>> stood_for(std::uint32_t node);
 
     /// Those of them that a rename of the one leaves another program with: of an interface, a type
-    /// or a Protocol, and all of whose members the class is seen to have, one at least that has to
-    /// be there. That of a class is left out, for which few code gives another, and so is what an
-    /// unseen base may have.
+    /// or a Protocol, and all of whose members the class is seen to have. A field of one where none
+    /// has to be there is left out, for any class with a `name` fits that; so is what is of a
+    /// class, for which few code gives another, and what an unseen base may have.
     std::optional<std::vector<std::uint32_t>> fits(std::uint32_t node);
 
 private:

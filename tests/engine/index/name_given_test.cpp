@@ -151,6 +151,13 @@ INSTANTIATE_TEST_SUITE_P(
               "Shape#area",
               {"b.rb:2"},
               {"b.rb:5"}},
+        Given{"by a block in another class",
+              {{"a.rb", kShape},
+               {"b.rb", "class Wrapper\n  Shape.class_eval do\n    def area = 7\n  end\n"
+                        "  Other.class_eval do\n    def area = 8\n  end\n  def area = 9\nend\n"}},
+              "Shape#area",
+              {"b.rb:3"},
+              {"b.rb:6", "b.rb:8"}},
         Given{"by a refinement",
               {{"a.rb", kShape},
                {"b.rb", "module Rounded\n  refine(Shape) do\n    def area = 9\n  end\n"

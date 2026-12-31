@@ -173,6 +173,21 @@ export function run() {
     EXPECT_NE(done.find(std::string(kLeft) + " (1):\n- far.ts: 2\n"), std::string::npos) << done;
 }
 
+// One of two that a condition picks, before the `:` that a key or a type has too.
+TEST_F(EngineMcpPresumed, AModuleThatAConditionPicks) {
+    spit(repo() / "till.ts", "export function open() { return 1; }\n");
+    spit(repo() / "other.ts", "export function open() { return 2; }\n");
+    spit(repo() / "use.ts", R"(import * as till from "./till";
+import * as other from "./other";
+export function go(ready: boolean) {
+  const api = ready ? till : other;
+  return api.open();
+}
+)");
+    start();
+    asked("till.ts:open", "use.ts", {5});
+}
+
 TEST_F(EngineMcpPresumed, AModuleInAListPython) {
     const std::string use = R"(import app.till as till
 

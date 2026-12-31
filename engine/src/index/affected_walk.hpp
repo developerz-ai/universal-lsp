@@ -38,8 +38,8 @@ class AffectedWalk {
 public:
     using Row = analysis::index::Row;
 
-    /// `tests`, `starts` and `ask` have to outlive it. Once AffectedAsk::expired, no more names are
-    /// read, and that is `unread`.
+    /// `snap`, `tests`, `starts` and `ask` have to outlive it. Once AffectedAsk::expired, no more
+    /// names are read, and that is `unread`.
     AffectedWalk(const IndexSnapshot& snap, const std::filesystem::path& root,
                  const TestFiles& tests, ProgramStarts& starts, const AffectedAsk& ask);
 
@@ -131,7 +131,6 @@ private:
     const IndexSnapshot& snap_;
     const QueryGraph& g_;
     const analysis::index::SymbolTable& t_;
-    const std::filesystem::path& root_;
     const TestFiles& tests_;
     ProgramStarts& starts_;
     const AffectedAsk& ask_;

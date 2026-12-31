@@ -24,9 +24,10 @@
 #endif
 
 #if defined(__linux__)
+#include <array>
 #include <cstddef>
 #include <fstream>
-#include <iterator>
+#include <ios>
 #elif defined(__APPLE__)
 #include <sys/sysctl.h>
 
@@ -71,9 +72,15 @@ inline std::string start_of(long process) {
     }
     return std::to_string((std::uint64_t{made.dwHighDateTime} << 32U) | made.dwLowDateTime);
 #elif defined(__linux__)
-    const auto text_of = [](const std::string& path) {
+    const auto text_of = [](const std::string& path) { // of no size before it is read
         std::ifstream in(path, std::ios::binary);
-        return std::string(std::istreambuf_iterator<char>(in), {});
+        std::array<char, 1024> part{};
+        std::string text;
+        do {
+            in.read(part.data(), static_cast<std::streamsize>(part.size()));
+            text.append(part.data(), static_cast<std::size_t>(in.gcount()));
+        } while (in);
+        return text;
     };
     // `7 (a name) S 1 7 ...`, and a name has any sign in it. The 22nd field is the time since the
     // machine was started, so which start that was belongs to it.

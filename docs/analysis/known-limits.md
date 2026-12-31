@@ -627,7 +627,8 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
 - **Elixir, Erlang: a call that does not say how many arguments it passes is a guess**, where
   the name has functions that differ in that: `apply(Shop, :load, all)`, `{Shop, :load, [1]}`,
   which something may put more before, an operator of a library (`x ~> load(1)`). Erlang's
-  `fun load/2` and `-export([load/2])` are no uses. Pinned: `FunctionArity`.
+  `fun load/2` and `-export([load/2])` are no uses. A call that passes more than 126 is
+  a guess as well. Pinned: `FunctionArity`.
 - **Elixir: what a rename of a function still asks about.** Its clauses, `@spec` and delegates go
   along; a bare `open(1)` below `import Till` is a candidate, as is a clause under an `if` of the
   module, and `[open: 1]` that no `import`, `defoverridable`, `@compile` or `@dialyzer` holds is
@@ -651,11 +652,11 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   is what the module gives known where no `local` has it: of `require("a").open()` and
   `local ok, a = pcall(require, "a")` the file is imported, and `open()` is a guess. A move names each
   such place that writes the module's name. Pinned: `LuaRequires`, `EngineMcpMoveTold`.
-- **JavaScript, TypeScript: a `require` that the top level of a file declares is taken for Node's.**
-  `const require = createRequire(import.meta.url)` is Node's, and stands in 302 files of five
-  projects; what `function require(x)` or `const require = x => x` gives is told from it by nothing
-  that the rules read, and `const a = require("./x")` below it imports `./x`. One that a function
-  has, or that a `var` in a block of the file may give, is the file's own. Pinned:
+- **JavaScript, TypeScript: a `require` that the top level of a file declares or imports is Node's.**
+  `const require = createRequire(import.meta.url)` is, and stands in 302 files of five projects; one
+  of bun's tests imports such a one. What `function require(x)` or `const require = x => x` gives is
+  told from it by nothing that the rules read: `const a = require("./x")` below it imports `./x`. One
+  that a function has, or that a `var` in a block of the file may give, is the file's own. Pinned:
   `DestructuredModules`.
 - **JavaScript, TypeScript, Zig: a list of modules that is taken apart binds no name.** After
   `const [a, b] = await Promise.all([import("./a"), import("./b")])`, or `[require("./a"), ...]`, both
@@ -971,7 +972,9 @@ just read by index. Then:
   `self = other` a `self.run()` still is the class's own `run`. Of 99,421 methods in Django, Home
   Assistant and Spark six do so, and each gives it another object of its class (`self =
   self.coalesce(1)`). Three have a `lambda self:` in them, whose `self` is taken for the method's. A
-  `cls` that is given anew is a guess (`extract/called_on.hpp`).
+  `cls` that is given anew is a guess (`extract/called_on.hpp`). A static method is known by
+  `@staticmethod` and `@abc.abstractstaticmethod` alone: below `from builtins import staticmethod as
+  detached` its `cls` counts as the class.
 - **Python: a class held in an attribute is one class only while nobody below holds another.**
   `client_class = Client` and `self.client_class()` make a Client, also for a class below in another
   file, whatever a class beside that one holds. In the class that has the attribute it is a guess once

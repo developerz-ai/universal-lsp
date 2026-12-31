@@ -157,14 +157,17 @@ TEST_F(EngineMcpConformance, APassedDeadlineAnswersPartialWithRetryAfter) {
 // It blamed the file with the definition, and its advice was to leave that one out.
 TEST_F(EngineMcpConformance, ARenameWithoutTimeSaysThatTheSearchTookIt) {
     start(true, std::chrono::milliseconds{0});
-    for (const std::string more : {"", R"(,"apply":true)", R"(,"allow_heuristic":true)"}) {
+    const auto path = repo() / "src/config.ts";
+    const auto before = ulsp::test::slurp(path);
+    for (const std::string more : {"", R"(,"apply":true)", R"(,"allow_heuristic":true)",
+                                   R"(,"apply":true,"allow_heuristic":true)"}) {
         const auto r =
             call("rename", R"({"handle":"parseConfig","new_name":"readConfig")" + more + "}");
         EXPECT_FALSE(r.is_error) << r.text;
+        EXPECT_TRUE(r.text.starts_with("status: refused\n")) << r.text;
         EXPECT_NE(r.text.find("took all the time of this answer"), std::string::npos) << r.text;
         EXPECT_NE(r.text.find("ask again"), std::string::npos) << r.text;
-        EXPECT_EQ(ulsp::test::slurp(repo() / "src/config.ts").find("readConfig"),
-                  std::string::npos);
+        EXPECT_EQ(ulsp::test::slurp(path), before);
     }
 }
 

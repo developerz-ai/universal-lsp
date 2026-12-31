@@ -329,6 +329,33 @@ TEST_F(EngineBareDisk, ALinkThatCouldNotBePutBackIsNotReplaced) {
     EXPECT_EQ(slurp(at("app/main.ts")), kUser);
 }
 
+// A disk that has links and no swap, as NFS: the file that goes back is the one that was there, and
+// its other name still leads to it.
+TEST_F(EngineBareDisk, WithSecondNamesAloneTheVeryFileGoesBack) {
+    dir_.write("app/other.ts", kUser);
+    fs::create_hard_link(at("app/main.ts"), at("twin.ts"));
+    const std::vector<Replacement> files{{at("app/main.ts"), kUser, "new"},
+                                         {at("app/other.ts"), kUser, "new"}};
+    const auto back = where(Lacks::exclusive_renames, [&] {
+        const auto out = ulsp::edit::replace_files(files, [&](const fs::path& path) {
+            if (path == at("app/other.ts")) {
+                throw ulsp::core::IoError("test", "the disk is full", "make room");
+            }
+        });
+        return out.written == 0 && !out.failed && out.blocked.size() == 1;
+    });
+    SKIP_IF_NOT_HAD(back);
+    EXPECT_TRUE(*back);
+    EXPECT_EQ(slurp(at("app/main.ts")), kUser);
+    EXPECT_TRUE(fs::equivalent(at("app/main.ts"), at("twin.ts")));
+    const auto written = where(Lacks::exclusive_renames,
+                               [&] { return ulsp::edit::replace_files(files).written == 2; });
+    EXPECT_EQ(written, true);
+    EXPECT_EQ(slurp(at("app/main.ts")), "new");
+    EXPECT_EQ(slurp(at("twin.ts")), kUser);
+    EXPECT_TRUE(ulsp::test::stagings_below(dir_.path()).empty());
+}
+
 // The importer could not be written, and then nothing could be made beside the new file either. It
 // stays, and the same call has to know it for its own: else it is in the way for good.
 TEST_F(EngineBareDisk, ANewFileThatCouldNotBeTakenBackIsGoneOnWith) {

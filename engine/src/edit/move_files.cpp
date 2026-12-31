@@ -151,6 +151,7 @@ private:
             out_.blocked.push_back(drifted(i));
             return;
         }
+        const auto there = detail::held_at(move.to); // before anything is known of it
         auto target = detail::target_of(root_, move);
         switch (target.is) {
         case Target::Is::in_the_way:
@@ -175,6 +176,7 @@ private:
                      "move them one after the other"});
             }
             how_[i] = How::was_there;
+            made_[i] = there;
             records_[i] = std::move(target.records);
             if (!records_[i].empty()) {
                 require_way_back(move);
@@ -374,8 +376,8 @@ private:
         constexpr int rounds = 3;
         for (int round = 1;; ++round) {
             auto [left, by_somebody] =
-                detail::take_away(root_, {move.from, move.before}, {move.to, move.text()}, wait_,
-                                  fault_, [&] { drop_record(i); });
+                detail::take_away(root_, {move.from, move.before}, {move.to, move.text(), made_[i]},
+                                  wait_, fault_, [&] { drop_record(i); });
             if (by_somebody) {
                 out_.gone.push_back({i, {}, !detail::is_there(move.to)});
             }
@@ -422,6 +424,7 @@ private:
             }
             stage_copy(i);
             how_[i] = How::copied;
+            made_[i] = staged_[i]->held();
             const bool placed = staged_[i]->place();
             if (!placed) {
                 staged_[i].reset();
@@ -432,14 +435,20 @@ private:
         }
     }
 
-    /// Each name once, a directory's for all that is in it.
+    /// Each name once, a directory's for all that is in it. One with no file in it has its own.
     void respell() {
         std::map<fs::path, fs::path> names;
+        const auto add = [&](const fs::path& from, const fs::path& to) {
+            for (auto& name : detail::respellings(root_, from, to)) {
+                names.emplace(std::move(name.from), std::move(name.to));
+            }
+        };
+        for (const auto& each : old_directories_) {
+            add(each.from, each.to);
+        }
         for (std::size_t i = 0; i < moves_.size(); ++i) {
             if (how_[i] == How::respelled) {
-                for (auto& name : detail::respellings(root_, moves_[i].from, moves_[i].to)) {
-                    names.emplace(std::move(name.from), std::move(name.to));
-                }
+                add(moves_[i].from, moves_[i].to);
             }
         }
         for (const auto& [from, to] : names) { // a directory before what is in it
@@ -463,7 +472,7 @@ private:
     std::vector<std::vector<fs::path>> records_; // of new files that a stopped call had placed
     std::vector<How> how_;
     std::vector<std::optional<detail::FileId>> alone_; // the old files that had one name
-    std::vector<std::optional<detail::Held>> made_;    // the new files as this call put them there
+    std::vector<std::optional<detail::Held>> made_; // the new files as this call put or found them
     std::vector<std::optional<detail::FileId>> renamed_; // by rename_alone(), as it left them
     std::set<std::uint64_t> asked_; // the disks that a file can go back on (require_way_back)
     bool wait_ = true;              // as take_away() has it

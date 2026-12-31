@@ -28,8 +28,9 @@ public:
     void add(std::string_view path);
     /// Those beside the entry `path`, and in it if it is a directory.
     void look_beside(std::string_view path);
-    /// The one that has the file `path` out of its place; empty: none has.
-    std::string that_has(std::string_view path) const;
+    /// The refusal of a move of the file `path`, which one of them has out of its place; nullopt:
+    /// none has.
+    std::optional<render::Frame> refusal_of(std::string_view path) const;
     /// Names them in `f`, but for those that nobody needs. Those are removed if the move is
     /// applied.
     void tell(render::Frame& f) const;

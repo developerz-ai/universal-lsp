@@ -10,6 +10,7 @@ ulsp_add_test(engine_move_files_test
     SOURCES bare_disk_test.cpp killed_move_test.cpp move_files_test.cpp move_open_files_test.cpp
             moved_directory_access_test.cpp stopped_stagings_test.cpp taken_meanwhile_test.cpp
     LINK    ulsp::index)
+target_include_directories(engine_move_files_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 
 # The plan of a move, of an index alone.
 if(NOT WIN32) # symbolic links

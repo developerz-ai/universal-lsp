@@ -427,4 +427,20 @@ TEST_F(EngineMoveFiles, AnotherCaseOfTheName) {
     EXPECT_EQ(names, (std::vector<std::string>{"Util.ts", "a.ts", "b.ts"}));
 }
 
+// No file goes with it by whose path the disk could be told.
+TEST_F(EngineMoveFiles, AnotherCaseOfTheNameOfAnEmptyDirectory) {
+    fs::create_directories(at("old/deep"));
+    const auto out = moved({}, {}, {{at("old/deep"), at("Old/deep")}, {at("old"), at("Old")}});
+    EXPECT_TRUE(out.moved);
+    EXPECT_TRUE(out.left.empty()) << out.left[0].why;
+    std::vector<std::string> names;
+    for (const auto& each : fs::directory_iterator(dir_.path())) {
+        if (each.is_directory()) {
+            names.push_back(each.path().filename().string());
+        }
+    }
+    EXPECT_EQ(names, std::vector<std::string>{"Old"});
+    EXPECT_TRUE(fs::is_directory(at("Old/deep")));
+}
+
 } // namespace

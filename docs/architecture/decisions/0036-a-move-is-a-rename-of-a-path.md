@@ -70,7 +70,8 @@ file it leads to. Editors ask the same before they move a file (`workspace/willR
 - **No move and no edit reaches what version control keeps** (`engine/edit/closed_places.hpp`). `tools` to
   `.git/hooks` was a move like any other, and the next commit ran it: whoever lets an agent move files had
   let it run programs. The name is compared in any case, and a directory with `HEAD`, `objects` and `refs`
-  is a repository whatever it is called. `rename` refuses such a path before it plans, `replace_files` blocks
+  is a repository whatever it is called, the workspace itself too. A checkout that `git worktree add` has put
+  in such a one has a `.git`, and is moved and edited like any other. `rename` refuses such a path before it plans, `replace_files` blocks
   such a file for each tool that writes. Files that run code and are the project's own (`.husky/`,
   `package.json`, a `.envrc`) are moved and edited like all others: they are what the tools are for.
 - **What is done to a directory is done to the one that was reached from the root by directories
@@ -89,8 +90,9 @@ file it leads to. Editors ask the same before they move a file (`workspace/willR
   inode, on Windows volume and file id), or another one, of this move, with the planned text. Else the
   old one goes back and the answer says so: somebody saved over it by a rename, and that save is what
   is new. A path proves nothing: `lib -> src` makes `lib/till.ts` the file that is about to go.
-  A move that is taken back asks more of the new file: it has to be the one that was put there, by device,
-  inode, size and time. One of somebody's own with the same text has a mode and names of its own, and stays.
+  Another one has to be the one that was put there, by device, inode, size and time, and the two have to have
+  one owner, group, mode and access list: one of somebody's own with the same text has a mode and names of its
+  own, and a `chmod` is no save. So it is for the new file of a move that is taken back.
   Two spellings of one entry (`Till.ts`, `till.ts`) are renamed instead, a name at a time, and the
   name is read back.
 - **A file at the new path with the planned text is in the way**, unless it is one more name of the old
@@ -107,20 +109,22 @@ file it leads to. Editors ask the same before they move a file (`workspace/willR
   nothing found (a removal, the same move, a copy with another text) it is `applied`, and says so.
   A record whose process runs is left alone by all others; one of this process counts for as long as
   the call that made it (`InHand`), for in a container each process has the number of the one before.
+  A number is of a PID namespace, and two containers have the same ones: on Linux the record has that too
+  (`/proc/self/ns/pid`), and who made one in another namespace is not known, which is neither at work nor gone.
+  What is in that one stays, and is told.
   Where another process has that number by now, the same call would never go on: so the record has the start
   of its process too (`process_start.hpp`: `/proc/<pid>/stat` and the start of the machine, `kinfo_proc`,
   `GetProcessTimes`). Where the system does not tell it, a number that is in use counts as at work.
 - **A directory is a list of files.** It goes the same way, with what is not indexed in it, so a
   target directory that is there already is filled, and one file that is taken there refuses all.
-  The directories are made with the mode, the group and the access list of the old ones, empty ones too. A
+  The directories are made with the mode, the owner, the group and the access list of the old ones, empty ones too. A
   new directory has the group of the one it is in where that has the set-group-id bit, and on macOS always,
   and its default list: with the mode alone, files that everybody may read would be open to that group. Where
-  this account cannot give a directory the old group, and that may do more or less than everybody, the
+  this account cannot give a directory the old group or the old owner, and that may do more or less than everybody, the
   move is refused. A directory that is there already is used as it is, and one on the way is made like any
-  other. On Windows a new directory has the list of the one it is made in. Each file keeps its own there, and
-  that is what is asked for a file: the lists of the directories above it are passed by (`SeChangeNotifyPrivilege`,
-  which everybody has unless a policy takes it). Who may list the names, and who may read what is made in
-  it later, the new place says.
+  other. On Windows the list is copied as a rename leaves it, with what the old one had from the directory
+  around it. Till it has its rules, a new one is open to this account alone: who has a directory open lists
+  what comes into it later.
 - **A script's declarations go along.** `till.d.ts` beside `till.js` is what an import of either finds,
   so the two are one thing to move, and the declarations alone are refused. So are `till.pyi` and
   `till.py`.
@@ -150,13 +154,15 @@ workspace or in a directory that the next call puts back.
 stands in a file that stays.** For a directory that a later call finds: its record says that it is ours, its
 process is gone, and it holds nothing, or one file. That is a text which was not whole yet; the whole
 text of `T`, in `n`; or by the recorded name one of the two recorded texts, while the file that it is
-of is there with one of them too. A text has a name of its own there while it is written (`unfinished_name`),
+of is there with one of them too, and with the same owner, group, mode and access list. A text has a name of its own there while it is written (`unfinished_name`),
 and gets that of the file once it is whole. A version knew it by its bytes, as what the text of a plan begins
 with, and so an old file that a longer text was to replace went as a part of that. All else
 stays, and the answer names it: one without a record (from before 1.7), one whose file was deleted or
 saved since, one with something else in it. What a later step needs as a proof is kept: `n` while `T` is
-there, `o` until it is put back or proven. `o` says for which `T` it is, by the way there from `F`: asked to go
-elsewhere after the kill, `F` comes back, though a file with the same text may be there. `n` says the same of
+there, `o` until it is put back or proven. `o` says for which `T` it is, by the way there from `F` and by
+its inode, size and time: asked to go elsewhere after the kill, or with another file at `T`, `F` comes back, though
+that may have the same text. With nothing in it, `o` tells the same call that it was done, so no other move of a
+file takes it away. `n` says the same of
 `F`: another file with its text, asked to go to `T`, finds that in its way. Killed right behind the `mkdir`, `n` is
 empty with no `T`. Who makes that by hand then, with the very text, has made what the call would have: on Linux
 and macOS it counts as done only with the owner, the group, the mode and the access list of `F`, as a copy of ours
@@ -183,12 +189,15 @@ gone as well. Removed before the look, `F` comes back. Two calls of ours cannot 
 takes its file out of its place before it looks for the other one, so at least one of them misses it and puts
 its own back.
 
-What is not seen: a process in another container or on another machine that works on the same files. Its
-number says nothing here, so what it has staged counts as left by a call that was stopped, and may be cleared
-while it works. By the rule above that takes no save: it finds its
-directory gone, stops, and says which file it could not put back, and that one has its new text. To know of
-each other the two would need a lock that the kernel lets go with the process (`flock`), on each staging
-directory for as long as it is in use: a descriptor for each staged file, of which macOS gives 256. Not in 1.7.
+What is not seen: whether a process of another PID namespace is at work, in another container or in this
+one before it was started again. So what it has staged is neither cleared nor gone on with, and each answer
+about a path there names it: whoever knows that no call is at work moves the file back, or removes the
+directory. A process on another machine that works on the same files is in the same namespace, as its number
+says, where neither is in a container: what it has staged counts as left by a call that was stopped. By the
+rule above that takes no save: it finds its directory gone, stops, and says which file it could not put back,
+and that one has its new text. To know of each other they would need a lock that the kernel lets go with the
+process (`flock`), on each staging directory for as long as it is in use: a descriptor for each staged file, of
+which macOS gives 256. Not in 1.7.
 
 ## Consequences
 

@@ -29,11 +29,6 @@
 #include <system_error>
 #include <utility>
 
-#if defined(__linux__)
-#include <linux/fs.h>
-#include <sys/syscall.h>
-#endif
-
 namespace ulsp::edit::detail {
 
 /// `tag` is its record (staging_record.hpp), for whoever finds it after a crash.
@@ -315,28 +310,10 @@ public:
         return entry.link == link_ && FileAccess::read(entry.file.get()) == access_;
     }
 
-    Swap exchange() {
-        const auto here = open();
-#if defined(__linux__)
-        if (::syscall(SYS_renameat2, here.dir.get(), name_.c_str(), here.parent.get(),
-                      name_.c_str(), RENAME_EXCHANGE) == 0) {
-            settle(here.parent.get());
-            return Swap::done;
-        }
-#elif defined(__APPLE__)
-        if (::renameatx_np(here.dir.get(), name_.c_str(), here.parent.get(), name_.c_str(),
-                           RENAME_SWAP) == 0) {
-            settle(here.parent.get());
-            return Swap::done;
-        }
-#else
-        errno = ENOSYS;
-#endif
-        if (errno == ENOSYS || errno == EINVAL || errno == ENOTSUP) {
-            return Swap::unsupported;
-        }
-        cannot("replace", target_, errno, replace_fix);
-    }
+    Swap exchange() { return exchange(swap_names); }
+
+    /// The same where the disk has no swap, in steps that a kill can come between (swap_by_link).
+    Swap exchange_by_link() { return exchange(swap_by_link); }
 
     /// Puts the file in place where nothing is; false: something is there.
     bool place() {
@@ -405,6 +382,19 @@ public:
     void keep() noexcept { dir_.keep(); }
 
 private:
+    Swap exchange(std::error_code (*swap)(int, int, const char*)) {
+        const auto here = open();
+        const auto refused = swap(here.dir.get(), here.parent.get(), name_.c_str());
+        if (refused == std::errc::not_supported) {
+            return Swap::unsupported;
+        }
+        if (refused) {
+            cannot("replace", target_, refused.value(), replace_fix);
+        }
+        settle(here.parent.get());
+        return Swap::done;
+    }
+
     /// Brings the names of a directory to the disk, before the old text loses its last one. The
     /// new file is in place and whole by now, whatever this comes to: no reason to say it failed.
     static void settle(int directory) { static_cast<void>(::fsync(directory)); }

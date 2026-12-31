@@ -127,7 +127,8 @@ struct Resumed {
 
 /// Looks for such files of `from`, a file or a directory that was to go to `to`, and for those of
 /// `to` that a call which gave up was taking back: they go too, and the move is still to be made.
-/// Those of a process at work are its own.
+/// Those of a process at work are its own, and one that is empty is that of the call it was made
+/// for: made again, that one learns from it that it was done.
 Resumed finish_move(const std::filesystem::path& root, const std::filesystem::path& from,
                     const std::filesystem::path& to);
 
@@ -141,14 +142,20 @@ std::vector<std::filesystem::path> left_by_stopped(const std::filesystem::path& 
                                                    std::span<const std::filesystem::path> stagings);
 
 /// Where the file belongs that such a call has out of its place in `staging`: finish_move() puts it
-/// there again, or removes it for the new one. nullopt: that is not what `staging` is for.
+/// there again, or removes it for the new one, but not where is_made_elsewhere(). nullopt: that is
+/// not what `staging` is for.
 std::optional<std::filesystem::path> out_of_its_place(const std::filesystem::path& staging);
+
+/// Whether it was made in another PID namespace, as in another container or before this one was
+/// started again. Nobody here can see whether that process is at work, so no call touches it.
+bool is_made_elsewhere(const std::filesystem::path& staging);
 
 /// Removes those of `stagings`, such directories below `root`, that a call which is not at work any
 /// more had made, and in which nothing is but what it had replaced or was to write: by the record
 /// that is in the name of each, and only while the file it is of is there with one of the two
 /// texts, but for a text that it had not written to its end or had put nowhere yet. The others are
-/// returned, but for those of a process at work: what is in one may be the only copy of a save.
+/// returned, but for those of a process at work: what is in one may be the only copy of a save. So
+/// are those that are made elsewhere, if there is something in them.
 std::vector<std::filesystem::path> clear_stopped(const std::filesystem::path& root,
                                                  std::span<const std::filesystem::path> stagings);
 

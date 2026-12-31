@@ -3,7 +3,6 @@
 #include "engine/core/hash.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "process_start.hpp"
-#include "staged_swap.hpp"
 
 #include <array>
 #include <charconv>
@@ -19,6 +18,8 @@ namespace {
 constexpr std::size_t digits_of_a_text = 16;
 constexpr std::size_t digits_of_a_name = 8; // Windows has no room for more in the path
 constexpr std::size_t digits_of_a_start = 8;
+constexpr std::size_t digits_of_a_space = 8;
+constexpr std::size_t digits_of_which = 8;
 
 std::string digits_of(std::string_view text) {
     std::array<char, digits_of_a_text> digits{};
@@ -41,6 +42,12 @@ std::string digits_of_way(const fs::path& from, const fs::path& now) {
 std::string digits_of_start(long process) {
     const auto start = start_of(process);
     return start.empty() ? start : digits_of(start).substr(digits_of_a_text - digits_of_a_start);
+}
+
+/// The same.
+std::string digits_of_own_space() {
+    const auto space = own_pid_space();
+    return space.empty() ? space : digits_of(space).substr(digits_of_a_text - digits_of_a_space);
 }
 
 /// Takes `size` hexadecimal digits and their dash off `name`; empty: it does not begin so.
@@ -82,13 +89,37 @@ bool StagingRecord::leads(const fs::path& at, const fs::path& other) const {
     return digits_of_way(at, other) == to;
 }
 
+bool StagingRecord::is_for(const std::optional<Held>& held) const {
+    return held && which_file(held) == which;
+}
+
+std::string which_file(const std::optional<Held>& held) {
+#if defined(_WIN32)
+    constexpr std::size_t first = 0;
+#else
+    constexpr std::size_t first = 1; // the disk
+#endif
+    if (!held) {
+        return std::string(digits_of_which, '0');
+    }
+    std::string all;
+    for (std::size_t i = first; i < held->size(); ++i) {
+        all += std::to_string((*held)[i]) + ".";
+    }
+    return digits_of(all).substr(digits_of_a_text - digits_of_which);
+}
+
 std::string staging_tag(Staged what, std::string_view before, std::string_view after,
-                        const fs::path& file, const fs::path& other) {
+                        const fs::path& file, const fs::path& other,
+                        const std::optional<Held>& which) {
     const auto start = digits_of_start(own_process());
+    const auto space = digits_of_own_space();
     return static_cast<char>(what) + digits_of(before) + "-" + digits_of(after) + "-" +
            digits_of_name(file.filename()) + "-" +
-           (what != Staged::written ? digits_of_way(file, other) + "-" : std::string{}) + "p" +
-           std::to_string(own_process()) + (start.empty() ? "" : ".") + start + "-";
+           (what != Staged::written ? digits_of_way(file, other) + "-" : std::string{}) +
+           (what == Staged::old ? which_file(which) + "-" : std::string{}) + "p" +
+           std::to_string(own_process()) + (start.empty() ? "" : ".") + start + "-" + space +
+           (space.empty() ? "" : "-");
 }
 
 std::optional<StagingRecord> record_of(const fs::path& staging) {
@@ -111,8 +142,12 @@ std::optional<StagingRecord> record_of(const fs::path& staging) {
         if (what != Staged::written) {
             out.to = take_digits(name, digits_of_a_name);
         }
+        if (what == Staged::old) {
+            out.which = take_digits(name, digits_of_which);
+        }
         if (out.before.empty() || out.after.empty() || out.name.empty() ||
-            (what != Staged::written && out.to.empty()) || !name.starts_with('p')) {
+            (what != Staged::written && out.to.empty()) ||
+            (what == Staged::old && out.which.empty()) || !name.starts_with('p')) {
             return std::nullopt;
         }
         name.remove_prefix(1);
@@ -127,6 +162,7 @@ std::optional<StagingRecord> record_of(const fs::path& staging) {
             out.start = take_digits(name, digits_of_a_start);
         }
         const bool whole = next == '-' || !out.start.empty();
+        out.space = take_digits(name, digits_of_a_space); // behind the random end is no dash
         return whole ? std::optional(std::move(out)) : std::nullopt;
     }
     return std::nullopt;
@@ -144,14 +180,19 @@ InHand::~InHand() {
     names.all.erase(name_);
 }
 
-bool at_work(const fs::path& staging, const StagingRecord& of) {
+Owner owner_of(const fs::path& staging, const StagingRecord& of) {
+    if (of.space != digits_of_own_space()) {
+        return Owner::unknown;
+    }
     if (of.process != own_process()) {
         const auto start = of.start.empty() ? std::string{} : digits_of_start(of.process);
-        return runs(of.process) && (start.empty() || start == of.start);
+        return runs(of.process) && (start.empty() || start == of.start) ? Owner::at_work
+                                                                        : Owner::gone;
     }
     auto& names = in_hand();
     const std::scoped_lock lock(names.mutex);
-    return names.all.contains(core::path_to_utf8(staging.filename()));
+    return names.all.contains(core::path_to_utf8(staging.filename())) ? Owner::at_work
+                                                                      : Owner::gone;
 }
 
 } // namespace ulsp::edit::detail

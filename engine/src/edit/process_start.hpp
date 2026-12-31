@@ -1,6 +1,6 @@
 // Which process it is that has a number. The system gives each number out again: the first process
 // of a container has the same one at every start, and what a killed one left would be in the hands
-// of a process that never heard of it.
+// of a process that never heard of it. Two containers have it at the same time.
 #ifndef ULSP_ENGINE_SRC_EDIT_PROCESS_START_HPP
 #define ULSP_ENGINE_SRC_EDIT_PROCESS_START_HPP
 
@@ -24,10 +24,14 @@
 #endif
 
 #if defined(__linux__)
+#include "engine/core/path_encoding.hpp"
+
 #include <array>
 #include <cstddef>
+#include <filesystem>
 #include <fstream>
 #include <ios>
+#include <system_error>
 #elif defined(__APPLE__)
 #include <sys/sysctl.h>
 
@@ -42,6 +46,17 @@ inline long own_process() {
     return static_cast<long>(::GetCurrentProcessId());
 #else
     return ::getpid();
+#endif
+}
+
+/// The PID namespace of this process: in another one its number is that of another process, or of
+/// none. Empty: the system has none, or does not say.
+inline std::string own_pid_space() {
+#if defined(__linux__)
+    std::error_code ignored; // no /proc
+    return core::path_to_utf8(std::filesystem::read_symlink("/proc/self/ns/pid", ignored));
+#else
+    return {};
 #endif
 }
 

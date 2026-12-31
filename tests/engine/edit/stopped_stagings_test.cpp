@@ -15,7 +15,9 @@
 #include <utility>
 #include <vector>
 
-#if !defined(_WIN32)
+#if defined(_WIN32)
+#include <process.h>
+#else
 #include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -32,6 +34,14 @@ using ulsp::test::new_name;
 using ulsp::test::slurp;
 using ulsp::test::staging_name;
 using ulsp::test::TempDir;
+
+long own_number() {
+#if defined(_WIN32)
+    return ::_getpid();
+#else
+    return ::getpid();
+#endif
+}
 
 const std::string kOld = "import './util'\n";
 const std::string kNew = "import './lib/util'\n";
@@ -79,6 +89,25 @@ TEST_F(EngineStoppedStagings, AnOldTextGoesOnlyWhileTheNewOneIsInItsPlace) {
     }
 }
 
+#if !defined(_WIN32) // where the swap gives the new file what the old one has by then
+// It was killed right behind the swap, and somebody had changed the mode of the old file right
+// before that: the new one has the mode it had when that was staged.
+TEST_F(EngineStoppedStagings, AnOldFileStaysWhereTheNewOneLetsInOthers) {
+    const auto held = staging_name('w', kOld, kNew, "main.ts");
+    dir_.write(held + "/main.ts", kOld);
+    dir_.write("main.ts", kNew);
+    fs::permissions(at("main.ts"), fs::perms{0644});
+    fs::permissions(at(held + "/main.ts"), fs::perms{0600});
+    const std::vector<fs::path> all{at(held)};
+    EXPECT_EQ(ulsp::edit::left_by_stopped(dir_.path(), all), all);
+    EXPECT_TRUE(stays(held));
+    EXPECT_EQ(slurp(at(held + "/main.ts")), kOld);
+    fs::permissions(at("main.ts"), fs::perms{0600}); // somebody has looked
+    EXPECT_TRUE(ulsp::edit::left_by_stopped(dir_.path(), all).empty());
+    EXPECT_FALSE(stays(held));
+}
+#endif
+
 TEST_F(EngineStoppedStagings, WhatNoRecordIsOfStays) {
     const auto name = [](const std::string& before, const std::string& after) {
         return staging_name('w', before, after, "main.ts");
@@ -108,7 +137,7 @@ TEST_F(EngineStoppedStagings, WhatMayBeTheOnlyCopyIsKnownWithoutRemovingAnything
     const auto save = staging_name('w', kOld, kNew, "main.ts");
     const auto replaced = staging_name('w', kOld, kNew + "\n", "main.ts");
     const auto placed = "lib/" + new_name(*move.before, *move.after, "util.ts", "../util.ts");
-    const auto aside = aside_name("x", "x", "gone.ts", "lib/gone.ts");
+    const auto aside = aside_name("x", "x", "gone.ts", "lib/gone.ts", at("lib/gone.ts"));
     dir_.write(save + "/main.ts", "saved\n");
     dir_.write(replaced + "/main.ts", kOld);
     dir_.write("lib/util.ts", *move.after);
@@ -261,6 +290,63 @@ TEST_F(EngineStoppedStagings, ACallOfTheSameProcessIsAtWork) {
     EXPECT_TRUE(ulsp::test::stagings_below(dir_.path()).empty());
 }
 
+// In two containers each daemon is the first process, and both may work on one directory. Whether
+// the other one runs, nobody here can see: what it has stays, and is told but for what is empty.
+TEST_F(EngineStoppedStagings, OneOfAnotherContainer) {
+    for (const long process : {1L, ulsp::test::nobody, own_number()}) {
+        const std::string elsewhere = "0badcafe-";
+        const auto text = staging_name('w', kOld, kNew, "main.ts", process, elsewhere);
+        const auto part = staging_name('w', kOld, "x", "main.ts", process, elsewhere);
+        const auto none = staging_name('w', kOld, "y", "main.ts", process, elsewhere);
+        dir_.write(text + "/main.ts", kNew);
+        dir_.write(part + "/" + ulsp::test::unfinished_name, "import");
+        fs::create_directories(at(none));
+        const std::vector<fs::path> all{at(text), at(part), at(none)};
+        const std::vector<fs::path> told{at(text), at(part)};
+        EXPECT_EQ(ulsp::edit::left_by_stopped(dir_.path(), all), told) << process;
+        EXPECT_EQ(ulsp::edit::clear_stopped(dir_.path(), all), told) << process;
+        for (const auto& each : all) {
+            EXPECT_TRUE(fs::exists(each)) << each;
+            EXPECT_TRUE(ulsp::edit::is_made_elsewhere(each)) << each;
+        }
+        EXPECT_EQ(slurp(at(text + "/main.ts")), kNew);
+    }
+    EXPECT_FALSE(ulsp::edit::is_made_elsewhere(at(staging_name('w', kOld, kNew, "main.ts"))));
+}
+
+// Nor is an old file taken from it, or put back under its hands.
+TEST_F(EngineStoppedStagings, AnOldFileThatACallInAnotherContainerHasOutOfItsPlace) {
+    const std::string text = "import './log'\n";
+    dir_.write("lib/util.ts", text);
+    const auto aside =
+        aside_name(text, text, "util.ts", "lib/util.ts", at("lib/util.ts"), "0badcafe-");
+    fs::create_directories(at(aside));
+    fs::rename(at("util.ts"), at(aside + "/util.ts"));
+    const auto resumed = ulsp::edit::finish_move(dir_.path(), at("util.ts"), at("lib/util.ts"));
+    EXPECT_EQ(resumed.finished, 0U);
+    EXPECT_TRUE(resumed.back.empty());
+    EXPECT_EQ(slurp(at(aside + "/util.ts")), text);
+    EXPECT_EQ(ulsp::edit::out_of_its_place(at(aside)), at("util.ts")) << "and it can be told";
+}
+
+#if defined(__linux__)
+TEST_F(EngineStoppedStagings, TheNameSaysOfWhichContainerItIs) {
+    if (ulsp::test::own_space().empty()) {
+        GTEST_SKIP() << "no /proc says which PID namespace this is";
+    }
+    std::vector<fs::path> made;
+    static_cast<void>(move_files(dir_.path(), util(), main(), {}, [&](const fs::path&) {
+        const auto now = ulsp::test::stagings_below(dir_.path());
+        made.insert(made.end(), now.begin(), now.end());
+    }));
+    EXPECT_GE(made.size(), 3U) << "of a new file, of an importer and of an old file";
+    for (const auto& each : made) {
+        EXPECT_NE(each.filename().string().find("-" + ulsp::test::own_space()), std::string::npos)
+            << each;
+    }
+}
+#endif
+
 #if !defined(_WIN32)
 // In a container each daemon has the number of the one before: what that left is nobody's.
 TEST_F(EngineStoppedStagings, OneThatHadTheNumberOfThisProcess) {
@@ -321,7 +407,8 @@ TEST_F(EngineStoppedStagings, AnotherProcessThatGotTheNumberOfTheOneThatWasKille
 // It gave up, and was killed as it took the new file back. The move is still to be made.
 TEST_F(EngineStoppedStagings, ANewFileThatWasBeingTakenBack) {
     const FileMove move = util().front();
-    const auto aside = "lib/" + aside_name(*move.after, *move.before, "util.ts", "../util.ts");
+    const auto aside =
+        "lib/" + aside_name(*move.after, *move.before, "util.ts", "../util.ts", move.from);
     dir_.write(aside + "/util.ts", *move.after);
     const auto resumed = ulsp::edit::finish_move(dir_.path(), move.from, move.to);
     EXPECT_EQ(resumed.finished, 0U);
@@ -341,7 +428,7 @@ TEST_F(EngineStoppedStagings, AnOldFileGoesForNoOtherFileThanItsNewOne) {
     const std::string text = "import './log'\n";
     fs::create_directories(at("desk"));
     for (const bool one_file : {false, true}) {
-        const auto aside = aside_name(text, text, "util.ts", "lib/util.ts");
+        const auto aside = aside_name(text, text, "util.ts", "lib/util.ts", at("lib/util.ts"));
         fs::create_directories(at(aside));
         fs::rename(at("util.ts"), at(aside + "/util.ts"));
         if (one_file) {
@@ -357,6 +444,30 @@ TEST_F(EngineStoppedStagings, AnOldFileGoesForNoOtherFileThanItsNewOne) {
         EXPECT_FALSE(fs::exists(at(aside)));
         fs::remove(at("desk/util.ts"));
     }
+}
+
+// It was killed with the old file gone and before the directory of that was. Another move of a
+// file beside it takes nothing away that only the first call, made again, can read.
+TEST_F(EngineStoppedStagings, AReceiptIsOfTheCallThatItWasMadeFor) {
+    const std::string text = "import './log'\n";
+    dir_.write("lib/util.ts", text);
+    fs::remove(at("util.ts"));
+    const auto receipt = aside_name(text, text, "util.ts", "lib/util.ts", at("lib/util.ts"));
+    fs::create_directories(at(receipt));
+    for (const auto& [from, to] : std::vector<std::pair<std::string, std::string>>{
+             {"main.ts", "lib/main.ts"}, {"util.ts", "desk/util.ts"}}) {
+        EXPECT_EQ(ulsp::edit::finish_move(dir_.path(), at(from), at(to)).finished, 0U);
+        const std::vector<fs::path> all{at(receipt)};
+        EXPECT_TRUE(ulsp::edit::clear_stopped(dir_.path(), all).empty()) << "nothing is in it";
+        EXPECT_TRUE(fs::exists(at(receipt))) << from;
+    }
+    EXPECT_EQ(ulsp::edit::finish_move(dir_.path(), at("util.ts"), at("lib/util.ts")).finished, 1U);
+    EXPECT_FALSE(fs::exists(at(receipt)));
+
+    fs::create_directories(at(receipt));
+    dir_.write("util.ts", "a new one\n"); // of which it says nothing
+    EXPECT_EQ(ulsp::edit::finish_move(dir_.path(), at("util.ts"), at("desk/util.ts")).finished, 0U);
+    EXPECT_FALSE(fs::exists(at(receipt)));
 }
 
 // One that a process has out of its place right now is not taken from it.

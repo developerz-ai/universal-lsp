@@ -118,12 +118,28 @@ inline core::WinHandle hold_dir(const fs::path& root, const fs::path& dir) {
 }
 
 /// Makes the directory `path`. std::errc::file_exists: something has the name.
-inline std::error_code make_dir(const fs::path& root, const fs::path& path) {
+inline std::error_code make_dir(const fs::path& root, const fs::path& path, Made whose) {
     const auto in = hold_dir(root, path.parent_path());
-    if (::CreateDirectoryW(path.c_str(), nullptr) != 0) {
+    const auto rules =
+        whose == Made::own ? core::owner_only_descriptor(true) : core::WinLocal(nullptr);
+    SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), rules.get(), FALSE};
+    if (::CreateDirectoryW(path.c_str(), rules ? &attributes : nullptr) != 0) {
         return {};
     }
     return {static_cast<int>(::GetLastError()), std::system_category()};
+}
+
+/// Gives the new directory `to` the owner and the list of the old one, `from`, as it would have
+/// them after a rename. An error: this account cannot.
+inline std::error_code give_access(const fs::path& root, const fs::path& from, const fs::path& to) {
+    const auto old_dir = hold_dir(root, from);
+    const auto new_dir = hold_dir(root, to);
+    try {
+        core::copy_directory_access(to, from);
+        return {};
+    } catch (const core::Error&) {
+        return {static_cast<int>(ERROR_ACCESS_DENIED), std::system_category()};
+    }
 }
 
 /// Removes the directory `path` if nothing is in it.
@@ -139,7 +155,7 @@ inline std::error_code remove_dir(const fs::path& root, const fs::path& path) {
     }
 }
 
-/// A new directory has the list of the one it is in, and no mode.
+/// A directory has a list, and no mode.
 inline std::error_code set_mode(const fs::path& /*root*/, const fs::path& /*dir*/, fs::perms) {
     return {};
 }
@@ -345,6 +361,9 @@ public:
                kept_ ? "its text is in " + core::path_to_utf8(held_) + ": move it back"
                      : replace_fix);
     }
+
+    /// Not needed: what ReplaceFile cannot replace has no second name either (FAT), or is a link.
+    static Swap exchange_by_link() { return Swap::unsupported; }
 
     /// Puts the file in place where nothing is; false: something is there.
     bool place() {

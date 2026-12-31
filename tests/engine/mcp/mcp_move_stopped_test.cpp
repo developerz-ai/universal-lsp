@@ -34,6 +34,13 @@ protected:
         fs::create_hard_link(repo() / old, repo() / now);
     }
 
+    /// Where a call that was stopped has the file `file` of src/, which goes for the one at `now`
+    /// as that is there at this moment.
+    std::string out_of_place(const std::string& before, const std::string& after,
+                             const std::string& file, const std::string& now) const {
+        return "src/" + aside_name(before, after, file, "../" + now, repo() / now) + "/" + file;
+    }
+
     std::vector<std::string> names(const std::string& dir) const {
         std::vector<std::string> out;
         for (const auto& each : fs::directory_iterator(repo() / dir)) {
@@ -77,8 +84,9 @@ TEST_F(EngineMcpMoveStopped, WhileTheOldFilesGo) {
 
 TEST_F(EngineMcpMoveStopped, WithAnOldFileOutOfItsPlace) {
     const std::string text = "export const a = 1\n";
-    const auto aside = "src/" + aside_name(text, text, "a.ts", "../lib/a.ts") + "/a.ts";
-    write_only({{"src/b.ts", "export const b = 1\n"}, {"lib/a.ts", text}, {aside, text}});
+    write_only({{"src/b.ts", "export const b = 1\n"}, {"lib/a.ts", text}});
+    const auto aside = out_of_place(text, text, "a.ts", "lib/a.ts");
+    write_all({{aside, text}});
     start();
     const auto r = move("src/a.ts", "lib/a.ts", kApply, 1);
     EXPECT_TRUE(r.text.starts_with("status: applied\nsummary: src/a.ts → lib/a.ts: a call that was "
@@ -103,8 +111,8 @@ TEST_F(EngineMcpMoveStopped, WithAnOldFileOutOfItsPlaceOnTheWayIntoADirectory) {
     for (const auto& [into, now] :
          {std::pair<std::string, std::string>{".", "a.ts"}, {"./", "a.ts"}, {"lib/", "lib/a.ts"}}) {
         SCOPED_TRACE(into);
-        const auto aside = "src/" + aside_name(text, text, "a.ts", "../" + now) + "/a.ts";
-        write_all({{now, text}, {aside, text}});
+        write_all({{now, text}});
+        write_all({{out_of_place(text, text, "a.ts", now), text}});
         settle_disk();
         const auto r = move("src/a.ts", into, kApply, 1);
         EXPECT_TRUE(r.text.starts_with("status: applied\nsummary: src/a.ts → " + now +
@@ -119,9 +127,9 @@ TEST_F(EngineMcpMoveStopped, WithAnOldFileOutOfItsPlaceOnTheWayIntoADirectory) {
 TEST_F(EngineMcpMoveStopped, WithTheDeclarationsAtTheirOldPlace) {
     const std::string script = "export const till = 1;\n";
     const std::string types = "export const till: number;\n";
-    const auto aside =
-        "src/" + aside_name(script, script, "till.js", "../lib/till.js") + "/till.js";
-    write_only({{aside, script}, {"src/till.d.ts", types}, {"lib/till.js", script}});
+    write_only({{"src/till.d.ts", types}, {"lib/till.js", script}});
+    const auto aside = out_of_place(script, script, "till.js", "lib/till.js");
+    write_all({{aside, script}});
     link("src/till.d.ts", "lib/till.d.ts");
     start();
     const auto r = move("src/till.js", "lib/till.js", kApply, 2);
@@ -153,18 +161,49 @@ TEST_F(EngineMcpMoveStopped, WithTheDeclarationsAtTheirOldPlace) {
     EXPECT_EQ(names("lib"), (std::vector<std::string>{"till.d.ts", "till.js"})) << rest.text;
 }
 
-// Only the declarations were still on their way, and somebody has removed the script since: it is
-// at neither place, and nothing says that it was moved.
+// Only the declarations were still on their way, which go before the script, and somebody has
+// removed that since: it is at neither place, and nothing says that it was moved. Nor does a file
+// of somebody's own that is called so at the new one.
 TEST_F(EngineMcpMoveStopped, WithTheDeclarationsOnTheirWayAndNoScript) {
     const std::string types = "export const till: number;\n";
-    const auto aside = "src/" + aside_name(types, types, "till.d.ts", "../lib/till.d.ts");
-    write_only({{"src/b.ts", "export const b = 1\n"},
-                {"lib/till.d.ts", types},
-                {aside + "/till.d.ts", types}});
+    write_only({{"src/b.ts", "export const b = 1\n"}, {"lib/till.d.ts", types}});
     start();
-    const auto r = call("rename", to_move("src/till.js", "lib/till.js", kApply));
-    EXPECT_TRUE(r.text.starts_with("status: not_found\n")) << r.text;
-    EXPECT_EQ(slurp(repo() / "lib/till.d.ts"), types);
+    for (const bool other : {false, true}) {
+        write_all({{out_of_place(types, types, "till.d.ts", "lib/till.d.ts"), types}});
+        if (other) {
+            write_all({{"lib/till.js", "export const mine = 1;\n"}});
+        }
+        settle_disk();
+        const auto r = call("rename", to_move("src/till.js", "lib/till.js", kApply));
+        EXPECT_TRUE(r.text.starts_with("status: not_found\n")) << r.text;
+        EXPECT_EQ(slurp(repo() / "lib/till.d.ts"), types);
+        EXPECT_EQ(names("src"), (std::vector<std::string>{"b.ts"})) << r.text;
+    }
+}
+
+// Whether a call in another container is at work, nobody sees from here: what it has out of its
+// place is told, and it is for whoever knows to put it back.
+TEST_F(EngineMcpMoveStopped, WithAnOldFileThatACallInAnotherContainerHas) {
+    const std::string text = "export const a = 1\n";
+    write_only({{"src/b.ts", "export const b = 1\n"}, {"lib/a.ts", text}});
+    const auto dir =
+        "src/" + aside_name(text, text, "a.ts", "../lib/a.ts", repo() / "lib/a.ts", "0badcafe-");
+    write_all({{dir + "/a.ts", text}});
+    start();
+    for (const std::string more : {"", kApply}) {
+        const auto r = move("src/a.ts", "lib/a.ts", more);
+        EXPECT_TRUE(r.text.starts_with("status: refused\nsummary: src/a.ts is out of its place: a "
+                                       "call in another container has it in " +
+                                       dir + "/"))
+            << r.text;
+        EXPECT_NE(r.text.find("move it back by hand"), std::string::npos) << r.text;
+        EXPECT_NE(r.text.find("\n- " + dir +
+                              "/  the file of it belongs to src/a.ts  made in "
+                              "another container"),
+                  std::string::npos)
+            << r.text;
+        EXPECT_EQ(slurp(repo() / dir / "a.ts"), text);
+    }
 }
 
 // What it had staged is no part of the directory. By its record it goes; without one it stays,
@@ -269,7 +308,7 @@ TEST_F(EngineMcpMoveStopped, WhatItHasPutThereIsInTheWay) {
 // Nor is a file gone that such a call has out of its place.
 TEST_F(EngineMcpMoveStopped, APreviewSaysWhereAnOldFileIs) {
     const std::string text = "export const a = 1\n";
-    const auto aside = "src/" + aside_name(text, text, "a.ts", "../lib/a.ts");
+    const auto aside = "src/" + aside_name(text, text, "a.ts", "../lib/a.ts", repo() / "lib/a.ts");
     write_only({{"src/b.ts", "export const b = 1\n"}, {aside + "/a.ts", text}});
     start();
     const auto told = "\n- " + aside + "/  the file of it belongs to src/a.ts\n";

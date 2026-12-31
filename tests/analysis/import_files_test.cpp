@@ -367,6 +367,22 @@ TEST_F(ImportFilesTest, OfAPackageAreFoundThoughItsExportsCloseThem) {
               Paths{"p/src/internal/till.js"});
 }
 
+// What stands at the other end of an alias says whether it is a directory, not how the alias is
+// spelled. One that leads out of the workspace leads to nothing in it.
+TEST_F(ImportFilesTest, OfAnAliasAreWhatItsTargetSays) {
+    ASSERT_TRUE(project_.set("tsconfig.json", R"({"compilerOptions":{"paths":{
+        "till/":["./src/till.ts"],"src":["./src/"],"far":["../far"]}}})"));
+    ASSERT_TRUE(project_.set("app/tsconfig.json", R"({"compilerOptions":{"baseUrl":"../.."}})"));
+    resolve::ImportFiles files(parse::LanguageRegistry::builtin(), project_);
+    for (const char* path : {"src/till.ts", "src.ts", "src/index.ts", "index.ts", "kit.ts"}) {
+        files.add(path);
+    }
+    EXPECT_EQ(named(files, "typescript", "a.ts", "till/"), Paths{"src/till.ts"});
+    EXPECT_EQ(named(files, "typescript", "a.ts", "src"), Paths{"src/index.ts"});
+    EXPECT_EQ(named(files, "typescript", "a.ts", "far"), Paths{});
+    EXPECT_EQ(named(files, "typescript", "app/a.ts", "kit"), Paths{});
+}
+
 /// What an include of `importer` names in `project`.
 Paths included(const resolve::ProjectConfig& project, std::string_view importer,
                std::string_view spec, bool angled) {
@@ -421,6 +437,26 @@ TEST_F(ImportFilesTest, OfAFileWithACompileCommandAreInItsDirectories) {
     EXPECT_EQ(included(project_, "src/glib.h", "till.h", true), Paths{"inc/till.h"});
     EXPECT_EQ(included(project_, "src/new.c", "desk.h", true), Paths{"include/desk.h"});
     EXPECT_EQ(included(project_, "src/new.c", "lamp.h", true), Paths{});
+}
+
+// `-iquote` says where `"till.h"` is, before every `-I`, and nothing of `<till.h>`.
+TEST_F(ImportFilesTest, OfAQuoteDirectoryAreForNoAngledInclude) {
+    ASSERT_TRUE(project_.set(
+        "compile_commands.json",
+        R"([{"directory":"/w","file":"app/a.c","command":"cc -iquote src -Iinc app/a.c"},)"
+        R"({"directory":"/w","file":"app/b.c","command":"cc -isystem src -Iinc app/b.c"},)"
+        R"({"directory":"/w","file":"app/c.c","command":"cc -Iinc -iquotesrc app/c.c"}])"));
+    for (const char* importer : {"app/a.c", "app/c.c"}) {
+        EXPECT_EQ(included(project_, importer, "till.h", true), Paths{"inc/till.h"}) << importer;
+        EXPECT_EQ(included(project_, importer, "till.h", false), Paths{"src/till.h"}) << importer;
+        EXPECT_EQ(included(project_, importer, "lamp.h", true), Paths{}) << importer;
+        EXPECT_EQ(included(project_, importer, "lamp.h", false), Paths{"src/lamp.h"}) << importer;
+    }
+    EXPECT_EQ(included(project_, "app/b.c", "till.h", true), Paths{"inc/till.h"});
+    EXPECT_EQ(included(project_, "app/b.c", "lamp.h", true), Paths{"src/lamp.h"});
+    // A header borrows them all, and app/b.c looks in src for both kinds.
+    EXPECT_EQ(included(project_, "app/a.h", "till.h", true), Paths{"inc/till.h"});
+    EXPECT_EQ(included(project_, "app/a.h", "lamp.h", true), Paths{"src/lamp.h"});
 }
 
 // The directories of a compile command are of the file, wherever it goes.

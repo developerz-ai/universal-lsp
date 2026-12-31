@@ -157,7 +157,7 @@ std::vector<std::uint32_t> asked_for(std::string_view text, const ImportText& in
 /// The include directory that finds an import of C and moves itself: the build says it.
 std::string Respelling::moved_include_directory(const StaleImport& import) const {
     const auto now = [&](std::string_view path) { return path_after(layouts_.moves, path); };
-    const auto& dirs = layouts_.project.include_dirs_for(import.was.importer);
+    const auto& dirs = layouts_.project.include_dirs_for(import.was.importer, import.was.angled);
     const auto dir = std::ranges::find_if(dirs, [&](const std::string& each) {
         return joined(each, import.was.spec) == import.target;
     });

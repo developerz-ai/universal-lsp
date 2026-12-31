@@ -144,8 +144,9 @@ IncludeWay include_way(std::string_view spec, bool angled, std::string_view impo
         return IncludeWay::beside;
     }
     // Where a compile command says the directories, `include` is one of them or none.
-    const auto& dirs = project.include_dirs_for(importer);
-    if (std::ranges::any_of(dirs, leads) || (dirs.empty() && (leads("include") || leads("")))) {
+    const auto& dirs = project.include_dirs_for(importer, angled);
+    const bool untold = project.include_dirs_for(importer).empty();
+    if (std::ranges::any_of(dirs, leads) || (untold && (leads("include") || leads("")))) {
         return IncludeWay::directory;
     }
     return beside || target.ends_with(spec) ? IncludeWay::only_one : IncludeWay::none;
@@ -170,7 +171,7 @@ std::vector<std::string> include_spellings(const StaleImport& import, const Layo
         const auto root = import.target.substr(0, import.target.size() - spec.size());
         from(root.ends_with('/') ? std::string_view(root).substr(0, root.size() - 1) : root);
     }
-    for (const auto& dir : project.include_dirs_for(import.was.importer)) {
+    for (const auto& dir : project.include_dirs_for(import.was.importer, import.was.angled)) {
         from(dir);
     }
     from("include");

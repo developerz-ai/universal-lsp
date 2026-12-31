@@ -277,7 +277,8 @@ Found by asking TypeScript's own checker about four projects
 suite that pins it.
 
 - **What is declared for all files is certain in one project alone**: that of the nearest
-  `tsconfig.json` that takes the file, by its `files`, `include` and `exclude`, and without one that of
+  `tsconfig.json` that takes the file, by its `files`, `include` and `exclude` (without an `exclude` its
+  `outDir` and `declarationDir` are left out), and without one that of
   the nearest `package.json`. What another project declares is a guess, also where the program has it by
   an import of that one (`import "@app/till"`), by `references` or by a `tsconfig.test.json`: none of
   those is read. A member of `window` that two parts of `Window` have is a guess, and `globalThis.x`,
@@ -285,8 +286,8 @@ suite that pins it.
   `declare const window: Desk`, `declare const NAME: string`, is certain in its own file and a guess in
   every other. Pinned: `GlobalTypes`, `ProjectConfig`, `DeclaredConstants`.
 - **A tsconfig by another name is not read.** The config of a directory is its `tsconfig.json` or
-  `jsconfig.json`. `extends` is followed to such a file of another directory, so not to
-  `./tsconfig.base.json` or to a package's, and `references` not at all. `paths` that stand there alone
+  `jsconfig.json`, the first where it has both. `extends` is followed to the one of them that it names,
+  so not to `./tsconfig.base.json` or to a package's, and `references` not at all. `paths` that stand there alone
   are unknown, and an import of `@/till` then leads nowhere. A move of the file names such an import
   and stops ([mcp.md](../engine/mcp.md#moving-a-file)). `files`, `include` or `exclude` that stand there
   alone are taken for unsaid, so the project is all below its `tsconfig.json`: of the 70 configs in

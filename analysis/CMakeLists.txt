@@ -242,6 +242,7 @@ add_library(ulsp_analysis
     src/resolve/written_types.cpp
     src/resolve/xml.cpp
     src/resolve/project_config.cpp
+    src/resolve/compile_commands.cpp
     src/resolve/qualified_names.cpp
     src/resolve/receivers.cpp
     src/resolve/qualified_receivers.cpp

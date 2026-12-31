@@ -23,12 +23,14 @@ Includes IncludedFiles::has(std::string_view path, const FileFacts& facts,
         for (std::uint32_t row = 0; row < its.imports.size(); ++row) {
             const auto spec = its.str(its.imports.spec[row]);
             const bool angled = analysis::resolve::is_angled(its, row);
-            auto found = files().named({.language = its.language,
-                                        .importer = from,
-                                        .spec = spec,
-                                        .taken = {},
-                                        .angled = angled,
-                                        .facts = &its});
+            auto found = files()
+                             .named({.language = its.language,
+                                     .importer = from,
+                                     .spec = spec,
+                                     .taken = {},
+                                     .angled = angled,
+                                     .facts = &its})
+                             .files;
             // `<vector>` is the library's, as every header without an ending is.
             const bool of_the_system =
                 analysis::resolve::of_the_system(spec) ||

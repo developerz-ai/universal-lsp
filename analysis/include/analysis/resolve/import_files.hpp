@@ -40,6 +40,16 @@ struct ImportText {
     const extract::FileFacts* facts = nullptr;
 };
 
+/// What an import names.
+struct NamedFiles {
+    /// Sorted; empty: none that is here.
+    std::vector<std::string> files;
+    /// None of `files` is proven, one alone neither: it may be another of them, or something that
+    /// is not here. The `json` of a json.py beside the file may be Python's own, and of a
+    /// colors.scss and a _colors.scss Sass takes neither.
+    bool perhaps = false;
+};
+
 /// The names import `row` takes, by which Python and PHP tell what it names: each of
 /// `from app import store, till` may be a file.
 std::vector<std::string_view> taken_names(const extract::FileFacts& facts, std::uint32_t row);
@@ -74,8 +84,7 @@ public:
     /// (FactsSummary::sets_autoload).
     void read_autoload(std::string_view path, const extract::FileFacts& facts);
 
-    /// The files that `text` names, sorted; empty: none that is here.
-    std::vector<std::string> named(const ImportText& text) const;
+    NamedFiles named(const ImportText& text) const;
 
     /// The definition that is found by the path of its file, which nothing has to import: the class
     /// that composer.json's PSR-4 rules or Ruby's Zeitwerk load from `path`. `facts` are of the

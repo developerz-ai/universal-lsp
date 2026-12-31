@@ -216,6 +216,35 @@ const MovedFiles kCases[] = {
                 "const char* two = R\"(\n#if __has_include(\"src/till.h\")\n#endif\n)\";\n"
                 "// __has_include(\"src/till.h\")\n"}},
      .told = {"- main.cpp:5  const char* one", "- main.cpp:7  #if", "- main.cpp:10  //"}},
+    // `"till.h"` and `<till.h>` are one header here, and each is asked for in its own way.
+    {.test = "AnIncludeThatIsAskedForByOtherQuotes",
+     .from = "src/till.h",
+     .to = "src/desk/till.h",
+     .files = {{"compile_commands.json", R"([{"file":"main.c","command":"cc -Isrc -c main.c"}])"},
+               {"src/till.h", "int till_open(void);\n"},
+               {"main.c", "#if __has_include(\"till.h\")\n#include <till.h>\n#endif\n"
+                          "int main(void) { return 0; }\n"}},
+     .after = {{"main.c", "#if __has_include(\"desk/till.h\")\n#include <desk/till.h>\n#endif\n"
+                          "int main(void) { return 0; }\n"}}},
+    {.test = "AMacroWhoseNameEndsLikeThatQuestion",
+     .from = "src/till.h",
+     .to = "src/desk/till.h",
+     .files = {{"src/till.h", "int till_open(void);\n"},
+               {"main.c", "#define my__has_include(x) 1\n#if my__has_include(\"src/till.h\")\n"
+                          "#include \"src/till.h\"\n#endif\nint main(void) { return 0; }\n"}},
+     .after = {{"main.c", "#define my__has_include(x) 1\n#if my__has_include(\"src/till.h\")\n"
+                          "#include \"src/desk/till.h\"\n#endif\nint main(void) { return 0; }\n"}}},
+    // Nobody indexed it, and it is asked for all the same.
+    {.test = "AnIncludeOfWhatNobodyIndexedThatIsAskedForFirst",
+     .from = "src/desk/till.c",
+     .to = "lib/till.c",
+     .files = {{".gitignore", "gen.h\n"},
+               {"src/desk/gen.h", "#pragma once\n"},
+               {"src/desk/till.c", "#if __has_include(\"gen.h\")\n#include \"gen.h\"\n#endif\n"
+                                   "int till(void) { return 1; }\n"}},
+     .after = {{"lib/till.c", "#if __has_include(\"../src/desk/gen.h\")\n"
+                              "#include \"../src/desk/gen.h\"\n#endif\n"
+                              "int till(void) { return 1; }\n"}}},
     // Sass calls a module what its file is called.
     {.test = "Sass",
      .from = "css/theme/colors.scss",
@@ -242,6 +271,32 @@ const MovedFiles kCases[] = {
                           "a { color: colors.$red; }\n"},
                {"d.scss", "@use \"css/paint\" as *;\na { color: $red; }\n"}},
      .back = false},
+    // It calls it what the URL says, and not the file: `index` for `theme/index`.
+    {.test = "ASassIndexThatIsCalledByItsUrl",
+     .from = "css/theme/index.scss",
+     .to = "css/theme/colors.scss",
+     .files = {{"css/theme/index.scss", "$red: red;\n"},
+               {"css/main.scss", "@use \"./theme/index\";\na { color: index.$red; }\n"}},
+     .after = {{"css/main.scss", "@use \"./theme/colors\" as index;\na { color: index.$red; }\n"}},
+     .back = false},
+    {.test = "ASassIndexThatHasTwoNames",
+     .from = "theme/_index.scss",
+     .to = "colors.scss",
+     .files = {{"theme/_index.scss", "$red: red;\n"},
+               {"a.scss", "@use \"theme/index\";\na { color: index.$red; }\n"},
+               {"b.scss", "@use \"theme\";\na { color: theme.$red; }\n"}},
+     .after = {{"a.scss", "@use \"colors\" as index;\na { color: index.$red; }\n"},
+               {"b.scss", "@use \"colors\" as theme;\na { color: theme.$red; }\n"}},
+     .back = false},
+    {.test = "ASassPartialWithItsEnding",
+     .from = "theme",
+     .to = "look",
+     .files = {{"theme/_colors.sass", "$red: red\n"},
+               {"theme/_lamps.scss", "$dim: gray;\n"},
+               {"main.scss", "@use \"theme/colors.sass\";\n@use \"theme/lamps.scss\";\n"
+                             "a { color: colors.$red; }\n"}},
+     .after = {{"main.scss", "@use \"look/colors.sass\";\n@use \"look/lamps.scss\";\n"
+                             "a { color: colors.$red; }\n"}}},
     {.test = "ASassPartial",
      .from = "css/theme/_colors.scss",
      .to = "css/core/_colors.scss",

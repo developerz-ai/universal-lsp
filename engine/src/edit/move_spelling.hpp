@@ -63,6 +63,9 @@ bool is_own_name(std::string_view spec, std::string_view importer) noexcept;
 /// Whether what an import of `language` names is a URL to who reads it.
 bool is_url(std::string_view language) noexcept;
 
+/// Where what is at `path` after `moves` was before them.
+std::string path_before(const std::vector<PathMove>& moves, std::string_view path);
+
 /// The two layouts of the workspace.
 struct Layouts {
     const analysis::parse::LanguageRegistry& languages;
@@ -152,10 +155,13 @@ struct PythonEdit {
     std::string why;
 };
 
-/// `row` of `facts`, whose file has `text` and stands at `importer`, then at `after`.
+class PythonUses;
+
+/// `row` of `facts`, whose file has `text` and stands at `importer`, then at `after`; `uses` are
+/// of that text.
 PythonEdit python_edit(const analysis::extract::FileFacts& facts, std::uint32_t row,
                        std::string_view text, std::string_view importer, std::string_view after,
-                       const Layouts& layouts);
+                       const Layouts& layouts, PythonUses& uses);
 
 } // namespace ulsp::edit::detail
 

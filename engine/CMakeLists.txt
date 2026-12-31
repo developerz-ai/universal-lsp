@@ -323,6 +323,7 @@ add_library(ulsp_index
     src/cli/verbs_sg.cpp
     src/edit/closed_places.cpp
     src/edit/definition_guard.cpp
+    src/edit/include_guards.cpp
     src/edit/made_paths.cpp
     src/edit/move_doubts.cpp
     src/edit/move_entries.cpp
@@ -341,6 +342,7 @@ add_library(ulsp_index
     src/edit/python_names.cpp
     src/edit/python_package.cpp
     src/edit/python_roots.cpp
+    src/edit/python_uses.cpp
     src/edit/reindent.cpp
     src/edit/staging_record.cpp
     src/edit/stagings.cpp

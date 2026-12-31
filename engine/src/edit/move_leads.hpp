@@ -21,8 +21,13 @@ struct Lead {
     std::vector<std::string> files; // sorted
     /// None of them: the path it says all the same, of a file that is not indexed.
     std::string at;
+    /// NamedFiles::perhaps: `files` are what it may be.
+    bool perhaps = false;
 
-    friend bool operator==(const Lead&, const Lead&) = default;
+    /// They lead to one place, for certain or not.
+    friend bool operator==(const Lead& a, const Lead& b) {
+        return a.files == b.files && a.at == b.at;
+    }
 
     bool none() const { return files.empty() && at.empty(); }
 };

@@ -120,9 +120,11 @@ Lead Leads::lead(const ImportFiles& files, ImportText text, ImportStyle style, b
         typed = std::string(text.importer) + ".ts";
         text.importer = typed;
     }
-    Lead out{files.named(text), {}};
+    auto found = files.named(text);
+    Lead out{std::move(found.files), {}, found.perhaps};
     if (style == ImportStyle::python && is_own_name(text.spec, text.importer)) {
         std::erase(out.files, text.importer);
+        out.perhaps = out.perhaps && !out.files.empty();
     }
     if (out.files.empty() && by_path) {
         out.at = place_of(text, style).value_or("");
@@ -158,11 +160,7 @@ bool Leads::same(Lead is, const Lead& due, const ImportText& text, ImportStyle s
     const auto before = is.files.size();
     std::erase_if(is.files, [&](const std::string& file) {
         return std::ranges::find(due.files, file) == due.files.end() && layouts_.before.has(file) &&
-               std::ranges::any_of(layouts_.moves, [&](const PathMove& move) {
-                   const std::vector<PathMove> back{{move.to, move.from}};
-                   const auto old = path_after(back, file);
-                   return old != file && !layouts_.before.has(old);
-               });
+               !layouts_.before.has(path_before(layouts_.moves, file));
     });
     if (is.files.empty() && before != 0 && !due.at.empty()) {
         is.at = place_of(text, style).value_or("");

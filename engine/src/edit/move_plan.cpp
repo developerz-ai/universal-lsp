@@ -2,6 +2,7 @@
 
 #include "edit/disjoint_edits.hpp"
 #include "edit/move_respell.hpp"
+#include "edit/python_uses.hpp"
 #include "edit/text_places.hpp"
 #include "edit/unread_imports.hpp"
 #include "engine/edit/definition_guard.hpp"
@@ -292,6 +293,8 @@ private:
         // Of this text, the references too, which the index may not have at hand.
         const auto read = read_definitions(snap_.languages(), language, text);
         const auto& facts = read.facts;
+        PythonUses uses(layouts_, facts, text, path);
+        IncludeGuards guards(layouts_, facts, text, path);
         DisjointEdits edits;
         std::map<std::uint32_t, std::vector<Lead>> due; // of the rows that change
         for (const auto& each : stale) {
@@ -304,7 +307,7 @@ private:
             std::vector<TextEdit> own;
             std::vector<Lead> leads{each.expected};
             if (why.empty() && style == ImportStyle::python) {
-                auto python = python_edit(facts, each.row, text, path, there, layouts_);
+                auto python = python_edit(facts, each.row, text, path, there, layouts_, uses);
                 why = std::move(python.why);
                 own = std::move(python.edits);
                 leads.clear();
@@ -315,7 +318,7 @@ private:
                     leads[0].at = each.expected.at;
                 }
             } else if (why.empty()) {
-                why = respelling_.respell(facts, each, text, path, style, own);
+                why = respelling_.respell(facts, each, text, path, style, guards, own);
             }
             if (why.empty() && !edits.add(own)) {
                 why = "its new text and that of another import would be in one place";

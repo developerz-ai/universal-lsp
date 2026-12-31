@@ -56,6 +56,7 @@ set(_suites
     move_outcome
     move_paths
     move_python
+    move_python_open
     move_refusals
     move_script
     move_split

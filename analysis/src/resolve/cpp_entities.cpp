@@ -242,7 +242,7 @@ public:
                 continue;
             }
             if ((row->shape & shape::internal) != 0) {
-                internal_in_.insert(e.ref.file);
+                internal_in_.insert(linkage(e.ref, *row));
             }
             found.push_back({e.ref, ws.file_local(e), *row});
         }
@@ -295,8 +295,15 @@ private:
     static constexpr FileId anywhere = extract::kNone;
 
     Key key(Row row, SymRef ref, bool local) const {
-        const bool internal = !row.type && internal_in_.contains(ref.file);
+        const bool internal = !row.type && internal_in_.contains(linkage(ref, row));
         return {local || internal ? ref.file : anywhere, local, row.type, row.parameters};
+    }
+
+    /// What `static` in one declaration is said of: in C of the name, which has one function there,
+    /// in C++ of the overload.
+    std::pair<FileId, extract::CppTypes> linkage(SymRef ref, const Row& row) const {
+        const bool c = ws_.records[ref.file].language == "c";
+        return {ref.file, c ? extract::kUnknownParameters : row.parameters};
     }
 
     Workspace& ws_;
@@ -308,8 +315,8 @@ private:
     FlatSet<FileId> open_;
     /// The files with such a row.
     FlatSet<FileId> open_in_;
-    /// The files of C that say `static` in one of its declarations: it is that in all of them.
-    FlatSet<FileId> internal_in_;
+    /// What one of its declarations says `static` of: it is that in all of them.
+    std::set<std::pair<FileId, extract::CppTypes>> internal_in_;
 };
 
 namespace {

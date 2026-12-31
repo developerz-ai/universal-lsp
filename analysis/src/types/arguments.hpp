@@ -24,8 +24,8 @@ TermId called_as(Solver& solver, TermId given, TSNode call, std::span<const Term
 /// none, and what it returns is told by its signatures, if it has any.
 std::string_view returned(TSNode function, std::string_view source);
 
-/// Notes in `klass` the names that several of its `members` have, one right after another and all
-/// of an object or all of the class, which give different types.
+/// Notes in `klass` the names that several of its `members` have, all of an object or all of the
+/// class, which give different types.
 void note_signatures(TypeStore& store, ClassInfo& klass, std::span<const TSNode> members,
                      std::string_view source);
 

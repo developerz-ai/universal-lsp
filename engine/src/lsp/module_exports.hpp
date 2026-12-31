@@ -20,10 +20,10 @@ std::optional<std::string> exported_path(const DocView& view, TSNode statement,
 std::vector<Symbol> exported_types(Service& service, const Context& ctx, std::string_view spec,
                                    std::string path, const std::stop_token& stop);
 
-/// TypeScript, JavaScript: the file of the snapshot that module `spec` is, as the document writes
-/// it.
-std::optional<std::uint32_t> module_file(Service& service, const Context& ctx,
-                                         std::string_view spec, const std::stop_token& stop);
+/// TypeScript, JavaScript: the file that module `spec` is, as the document writes it, be it one of
+/// the snapshot or a document that this has not.
+std::optional<Symbol> module_itself(Service& service, const Context& ctx, std::string_view spec,
+                                    const std::stop_token& stop);
 
 /// The path of each of `specs`, be it a file of the snapshot or a document that this has not; ""
 /// where one is neither.

@@ -46,10 +46,9 @@ std::string_view module_path(std::string_view path) {
 }
 
 /// The file of the module at `path`, `store/tills`: a file or a package.
-std::optional<std::uint32_t> module_at(const indexer::IndexSnapshot& snap,
-                                       const std::string& path) {
+std::optional<std::uint32_t> module_at(FilesNow& files, const std::string& path) {
     for (const std::string_view end : {"/__init__.py", ".py", "/__init__.pyi", ".pyi"}) {
-        if (const auto file = snap.file_index(path + std::string(end))) {
+        if (const auto file = files.at(path + std::string(end))) {
             return file;
         }
     }
@@ -81,7 +80,7 @@ public:
         if (const auto file = files_.at(path)) {
             return file;
         }
-        const auto file = module_at(files_.snap(), std::string(module_path(path)));
+        const auto file = module_at(files_, std::string(module_path(path)));
         return file && files_.path(*file) == std::string(path) + "i" ? file : std::nullopt;
     }
 
@@ -92,10 +91,6 @@ private:
     std::optional<std::uint32_t> own_;
     const FileFacts& facts_;
 };
-
-Symbol whole(const Context& ctx, std::uint32_t file) {
-    return {.folder = ctx.folder, .snap = ctx.snap, .view = {}, .name = {}, .module = file};
-}
 
 /// The import statement around `path`, the `store.tills` or the `Till` in it, or a null node; a
 /// name with an `as` has a node of its own between them.
@@ -223,7 +218,7 @@ std::optional<std::vector<Symbol>> python_module(Service& service, const DocView
     const auto spec = from ? module_of(view, statement) : std::string(text_of(view, path));
     const auto importer = modules.own();
     const auto files = importer ? modules.called(*importer, spec) : std::vector<std::uint32_t>{};
-    if (files.empty() || !modules.files().indexed(files.front())) {
+    if (files.empty()) {
         return out;
     }
     const auto file = files.front();
@@ -234,7 +229,8 @@ std::optional<std::vector<Symbol>> python_module(Service& service, const DocView
         here = behind ? directory(here) : here;
         behind = behind || ts_node_eq(each, name);
     }
-    out.push_back(whole(ctx, module_at(*ctx.snap, std::string(here)).value_or(file)));
+    auto& shown = modules.files();
+    out.push_back(shown.whole(module_at(shown, std::string(here)).value_or(file)));
     return out;
 }
 
@@ -299,9 +295,8 @@ std::optional<std::vector<Symbol>> python_imported(Service& service, const Conte
     }
     for (const auto file : has.modules) {
         // What the package says it is comes before the file of the name, which nothing there runs.
-        if (modules.files().indexed(file) &&
-            std::ranges::find(has.perhaps, file) == has.perhaps.end()) {
-            found.push_back(whole(ctx, file));
+        if (std::ranges::find(has.perhaps, file) == has.perhaps.end()) {
+            found.push_back(modules.files().whole(file));
             found.back().certain = has.one();
         }
     }

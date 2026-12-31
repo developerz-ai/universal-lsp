@@ -277,6 +277,18 @@ TEST_F(LspRaced, AMoveOfAFileThatAnEditCameBehindIsAskedAgain) {
     EXPECT_EQ(request("workspace/willRenameFiles", move).error(), 0);
 }
 
+// Nobody imported it when its importers were read. What was typed behind that may.
+TEST_F(LspRaced, AMoveThatWritesNothingIsAskedAgainToo) {
+    begin();
+    const auto move = R"({"files":[{"oldUri":")" + uri("README.md") + R"(","newUri":")" +
+                      uri("docs/README.md") + R"("}]})";
+    EXPECT_EQ(edited_meanwhile("workspace/willRenameFiles", move, 3).error(),
+              static_cast<std::int64_t>(rpc::ErrorCode::content_modified));
+    const Reply again = request("workspace/willRenameFiles", move);
+    EXPECT_EQ(again.error(), 0) << again.message();
+    EXPECT_TRUE(again.result().is_null());
+}
+
 // Each file that is written publishes the index anew, also one of which nothing is indexed: it is
 // the same index. The function is in the buffer alone, and its rename asks for the index each time.
 TEST_F(LspRaced, ARenameIsNotAskedAgainForAFileOfWhichNothingIsIndexed) {

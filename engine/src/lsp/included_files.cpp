@@ -79,8 +79,7 @@ const ImportFiles& IncludedFiles::files() {
 }
 
 const FileFacts* IncludedFiles::facts_of(std::string_view path) {
-    if (auto open = open_view(service_, *folder_, path);
-        open != nullptr && open->language() != nullptr) {
+    if (auto open = open_view(service_, *folder_, path)) {
         shown_.push_back(std::move(open));
         return &shown_.back()->facts(stop_);
     }

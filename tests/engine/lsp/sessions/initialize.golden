@@ -16,7 +16,7 @@
           {
             "scheme": "file",
             "pattern": {
-              "glob": "**/*.{astro,c,c++,cc,cjs,cpp,css,cts,cxx,gemspec,h,h++,hh,hpp,htm,html,hxx,inl,ipp,js,json,jsx,lua,mjs,mts,php,phtml,py,pyi,pyw,rake,rb,ru,scss,svelte,ts,tsx,vue,xhtml}",
+              "glob": "**/*.{astro,bb,c,c++,cc,cjs,clj,cljc,cljs,cpp,cs,css,csx,cts,cxx,edn,elm,erl,escript,ex,exs,gemspec,go,h,h++,hh,hpp,hrl,hs,htm,html,hxx,inl,ipp,java,js,json,jsx,kt,kts,lua,mjs,ml,mts,php,phtml,py,pyi,pyw,rake,rb,rs,ru,sbt,sc,scala,scss,svelte,swift,ts,tsx,vue,xhtml}",
               "matches": "file"
             }
           },

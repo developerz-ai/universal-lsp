@@ -56,6 +56,9 @@ FromIndex from_index(Service& service, const DocView& view, const std::stop_toke
     if (snap == nullptr) {
         return {.found = {}, .whole = false};
     }
+    // Also of one that is not complete: what it has proven is said, and once it is whole the
+    // document is looked at again, for more and for less. Else each large change on the disk would
+    // take the warnings away for as long as it is read.
     return {layer_diagnostics(view, *snap, hit->folder->root, hit->relative),
             snap->status().whole()};
 }

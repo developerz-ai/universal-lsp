@@ -168,6 +168,31 @@ TEST_F(LspDiagnostics, NoneOfAClosedDocumentFollowTheEmptyListOfItsClose) {
     EXPECT_EQ(codes(u, 1), std::vector<std::string>{}) << "of the text that was closed";
 }
 
+// A change that could not be applied: what is found by then is of a text that the editor has not.
+TEST_F(LspDiagnostics, NoneOfATextThatWasLostFollowTheChangeThatLostIt) {
+    const auto computing = std::make_shared<Gate>();
+    on_request_ = [computing](std::string_view method, const std::stop_token&) {
+        if (method == publish) {
+            computing->enter();
+        }
+    };
+    start();
+    const Opener on_the_way_out(computing);
+    const auto u = uri("pkg/broken.py");
+    open(u, "x = (1\n", "python");
+    (void)request("textDocument/documentSymbol", R"({"textDocument":{"uri":")" + u + R"("}})");
+    clock_.advance(std::chrono::milliseconds{150});
+    ASSERT_TRUE(computing->holds(1, wait_limit));
+    notify("textDocument/didChange",
+           R"({"textDocument":{"uri":")" + u + R"(","version":null},"contentChanges":[]})");
+    // On its lane: the change was refused when this is answered.
+    (void)request("textDocument/documentSymbol", R"({"textDocument":{"uri":")" + u + R"("}})");
+    open(u, "x = 1\n", "python", 2);
+    computing->open();
+    EXPECT_EQ(codes(u, 2), std::vector<std::string>{});
+    EXPECT_FALSE(log_.has(diagnostics_of(u, 1))) << "of the text that was lost";
+}
+
 // The session that ends joins the thread: a large file would be typed to its end first.
 TEST(LspTypeDiagnostics, AreGivenUpWhenTheSessionEnds) {
     lsp::detail::Documents documents(

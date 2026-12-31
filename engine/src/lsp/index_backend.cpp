@@ -148,6 +148,8 @@ public:
         service_.documents().lose(uri);
         publisher_->forget(std::string(uri));
         service_.tokens().forget(std::string(uri));
+        const std::scoped_lock lock(sending_);
+        gone_meanwhile_.emplace(uri); // what is under way is of a text that is not the editor's
     }
 
     void changed(std::string_view uri, std::int64_t version,
@@ -181,7 +183,7 @@ public:
             out.set(params, "uri", out.string(uri));
             out.set(params, "diagnostics", out.array());
             const std::scoped_lock lock(sending_);
-            closed_meanwhile_.emplace(uri);
+            gone_meanwhile_.emplace(uri);
             service_.server().notify("textDocument/publishDiagnostics", out, params);
         }
     }
@@ -267,7 +269,7 @@ private:
         }
         {
             const std::scoped_lock lock(sending_);
-            closed_meanwhile_.clear();
+            gone_meanwhile_.clear();
         }
         if (service_.documents().find(view.uri()).get() != &view) {
             // Closed while it waited, or changed: that version comes in its turn.
@@ -296,7 +298,7 @@ private:
             const rpc::MutVal params =
                 detail::diagnostics_params(out, view, service_.encoding(), extra);
             const std::scoped_lock lock(sending_);
-            if (!stop.stop_requested() && !closed_meanwhile_.contains(view.uri())) {
+            if (!stop.stop_requested() && !gone_meanwhile_.contains(view.uri())) {
                 service_.server().notify("textDocument/publishDiagnostics", out, params);
             }
         });
@@ -304,9 +306,11 @@ private:
     }
 
     detail::Service service_;
-    /// Held to send a document's diagnostics: none follow the empty list its close sent.
+    /// Held to send a document's diagnostics: none follow the empty list its close sent, nor the
+    /// change after which its text here is not the editor's.
     std::mutex sending_;
-    std::set<std::string, std::less<>> closed_meanwhile_;     // since the publish under way began
+    /// Closed, or lost, since the publish under way began.
+    std::set<std::string, std::less<>> gone_meanwhile_;
     std::unique_ptr<detail::DiagnosticsPublisher> publisher_; // last: stopped first
 };
 

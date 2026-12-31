@@ -7,6 +7,11 @@
 #include <atomic>
 #include <memory>
 #include <set>
+#include <string>
+
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
 
 namespace ulsp::test {
 namespace {
@@ -129,6 +134,45 @@ TEST_F(LspTwoFolders, ARenameIsRefusedForWhatWasTypedInAnotherFolder) {
     const Reply r = renamed(1);
     EXPECT_NE(r.message().find("desk/src/run.ts:1"), std::string::npos) << r.message();
 }
+
+// The folder itself is what its index.ts is imported by.
+TEST_F(LspTwoFolders, AnImportOfTheWholeFolderLeadsIntoIt) {
+    const auto index = uri("index.ts", shop());
+    const std::string text = "export function weigh() { return 3; }\n";
+    spit(shop() / "index.ts", text);
+    open(index, text, "typescript");
+    const auto place = at(index, 0, 16);
+    const auto rename = place.substr(0, place.size() - 1) + R"(,"newName":"fresh"})";
+    for (const std::string spec : {"../../shop", "../../shop/"}) {
+        spit(desk() / "src/run.ts",
+             "import { weigh } from '" + spec + "';\nexport const run = weigh();\n");
+        settle_index();
+        const Reply r = request("textDocument/rename", rename);
+        EXPECT_NE(r.message().find("desk/src/run.ts:1"), std::string::npos)
+            << spec << ": " << r.message();
+    }
+}
+
+#if !defined(_WIN32)
+// What is in there may import the name, and no answer would say that it was not looked at.
+TEST_F(LspTwoFolders, ARenameIsRefusedForWhatCannotBeReadInAnotherFolder) {
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "root reads every directory";
+    }
+    fs::permissions(desk() / "src", fs::perms::none);
+    settle_index();
+    const Reply shut = renamed(0);
+    fs::permissions(desk() / "src", fs::perms::owner_all);
+    EXPECT_NE(shut.error(), 0);
+    EXPECT_NE(shut.message().find("cannot be read, and may take the name from this folder (src/: "),
+              std::string::npos)
+        << shut.message();
+    // The rename itself looks again: no event says that it can be read.
+    EXPECT_NE(renamed(0).message().find("desk/src/run.ts:1"), std::string::npos)
+        << renamed(0).message();
+    EXPECT_EQ(renamed(1).error(), 0) << renamed(1).message();
+}
+#endif
 
 TEST_F(LspMultiRoot, WorkspaceSymbolsSearchEveryFolder) {
     EXPECT_EQ(symbol_files("greet"),

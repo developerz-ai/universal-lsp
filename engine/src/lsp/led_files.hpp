@@ -10,6 +10,8 @@
 #include <cstdint>
 #include <set>
 #include <stop_token>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ulsp::lsp::detail {
@@ -19,6 +21,15 @@ namespace ulsp::lsp::detail {
 /// longer. Never the file of the symbol. Costs next to nothing while no document says so.
 std::set<std::uint32_t> led_files(Service& service, const Symbol& symbol,
                                   const indexer::SnapshotPtr& snap, const std::stop_token& stop);
+
+/// Where a file has a name from that it hands on to who imports it: the module of an import and
+/// what that calls it, or kItself, which is no module.
+using From = std::set<std::pair<std::string_view, std::string_view>>;
+
+inline constexpr std::pair<std::string_view, std::string_view> kItself{};
+
+/// That of `name`, whatever the file calls it. `all`: whatever it imports it hands on.
+From handed_on(const FileFacts& facts, std::string_view name, bool all);
 
 /// Those `files`, each to be asked as a text that the index has never seen: by what its own text
 /// and those that it imports say now.

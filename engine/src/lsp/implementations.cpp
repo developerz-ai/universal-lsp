@@ -232,9 +232,14 @@ private:
         return out;
     }
 
-    /// Whether what the index says of the two is said of what they are now.
+    /// Whether what the index says of the two is said of what they are now. Which trait the `Load`
+    /// of an `impl Load for Store` is no method says: another line of the text does, a `use`.
     bool told(const Symbol& other) const {
-        return as_indexed(method_, stop_) && as_indexed(other, stop_);
+        const bool by_its_text =
+            base_ && base_->language() == "rust" && other.row != kNoRow && other.view != nullptr;
+        return as_indexed(method_, stop_) && as_indexed(other, stop_) &&
+               !(by_its_text && other.view->content() !=
+                                    other.snap->files()[other.snap->row_file(other.row)]->content);
     }
 
     Service& service_;

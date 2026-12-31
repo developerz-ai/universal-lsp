@@ -26,11 +26,38 @@ struct Identity {
     std::string_view qualified_name;
     std::int64_t kind = 0;
     std::uint32_t ordinal = 0;
+    std::string_view called_with; // in a language of overloads, FileFacts::called_with()
 };
 
 Identity identity(const FileFacts& facts, std::uint32_t def) {
     return {facts.str(facts.defs.qualified_name[def]), symbol_kind(facts.defs.kind[def]),
-            facts.defs.ordinal[def]};
+            facts.defs.ordinal[def], facts.called_with(def)};
+}
+
+/// The definition of `facts` that `data` of an item names, or kNone. Of overloads its parameters
+/// say which: one that was typed above it has its ordinal by now. Where none has those, they were
+/// changed, and its ordinal says it.
+std::uint32_t named_by(const rpc::JsonValue& data, const FileFacts& facts) {
+    const std::string_view name = data.require("qualifiedName").as_string();
+    const rpc::JsonValue kind = data.field("kind");
+    const rpc::JsonValue ordinal = data.field("ordinal");
+    const rpc::JsonValue parameters = data.field("parameters");
+    std::uint32_t placed = kNone;
+    std::uint32_t alike = kNone;
+    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+        const Identity its = identity(facts, d);
+        if (its.qualified_name != name || (kind.present() && its.kind != kind.as_int())) {
+            continue;
+        }
+        const bool same = parameters.present() && its.called_with == parameters.as_string();
+        const bool there = !ordinal.present() || its.ordinal == ordinal.as_uint32();
+        if (there && (same || !parameters.present())) {
+            return d;
+        }
+        alike = same && alike == kNone ? d : alike;
+        placed = there && placed == kNone ? d : placed;
+    }
+    return alike == kNone ? placed : alike;
 }
 
 /// The path of the file that `symbol` is in, in its folder.
@@ -81,6 +108,9 @@ rpc::MutVal item(Service& service, rpc::MutDoc& out, Places& places, const Symbo
     out.set(data, "qualifiedName", out.string(its.qualified_name));
     out.set(data, "kind", out.integer(its.kind));
     out.set(data, "ordinal", out.integer(its.ordinal));
+    if (!its.called_with.empty()) {
+        out.set(data, "parameters", out.string(its.called_with));
+    }
     out.set(result, "name", out.string(at->facts->str(at->facts->defs.name[at->def])));
     out.set(result, "kind", out.integer(its.kind));
     out.set(result, "detail", out.string(its.qualified_name));
@@ -118,28 +148,18 @@ std::optional<Symbol> find_item(Service& service, const rpc::JsonValue& item,
                                                    .module = file.value_or(kNone)})
                             : std::nullopt;
     }
-    const rpc::JsonValue kind = data.field("kind");
-    const rpc::JsonValue ordinal = data.field("ordinal");
-    const auto wanted = [&, name = data.require("qualifiedName").as_string()](const Identity& its) {
-        return its.qualified_name == name && (!kind.present() || its.kind == kind.as_int()) &&
-               (!ordinal.present() || its.ordinal == ordinal.as_uint32());
-    };
     if (view && view->language() != nullptr) {
         const Asked ask(service, view, Context{*folder, std::string(path), snap, file}, stop);
-        for (std::uint32_t d = 0; d < ask.facts.defs.size(); ++d) {
-            if (wanted(identity(ask.facts, d))) {
-                return ask.symbol(d, true, std::string(ask.facts.str(ask.facts.defs.name[d])));
-            }
-        }
-        return std::nullopt;
+        const auto def = named_by(data, ask.facts);
+        return def == kNone ? std::nullopt
+                            : std::optional(ask.symbol(
+                                  def, true, std::string(ask.facts.str(ask.facts.defs.name[def]))));
     }
     if (file && !snap->files()[*file]->is_config()) {
-        const FileFacts& facts = snap->files()[*file]->extracted->facts();
-        for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
-            if (wanted(identity(facts, d))) {
-                return symbol_for_row(service, *folder, snap, snap->rows_of_file(*file)[d], true,
-                                      stop);
-            }
+        const auto def = named_by(data, snap->files()[*file]->extracted->facts());
+        if (def != kNone) {
+            return symbol_for_row(service, *folder, snap, snap->rows_of_file(*file)[def], true,
+                                  stop);
         }
     }
     return std::nullopt;

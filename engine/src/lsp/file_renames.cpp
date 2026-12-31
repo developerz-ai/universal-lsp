@@ -157,9 +157,11 @@ void plan_folder(Service& service, Places& places, Moves& moves, std::vector<Edi
                });
     };
     const auto view = [&](std::uint32_t file) {
-        auto open = service.documents().find_path(moves.folder->root /
-                                                  core::path_from_utf8(snap->files()[file]->path));
-        return open && open->language() != nullptr ? open : ViewPtr{};
+        const auto& record = *snap->files()[file];
+        auto open = open_view(service, *moves.folder, record.path);
+        // One that was made text alone, minified or binary, has no import where the index had it.
+        const bool its = open && (open->language() != nullptr || open->content() != record.content);
+        return its ? open : ViewPtr{};
     };
     const auto text = [&](std::uint32_t file) -> std::optional<Places::Text> {
         const auto& record = *snap->files()[file];
@@ -264,15 +266,19 @@ rpc::MutVal will_rename(Service& service, rpc::RequestContext& context) {
     for (auto& moves : moves_of(service, context)) {
         plan_folder(service, places, moves, edits, context.stop());
     }
-    return edits.empty() ? context.out().null()
-                         : workspace_edit(service, context.out(), edits, texts);
+    if (edits.empty()) {
+        texts.check(); // an import may have been typed behind the look at its document
+        return context.out().null();
+    }
+    return workspace_edit(service, context.out(), edits, texts);
 }
 
-/// `**/*.{js,ts,...}`: the files whose imports are followed, and what those import by a path.
+/// `**/*.{js,ts,...}`: the files whose imports are followed, what those import by a path, and the
+/// files of which a person has to hear that nothing follows them.
 std::string moved_files_glob(const analysis::parse::LanguageRegistry& languages) {
     std::set<std::string> endings{"json"};
     for (const auto& language : languages.languages()) {
-        if (edit::imports_files(language->id())) {
+        if (edit::imports_files(language->id()) || edit::declares_by_place(language->id())) {
             for (const auto& ending : language->spec().extensions) {
                 endings.insert(ending.substr(1));
             }

@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <set>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -46,6 +47,12 @@ protected:
              {"quay/Base.java", "package quay;\nclass Base {\n  void ride() {}\n}\n"},
              {"quay/Other.java", "package quay;\nclass Other {\n  void drop() {}\n}\n"},
              {"quay/Mine.java", "package quay;\nclass Mine extends Base {}\n"},
+             {"dock/Cart.swift", "struct Cart {\n  func pick(at a: Int) {}\n"
+                                 "  func pick(to a: Int) {}\n  func go() { pick(at: 1) }\n}\n"},
+             {"quay/Hatch.java", "package quay;\npublic class Hatch {\n"
+                                 "  public boolean isOpen() { return true; }\n}\n"},
+             {"quay/ashore.kts", "package quay\nval hatch = Hatch()\nprintln(hatch.isOpen)\n"
+                                 "fun other() = 1\n"},
              {"quay/Cart.java", "package quay;\nclass Cart {\n  void add(int a) {}\n"
                                 "  void add(String b, int c) {}\n  void one() { add(1); }\n"
                                 "  void two() { add(\"x\", 2); }\n}\n"}});
@@ -255,6 +262,49 @@ TEST_F(LspUnsavedEdges, AnOverloadHasItsOwnCallers) {
     const Loc two = spot("quay/Cart.java", "two");
     EXPECT_EQ(calls("incomingCalls", spot("quay/Cart.java", "add")), Places{one});
     EXPECT_EQ(calls("incomingCalls", spot("quay/Cart.java", "add", 1)), Places{two});
+}
+
+// Kotlin calls Java's `isOpen()` by what reads it, in no function here: the file itself calls.
+TEST_F(LspUnsavedEdges, AScriptGoesOnCallingWhatItReads) {
+    const Loc open = spot("quay/Hatch.java", "isOpen");
+    const Places before = calls("incomingCalls", open);
+    ASSERT_EQ(before.size(), 1U);
+    EXPECT_EQ(std::get<0>(before.front()), "quay/ashore.kts");
+    edit("quay/ashore.kts", "other() = 1", "other() = 2");
+    EXPECT_EQ(calls("incomingCalls", open), before);
+}
+
+// Swift's labels are part of what a method is called: the call passes as many as it did.
+TEST_F(LspUnsavedEdges, ACallWithAnotherLabelIsOfAnotherMethod) {
+    const Loc at = spot("dock/Cart.swift", "pick(at a");
+    EXPECT_EQ(jump(spot("dock/Cart.swift", "pick(at: 1")), Places{at});
+    EXPECT_EQ(calls("incomingCalls", at), Places{spot("dock/Cart.swift", "go")});
+    edit("dock/Cart.swift", "pick(at: 1", "pick(to: 1");
+    EXPECT_EQ(std::ranges::count(jump(spot("dock/Cart.swift", "pick(to: 1")), at), 0);
+    EXPECT_EQ(calls("incomingCalls", at), Places{});
+}
+
+TEST_F(LspUnsavedEdges, AnItemIsOfItsOverloadWhereAnotherWasTypedAboveIt) {
+    const auto [path, line, character] = spot("quay/Cart.java", "add");
+    const Reply prepared =
+        request("textDocument/prepareCallHierarchy", at(uri(path), line, character));
+    rpc::MutDoc d;
+    const std::string item = d.write(d.copy(prepared.result().elements().at(0)));
+    const auto called = [&] {
+        const Reply r = request("callHierarchy/outgoingCalls", R"({"item":)" + item + "}");
+        std::vector<std::string> out;
+        for (const auto& call : r.result().elements()) {
+            out.emplace_back(call.require("to").require("name").as_string());
+        }
+        return out;
+    };
+    edit("quay/Cart.java", "  void add(int a) {}",
+         "  void add(long far) { two(); }\n  void add(int a) { one(); }");
+    EXPECT_EQ(called(), std::vector<std::string>{"one"});
+    // None has its parameters any more: the one at its place is it, with others.
+    edit("quay/Cart.java", "  void add(long far) { two(); }\n  void add(int a)",
+         "  void add(char a)");
+    EXPECT_EQ(called(), std::vector<std::string>{"one"});
 }
 
 } // namespace

@@ -84,6 +84,7 @@ private:
     };
 
     std::string of(std::uint32_t ref) const;
+    std::string given(std::uint32_t ref) const;
     std::string_view held(std::string_view name, std::uint32_t ref) const;
     std::string bound(std::string_view path, std::uint32_t ref) const;
     std::string blocks_around(std::uint32_t at) const;

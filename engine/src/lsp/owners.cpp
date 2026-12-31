@@ -61,8 +61,7 @@ Source Owners::source(std::uint32_t file) {
     }
     const auto& record = ctx_.snap->files()[file];
     Source out{&record->extracted->facts(), file, nullptr};
-    if (auto open = open_view(service_, *ctx_.folder, record->path);
-        open != nullptr && open->language() != nullptr) {
+    if (auto open = open_view(service_, *ctx_.folder, record->path)) {
         out = {&open->facts(stop_), file, open};
     }
     return sources_.emplace(file, std::move(out)).first->second;
@@ -125,15 +124,19 @@ std::optional<Declared> Owners::lookup(std::string_view path, const Source& from
     if (!ctx_.snap) {
         return std::nullopt;
     }
+    bool moved = false; // `shop` of `shop.Till` is from elsewhere than when its edges were found
     if (name != path && rewritten(from)) {
         const auto first = first_of(path);
         if (auto its = behind_import(first, path, from, wanted)) {
             return its;
         }
+        const auto taken_from = binding(facts, first);
+        moved = taken_from &&
+                (givers(facts, first).size() > 1 || !stands(*ctx_.snap, from, first, *taken_from));
         const auto& names = facts.defs.name;
-        if (binding(facts, first) &&
-            (binding(facts, name) ||
-             std::ranges::any_of(names, [&](auto each) { return facts.str(each) == name; }))) {
+        if (taken_from && (binding(facts, name) || std::ranges::any_of(names, [&](auto each) {
+                               return facts.str(each) == name;
+                           }))) {
             return std::nullopt; // the edges may be of that one: a `Till` beside `shop.Till`
         }
     }
@@ -191,7 +194,7 @@ std::optional<Declared> Owners::lookup(std::string_view path, const Source& from
             }
         }
     };
-    if (from.file) {
+    if (from.file && !moved) {
         collect(snap.file_node(*from.file));
         for (const Row row : snap.rows_of_file(*from.file)) {
             collect(snap.row_node(row));

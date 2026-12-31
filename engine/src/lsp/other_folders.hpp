@@ -13,7 +13,8 @@ namespace ulsp::lsp::detail {
 
 /// While a file or an open document of another folder of the workspace imports from the folder of
 /// `symbols`, which are renamed together, and writes their name, with no definition of its own that
-/// this is proven to mean; and while the files of one are still being indexed.
+/// this is proven to mean; while the files of one are still being indexed; and while something of
+/// one that may do so cannot be read.
 void refuse_other_folders(Service& service, const std::vector<Symbol>& symbols,
                           const std::stop_token& stop);
 

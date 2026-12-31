@@ -70,6 +70,9 @@ public:
     /// What the module or package that an import of `from` binds to `name` exports.
     std::vector<Declared> exported(std::string_view name, const Source& from);
 
+    /// What the import statement `import` of the buffer `from` binds to `name`.
+    std::vector<Symbol> taken(const Source& from, std::uint32_t import, std::string_view name);
+
     /// The type or module around `def`, `def` itself included.
     static std::optional<Declared> around(const Source& in, std::uint32_t def);
 
@@ -86,8 +89,6 @@ private:
                                           const Source& from, Wanted wanted);
     /// The context of what `from` writes; nullopt: it is in no folder. With a snapshot.
     std::optional<Context> written_in(const Source& from) const;
-    /// What the import statement `import` of the buffer `from` binds to `name`.
-    std::vector<Symbol> taken(const Source& from, std::uint32_t import, std::string_view name);
     std::optional<Declared> declared(const Symbol& symbol);
     Source source(std::uint32_t file);
     /// Whether `in` is a buffer with a text that was not indexed.

@@ -554,6 +554,7 @@ add_library(ulsp_index
     src/lsp/navigation.cpp
     src/lsp/navigation_methods.cpp
     src/lsp/other_folders.cpp
+    src/lsp/other_names.cpp
     src/lsp/owners.cpp
     src/lsp/owners_imported.cpp
     src/lsp/patterns.cpp

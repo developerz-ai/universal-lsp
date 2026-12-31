@@ -125,11 +125,12 @@ Neovim, OpenCode) is pushed none, or it would show each twice. Any other is push
 answered too when it asks. The id of a report is a hash of what it says, so the server keeps no list
 per document, and an edit that changes nothing that is said costs the client nothing.
 
-A pull has the layer warnings that the index can give at that moment: none while it is not complete, nor
-of a text that is not saved. When a save or the end of a load has more to say of a document, or less, than
-its client was told, the server sends one `workspace/diagnostic/refresh`, to a client that takes it
-(`workspace.diagnostics.refreshSupport`). `workspace/diagnostic` is not served: a list of every file that
-does not parse, in a clone of anything, is mostly of files that nobody means to fix.
+A pull has the layer warnings that the index can give at that moment: while it is not complete those of
+what it has read so far, and none of a text that is not saved. When a save or the end of a load has more
+to say of a document, or less, than its client was told, the server sends one
+`workspace/diagnostic/refresh`, to a client that takes it (`workspace.diagnostics.refreshSupport`).
+`workspace/diagnostic` is not served: a list of every file that does not parse, in a clone of anything,
+is mostly of files that nobody means to fix.
 
 ### What a request waits for
 
@@ -190,10 +191,11 @@ shows each of them.
 Each folder has an index of its own, and `references`, the hierarchies and `rename` answer from the
 one that the document is in: what a file of another folder uses of it is not among the references.
 A rename is refused, with the places, where a file or an open document of another folder imports from
-this one and writes the name (`engine/src/lsp/other_folders.hpp`), and while the index of another is
-not complete. An import leads here by its path (`../shop/total`), by the name of a package of this
-folder, or when it says the name of the folder, of the file or of a directory around that, and its own
-index does not know the module. To rename in both, open the folder that has both.
+this one and writes the name (`engine/src/lsp/other_folders.hpp`), while the index of another is not
+complete, and while something in another cannot be read. An import leads here by its path
+(`../shop/total`, or `../shop`, the folder itself), by the name of a package of this folder, or when it
+says the name of the folder, of the file or of a directory around that, and its own index does not know
+the module. To rename in both, open the folder that has both.
 
 Every folder is a workspace leased from the process's registry until it is removed and no
 request uses it any more
@@ -228,7 +230,7 @@ one that no other client uses is unloaded after the grace period.
 | L3   | `prepareRename`, `rename`                                   | refuses (`RequestFailed`, sites listed) unless every site is proven; see below                                                                                                                                                                                                                 |
 | L3   | `workspace/willRenameFiles`                                 | the edits that keep the imports on a file or folder an editor is about to move, or null; see below                                                                                                                                                                                             |
 | L3   | `workspace/symbol`                                          | the index's ranked search (trigram, BM25, prefix) across every folder, 100 at most, and the protocol has no field that says there are more; for an empty query, which asks for every symbol, the 100 that the code uses most                                                                   |
-| L3   | `callHierarchy/*`, `typeHierarchy/*`                        | `calls` / `instantiates` and `extends` / `implements` edges, of a buffer what its text says; items carry `data` (file, qualified name, kind, ordinal) to re-find them in a newer text                                                                                                          |
+| L3   | `callHierarchy/*`, `typeHierarchy/*`                        | `calls` / `instantiates` and `extends` / `implements` edges, of a buffer what its text says; items carry `data` (file, qualified name, kind, ordinal, an overload's parameters) to re-find them in a newer text                                                                                |
 | L4   | `hover`                                                     | the definition's signature and doc comment, or the line that declares a local; a type only when a Tier 3 rule knows it — never a guess                                                                                                                                                         |
 | L4   | `signatureHelp`                                             | the callee's signature span, parameters split at top-level commas, active parameter by comma count                                                                                                                                                                                             |
 | L4   | `completion`                                                | behind a member operator the receiver's members, or nothing (below); in an import the modules the workspace knows; nothing in a string or a comment; else locals in scope, file definitions, imported names, workspace symbols by prefix, plugin keywords and snippets (grammar keywords else) |
@@ -242,15 +244,16 @@ the same from either, and `rename` edits both.
 
 **A file that moves** has the plan of the MCP tool `rename`, over the open buffers
 ([mcp.md](mcp.md#moving-a-file)), one that was never saved or that git ignores too. A symbolic link
-moves by itself: who imports it by its name follows, and who imports the file it leads to stays. File filters ask for it: the languages whose imports name files,
-and every folder. The editor moves the files itself, whatever is answered, so a
+moves by itself: who imports it by its name follows, and who imports the file it leads to stays. File
+filters ask for it: the languages whose imports name files, those where the place of a file says what it
+declares, and every folder. The editor moves the files itself, whatever is answered, so a
 `window/showMessage` says what is not followed: an import that no spelling keeps, one that nothing
 here can place and that may be of it (`@/till`), a string of the moved file that names something from
-the old place alone (`vi.mock("./dep")`), a file whose place says what it declares, a `.d.ts` or a `.pyi`
-that stays when the file it is of moves, a file that nobody can read and that has the name in it, a move
-from one workspace folder to another. Places elsewhere that
-write the path and are no import (`jest.mock("./till")`) are not looked for here, as the tool does, nor
-is an import that goes through a symbolic link to a directory.
+the old place alone (`vi.mock("./dep")`), a file whose place says what it declares (Go, Java, Rust), a
+`.d.ts` or a `.pyi` that stays when the file it is of moves, a file that nobody can read and that has the
+name in it, a move from one workspace folder to another. Places elsewhere that write the path and are no
+import (`jest.mock("./till")`) are not looked for here, as the tool does, nor is an import that goes
+through a symbolic link to a directory.
 
 **Locals and parameters** are answered by the language's `locals` query
 ([authoring.md](../plugins/authoring.md#locals-captures)) over the open buffer, the

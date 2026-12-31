@@ -26,6 +26,13 @@ protected:
               {"cove/Port.cs", "namespace Cove;\npublic class Port {\n"
                                "  public virtual void Dock() { }\n}\n"},
               {"cove/Pier.cs", "namespace Cove;\npublic class Pier : Port {\n}\n"},
+              {"cove/__init__.py", ""},
+              {"cove/fast.py", "class Till:\n    def veer(self):\n        return 1\n"},
+              {"cove/slow.py", "class Till:\n    pass\n"},
+              {"cove/mid.py", "from cove.fast import Till\n\n\nclass Mid(Till):\n    pass\n"},
+              {"cove/low.py", "from cove.mid import Mid\n\ntry:\n    from cove.fast import Till\n"
+                              "except ImportError:\n    from cove.slow import Till\n\n\n"
+                              "class Low(Till, Mid):\n    pass\n"},
               {"dock/Ark.kt", "package dock\nopen class Ark(a: Int) {\n}\n"},
               {"dock/Sub.kt",
                "package dock\nclass Sub : Ark {\n  constructor() : super(1) {\n  }\n}\n"}});
@@ -125,6 +132,38 @@ TEST_F(LspUnsavedKin, ACallOfTheBaseThatWasDeletedIsNone) {
     EXPECT_EQ(callers(ark), Places{spot("dock/Sub.kt", "constructor")});
     edit("dock/Sub.kt", " : super(1)", "");
     EXPECT_EQ(callers(ark), Places{});
+}
+
+// The way to a base that a `try` leaves open is not the only one: through the class beside it there
+// is one that is proven.
+TEST_F(LspUnsavedKin, ABaseIsAsSureAsTheSurestWayToIt) {
+    edit("cove/low.py", "    pass", "    def veer(self):\n        return 2");
+    const auto veer = spot("cove/fast.py", "veer");
+    EXPECT_EQ(renamed(veer), (Places{veer, spot("cove/low.py", "veer")})) << refusal(veer);
+}
+
+/// A trait of one name in two modules, and an `impl` whose `use` says which.
+class LspUnsavedTraits : public LspUnsavedKin {
+protected:
+    void SetUp() override {
+        show({{"rust/Cargo.toml", "[package]\nname = \"quay\"\nversion = \"0.1.0\"\n"},
+              {"rust/src/lib.rs", "pub mod a;\npub mod b;\npub mod store;\n"},
+              {"rust/src/a.rs", "pub trait Load {\n    fn load(&self) -> u8;\n}\n"},
+              {"rust/src/b.rs", "pub trait Load {\n    fn load(&self) -> u8;\n}\n"},
+              {"rust/src/store.rs", "use crate::a::Load;\npub struct Store;\n"
+                                    "impl Load for Store {\n    fn load(&self) -> u8 { 1 }\n}\n"}});
+    }
+};
+
+TEST_F(LspUnsavedTraits, AMethodIsOfTheTraitThatIsUsedNow) {
+    const auto a = spot("rust/src/a.rs", "load");
+    const auto b = spot("rust/src/b.rs", "load");
+    EXPECT_EQ(implementations(a), Places{spot("rust/src/store.rs", "load")});
+    edit("rust/src/store.rs", "use", "// said\nuse");
+    EXPECT_EQ(implementations(a), Places{spot("rust/src/store.rs", "load")});
+    edit("rust/src/store.rs", "crate::a", "crate::b");
+    EXPECT_EQ(implementations(a), Places{});
+    EXPECT_EQ(implementations(b), Places{spot("rust/src/store.rs", "load")});
 }
 
 } // namespace

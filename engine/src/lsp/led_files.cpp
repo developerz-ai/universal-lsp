@@ -34,42 +34,25 @@ Names names_of(const Symbol& symbol) {
     return out;
 }
 
-using From = std::set<std::pair<std::string_view, std::string_view>>;
+/// What name `at` of the imports of `facts` is called where it is taken from; "" where the
+/// statement says no other.
+std::string_view exported(const FileFacts& facts, std::uint32_t at) {
+    const auto& names = facts.imports.exported_names;
+    return at < names.size() ? facts.str(names[at]) : std::string_view{};
+}
 
-constexpr std::pair<std::string_view, std::string_view> kItself{};
-
-/// Where a file has the `name` from that it hands on to who imports it: the module of an import and
-/// what that calls it, or itself, which is no module. `all`: whatever it imports it hands on.
-From from(const FileFacts& facts, std::string_view name, bool all) {
-    From out;
-    const auto& imports = facts.imports;
-    for (std::uint32_t i = 0; i < imports.size(); ++i) {
-        if (!all && imports.reexport[i] == 0) {
-            continue;
-        }
-        const auto spec = facts.str(imports.spec[i]);
-        if (spec.ends_with('*') || (imports.bound_count[i] == 0 && imports.reexport[i] != 0)) {
-            out.emplace(spec, "*");
-        }
-        for (std::uint32_t k = 0; k < imports.bound_count[i]; ++k) {
-            const auto at = imports.first_bound[i] + k;
-            const auto bound = facts.str(imports.bound_names[at]);
-            if (bound == name || bound == "*" || bound == ".") {
-                out.emplace(spec, at < imports.exported_names.size()
-                                      ? facts.str(imports.exported_names[at])
-                                      : std::string_view{});
-            }
-        }
+/// Adds to `names` what the imports of `facts` call one of them: who imports it from there knows it
+/// by that alone. Whether there was such a one.
+bool add_other_names(const FileFacts& facts, Names& names) {
+    bool added = false;
+    const auto& bound = facts.imports.bound_names;
+    for (std::uint32_t at = 0; at < bound.size(); ++at) {
+        const auto called = facts.str(bound[at]);
+        added = (names.contains(exported(facts, at)) && called != "*" && called != "." &&
+                 names.emplace(called).second) ||
+                added;
     }
-    const auto& defs = facts.defs;
-    for (std::uint32_t d = 0; d < defs.size(); ++d) {
-        const auto parent = defs.parent[d];
-        if (facts.str(defs.name[d]) == name &&
-            (parent == kNone || defs.kind[parent] == DefKind::module)) {
-            out.insert(kItself);
-        }
-    }
-    return out;
+    return added;
 }
 
 /// Python's module has what it imports as its own, and a script's says it in a list apart.
@@ -124,6 +107,37 @@ std::optional<std::uint32_t> file_of(Service& service, const Symbol& symbol,
 
 } // namespace
 
+From handed_on(const FileFacts& facts, std::string_view name, bool all) {
+    From out;
+    const auto& imports = facts.imports;
+    for (std::uint32_t i = 0; i < imports.size(); ++i) {
+        if (!all && imports.reexport[i] == 0) {
+            continue;
+        }
+        const auto spec = facts.str(imports.spec[i]);
+        if (spec.ends_with('*') || (imports.bound_count[i] == 0 && imports.reexport[i] != 0)) {
+            out.emplace(spec, "*");
+        }
+        for (std::uint32_t k = 0; k < imports.bound_count[i]; ++k) {
+            const auto at = imports.first_bound[i] + k;
+            const auto bound = facts.str(imports.bound_names[at]);
+            const auto its = exported(facts, at);
+            if (bound == name || its == name || bound == "*" || bound == ".") {
+                out.emplace(spec, its);
+            }
+        }
+    }
+    const auto& defs = facts.defs;
+    for (std::uint32_t d = 0; d < defs.size(); ++d) {
+        const auto parent = defs.parent[d];
+        if (facts.str(defs.name[d]) == name &&
+            (parent == kNone || defs.kind[parent] == DefKind::module)) {
+            out.insert(kItself);
+        }
+    }
+    return out;
+}
+
 std::set<std::uint32_t> led_files(Service& service, const Symbol& symbol,
                                   const indexer::SnapshotPtr& snap, const std::stop_token& stop) {
     std::set<std::uint32_t> out;
@@ -146,8 +160,8 @@ std::set<std::uint32_t> led_files(Service& service, const Symbol& symbol,
         const bool all = hands_on_imports(*document.view, now.language);
         for (const auto& name : *names) {
             // Who took one from here that was not there has no proof of it to lose.
-            const auto before = from(was, name, all);
-            auto since = from(now, name, all);
+            const auto before = handed_on(was, name, all);
+            auto since = handed_on(now, name, all);
             if (before.contains(kItself) && !since.contains(kItself) &&
                 std::ranges::any_of(snap->rows_of_file(file), [&](Row row) {
                     return t.name(row) == name &&
@@ -158,6 +172,8 @@ std::set<std::uint32_t> led_files(Service& service, const Symbol& symbol,
             if (!before.empty() && before != since) {
                 through.insert(file);
                 moved.insert(name);
+                add_other_names(was, moved);
+                add_other_names(now, moved);
             }
         }
         for (const Row row : snap->rows_of_file(file)) {
@@ -178,14 +194,30 @@ std::set<std::uint32_t> led_files(Service& service, const Symbol& symbol,
     }
     if (!through.empty()) {
         const auto changed = through;
+        // What moved may be the symbol itself: a file may know that by another name alone.
+        const bool itself = moved.contains(symbol.name);
         add_importers(*snap, through);
-        for (const auto file : through) {
+        const auto writes = [&](std::uint32_t file, std::string_view name) {
             const auto& record = *snap->files()[file];
-            const auto writes = [&](std::string_view name) {
-                return analysis::extract::may_have(record.extracted->beside().words, name);
-            };
-            if (!changed.contains(file) && !record.is_config() && writes(symbol.name) &&
-                std::ranges::any_of(moved, writes)) {
+            return !record.is_config() &&
+                   analysis::extract::may_have(record.extracted->beside().words, name);
+        };
+        const auto writes_moved = [&](std::uint32_t file) {
+            return std::ranges::any_of(moved,
+                                       [&](const std::string& name) { return writes(file, name); });
+        };
+        // Until none of them calls it otherwise: `Q` of a relay is `R` of the next.
+        for (bool more = true; more;) {
+            more = false;
+            for (const auto file : through) {
+                more = (writes_moved(file) &&
+                        add_other_names(snap->files()[file]->extracted->surface(), moved)) ||
+                       more;
+            }
+        }
+        for (const auto file : through) {
+            if (!changed.contains(file) && (itself || writes(file, symbol.name)) &&
+                writes_moved(file)) {
                 out.insert(file);
             }
         }

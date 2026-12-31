@@ -3,7 +3,7 @@
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/node_parts.hpp"
 #include "analysis/resolve/js_modules.hpp"
-#include "analysis/resolve/project_config.hpp"
+#include "index/index_layout.hpp"
 #include "lsp/files_now.hpp"
 #include "lsp/type_imports.hpp"
 
@@ -13,10 +13,8 @@
 namespace ulsp::lsp::detail {
 namespace {
 
-using analysis::resolve::FileId;
-using analysis::resolve::ProjectConfig;
-
 using analysis::parse::field;
+using analysis::resolve::FileId;
 
 TSNode named_child(TSNode node, std::string_view kind) {
     for (const TSNode child : analysis::parse::named_children(node)) {
@@ -161,20 +159,13 @@ private:
     bool indexed(FileId file) const { return files_.indexed(file); }
 
     analysis::resolve::JsModule module(std::string_view importer, std::string_view spec) {
-        if (!spec.starts_with('.') && !config_) {
-            config_.emplace(ctx_.folder->root.string());
-            for (const auto& record : ctx_.snap->files()) {
-                if (stop_.stop_requested()) {
-                    return {};
-                }
-                if (record->is_config()) {
-                    (void)config_->set(record->path, record->config);
-                }
-            }
-        }
+        // Read once for the index, and not for a path that says itself where it leads.
+        const auto* config =
+            spec.starts_with('.')
+                ? nullptr
+                : &ctx_.snap->layout().project(ctx_.snap->files(), ctx_.folder->root);
         return analysis::resolve::js_module(
-            importer, spec, [&](std::string_view path) { return files_.at(path); },
-            config_ ? &*config_ : nullptr);
+            importer, spec, [&](std::string_view path) { return files_.at(path); }, config);
     }
 
     /// `path` is exported from module `spec`: goes on there.
@@ -377,7 +368,6 @@ private:
     bool any_;
     FilesNow files_; // a module may be in a document alone
     std::optional<Exported::Outside> outside_;
-    std::optional<ProjectConfig> config_;
     std::vector<ExportStep> pending_;
 };
 
@@ -393,7 +383,7 @@ std::optional<Symbol> module_itself(Service& service, const Context& ctx, std::s
 std::vector<std::string> module_files(Service& service, const Context& ctx,
                                       std::span<const std::string_view> specs,
                                       const std::stop_token& stop) {
-    Exports exports(service, ctx, stop); // which reads the configuration of the paths once
+    Exports exports(service, ctx, stop);
     std::vector<std::string> out;
     for (const auto spec : specs) {
         const auto file = exports.resolve(ctx.relative, spec);

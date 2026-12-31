@@ -46,9 +46,6 @@ std::vector<Symbol> implementations_of(Service& service, const Symbol& symbol,
 Asked asked_of(Service& service, const Symbol& symbol, std::uint32_t file, const ViewPtr& view,
                const std::stop_token& stop);
 
-/// The names by which `facts` may write what is called `name`: that, and those its imports give it.
-std::set<std::string_view> names_in(const FileFacts& facts, std::string_view name);
-
 /// What reference `ref` of a document means there: the one that is proven, or else each that an
 /// edge, a type or its place offers.
 std::vector<Symbol> meant(Asked& ask, std::uint32_t ref);

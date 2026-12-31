@@ -42,6 +42,11 @@ protected:
         }
     }
 
+    Places callers(const Loc& from) {
+        const auto& [path, line, character] = from;
+        return hierarchy_ends("incomingCalls", path, line, character);
+    }
+
     Places jump(const Loc& from) {
         const auto& [path, line, character] = from;
         return definition(path, line, character);
@@ -62,7 +67,60 @@ protected:
         std::ranges::sort(out);
         return out;
     }
+
+    void show_again(const std::string& path) { open(uri(path), files_.at(path)); }
 };
+
+TEST_F(LspUnsavedAliases, ATypeIsBuiltOnABaseThatItsTextGivesAnotherName) {
+    create("bay/new.ts", "import Up from './base';\nimport { Q } from './relay';\n"
+                         "class Late extends Up {}\nclass Later extends Q {}\n");
+    EXPECT_EQ(types("subtypes", spot("bay/base.ts", "Base")),
+              (Places{spot("bay/new.ts", "Late"), spot("bay/saved.ts", "Child")}));
+    EXPECT_EQ(types("subtypes", spot("bay/quay.ts", "Quay")),
+              (Places{spot("bay/new.ts", "Later"), spot("bay/saved.ts", "Two"),
+                      spot("bay/shop.ts", "Mine")}));
+}
+
+TEST_F(LspUnsavedAliases, ABaseThatWasTakenAwayByAnotherNameIsNone) {
+    show_again("bay/saved.ts");
+    edit("bay/saved.ts", "extends Parent", "extends Other");
+    edit("bay/saved.ts", "extends Q ", "");
+    EXPECT_EQ(types("subtypes", spot("bay/base.ts", "Base")), Places{});
+    EXPECT_EQ(types("subtypes", spot("bay/other.ts", "Other")),
+              Places{spot("bay/saved.ts", "Child")});
+    EXPECT_EQ(types("subtypes", spot("bay/quay.ts", "Quay")), Places{spot("bay/shop.ts", "Mine")});
+}
+
+TEST_F(LspUnsavedAliases, AFunctionIsCalledByWhateverNameAnImportGivesIt) {
+    create("bay/new.ts", "import drop, { tie } from './quay';\nimport { bind } from './bridge';\n"
+                         "function one() { drop(); }\nfunction two() { bind(); }\n");
+    EXPECT_EQ(callers(spot("bay/quay.ts", "moor")), Places{spot("bay/new.ts", "one")});
+    EXPECT_EQ(callers(spot("bay/quay.ts", "tie")), Places{spot("bay/new.ts", "two")});
+    create("cove/new.py", "from cove.bridge import bind\n\n\ndef one():\n    return bind()\n");
+    EXPECT_EQ(callers(spot("cove/a.py", "tie")), Places{spot("cove/new.py", "one")});
+}
+
+// No index has heard of any of the three.
+TEST_F(LspUnsavedAliases, AFunctionThatIsTypedIsCalledThroughAModuleInBetween) {
+    create("bay/fresh.ts", "export function fresh() { return 1; }\n");
+    create("bay/first.ts", "export { fresh as first } from './fresh';\n");
+    create("bay/new.ts", "import { first } from './first';\nfunction go() { first(); }\n");
+    EXPECT_EQ(callers(spot("bay/fresh.ts", "fresh")), Places{spot("bay/new.ts", "go")});
+}
+
+// A saved file knows the class as `Q` alone, through a module that nobody touched: what the one
+// before that takes by now is another class, and a rename of the first is none of its members.
+TEST_F(LspUnsavedAliases, ASavedFileFollowsAnotherNameThroughATextThatIsNotSaved) {
+    edit("cove/bridge.py", "cove.a import Quay, tie as bind", "cove.b import Quay");
+    EXPECT_EQ(references(spot("cove/b.py", "veer")),
+              (Places{spot("cove/b.py", "veer"), spot("cove/use.py", "veer")}));
+    const auto written = renamed(spot("cove/a.py", "veer"));
+    EXPECT_TRUE(!written || *written == Places{spot("cove/a.py", "veer")});
+
+    edit("bay/bridge.ts", "'./quay'", "'./pier'");
+    EXPECT_EQ(types("subtypes", spot("bay/pier.ts", "Quay")), Places{spot("bay/saved.ts", "Two")});
+    EXPECT_EQ(types("subtypes", spot("bay/quay.ts", "Quay")), Places{spot("bay/shop.ts", "Mine")});
+}
 
 // `./other` has no `Quay`: that the saved text had one of that name from elsewhere says nothing.
 TEST_F(LspUnsavedAliases, AModuleThatIsAnotherByNowHasNotWhatTheOldOneHad) {

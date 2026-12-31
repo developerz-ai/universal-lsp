@@ -1,7 +1,9 @@
 #include "engine/index/queries.hpp"
 #include "engine/index/symbol_parts.hpp"
 #include "lsp/ends.hpp"
+#include "lsp/imported.hpp"
 #include "lsp/led_files.hpp"
+#include "lsp/other_names.hpp"
 #include "lsp/owners.hpp"
 #include "lsp/unsaved_documents.hpp"
 
@@ -28,7 +30,9 @@ class SaidBases {
 public:
     explicit SaidBases(const indexer::IndexSnapshot& snap) : snap_(snap) {}
 
-    /// Whether the definition of `row` said there that it is built on `base`.
+    /// Whether the definition of `row` said there that it is built on `base`: by a name that the
+    /// imports of the file have for it, or by one that is none of what it is built on, as `Parent`
+    /// of `import Parent from "./base"` is.
     bool of(Row row, Row base) {
         const auto file = snap_.row_file(row);
         const auto [known, fresh] = files_.try_emplace(file);
@@ -36,17 +40,35 @@ public:
         const FileFacts& facts = snap_.files()[file]->extracted->facts();
         for (std::uint32_t r = 0; fresh && r < facts.refs.size(); ++r) {
             if (facts.refs.context[r] == RefContext::inherit) {
-                its.emplace(facts.refs.enclosing[r], facts.written(r));
+                its[facts.refs.enclosing[r]].insert(facts.written(r));
             }
         }
-        return std::ranges::any_of(
-            names_in(facts, snap_.symbols().name(base)),
-            [&](std::string_view name) { return its.contains({snap_.row_def(row), name}); });
+        const auto said = its.find(snap_.row_def(row));
+        if (said == its.end()) {
+            return false;
+        }
+        auto others = said->second;
+        const auto take = [&](Row type) {
+            return std::ranges::count_if(
+                       names_in(facts, snap_.symbols().name(type)),
+                       [&](std::string_view name) { return others.erase(name) != 0; }) != 0;
+        };
+        if (take(base)) {
+            return true;
+        }
+        for (const indexer::QueryEdge& e : snap_.graph().out(snap_.row_node(row))) {
+            if (const Row type = snap_.graph().ref(e.node).row;
+                type_edge(e.kind) && type != kNoRow) {
+                (void)take(type);
+            }
+        }
+        return !others.empty() && (script(facts.language) || facts.language == "python");
     }
 
 private:
     const indexer::IndexSnapshot& snap_;
-    std::map<std::uint32_t, std::set<std::pair<std::uint32_t, std::string_view>>> files_;
+    /// By file, then by definition: the names behind its `extends`.
+    std::map<std::uint32_t, std::map<std::uint32_t, std::set<std::string_view>>> files_;
 };
 
 /// What reference `ref` of a buffer, behind `extends`, says that the type around it is built on.
@@ -79,7 +101,13 @@ std::map<std::uint32_t, std::vector<Symbol>> bases_in(Asked& ask,
 /// The types of the document of `ask` that say they are built on `symbol`. `file`: the index has it
 /// so, though what it says of its bases is asked of the text (led_files.hpp).
 void add_live(Asked& ask, const Symbol& symbol, std::optional<std::uint32_t> file, Ends& out) {
-    for (const auto& [def, bases] : bases_in(ask, names_in(ask.facts, symbol.name))) {
+    std::set<std::string_view> said;
+    for (std::uint32_t r = 0; r < ask.facts.refs.size(); ++r) {
+        if (ask.facts.refs.context[r] == RefContext::inherit) {
+            said.insert(ask.facts.written(r));
+        }
+    }
+    for (const auto& [def, bases] : bases_in(ask, names_of(ask, symbol, said))) {
         const auto its = std::ranges::find_if(
             bases, [&](const Symbol& base) { return same_definition(base, symbol); });
         if (its == bases.end()) {
@@ -134,10 +162,8 @@ std::vector<Symbol> built_on(Service& service, const Symbol& symbol, const std::
     Ends out;
     const auto in_document = [&](const indexer::SnapshotPtr& snap, const Unsaved& document,
                                  std::optional<std::uint32_t> file = {}) {
-        if (document.view->text().find(symbol.name) != std::string::npos) {
-            Asked ask = asked_of(service, symbol.folder, snap, document, stop);
-            add_live(ask, symbol, file, out);
-        }
+        Asked ask = asked_of(service, symbol.folder, snap, document, stop);
+        add_live(ask, symbol, file, out);
     };
     // Those that an unsaved text leads to it, or away from it.
     const auto in_led = [&](const indexer::SnapshotPtr& snap, const std::set<std::uint32_t>& led) {
@@ -190,18 +216,6 @@ Asked asked_of(Service& service, const Symbol& symbol, std::uint32_t file, const
                const std::stop_token& stop) {
     return {service, view,
             Context{symbol.folder, symbol.snap->files()[file]->path, symbol.snap, file}, stop};
-}
-
-std::set<std::string_view> names_in(const FileFacts& facts, std::string_view name) {
-    std::set<std::string_view> out{name};
-    const auto& imports = facts.imports;
-    const auto count = std::min(imports.bound_names.size(), imports.exported_names.size());
-    for (std::size_t i = 0; i < count; ++i) {
-        if (facts.str(imports.exported_names[i]) == name) {
-            out.insert(facts.str(imports.bound_names[i]));
-        }
-    }
-    return out;
 }
 
 std::vector<Symbol> meant(Asked& ask, std::uint32_t ref) {

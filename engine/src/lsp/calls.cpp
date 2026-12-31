@@ -2,6 +2,7 @@
 #include "engine/index/reference_sites.hpp"
 #include "index/file_refs.hpp"
 #include "lsp/ends.hpp"
+#include "lsp/other_names.hpp"
 #include "lsp/unsaved.hpp"
 #include "lsp/unsaved_documents.hpp"
 
@@ -145,19 +146,32 @@ Symbol end_of(Service& service, const Symbol& of, std::uint32_t node, bool certa
             .module = ref.file};
 }
 
+/// The names by which `facts` calls something.
+std::set<std::string_view> called_in(const FileFacts& facts) {
+    std::set<std::string_view> out;
+    for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
+        const auto kind = analysis::graph::edge_kind(facts.refs.context[r]);
+        if (kind && analysis::graph::is_call(*kind)) {
+            out.insert(facts.written(r));
+        }
+    }
+    return out;
+}
+
 /// Who calls in one buffer: by the definition around it, where.
 class LiveCallers {
 public:
-    /// Those that call `target`, one of what is asked about, which the index has `sites` of in
-    /// `ask`'s document. The definition `itself` is no caller.
-    void look(Asked& ask, const Symbol& target, std::span<const indexer::ReferenceSite> sites,
-              std::optional<std::uint32_t> itself) {
+    /// Those that call `target`, one of what is asked about, by one of `names`, which are
+    /// names_of() it in `ask`'s document; the index has `sites` of it there. The definition
+    /// `itself` is no caller.
+    void look(Asked& ask, const Symbol& target, const std::set<std::string_view>& names,
+              std::span<const indexer::ReferenceSite> sites, std::optional<std::uint32_t> itself) {
         const FileFacts& facts = ask.facts;
         const auto means_it = [&](std::uint32_t ref) {
             return std::ranges::any_of(
                 meant(ask, ref), [&](const Symbol& each) { return same_definition(each, target); });
         };
-        for (const auto name : names_in(facts, target.name)) {
+        for (const auto name : names) {
             if (ask.ctx.file && target.row != kNoRow && name == target.name) {
                 for (const auto& use : live_uses(ask, target, sites)) {
                     if (!use.open || means_it(use.ref)) {
@@ -290,7 +304,7 @@ static std::vector<Call> callers_of_typed(Service& service, Places& places, cons
     }
     LiveCallers live;
     const auto look = [&](Asked ask) {
-        live.look(ask, symbol, {}, std::nullopt);
+        live.look(ask, symbol, names_of(ask, symbol, called_in(ask.facts)), {}, std::nullopt);
         live.take(ask, places, [](std::uint32_t) { return false; }, out);
     };
     bool own = false;
@@ -299,9 +313,7 @@ static std::vector<Call> callers_of_typed(Service& service, Places& places, cons
          snap ? unsaved_documents(service, symbol.folder, *snap, symbol.view->facts(stop).language)
               : std::vector<Unsaved>{}) {
         own = own || document.view == symbol.view;
-        if (document.view->text().find(symbol.name) != std::string::npos) {
-            look(asked_of(service, symbol.folder, snap, document, stop));
-        }
+        look(asked_of(service, symbol.folder, snap, document, stop));
     }
     if (!own) { // of no folder, or it was edited since
         look(Asked(service, symbol.view, stop));
@@ -354,11 +366,14 @@ std::vector<Call> callers(Service& service, Places& places, const Symbol& symbol
     for (const auto& document : documents) {
         const ViewPtr& view = document.view;
         Asked ask = asked_of(service, symbol.folder, symbol.snap, document, stop);
+        const auto called = called_in(ask.facts);
         // kNone, where the index has no such file, is after them all.
         const auto look = [&, there = document.file.value_or(kNone)](
                               std::uint32_t target, std::optional<std::uint32_t> itself) {
-            const Row row = snap.graph().ref(target).row;
-            if (ask.view->text().find(snap.symbols().name(row)) == std::string::npos) {
+            const Symbol its = symbol_for_row(service, symbol.folder, symbol.snap,
+                                              snap.graph().ref(target).row, true, stop);
+            const auto names = names_of(ask, its, called);
+            if (names.empty()) {
                 return;
             }
             const auto [known, fresh] = sites.try_emplace(target);
@@ -366,7 +381,7 @@ std::vector<Call> callers(Service& service, Places& places, const Symbol& symbol
                 known->second = indexer::reference_sites(snap, target, {}, &read);
             }
             live.look(
-                ask, symbol_for_row(service, symbol.folder, symbol.snap, row, true, stop),
+                ask, its, names,
                 std::ranges::equal_range(known->second, there, {}, &indexer::ReferenceSite::file),
                 itself);
         };

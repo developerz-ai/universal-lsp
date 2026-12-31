@@ -61,6 +61,7 @@ add_library(ulsp_analysis
     src/extract/global_paths.cpp
     src/extract/block_scopes.cpp
     src/extract/collector_snippets.cpp
+    src/extract/lua_handed.cpp
     src/extract/ruby_delegates.cpp
     src/extract/ruby_examples.cpp
     src/extract/ruby_factories.cpp

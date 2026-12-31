@@ -1,5 +1,6 @@
 #include "swift_labels.hpp"
 
+#include "analysis/extract/type_hints.hpp"
 #include "overloads.hpp"
 #include "override_types.hpp"
 
@@ -24,6 +25,7 @@ struct Labelled {
     bool value = false; // which cannot stand there: a list, a number
     bool first = false; // of `Int...`: without it there are none behind it
     bool many = false;  // the ones behind it
+    bool by_default = false;
 
     /// A parameter of one argument, which has to be given where it has no default.
     bool alone() const { return !first && !many; }
@@ -52,7 +54,8 @@ struct Takes {
     }
 };
 
-Takes labelled(std::string_view parameters) {
+/// `parameters` as Defs::parameters has them, `defaults` what stands behind kAccepts there.
+Takes labelled(std::string_view parameters, std::string_view defaults = {}) {
     Takes out;
     for (auto list = parameters.substr(1, parameters.size() - 2); !list.empty();) {
         const auto one = take_type(list);
@@ -64,7 +67,9 @@ Takes labelled(std::string_view parameters) {
         out.arguments.push_back({.label = bare(one.substr(0, one.find(':'))),
                                  .block = block,
                                  .value = value,
-                                 .first = several});
+                                 .first = several,
+                                 .by_default = defaults.starts_with(extract::kByDefault)});
+        defaults.remove_prefix(std::min<std::size_t>(defaults.size(), 1));
         if (several) {
             out.arguments.push_back({.label = "_", .block = block, .value = value, .many = true});
         }
@@ -116,7 +121,9 @@ bool labels_fit(const FileRecord& there, std::uint32_t def, std::string_view lab
     if (parameters.empty() || labels.empty() || parameters.find(":repeat ") != parameters.npos) {
         return true; // not told, no function, or of as many as its type parameters stand for
     }
-    const auto takes = labelled(parameters);
+    const auto said = there.surface().called_with(def);
+    const auto takes =
+        labelled(parameters, said.substr(std::min(parameters.size() + 1, said.size())));
     const auto call = written(labels);
     const auto& all = takes.arguments;
     if (call.exact) {
@@ -129,15 +136,18 @@ bool labels_fit(const FileRecord& there, std::uint32_t def, std::string_view lab
         return own == call.labels;
     }
     std::size_t at = 0;
-    std::size_t given = 0;                 // to a parameter that is no list
-    for (const auto label : call.labels) { // one that is left out has a default
+    std::size_t given = 0; // to a parameter that is no list and has no default
+    for (const auto label : call.labels) {
         while (at < all.size() && all[at].label != label) {
+            if (all[at].alone() && !all[at].by_default) {
+                return false; // no call leaves it out
+            }
             at = takes.past(at);
         }
         if (at >= all.size()) {
             return false;
         }
-        given += all[at].alone() ? 1U : 0U;
+        given += all[at].alone() && !all[at].by_default ? 1U : 0U;
         at += all[at].many ? 0U : 1U;
     }
     at += at < all.size() && all[at].many ? 1U : 0U;
@@ -148,7 +158,7 @@ bool labels_fit(const FileRecord& there, std::uint32_t def, std::string_view lab
         if (at >= all.size()) {
             return false;
         }
-        given += all[at].alone() ? 1U : 0U;
+        given += all[at].alone() ? 1U : 0U; // with a default too: the block may be a later one's
         ++at;
     }
     const auto counts = counts_of(there, def);

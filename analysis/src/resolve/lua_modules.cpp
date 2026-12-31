@@ -136,7 +136,15 @@ Outcome LuaModules::member(std::span<const FileId> files, std::string_view recei
     if (!own.empty()) {
         found = Outcome::of(std::move(own), Provenance::resolved);
     }
-    found.demote_if([&](SymRef t) { return !called(t).empty(); });
+    // One of no table is there where its file puts it into one: else `Kit.plain()` calls nothing.
+    const auto handed = [&](SymRef t) {
+        const auto& defs = in_.rec(t.file).surface().defs;
+        const auto kind = defs.kind[t.def];
+        return (defs.modifiers[t.def] & extract::modifier::handed) != 0 ||
+               !(extract::callable(kind) || extract::holds_value(kind));
+    };
+    found.demote_if(
+        [&](SymRef t) { return !called(t).empty() || (t.def != extract::kNone && !handed(t)); });
     return found;
 }
 

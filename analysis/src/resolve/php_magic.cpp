@@ -67,11 +67,8 @@ std::optional<bool> PhpMagic::runs(SymRef cls, int depth, FlatSet<std::uint64_t>
     in_.ws_.candidates_examined.step(); // a class asked
     const auto& record = in_.rec(cls.file);
     const auto& facts = record.surface();
-    if (runs_what_is_read(facts.str(facts.defs.qualified_name[cls.def]))) {
-        return true;
-    }
     if (!in_.direct_members(cls, "__get", extract::RefContext::call, false).empty()) {
-        return false;
+        return runs_what_is_read(facts.str(facts.defs.qualified_name[cls.def]));
     }
     Lookup there(in_.ws_, cls.file, facts, in_.consulted_, in_.stems_);
     for (const auto row : BaseOrder(in_, cls).rows()) {

@@ -28,8 +28,8 @@ public:
 
 private:
     /// What says what the first name of a `use` is: its module, its block, or the globs of the
-    /// blocks around it, where they show it, else its module. Unknown: several of the block, or a
-    /// chain too long to follow.
+    /// blocks around it, where they show it, else its module. Unknown: several of one block, one
+    /// that some builds have in front of one further out, or a chain too long to follow.
     enum class From : std::uint8_t { module, block, globs, unknown };
 
     From from(const RustUse& use) const;

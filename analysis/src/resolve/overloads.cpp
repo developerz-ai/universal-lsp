@@ -53,8 +53,8 @@ std::uint32_t outermost(const extract::Defs& defs, std::uint32_t def) {
     return def;
 }
 
-/// Whether a call that writes `types`, or none, may mean function `def`, by how many that declares.
-bool types_fit(const FileRecord& there, std::uint32_t def, std::optional<std::uint8_t> types) {
+/// Whether `call`, by the types that it writes or by writing none, may mean function `def`.
+bool types_fit(const FileRecord& there, std::uint32_t def, const Call& call) {
     namespace shape = extract::type_shape;
     const auto& arity = *there.surface().arity;
     const auto at = std::ranges::lower_bound(arity.function, def);
@@ -66,7 +66,15 @@ bool types_fit(const FileRecord& there, std::uint32_t def, std::optional<std::ui
     if ((declared & shape::of_class) != 0) {
         return true;
     }
-    return types ? *types == (declared & shape::count) : (declared & shape::written) == 0;
+    const auto count = declared & shape::count;
+    if (call.types) {
+        return *call.types == count;
+    }
+    // C# has the types from the arguments, and `M()` gives none, also of `M<T>(T x = default)`.
+    // What an extension is called on is one.
+    const bool extension = (there.surface().defs.modifiers[def] & extract::modifier::receiver) != 0;
+    const bool untold = there.language == "csharp" && count != 0 && call.passed == 0 && !extension;
+    return (declared & shape::written) == 0 && !untold;
 }
 
 } // namespace
@@ -141,7 +149,7 @@ Tri Overloads::takes(SymRef target) const {
     const auto passed = in_.call_->passed;
     const bool another = there.language != in_.rec(in_.call_->file).language;
     if (!another && extract::counts_types(there.language) &&
-        !types_fit(there, target.def, in_.call_->types)) {
+        !types_fit(there, target.def, *in_.call_)) {
         return Tri::no;
     }
     // Java calls what Kotlin's class file has: the receiver of an extension is an argument.

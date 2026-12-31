@@ -22,7 +22,8 @@ private:
     /// The class of the object that `ref` reads, where that is told.
     std::optional<SymRef> read_on(std::uint32_t ref) const;
     /// Whether the `__get` of `cls` runs the method: that of Laravel does, and one that a class or
-    /// a trait here has in front of it may not. nullopt: none is known.
+    /// a trait here has in front of it may not. nullopt: none is known, as of a class here that is
+    /// called as one of Laravel's and has none.
     std::optional<bool> runs(SymRef cls, int depth, FlatSet<std::uint64_t>& asked) const;
 
     Lookup& in_;

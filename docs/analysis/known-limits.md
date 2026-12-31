@@ -196,9 +196,10 @@ the behaviour changes, so that change updates it and this page.
 - **PHP: `$user->posts` is a guess of the method `posts()`** but on what is built on Laravel's Eloquent
   `Model`, by its whole name, here or in the library, and in its collections: their `__get` runs the
   method of the name. A class or a trait here that stands in front of it with a `__get` of its own
-  makes it a guess, also where that calls `parent::__get($name)`: what one does no declaration says. In
-  a trait `$this->posts` is one always, for a class that uses it may declare the property. Not seen is
-  the `__get` of a library's trait (`use Lib\Magic;`). Pinned: `PhpMagic`.
+  makes it a guess, also where that calls `parent::__get($name)`: what one does no declaration says.
+  So does a stub of `Model` or of a collection here that has none. In a trait `$this->posts` is one
+  always, for a class that uses it may declare the property. Not seen is the `__get` of a library's
+  trait (`use Lib\Magic;`). Pinned: `PhpMagic`.
 - **Swift: two methods whose labels are the same are told apart by nothing.** `big.open("x")` is a
   guess where `Big` has `open(_: Int)` and its base, or an extension, `open(_: String)`: types are not
   compared. So is a call that leaves out what only one of the two has a default for, and one of a
@@ -286,7 +287,10 @@ suite that pins it.
   `jsconfig.json`. `extends` is followed to such a file of another directory, so not to
   `./tsconfig.base.json` or to a package's, and `references` not at all. `paths` that stand there alone
   are unknown, and an import of `@/till` then leads nowhere. A move of the file names such an import
-  and stops ([mcp.md](../engine/mcp.md#moving-a-file)).
+  and stops ([mcp.md](../engine/mcp.md#moving-a-file)). `files`, `include` or `exclude` that stand there
+  alone are taken for unsaid, so the project is all below its `tsconfig.json`: of the 70 configs in
+  four large projects that extend one by another name none extends one that says any. Pinned:
+  `ProjectConfig`.
 - **A type guard makes a guess, it does not narrow.** Behind `if (!desk.hasTill()) return;`, with
   `hasTill(): this is OpenDesk`, behind a call of `isOpen(desk)`, with `d is OpenDesk`, and behind
   `desk instanceof OpenDesk`, `desk.till()` is of `Desk` or of `OpenDesk` where that declares it
@@ -638,9 +642,14 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   `return d`, `return setmetatable(d, ..)` and `return require("real")` say whose functions
   `data.go()` means after `local data = require 'a'`. Of a module that returns anything else
   (`return make(d)`, one of two in an `if`) or nothing, each function of a table is a guess, that of the
-  table called as the variable is before others. A function of no table is certain where it is the
-  only one of the name, whether the module gives it to a table (`return { go = go }`, `d.go = go`) or
-  not: that is no fact. Each of the 892 such uses in neovim is right.
+  table called as the variable is before others. A function or a value of no table is certain where
+  its file puts it into one under its own name (`return { go = go }`, `d.go = go`), or is a global of
+  a file that sets `_ENV` or calls `module(...)`; whether that table is the one returned is no fact.
+  Any other is a guess, and so is one given among several (`d.go, d.stop = go, stop`). All 213 such
+  uses in neovim and 1,959 in nmap's library are of the certain two. What an `if` of the file returns
+  before its end is not read: after `if x then return a end` and `return b`, `data.go()` is `b.go`,
+  certain and wrong where `x` is set. Each such `return` of a name in those two projects is of the
+  table that the file ends with.
 - **Lua and Luau: a function that a third file adds to a module's table is certain only where the
   file that calls it requires that one too**, in view of the call. That another module it requires
   does so is not looked at, nor in which function or `if` a `require("more")` stands that binds no
@@ -725,10 +734,11 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
 - **C#: `Till` and `Till<T>` are told apart behind a `:` alone.** No fact says how many types a name is
   given. `class Till<T> : Till` is built on the other one, for no class is its own base; where a third
   is in view, `Till<K, V>`, that base is a guess, whichever is nearer. What is called on it is certain
-  where one of them alone has it, and wrong where the third inherits it from a library. Elsewhere a
-  `Till` is the nearest one, by its file or its project: in the body of `Till<T>`, and in a file or a
-  project with a `Till<T>` alone, it is taken for that, wrongly. Where both are as near it is a guess at
-  each. Pinned: `BuiltOnANamesake`, `NamesakeBases`, `resolve_namesake_classes_test.cpp`.
+  where one of them alone has it, and wrong where the third inherits it from a library. In
+  aspnetcore seven generic classes are built on another generic one of their name, beside a plain one,
+  and none of those plain ones declares a member. Elsewhere a `Till` is the nearest one, by its file or
+  its project: in the body of `Till<T>`, and in a file or a project with a `Till<T>` alone, it is taken
+  for that, wrongly. Where both are as near it is a guess at each. Pinned: `BuiltOnANamesake`, `NamesakeBases`, `resolve_namesake_classes_test.cpp`.
 - **Swift outside of a package.** Where no `Package.swift` says which files are one module, as in a
   project of Xcode, a class named in another file is most likely the one of that name and no more: an
   `extends` edge is a guess. What such a base has beside a method of the class makes a call of both
@@ -1004,8 +1014,8 @@ just read by index. Then:
   argument is told by how it is written, or as a `string`, a `number`, a `boolean`, a list or a
   function by its type. A guess stays: one of a named type (`find(row)` beside `find(at: Desk)`), or
   one that may be null, where another signature is left that gives something else; `find(on)` of `on?:
-  false` and `on?: boolean`; `find(1)` of `at: 1` and `at: number`, for a number is told as one and not
-  as which; a call with its own type arguments (`find<Row>()`) or a `...list`; a type with several call
+  false` and `on?: boolean`; one of an interface that has another member between two signatures of one
+  name; `find(1)` of `at: 1` and `at: number`, for a number is told as one and not as which; a call with its own type arguments (`find<Row>()`) or a `...list`; a type with several call
   signatures and no name for them (`interface Find { (at: string): Row; (at: number): Desk }`); and the
   signatures of two interfaces of one name, of which no order is known. In a JavaScript file no call
   tells what it passes. The call itself is a candidate of each signature. In a buffer that is not

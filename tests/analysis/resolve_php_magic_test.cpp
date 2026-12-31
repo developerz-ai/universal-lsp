@@ -57,13 +57,29 @@ INSTANTIATE_TEST_SUITE_P(
         reads("of a class here that is only called so", "extends Ours {", "candidate"),
         reads("of one of a library that is only called so", "extends Theirs {", "candidate"),
         reads("of whoever uses a trait", "{", "candidate", "trait Till"),
-        reads("that is called", "extends Plain {", "certain", "class Till", "$this->posts()"),
-        EdgeCase{"of a collection",
-                 {{"c.php", "<?php\nnamespace Illuminate\\Support;\nclass Collection {\n"
-                            "  function map() {}\n  function run() { return $this->map; }\n}\n"}},
-                 "c.php:Illuminate\\Support\\Collection::run",
-                 "c.php:Illuminate\\Support\\Collection::map",
-                 "certain"}));
+        reads("that is called", "extends Plain {", "certain", "class Till", "$this->posts()")));
+
+/// `$this->map` in the class of that name in Laravel, which has `own` beside the method.
+EdgeCase collection(const char* what, const std::string& own, const char* expected) {
+    return {
+        what,
+        {{"c.php", "<?php\nnamespace Illuminate\\Support;\n"
+                   "use Illuminate\\Support\\Traits\\EnumeratesValues;\n"
+                   "class Collection {\n" +
+                       own + "\n  function map() {}\n  function run() { return $this->map; }\n}\n"},
+         {"t.php", "<?php\nnamespace Illuminate\\Support\\Traits;\ntrait EnumeratesValues {\n"
+                   "  function __get($key) { return 1; }\n}\n"}},
+        "c.php:Illuminate\\Support\\Collection::run",
+        "c.php:Illuminate\\Support\\Collection::map",
+        expected};
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    OfLaravelItself, PhpMagic,
+    ::testing::Values(collection("a collection", "  use EnumeratesValues;", "certain"),
+                      collection("one that has it itself", "  function __get($key) { return 1; }",
+                                 "certain"),
+                      collection("a stub of one, which has none", "", "candidate")));
 
 /// `posts()` stands in Base, or in a trait that Till uses, and the object is a Till with `own`.
 EdgeCase object(const char* what, const std::string& till, const std::string& of,

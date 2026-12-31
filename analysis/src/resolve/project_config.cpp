@@ -47,6 +47,11 @@ Doc parse_json(std::string_view content) {
                                 nullptr, nullptr));
 }
 
+/// What holds for a directory. A `tsconfig.base.json` does for none by itself, and is not read.
+bool tsconfig_name(std::string_view base) {
+    return base == "tsconfig.json" || base == "jsconfig.json";
+}
+
 /// A name without a `*` first, then the longest text before it, then the longest, as Node looks.
 void most_specific_first(std::vector<PackageName>& names) {
     std::ranges::stable_sort(names, std::greater<>{}, [](const PackageName& n) {
@@ -95,8 +100,8 @@ std::vector<std::string> split_command(std::string_view command) {
 
 bool ProjectConfig::is_config(std::string_view path) noexcept {
     const auto base = paths::basename(path);
-    return base == "tsconfig.json" || base == "jsconfig.json" || base == "package.json" ||
-           base == "compile_commands.json" || base == "composer.json";
+    return tsconfig_name(base) || base == "package.json" || base == "compile_commands.json" ||
+           base == "composer.json";
 }
 
 std::optional<std::string> ProjectConfig::workspace_dir(std::string_view dir,
@@ -138,7 +143,7 @@ std::string ProjectConfig::relativize(std::string_view dir, std::string_view pat
 void ProjectConfig::remove(std::string_view path) {
     const std::string key(paths::dirname(path));
     const auto base = paths::basename(path);
-    if (base == "tsconfig.json" || base == "jsconfig.json") {
+    if (tsconfig_name(base)) {
         tsconfigs_.erase(key);
     } else if (base == "package.json") {
         packages_.erase(key);
@@ -154,7 +159,11 @@ void ProjectConfig::move_compiled(const std::function<std::string(std::string_vi
     for (auto& [dir, db] : compile_dbs_) {
         std::map<std::string, std::vector<std::string>, std::less<>> moved;
         for (auto& [file, dirs] : db.by_file) {
-            moved.emplace(now(file), std::move(dirs));
+            if (auto path = now(file); path != file) {
+                moved.insert_or_assign(std::move(path), std::move(dirs));
+            } else { // one of a file that is gone is there where another moves to
+                moved.try_emplace(std::move(path), std::move(dirs));
+            }
         }
         db.by_file = std::move(moved);
     }
@@ -169,10 +178,13 @@ core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view co
         remove(path);
         return core::fail(bad(path, "not valid JSON"));
     }
-    if (base == "tsconfig.json" || base == "jsconfig.json") {
+    if (tsconfig_name(base)) {
         TsConfig ts;
         if (const auto ext = str(yyjson_obj_get(root, "extends")); ext.starts_with('.')) {
-            ts.extends = relativize(dir, ext);
+            const std::string whole = std::string(ext) + (ext.ends_with(".json") ? "" : ".json");
+            if (tsconfig_name(paths::basename(whole))) { // else the one beside it is another
+                ts.extends = relativize(dir, whole);
+            }
         }
         yyjson_val* opts = yyjson_obj_get(root, "compilerOptions");
         if (const auto base_url = str(yyjson_obj_get(opts, "baseUrl")); !base_url.empty()) {

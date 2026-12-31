@@ -21,6 +21,14 @@ const analysis::parse::Language* source_language(const analysis::parse::Language
     return language != nullptr && records_calls(*language) ? language : nullptr;
 }
 
+/// Whether the first line alone says what the file is: a script `deploy` begins with `#!`. The name
+/// of one with an extension that no language has says that it is none, mostly.
+bool known_by_its_text(const analysis::parse::LanguageRegistry& languages, std::string_view path,
+                       std::string_view set) {
+    return set.empty() && path.substr(path.rfind('/') + 1).find('.') == std::string_view::npos &&
+           languages.detect(path, {}) == nullptr;
+}
+
 } // namespace
 
 bool records_calls(const analysis::parse::Language& language) {
@@ -129,6 +137,8 @@ source_unreadable(const workspace::Workspace& workspace,
         } else if (const auto* language =
                        source_language(languages, path, workspace.language(path))) {
             out.push_back({std::move(path), std::move(why), std::string(language->id())});
+        } else if (known_by_its_text(languages, path, workspace.language(path))) {
+            out.push_back({std::move(path), std::move(why)});
         }
     }
     return out.empty() ? nullptr : std::make_shared<const std::vector<UnreadFile>>(std::move(out));

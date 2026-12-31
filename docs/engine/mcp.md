@@ -814,8 +814,10 @@ Kotlin, and in C++ at the top of a file.
 
 A name of another kind is none of these where the language tells the two apart: a type and a function of
 Rust, a field and a method of Java, `$fetch` and `fetch()` of PHP (`engine/src/index/side_by_side.hpp`).
-The search gets half of the time that the one for the uses leaves: a file that was not read for it, or
-took too long, is named under ``not read for a `fetch` of its own``, and stops nothing either.
+The search gets half of the time that the one for the uses leaves. A file that it did not read, or that took
+too long, is named under ``not read for a `fetch` of its own``, and `apply` is refused: what is in there may
+hide the symbol. The same call again has more time for it, for the search for the uses goes on where it
+stopped; `keep` of the file says that somebody looked.
 
 A place that is not written, not listed as a question and not proven to be another's is still
 named, under `left as they are, for what the name is read of there is taken to be something else`:

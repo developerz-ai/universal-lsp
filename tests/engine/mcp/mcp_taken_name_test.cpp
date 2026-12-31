@@ -349,20 +349,22 @@ protected:
 };
 
 // The search comes first, and what it leaves of the time may not do for this one. A rename takes no
-// longer for it, and an answer that did not look says so.
-TEST_F(EngineMcpTakenLate, IsToldOfTheFilesThatWereNotRead) {
+// longer for it: an answer that did not look says so, and nothing is written on it.
+TEST_F(EngineMcpTakenLate, IsNotWrittenBeforeTheFilesAreRead) {
     std::string use = "from a import load\n\n\ndef go(fetch):\n";
     for (int i = 0; i < 300; ++i) { // a look at the clock for each
         use += "    load(fetch)\n";
     }
     spit(repo() / "a.py", kPython);
     spit(repo() / "main.py", use);
+    spit(repo() / "other.py", "def shut():\n    return 1\n");
     tool_clock_ = &stepping_;
     start(true, std::chrono::minutes{10});
     const std::string own = "\n- main.py:4  def go(fetch):\n";
     const std::string ask = R"({"handle":"a.py:load","new_name":"fetch"})";
     EXPECT_NE(call("rename", ask).text.find(own), std::string::npos);
     int late = 0;
+    int refused = 0;
     for (std::int64_t step = 100;; step += step / 10) {
         stepping_.step = step;
         const auto answer = call("rename", ask).text;
@@ -375,8 +377,25 @@ TEST_F(EngineMcpTakenLate, IsToldOfTheFilesThatWereNotRead) {
                                         "- main.py\n") != std::string::npos;
         late += unread ? 1 : 0;
         ASSERT_TRUE(unread || answer.find(own) != std::string::npos) << step << '\n' << answer;
+        if (!unread) {
+            continue;
+        }
+        EXPECT_NE(answer.find("so apply is refused"), std::string::npos) << answer;
+        // What the session keeps of a search is that of the last one.
+        static_cast<void>(call("rename", R"({"handle":"other.py:shut","new_name":"lock"})"));
+        stepping_.step = step;
+        const auto done =
+            call("rename", R"({"handle":"a.py:load","new_name":"fetch","apply":true})").text;
+        stepping_.step = 1;
+        ASSERT_TRUE(done.starts_with("status: refused\n")) << step << '\n' << done;
+        EXPECT_EQ(slurp(repo() / "main.py"), use);
+        if (done.find("1 file not read for a `fetch` of its own") != std::string::npos) {
+            ++refused;
+            EXPECT_NE(done.find(R"("new_name":"fetch","apply":true})"), std::string::npos) << done;
+        }
     }
     EXPECT_GT(late, 0) << "no step left the search its time and took it from this";
+    EXPECT_GT(refused, 0);
 }
 
 } // namespace

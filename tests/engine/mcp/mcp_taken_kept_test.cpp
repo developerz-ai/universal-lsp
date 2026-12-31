@@ -52,6 +52,40 @@ TEST_F(EngineMcpTakenKept, IsNotWrittenPastWhatNobodyWasToldOf) {
     EXPECT_EQ(slurp(repo() / "a.rb"), "def load_all(x)\n  x\nend\n");
 }
 
+// One place is one, however often it is meant.
+TEST_F(EngineMcpTakenKept, IsWrittenPastOnePlaceThatIsUsedOften) {
+    std::string own = "export function fetch(x: number) { return x; }\n"
+                      "export function go() {\n  function load(x: number) { return x; }\n"
+                      "  let sum = load(1);\n";
+    for (int i = 0; i < 61; ++i) {
+        own += "  sum += fetch(2);\n";
+    }
+    spit(repo() / "a.ts", own + "  return sum;\n}\n");
+    start();
+    const auto done = call("rename", R"({"handle":"a.ts:load","new_name":"fetch","apply":true,)"
+                                     R"("keep":["a.ts:1"]})")
+                          .text;
+    EXPECT_TRUE(done.starts_with("status: applied\n")) << done;
+    EXPECT_EQ(done.find("more places than an answer lists"), std::string::npos) << done;
+}
+
+// A file that nobody could read is passed by whoever has looked at it.
+TEST_F(EngineMcpTakenKept, IsWrittenPastAFileThatWasNotReadWhereKeepListsIt) {
+    spit(repo() / "a.rb", "def load_all(x)\n  x\nend\n");
+    spit(repo() / "b.rb", "puts 1\n");
+    start();
+    spit(repo() / "b.rb", "puts 1, 2\n"); // and nobody told of it
+    const std::string ask = R"({"handle":"a.rb:load_all","new_name":"puts")";
+    const auto shown = call("rename", ask + "}").text;
+    EXPECT_NE(shown.find("1 file not read for a `puts` of its own, so apply is refused"),
+              std::string::npos)
+        << shown;
+    EXPECT_NE(shown.find("since it changed (1 file):\n- b.rb\n"), std::string::npos) << shown;
+    const auto kept = call("rename", ask + R"(,"keep":["b.rb"]})").text;
+    EXPECT_TRUE(kept.starts_with("status: preview\n")) << kept;
+    EXPECT_EQ(kept.find("apply is refused"), std::string::npos) << kept;
+}
+
 class EngineMcpTakenByAClause : public McpFixture {};
 
 // The head alone says that `load/2` is `load/1` too, and takes what `length([1])` passes.

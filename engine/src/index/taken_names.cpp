@@ -36,7 +36,7 @@ using analysis::extract::names_value;
 using analysis::extract::RefContext;
 using analysis::extract::Span;
 
-/// The uses of a name that nobody is told more of.
+/// The places of a name that nobody is told more of.
 constexpr std::size_t kUsesTold = 60;
 
 bool holds(const Span& span, std::uint32_t at) {
@@ -227,7 +227,7 @@ private:
     void newly_seen(File& in, const FarNames::Region& region) const {
         const auto& refs = in.facts.refs;
         const auto length = static_cast<std::uint32_t>(name_.size());
-        std::size_t uses = 0;
+        std::size_t told_of = 0; // one place, however often it is meant
         for (std::uint32_t i = 0; i < refs.size(); ++i) {
             const auto at = used_at(in, i);
             if (!at || !holds(region.within, *at) || goes_past(in, i, region.is_file())) {
@@ -253,14 +253,15 @@ private:
                 }
                 continue;
             }
-            if (uses == kUsesTold) {
+            const auto told = now ? now->at : *at;
+            if (told_of == kUsesTold && !in.found.contains(told)) {
                 in.more = true;
                 return;
             }
-            auto& one = in.found.try_emplace(now ? now->at : *at, false).first->second;
-            one = one || (region.proven && (!now || now->one) &&
-                          !may_be_another(in, spoken, i, *at, region.within));
-            ++uses;
+            const auto [known, fresh] = in.found.try_emplace(told, false);
+            known->second = known->second || (region.proven && (!now || now->one) &&
+                                              !may_be_another(in, spoken, i, *at, region.within));
+            told_of += fresh ? 1 : 0;
         }
     }
 

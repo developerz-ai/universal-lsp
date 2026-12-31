@@ -86,7 +86,8 @@ std::string unread_lines(const ToolEnv& env, const std::vector<std::uint32_t>& u
     if (unread.size() > listed) {
         out += "- +" + std::to_string(unread.size() - listed) + " more\n";
     }
-    return out + "fix: look for one there: one of the two hides the other\n";
+    return out + "fix: ask again: the search for the uses goes on where it stopped, which leaves "
+                 "this one more time; or look for one there, and list the file in keep\n";
 }
 
 /// The nodes of `family`, each by the definition that says how much it takes. In Elixir that is its
@@ -188,6 +189,9 @@ TakenName taken_name(const ToolEnv& env, const RenameParams& params,
             return said;
         });
     }
+    std::erase_if(found.unread, [&](std::uint32_t file) {
+        return params.keep.covers(snap.files()[file]->path, 0);
+    });
     const auto made = made_by_name(env, params, row, places, scan);
     const auto title = "`" + name + "` is something else there too";
     std::string reason = made.reason;
@@ -196,7 +200,13 @@ TakenName taken_name(const ToolEnv& env, const RenameParams& params,
     } else if (reason.empty() && found.more) { // `keep` has all that anybody was told of
         reason = "`" + name + "` is something else at more places than an answer lists";
     }
+    const bool ask_again = reason.empty() && !found.unread.empty();
+    if (ask_again) {
+        reason = core::counted(found.unread.size(), "file") + " not read for a `" + name +
+                 "` of its own";
+    }
     return {.reason = std::move(reason),
+            .ask_again = ask_again,
             .lines =
                 made.lines +
                 list(env, found.declared, title + ", and one of them hides the other",

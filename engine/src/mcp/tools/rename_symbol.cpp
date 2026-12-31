@@ -63,7 +63,7 @@ public:
                         "' took all the time of this answer, " +
                         core::counted(uses_.unread, "file") + " not read yet; nothing was written";
             f.body = "fix: ask again: the search goes on where it stopped\n";
-            f.next.push_back(p_.apply ? again().with("apply", "true") : again());
+            f.next.push_back(same_again());
             return f;
         }
         OpenSites open; // not proven
@@ -78,7 +78,8 @@ public:
         request.target = target_;
         request.apply = p_.apply;
         request.again = again();
-        request.keeps_edits = std::ranges::any_of(kept_, is_proven);
+        request.keeps_edits = std::ranges::any_of(
+            kept_, [](const auto& each) { return each.second.kind == Site::Kind::proven; });
         std::string notes = renamed_all_the_same(snap_, definitions_, p_.keep);
         taken_ = taken_name(env_, p_, family_, written_places(open));
         own_ = own_file_after(snap_, row_, p_.new_name, p_.keep);
@@ -98,8 +99,7 @@ public:
         notes += accessor_lines(snap_, accessors_, p_.new_name);
         notes += otherwise_lines(snap_, otherwise_, p_.new_name) +
                  hidden_lines(snap_, hidden_, p_.new_name) +
-                 whole_name_line(snap_, row_, p_.new_name);
-        notes += own_.lines;
+                 whole_name_line(snap_, row_, p_.new_name) + own_.lines;
         if (!p_.allow_heuristic) {
             notes += open_site_lines(snap_, open);
         } else if (!open.empty()) {
@@ -289,10 +289,6 @@ private:
         return true;
     }
 
-    static bool is_proven(const std::pair<const Place, Site>& each) {
-        return each.second.kind == Site::Kind::proven;
-    }
-
     /// From here on those that `keep` has are no sites. A definition is no use, and never is kept.
     void set_kept_aside() {
         std::vector<Site> left;
@@ -300,7 +296,7 @@ private:
             const Place place{site.file, site.begin};
             if (!definitions_.contains(place) && keeps(site.file, site.line)) {
                 site.code = line_at(texts_.at(site.file), site.begin);
-                kept_.try_emplace(place, std::move(site));
+                kept_.insert_or_assign(place, std::move(site)); // what is known of it by now
             } else {
                 left.push_back(std::move(site));
             }
@@ -438,14 +434,19 @@ private:
                                                render::quote(indexer::symbol_handle(snap_, row_)));
     }
 
+    render::Call same_again() const { return p_.apply ? again().with("apply", "true") : again(); }
+
     /// What gets past a refusal: settle, rename the unproven too or search on, or keep them.
     void offer(render::Frame& f, const OpenSites& open) const {
         constexpr std::size_t few = 12;
         if (snap_.status().pending != 0 || snap_.status().unreadable != nullptr) {
             f.next.push_back({"settle", {}});
         }
-        if (!taken_.reason.empty() || !own_.reason.empty()) {
-            return; // whatever else is said, that is to be done first
+        if (!taken_.reason.empty() || !own_.reason.empty()) { // that is to be done first
+            if (taken_.ask_again) {
+                detail::offer(f, same_again());
+            }
+            return;
         }
         if (accessors_.empty() && otherwise_.empty() && hidden_.empty()) { // `keep` alone passes
             const bool guess =

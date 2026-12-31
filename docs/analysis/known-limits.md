@@ -674,6 +674,13 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   `EACH(it, all) { it->port; }` and `auto it = get();`, which the grammar reads as a type `it`, `it` is
   taken for the variable that the file or a header calls so, wrongly, where there is one. Pinned:
   `ANameThatTheFunctionBindsIsNoVariableOfTheFile`, `resolve_c_receivers_test.cpp`.
+- **C: a type of a header that no include finds is the one type of the workspace that is called so**,
+  for certain, where one header of the name has it: `struct tnfa` of `lib/internal.h` for `#include
+  "internal.h"` in `tests/main.c`, with the `-I` in a Makefile. Another library's header of that name,
+  with a type of that name, would be taken for it. In redis 1,166 types and 486 fields are known by
+  it, of hiredis, Lua and its own modules' API, and each is right by its header. A file with a compile command of its
+  own says where it looks: there it is a guess. Pinned: `AHeaderNobodyFoundHasTheTypeThatNoOtherFileHas`,
+  `ATypeOfAHeaderThatACompileCommandLeadsElsewhereIsAGuess`.
 - **C: a variable of a header with more blanks behind it than its name is long is not followed.**
   `it    ->port`: the facts have no use of a variable of the function, so an `it` that far in front
   may be another one, `use(it); { void *it; it->port; }`. The field is a guess, or an unexplained
@@ -1048,6 +1055,10 @@ just read by index. Then:
   as the package is, `shop` in `tests`. Of 91,500 imports that the root of Django or of Home Assistant
   answers none has the choice.
   Pinned: `PythonRoots`, "the root's own comes first".
+- **Python: a class that another class's body defines under a condition is taken to be there.**
+  Below `if NEW: class Row: ..` in `Box`, `-> Row` of a method is that one for certain, though a
+  `Row` of the module is meant where `NEW` is false. A value under a condition (`if NEW: Row = int`)
+  has no row, and nothing is said of its uses. Pinned: `PythonClassScopes`.
 - **Python: a name that two statements may give is a guess**, also where the one that is meant is
   plain to a reader: `try: from lib import run`, `except ImportError: def run()` where the library
   is never there, `if NEW: class Field` with an `else: from lib import Field`, and a value under a

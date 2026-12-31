@@ -289,9 +289,14 @@ Outcome CppLookup::of_absent_header(Sid name, bool tag) {
             return ends_in(ws_.files.path(type.file), spec);
         });
     };
-    return types.size() == 1 && included(types.front())
-               ? Outcome::of(std::move(types), graph::Provenance::name_unique)
-               : Outcome{};
+    if (types.size() != 1 || !included(types.front())) {
+        return {};
+    }
+    auto out = Outcome::of(std::move(types), graph::Provenance::name_unique);
+    if (ws_.config.compiled(ws_.files.path(root_))) {
+        out.demote(); // its command says where a compiler finds the header, and that is not here
+    }
+    return out;
 }
 
 std::vector<SymRef> CppLookup::in_absent_headers(Sid name) {

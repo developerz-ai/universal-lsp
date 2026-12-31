@@ -31,10 +31,16 @@ In the daemon each workspace has two pools of its own while it is loaded:
 | `IndexOptions::pool`      | normal, as the request's is | what a request waits for: the walk, reads, extraction of a save's files, every commit, going live |
 
 A pool starts a thread for a task that no idle worker is left for, up to its size. The host ends
-them once it was quiet for ten seconds (`WorkspaceHostOptions::rest_after`): from then on it asks at
-every tick, and when no task ran since the one before, all but the one that worked last end, and the
-host collects what their heaps held, which nobody else would (`BackgroundPool::rest`). The pool of a
+them once it was quiet for ten seconds (`HostOptions::rest_after`): from then on it asks at every
+tick, and when no task ran since the one before, all but the one that worked last end, and the host
+collects what their heaps held, which nobody else would (`BackgroundPool::rest`). The pool of a
 command, which ends with it, is never asked.
+
+Not sooner: between two saves of an agent there is many a quiet tick. A thread that ends leaves the
+pages in which other threads still have blocks to nobody, and what is freed there later stays
+resident until some thread happens to take the segment over. With threads that ended after 200 ms a
+server in the [soak](qa.md#the-soaks-memory-gate) grew by 3 to 8 MiB a minute; with threads that
+never end it was flat, and mimalloc's `abandoned_reclaim_on_free` changed nothing (3.8, 5.1).
 
 They do not end with the burst they were started for, as a thread keeps what its first task built:
 

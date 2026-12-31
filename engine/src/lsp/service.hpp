@@ -98,6 +98,9 @@ public:
     /// when it is open, else built from the path.
     std::string uri_for(const Folder& folder, std::string_view relative) const;
 
+    /// Throws while a document of one of `folders` was lost: it may have what is asked about.
+    void refuse_lost(const std::vector<FolderPtr>& folders) const;
+
     /// `textDocument/<x>`: on the document's lane, past the tier gate (a
     /// document `answers` refuses `minimum` for gets null; nullopt: every one is
     /// answered, plain text too). Which text of the other open documents it sees:

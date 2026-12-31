@@ -228,6 +228,7 @@ void refuse_other_folders(Service& service, const std::vector<Symbol>& symbols,
         if (folder == symbol.folder || (folder->peek() == nullptr && !folder->trouble().empty())) {
             continue; // what is wrong with it was shown, and it has no index
         }
+        service.refuse_lost({folder});
         const auto lacks = folder->lacks_after_catching_up(stop);
         const auto snap = lacks.empty() ? folder->snapshot(stop) : nullptr;
         if (!snap) {

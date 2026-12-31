@@ -135,6 +135,19 @@ TEST_F(LspTwoFolders, ARenameIsRefusedForWhatWasTypedInAnotherFolder) {
     EXPECT_NE(r.message().find("desk/src/run.ts:1"), std::string::npos) << r.message();
 }
 
+// What the editor shows of it nobody here knows any more: it may import the name.
+TEST_F(LspTwoFolders, ARenameIsRefusedWhileATextOfAnotherFolderIsLost) {
+    const auto doc = uri("src/run.ts", desk());
+    open(doc, slurp(desk() / "src/run.ts"), "typescript");
+    EXPECT_EQ(renamed(1).error(), 0) << renamed(1).message();
+    notify("textDocument/didChange",
+           R"({"textDocument":{"uri":")" + doc +
+               R"(","version":null},"contentChanges":[{"range":{"start":)" + position(0, 0) +
+               R"(,"end":)" + position(0, 0) +
+               R"(},"text":"import { stow } from '../../shop/src/total';\n"}]})");
+    EXPECT_EQ(renamed(1).error(), static_cast<std::int64_t>(rpc::ErrorCode::content_modified));
+}
+
 // The folder itself is what its index.ts is imported by.
 TEST_F(LspTwoFolders, AnImportOfTheWholeFolderLeadsIntoIt) {
     const auto index = uri("index.ts", shop());

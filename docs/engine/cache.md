@@ -164,7 +164,7 @@ it, instead of asking for `ulsp init`. Tests:
   index: 10 MB on developerz.ai). The read model is written compacted when more
   than 5% of it is tombstones, and the process that writes it goes on from the
   compacted one if nothing was committed meanwhile, with the search mapped from the
-  pack it has just written (`cache::map_search`), not a copy in its heap.
+  pack it has just written (`cache::map_search`, by its checksum), not a copy in its heap.
 
 Order makes a crash harmless: new segments and packs under new names,
 then `index.ulix` atomically replaced to name them, then files no index names are
@@ -295,7 +295,7 @@ written again: readers need no lock.
 
 | Condition                                                               | Effect                                                                                                                                                                                                                              |
 | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| bad magic, format, size, any checksum, inconsistent view                | discarded with the reason logged; full rebuild                                                                                                                                                                                      |
+| bad magic, format, size, any checksum, inconsistent view                | discarded with the reason logged; full rebuild. A `sync` that finds no file changed does not decode the index, so it does not find this: the next question does, and names `ulsp init`                                              |
 | an entry that does not decode, met while serving (checksums are right)  | discarded at once, file included (under `lock`, and only while it still is the checkpoint this process opened or wrote: one that `ulsp sync` published since stays); the workspace rebuilds from source, its siblings do not notice |
 | resolutions or node end unusable                                        | answers still served; integration re-resolves all                                                                                                                                                                                   |
 | checkpoint of another root                                              | not used                                                                                                                                                                                                                            |
@@ -381,6 +381,10 @@ from META. A symlink, a non-directory or a directory owned by another uid is
 `skipped` with a warning naming the path and the fix — never followed, never
 removed. A cache home that is itself a symlink or not ours is one warning and no
 sweep. The root's permission errors are never read as "gone".
+
+A last use in the future is of a clock that was wrong, and says nothing of when it was. The sweep sets
+it to its own time, or to the last use it knows of another version's cache of that workspace: neither
+of the two is then left behind until one of them is used again.
 
 **When.** Automatically at most once a day per user: the daemon at start and on a
 session arriving once a day has passed (an event, not a timer: at rest it still has

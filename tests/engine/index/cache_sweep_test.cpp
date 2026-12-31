@@ -241,6 +241,24 @@ TEST_F(CacheSweepTest, ItIsTheUnusedCacheThatGoesNotTheOlderVersions) {
     EXPECT_TRUE(fs::exists(older / cache::index_file));
 }
 
+// The stamp of a clock that was ahead is later than any use since, and no sign of one. The cache in
+// use went for it a day after its last use, and the one nobody uses any more stayed.
+TEST_F(CacheSweepTest, AClockThatWasAheadMakesNoOtherVersionsCacheLookLeftBehind) {
+    const fs::path own = make_cache("ahead", now_ - 48h);
+    const fs::path older = other_version(own, "-0.9.0-f12", now_ + 365 * 24h);
+    auto at = policy();
+    for (const auto after : {0h, 25h}) {
+        at.now = now_ + after;
+        EXPECT_EQ(cache::sweep(base(), at).removed, 0U) << after.count() << " hours later";
+        EXPECT_TRUE(fs::exists(own / cache::index_file));
+        EXPECT_TRUE(fs::exists(older / cache::index_file));
+    }
+    cache::touch_usage(own, at.now);
+    EXPECT_EQ(entry(cache::sweep(base(), at), older).state, CacheState::superseded)
+        << "now one of them was used since";
+    EXPECT_TRUE(fs::exists(own / cache::index_file));
+}
+
 TEST_F(CacheSweepTest, ACacheLeftBehindStaysWhileItsDaemonHoldsItOrAgeNeverCounts) {
     const fs::path own = make_cache("held", now_ - 1h);
     const fs::path older = other_version(own, "-0.9.0-f12", now_ - 48h);

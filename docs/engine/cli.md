@@ -525,7 +525,7 @@ ulsp.toml bounds a route and a `main`.
   --root <dir>   the repository (default: the one this directory is in)
   --json         print the {status, summary, data, next} envelope
 
-exit 1: a test may be missing from the list, stderr says which: files changed since the last sync, a cut by --limit or --depth, a changed test that is not indexed, a diff that is cut short
+exit 1: a test may be missing from the list, stderr says which: files changed since the last sync, a cut by --limit or --depth, a changed test that is not indexed, a path that cannot be read, a diff that is cut short
 
 examples:
   git diff main... | ulsp affected --diff -

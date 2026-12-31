@@ -16,7 +16,9 @@
 #include "engine/core/error.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
+#include <limits>
 #include <memory>
 #include <memory_resource>
 #include <string>
@@ -27,18 +29,23 @@ namespace ulsp::core {
 class MappedFile {
 public:
     static constexpr std::size_t mmap_threshold = std::size_t{64} << 10;
+    /// Every engine offset is 32-bit (core/strong_id).
+    static constexpr std::uint64_t max_size = std::numeric_limits<std::uint32_t>::max();
 
-    /// Fails with `IoError` for a missing, unreadable or non-regular file, or
-    /// one over 4 GiB (every engine offset is 32-bit: core/strong_id).
+    /// Fails with `IoError` for a missing, unreadable or non-regular file, or one over `most`
+    /// bytes. What it is and how large is asked of the file that was opened, before it is read.
     static Result<MappedFile>
     open(const std::filesystem::path& path,
-         std::pmr::memory_resource* small_buffer = std::pmr::new_delete_resource());
+         std::pmr::memory_resource* small_buffer = std::pmr::new_delete_resource(),
+         std::uint64_t most = max_size);
 
     /// `open` of a path the index names: `relative` below `root`, refused when it
-    /// or a directory on the way is a link by now (core/beneath.hpp).
+    /// or a directory on the way is a link by now (core/beneath.hpp). On Windows that is
+    /// looked at before the file is opened, and not in one step.
     static Result<MappedFile>
     open_beneath(const std::filesystem::path& root, const std::filesystem::path& relative,
-                 std::pmr::memory_resource* small_buffer = std::pmr::new_delete_resource());
+                 std::pmr::memory_resource* small_buffer = std::pmr::new_delete_resource(),
+                 std::uint64_t most = max_size);
 
     /// A file that is written once and only ever removed: from 64 KiB on an mmap, for the pages
     /// that are asked for and no others. A page that the disk does not give back, or that is past
@@ -81,7 +88,7 @@ private:
     using NativeFile = int;
 #endif
     static Result<MappedFile> copy(NativeFile file, const std::filesystem::path& path,
-                                   std::pmr::memory_resource* small_buffer);
+                                   std::pmr::memory_resource* small_buffer, std::uint64_t most);
     char* allocate_buffer(std::size_t size);
 
     void unmap() noexcept;

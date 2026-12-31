@@ -79,6 +79,7 @@ set(_suites
     type_rename
     unfinished
     unread_file
+    unreadable
     unsaid_owner
     unseen_write
     verdicts

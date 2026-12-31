@@ -5,6 +5,7 @@
 #include "engine/core/hash.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/edit/move_plan.hpp"
+#include "engine/index/unread_files.hpp"
 #include "engine/lsp/uri.hpp"
 #include "lsp/features.hpp"
 #include "lsp/navigation.hpp"
@@ -229,6 +230,13 @@ void plan_folder(Service& service, Places& places, Moves& moves, std::vector<Edi
                  " not read, and may import what moves: " +
                  some_of(plan.not_read.size(), [&](std::size_t i) {
                      return plan.not_read[i].path + " (" + plan.not_read[i].code + ")";
+                 }));
+    }
+    if (const auto& shut = snap->status().unreadable; shut != nullptr) {
+        show(service, Tone::warning,
+             core::counted(shut->size(), "path") + " cannot be read, and may import what moves: " +
+                 some_of(shut->size(), [&](std::size_t i) {
+                     return (*shut)[i].path + " (" + (*shut)[i].reason + ")";
                  }));
     }
     if (!plan.own.empty()) {

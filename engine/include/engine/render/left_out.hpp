@@ -20,6 +20,9 @@ inline constexpr std::size_t left_out_listed = 20;
 /// indexed: vendor/, *.pb.go". "" when none is left out, or the disk was not walked yet.
 std::string left_out_note(const indexer::IndexStatus& status);
 
+/// The same of what cannot be read: "2 paths could not be read: secrets/, web/key.ts".
+std::string unreadable_note(const indexer::IndexStatus& status);
+
 /// A line per row, each with the line that brings it back, and one for an unreadable
 /// `.git/index`; "" for an empty report. `indent` starts every line:
 ///

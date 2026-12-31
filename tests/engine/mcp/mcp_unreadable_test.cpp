@@ -1,0 +1,129 @@
+// A directory that cannot be read, of a container's user say: nobody knows what is in there, so a
+// write that would leave a use of the old name in it is refused, with the way out of that. It was
+// applied without a word, and broke what was in there.
+#include "mcp_fixture.hpp"
+
+#include <gtest/gtest.h>
+
+#include <filesystem>
+#include <string>
+#include <string_view>
+
+#if !defined(_WIN32)
+#include <unistd.h>
+
+namespace {
+
+namespace fs = std::filesystem;
+using ulsp::test::slurp;
+using ulsp::test::spit;
+using ulsp::test::ToolCall;
+
+bool has(const ToolCall& r, std::string_view text) {
+    return r.text.find(text) != std::string::npos;
+}
+
+class EngineMcpUnreadable : public ulsp::test::McpFixture {
+protected:
+    void SetUp() override {
+        if (::geteuid() == 0) {
+            GTEST_SKIP() << "root reads every directory";
+        }
+        spit(repo() / "till/open.ts", kOwn);
+        spit(repo() / "till/desk.ts", kUser);
+        spit(repo() / "shut/there.ts", kThere);
+        fs::permissions(repo() / "shut", fs::perms::none);
+        start();
+    }
+
+    void TearDown() override {
+        std::error_code none;
+        fs::permissions(repo() / "shut", fs::perms::owner_all, none);
+    }
+
+    /// `apply` with each of `arguments`, which end in no brace.
+    ToolCall apply(const std::string& tool, const std::string& arguments,
+                   const std::string& keep = {}) {
+        return call(tool, "{" + arguments + (keep.empty() ? "" : R"(,"keep":[")" + keep + "\"]") +
+                              R"(,"apply":true})");
+    }
+
+    void refused(const std::string& tool, const std::string& arguments, std::string_view may) {
+        const auto r = apply(tool, arguments);
+        EXPECT_TRUE(r.text.starts_with("status: refused\n")) << r.text;
+        EXPECT_TRUE(has(r, "1 path cannot be read, and may " + std::string(may) +
+                               "; nothing was "
+                               "written\n"))
+            << r.text;
+        EXPECT_TRUE(has(r, "- shut/: cannot open directory 'shut/'")) << r.text;
+        EXPECT_TRUE(has(r, "list it in keep")) << r.text;
+        EXPECT_EQ(slurp(repo() / "till/open.ts"), kOwn);
+        EXPECT_EQ(slurp(repo() / "till/desk.ts"), kUser);
+        const auto preview = call(tool, "{" + arguments + "}");
+        EXPECT_TRUE(preview.text.starts_with("status: preview\n")) << preview.text;
+        EXPECT_TRUE(has(preview, ", so apply is refused\n")) << preview.text;
+    }
+
+    static constexpr auto kOwn = "export function openTill() {\n  function count() {\n"
+                                 "    return 1;\n  }\n  return count();\n}\n\n"
+                                 "export function lonelyTill() {\n  return 2;\n}\n";
+    static constexpr auto kUser = "import { openTill } from './open';\n\nopenTill();\n";
+    static constexpr auto kThere = "import { openTill } from '../till/open';\n\nopenTill();\n";
+    static constexpr auto kRename = R"("handle":"openTill","new_name":"unlockTill")";
+    static constexpr auto kDelete = R"("handle":"lonelyTill","op":"delete")";
+    static constexpr auto kMove = R"("handle":"till/open.ts","new_name":"till/opened.ts")";
+};
+
+TEST_F(EngineMcpUnreadable, ARenameIsRefused) {
+    refused("rename", kRename, "use the name");
+}
+
+TEST_F(EngineMcpUnreadable, SoIsADelete) {
+    refused("edit_symbol", kDelete, "use it");
+}
+
+TEST_F(EngineMcpUnreadable, SoIsAMove) {
+    refused("rename", kMove, "import it");
+}
+
+TEST_F(EngineMcpUnreadable, KeepPassesIt) {
+    for (const auto& [tool, arguments] :
+         {std::pair("rename", kRename), {"edit_symbol", kDelete}, {"rename", kMove}}) {
+        const auto r = apply(tool, arguments, "shut/");
+        EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
+    }
+    EXPECT_EQ(slurp(repo() / "till/desk.ts"),
+              "import { unlockTill } from './opened';\n\nunlockTill();\n");
+}
+
+// What changes no name, or one that no other file can see, asks nobody.
+TEST_F(EngineMcpUnreadable, WhatNoOtherFileSeesIsWritten) {
+    const auto inner = apply("rename", R"("handle":"till/open.ts:openTill.count",)"
+                                       R"("new_name":"total")");
+    EXPECT_TRUE(inner.text.starts_with("status: applied\n")) << inner.text;
+    const auto body = apply("edit_symbol", R"("handle":"lonelyTill","op":"replace_body",)"
+                                           R"("text":"export function lonelyTill() {\n)"
+                                           R"(  return 3;\n}")");
+    EXPECT_TRUE(body.text.starts_with("status: applied\n")) << body.text;
+}
+
+TEST_F(EngineMcpUnreadable, OnceItCanBeReadItIsRenamedToo) {
+    fs::permissions(repo() / "shut", fs::perms::owner_all);
+    ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
+    const auto r = apply("rename", kRename);
+    EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
+    EXPECT_EQ(slurp(repo() / "shut/there.ts"),
+              "import { unlockTill } from '../till/open';\n\nunlockTill();\n");
+}
+
+TEST_F(EngineMcpUnreadable, StatusNamesItAndEveryAnswerCountsIt) {
+    const auto status = call("status", "{}");
+    EXPECT_TRUE(has(status, "\n  unreadable_paths:\n    shut/: cannot open directory 'shut/'"))
+        << status.text;
+    const auto r = call("relations", R"({"handle":"openTill"})");
+    EXPECT_TRUE(has(r, " · 1 path could not be read, see status\n")) << r.text;
+    EXPECT_TRUE(r.text.starts_with("status: ok\n")) << "no wait makes it more: " << r.text;
+}
+
+} // namespace
+#endif

@@ -28,6 +28,11 @@ using Accept = std::function<core::Result<std::monostate>(const std::filesystem:
 /// `target` as `previous_path(target)`; refused, both are as they were. POSIX: hard link old →
 /// previous, rename new over target, fsync the directory. Windows: rename the running image to
 /// previous, then move the new one in, restoring on failure.
+///
+/// Killed between any two steps, this and `rollback_binary` leave a whole binary as `target` or, on
+/// Windows alone, beside it. The next of either finishes what was begun: a binary taken out and not
+/// put away is the previous one where there is no other. Where `target` is not there, or is that
+/// copy itself, both refuse and touch nothing.
 core::Result<std::monostate> replace_binary(const std::filesystem::path& target,
                                             std::string_view bytes, const Accept& accept);
 

@@ -73,7 +73,7 @@ struct WorkspaceStatus {
     std::size_t symlinks_skipped = 0;  // in the last full walk
     std::size_t skipped_too_large = 0; // `Workspace::skipped()` by kind
     std::size_t skipped_binary = 0;
-    /// Unreadable directories and files, most recent last, capped.
+    /// Unreadable directories and files, each once and while it is so, most recent last, capped.
     std::vector<WalkProblem> problems;
     /// `ulsp.toml` was edited since and is broken: the settings from before hold.
     std::optional<FollowedConfig::Refusal> config_refused;
@@ -116,7 +116,7 @@ public:
 
     /// Has the next commit list every directory that has no watch, and nothing else
     /// again; how many there are. A watch it can have by then is taken. With them, uncounted,
-    /// those that could not be listed and have files in the table: no event says that they can.
+    /// what is `unread`: no event says that it can be. For each that is a stat and an open.
     std::size_t look_at_unwatched();
 
     /// Has the next commit list every directory and stat every file, whatever the watcher says: on
@@ -160,6 +160,10 @@ public:
         return skipped_;
     }
 
+    /// What is there and could not be looked at, each with why: the directories that could not be
+    /// listed, or only in part, with their '/' ("./" for the root), and then the files.
+    std::vector<WalkProblem> unread() const;
+
     /// What ulsp left out by its own judgement, as of the last walk or event. The same
     /// while `left_out_version` is.
     LeftOutReport left_out(const IsSource& is_source) const;
@@ -191,6 +195,7 @@ private:
     void forget_left_out(std::string_view path);
     void walk_into(std::vector<WalkStart> starts, Scan& scan);
     void forget_unwatched(std::string_view dir);
+    /// With all that was wrong below `dir`: it is walked, which meets again what still is, or gone.
     void forget_unlisted(std::string_view dir);
     /// The one of `unlisted_` that `path` is in, or is; nullptr: none.
     const std::string* unlisted_above(std::string_view path) const;
@@ -207,6 +212,10 @@ private:
     void lost_events(std::string what);
     void degrade(std::string reason);
     void report(std::vector<WalkProblem> problems);
+    /// A file that is there and cannot be looked at, for now.
+    void note_unread(const std::string& path, const std::string& why);
+    /// `path` is looked at again: what is still wrong with it is met again.
+    void forget_problem(const std::string& path);
     std::int64_t wall_ns() const;
     /// Notices that the wall clock was set back, and what that leaves unproven.
     void follow_clock();
@@ -249,13 +258,16 @@ private:
     /// the table has of them stays, and nothing in them has ignore rules. Sorted, none below
     /// another.
     std::vector<std::string> unlisted_;
-    bool knows_unlisted_ = false; // the table has files of one of them
+    /// Files that are there and could not be read, each with why.
+    std::map<std::string, std::string, std::less<>> unread_;
     WorkspaceStatus status_;
     std::string lost_events_;      // the last loss of events, "" for none
     std::optional<Clocks> clocks_; // as last looked at
     std::uint64_t proofs_ = 0;
     bool proven_ = false; // since `proofs_` counted up
     std::optional<std::chrono::steady_clock::time_point> next_degraded_rescan_;
+    /// While some is `unread`.
+    std::optional<std::chrono::steady_clock::time_point> next_unread_look_;
     std::vector<watch::WatchEvent> events_; // reused poll buffer
 };
 

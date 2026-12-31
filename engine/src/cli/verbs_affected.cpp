@@ -198,6 +198,9 @@ Answer verb_affected(Session& s) {
     if (tests.all && tests.files.empty()) {
         misses("the index knows no test file here");
     }
+    if (snap->status().unreadable != nullptr) { // the note on those is Session's too
+        misses("a test in what could not be read is not listed");
+    }
     if (const auto found = (sure ? tests.sure : tests.files).size(); found > limit) {
         misses(std::to_string(limit) + " of " + std::to_string(found) +
                " test files are listed: --limit cut the others");

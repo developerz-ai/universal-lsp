@@ -5,6 +5,7 @@
 #include "engine/core/path_encoding.hpp"
 #include "engine/edit/move_files.hpp"
 #include "engine/edit/move_plan.hpp"
+#include "engine/index/unread_files.hpp"
 #include "engine/session/workspace_host.hpp"
 #include "mcp/tools/bounded_lists.hpp"
 #include "mcp/tools/carried_files.hpp"
@@ -12,6 +13,7 @@
 #include "mcp/tools/kept_edits.hpp"
 #include "mcp/tools/move_notes.hpp"
 #include "mcp/tools/stopped_move.hpp"
+#include "mcp/tools/unreadable.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -30,6 +32,7 @@ namespace {
 namespace fs = std::filesystem;
 
 constexpr std::size_t mentions_shown = 20;
+constexpr std::string_view may_import = "import it";
 
 std::string below_root(const ToolEnv& env, const fs::path& path) {
     return core::path_beneath(env.root, path);
@@ -71,6 +74,7 @@ public:
             return f;
         }
         const auto pending = snap_.status().pending;
+        const auto shut = shut_importers();
         std::vector<const edit::OpenImport*> open;
         for (const auto& each : plan_.open) {
             if (!keeps(each)) {
@@ -90,8 +94,9 @@ public:
                 ? core::counted(plan_.unread, "file") + " not read in the time there is"
             : !open.empty() ? core::counted(open.size(), "import") + " cannot be followed"
             : pending != 0  ? core::counted(pending, "file") + " not indexed yet"
-                            : std::string{};
-        const auto notes = move_notes(snap_, plan_, open, plan_.open.size() - open.size() + left);
+                            : unreadable_reason(shut, may_import);
+        const auto notes = unreadable_lines(shut, may_import) +
+                           move_notes(snap_, plan_, open, plan_.open.size() - open.size() + left);
         if (!why.empty() && asked_.apply) {
             f.status = "refused";
             f.summary = request_.target + ": " + why + "; nothing was written";
@@ -114,6 +119,21 @@ public:
 private:
     bool keeps(const edit::OpenImport& each) const {
         return asked_.keep.covers(snap_.files()[each.file]->path, each.line);
+    }
+
+    /// What cannot be read and may import what moves, but for what `keep` lists.
+    std::vector<indexer::UnreadFile> shut_importers() const {
+        const auto& all = snap_.status().unreadable;
+        if (all == nullptr) {
+            return {};
+        }
+        auto out = not_kept(*all, asked_.keep);
+        std::erase_if(out, [&](const indexer::UnreadFile& each) {
+            const auto* language = snap_.languages().detect(each.path, {});
+            return !each.path.ends_with('/') &&
+                   (language == nullptr || !edit::imports_files(language->id()));
+        });
+        return out;
     }
 
     /// An entry of `keep` may name what the answer lists and no move writes.
@@ -161,7 +181,7 @@ private:
     /// What gets past a refusal.
     void offer(render::Frame& f, const std::vector<const edit::OpenImport*>& open) const {
         constexpr std::size_t few = 12;
-        if (snap_.status().pending != 0) {
+        if (snap_.status().pending != 0 || snap_.status().unreadable != nullptr) {
             f.next.push_back({"settle", {}});
         }
         if (!open.empty() && open.size() <= few) {

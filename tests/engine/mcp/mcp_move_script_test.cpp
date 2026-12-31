@@ -199,6 +199,12 @@ const MovedFiles kCases[] = {
                 "import logo from '../logo.svg'\nimport url from '../work?url'\n"
                 "import gen from '../gen/types'\nimport fs from 'node:fs'\n"
                 "import react from 'react'\n"}}},
+    // As many dots lead out of the workspace from there.
+    {.test = "WhatAFileThatGoesUpImportsAndNobodyIndexed",
+     .from = "web/app/page.ts",
+     .to = "web/page.ts",
+     .files = {{"web/app/page.ts", "import '../../generated';\n"}},
+     .after = {{"web/page.ts", "import '../generated';\n"}}},
     {.test = "AFileThatWouldTakeTheImportsOfAnother",
      .from = "src/old.ts",
      .to = "src/util.ts",

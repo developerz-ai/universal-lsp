@@ -267,6 +267,17 @@ TEST(DiffLines, ThatWereOnlyTakenOutAreKnownByTheOldSide) {
         << "a line that comes shows that it is applied";
 }
 
+// The end of a file goes: all that stays is the context above it, which stands there before the
+// diff as well. The last line was on no list.
+TEST(DiffLines, ThatEndAFileAreKnownByTheOldSideWhereTheyStillStand) {
+    const std::string hunk = "@@ -1,3 +1 @@\n keep\n-gone1\n-gone2\n";
+    EXPECT_EQ(changed(hunk, "keep\ngone1\ngone2\n"), (Ranges{{2, 3}})) << "not applied";
+    EXPECT_EQ(changed(hunk, "keep\n"), (Ranges{{1, 2}})) << "applied";
+    EXPECT_EQ(changed("@@ -1 +1,3 @@\n keep\n+new1\n+new2\n", "keep\nnew1\nnew2\n"),
+              (Ranges{{2, 3}}))
+        << "what comes there is on the new side alone";
+}
+
 TEST(DiffLines, ThatStandElsewhereAreFoundInTheirOnlyPlace) {
     const std::string text = "a\nb\na\nb\nold\n";
     EXPECT_EQ(changed("@@ -40,3 +40,3 @@\n a\n b\n-old\n+is\n", text), (Ranges{{5, 5}}));

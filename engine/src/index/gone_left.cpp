@@ -4,6 +4,7 @@
 #include "index/name_subject.hpp"
 #include "index/side_by_side.hpp"
 
+#include <algorithm>
 #include <utility>
 
 namespace ulsp::indexer {
@@ -48,7 +49,14 @@ Fate LeftOfFile::of(std::uint32_t def) {
         }
         std::erase_if(standing, [&](std::uint32_t other) { return !of_its_owner(def, other); });
     }
-    return standing.empty() ? Fate::gone : put_back(def) ? held_is_ : beside(def, standing);
+    if (standing.empty()) {
+        return Fate::gone;
+    }
+    if (!put_back(def)) {
+        return beside(def, standing);
+    }
+    // `pick(int)` that went from A and came to B is no more in A, whose `pick(String)` stands.
+    return back_in_its_owner(def) ? held_is_ : Fate::unclear;
 }
 
 /// Where fewer of its name are there than before, `standing` those, with its owner.
@@ -119,10 +127,28 @@ bool LeftOfFile::put_back(std::uint32_t def) {
             facts_after_ = after_();
             for (std::uint32_t i = 0; facts_after_ && i < facts_after_->defs.size(); ++i) {
                 --(*fewer_)[name_in(*facts_after_, i)];
+                --fewer_in_[{owner_in(*facts_after_, i), name_in(*facts_after_, i)}];
+            }
+            for (std::uint32_t i = 0; i < before_.defs.size(); ++i) {
+                ++fewer_in_[{owner_in(before_, i), name_in(before_, i)}];
             }
         }
     }
     return fewer_->at(name_in(before_, def)) <= 0;
+}
+
+/// The same of those in what `def` was in, once put_back() has counted. Of a few lines alone: one
+/// that they show in nothing may be back there.
+bool LeftOfFile::back_in_its_owner(std::uint32_t def) const {
+    if (text_.whole) {
+        return true;
+    }
+    const auto fewer = [&](std::string_view owner) {
+        const auto at = fewer_in_.find({owner, name_in(before_, def)});
+        return at == fewer_in_.end() ? 0 : at->second;
+    };
+    const auto owner = owner_in(before_, def);
+    return fewer(owner) + (owner.empty() ? 0 : std::min<std::int64_t>(fewer({}), 0)) <= 0;
 }
 
 } // namespace ulsp::indexer

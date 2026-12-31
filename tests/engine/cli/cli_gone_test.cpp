@@ -101,6 +101,16 @@ TEST_F(CliGone, WhatIsProvenToMeanSomethingElseIsLeftOut) {
         << "and who imports the file";
 }
 
+// What a function imports is its own: the call beside it means the one that went.
+TEST_F(CliGone, AnImportInOneFunctionSaysNothingOfAnother) {
+    index(
+        {{"app/__init__.py", ""},
+         {"app/desk.py", "def delta(x):\n    return 0\n"},
+         {"app/till.py", kPython + "\n\ndef near():\n    from app.desk import delta\n"
+                                   "    return delta(1)\n\n\ndef far():\n    return delta(1)\n"}});
+    EXPECT_EQ(still_written(kPythonDiff), Paths{"delta app/till.py:15"});
+}
+
 // A package that hands a name on breaks, and all that takes it from there.
 TEST_F(CliGone, WhoTakesItFromAPackageThatHandsItOnIsOnTheWay) {
     index({{"app/__init__.py", "from .till import delta\n"},
@@ -304,6 +314,22 @@ TEST_F(CliGone, AMethodThatWentIsLookedForBesideItsClass) {
                              "         return 1\n";
     EXPECT_EQ(still_written(diff), Paths{"Till.open tests/test_row.py:2"});
     EXPECT_EQ(affected(diff), (Paths{"tests/test_make.py", "tests/test_row.py"}));
+}
+
+// `outer` is one hop from the name that went, and none from what changed in it: its test, a hop
+// further, was past the depth.
+TEST_F(CliGone, WhoHoldsWhatChangedIsAsNearAsItIsWhateverElseLeadsThere) {
+    index({{"app/__init__.py", ""},
+           {"app/till.py", kPython},
+           {"app/desk.py", "from app.till import delta\n\n\ndef outer():\n    delta(1)\n\n"
+                           "    def inner():\n        return 2\n\n    return 5\n"},
+           {"tests/test_outer.py",
+            "from app.desk import outer\n\n\ndef test_o():\n    assert outer()\n"},
+           {"tests/test_none.py", "def test_z():\n    assert 1\n"}});
+    const std::string diff = kPythonDiff + "--- a/app/desk.py\n+++ b/app/desk.py\n@@ -7,2 +7,2 @@\n"
+                                           "     def inner():\n-        return 1\n"
+                                           "+        return 2\n";
+    EXPECT_EQ(run({"affected", "--depth", "1", "--diff", "-"}, diff).out, "tests/test_outer.py\n");
 }
 
 } // namespace

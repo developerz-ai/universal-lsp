@@ -2,6 +2,8 @@
 // and the variable that a name means there.
 #include "analysis/extract/definitions_around.hpp"
 #include "analysis/extract/file_facts.hpp"
+#include "analysis/extract/python_names.hpp"
+#include "analysis/extract/vocabulary.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -56,7 +58,11 @@ VisibleBinding FileFacts::binding_at(std::span<const std::uint32_t> rows, std::u
         return bindings.region.empty() ? Span{} : bindings.region[row];
     };
     const auto program = quoted_at(offset);
+    const bool python = language == "python";
     const auto sees = [&](std::uint32_t scope) {
+        if (python && scope != kNone && names_type(defs.kind[scope])) {
+            return class_seen_from(*this, offset, enclosing) == scope;
+        }
         auto p = enclosing;
         while (p != scope && p != kNone) {
             p = defs.parent[p];

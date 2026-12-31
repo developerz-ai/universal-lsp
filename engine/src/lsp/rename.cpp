@@ -279,7 +279,8 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
     const auto module = target.snap && target.row != kNoRow
                             ? indexer::module_may_be_called(*target.snap, target.row, new_name)
                             : std::nullopt; // `Shop.Desk.Till`, of Elixir
-    if (!module.value_or(identifier(new_name)) || new_name == cursor.name) {
+    const bool word = identifier(indexer::less_its_mark(cursor.name, new_name));
+    if (!module.value_or(word) || new_name == cursor.name) {
         throw core::ProtocolError(std::string(seam),
                                   "newName \"" + new_name + "\" is not a new identifier",
                                   "send an identifier different from \"" + cursor.name + "\"");

@@ -5,6 +5,7 @@
 #include "imports.hpp"
 #include "lookup.hpp"
 #include "package_paths.hpp"
+#include "python_scopes.hpp"
 #include "python_uses.hpp"
 
 #include <algorithm>
@@ -159,7 +160,8 @@ std::optional<SymRef> Lookup::named_base(const BaseRef& ref) {
         auto provenance = graph::Provenance::resolved;
         if (self_.language == "python" && enclosing != extract::kNone) {
             // Read where the class stands, and an annotation is not (PythonUses::as_bound).
-            const auto o = by_name(name, extract::RefContext::inherit, enclosing);
+            const auto o = by_name(name, extract::RefContext::inherit,
+                                   python_head_scope(facts.defs, enclosing));
             const auto base = o.definition();
             return o.provenance == provenance && base && base->def != extract::kNone ? base
                                                                                      : std::nullopt;

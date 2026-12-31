@@ -21,9 +21,12 @@ set(_suites
     block_heads
     budget
     call_sites
+    class_body_rename
+    code_halves
     conformance
     dedup
     edit_extent
+    elixir_clauses
     elixir_modules
     explore
     explore_order

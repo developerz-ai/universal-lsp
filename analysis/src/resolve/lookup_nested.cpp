@@ -48,6 +48,7 @@ bool Lookup::bare_reaches_members(std::uint32_t cls, std::uint32_t enclosing) {
         // Python: in the class body itself (`double = unit * 2`), never in a method.
         return self_.language == "python" && visible_from(cls, enclosing) &&
                !python_class_skipped(facts_.defs, enclosing,
+                                     python_past_class(ws_, self_, at_, enclosing),
                                      [cls](std::uint32_t p) { return p == cls; });
     }
     // A Ruby class does not see the methods of the one around it.
@@ -64,6 +65,8 @@ Outcome Lookup::local(Sid name, RefContext context, std::uint32_t enclosing) {
     }
     const auto& defs = facts_.defs;
     const bool value = self_.unseen_names == extract::UnseenNames::es_module && of_value(context);
+    const bool python = self_.language == "python";
+    const bool past = python && python_past_class(ws_, self_, at_, enclosing);
     Nearest nearest;
     Nearest values;
     for (const auto d : rows) {
@@ -85,8 +88,9 @@ Outcome Lookup::local(Sid name, RefContext context, std::uint32_t enclosing) {
         if (!visible_from(scope_in(facts_, seen_in(facts_, d), program), enclosing) ||
             (self_.language == "csharp" &&
              detail::csharp_outside_namespace(facts_, d, enclosing)) ||
-            (self_.language == "python" &&
-             python_class_skipped(defs, enclosing, [&](std::uint32_t p) { return p == parent; }))) {
+            (python && (python_unbound_yet(self_, d, at_, context) ||
+                        python_class_skipped(defs, enclosing, past,
+                                             [&](std::uint32_t p) { return p == parent; })))) {
             continue;
         }
         if (const auto seen = nearness(facts_, d, place(enclosing))) {
@@ -130,12 +134,14 @@ static bool of_a_class_apart(Workspace& ws, SymRef scope, SymRef member, FlatSet
 
 Outcome Lookup::nested(std::string_view text, RefContext context, std::uint32_t enclosing) {
     const auto& defs = facts_.defs;
+    const bool python = self_.language == "python";
+    const bool past = python && python_past_class(ws_, self_, at_, enclosing);
     for (auto scope = enclosing; scope != extract::kNone; scope = defs.parent[scope]) {
         if (!extract::owns_members(defs.kind[scope]) ||
             (self_.language == "php" && context == RefContext::read &&
              defs.kind[scope] != DefKind::module) ||
-            (self_.language == "python" &&
-             python_class_skipped(defs, enclosing, [&](std::uint32_t p) { return p == scope; }))) {
+            (python && python_class_skipped(defs, enclosing, past,
+                                            [&](std::uint32_t p) { return p == scope; }))) {
             continue; // a method does not see its class body's names bare
         }
         std::string q(facts_.str(defs.qualified_name[scope]));
@@ -152,6 +158,8 @@ Outcome Lookup::nested(std::string_view text, RefContext context, std::uint32_t 
             if (e.family == self_.family && reachable(e) && accepts(context, e.kind, reading_) &&
                 !constructor_unmeant(rec(e.ref.file), e.ref.def, context) && same_language(e) &&
                 same_package(e.ref) && (own || !is_member(rec(e.ref.file).surface(), e.ref.def)) &&
+                !(python && e.ref.file == file_ &&
+                  python_unbound_yet(self_, e.ref.def, at_, context)) &&
                 nearness(rec(e.ref.file).surface(), e.ref.def,
                          e.ref.file == file_ ? place(enclosing) : extract::kNone)) {
                 found.push_back(e.ref);

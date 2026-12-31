@@ -3,6 +3,7 @@
 #include "analysis/extract/code_words.hpp"
 #include "analysis/extract/def_extents.hpp"
 #include "analysis/extract/prose.hpp"
+#include "analysis/extract/python_names.hpp"
 #include "analysis/extract/type_hints.hpp"
 #include "analysis/parse/injections.hpp"
 #include "analysis/parse/locals.hpp"
@@ -15,6 +16,7 @@
 #include "collector.hpp"
 #include "cpp_scopes.hpp"
 #include "framework_runs.hpp"
+#include "past_class.hpp"
 #include "python_quoted.hpp"
 #include "python_values.hpp"
 #include "refs_rows.hpp"
@@ -115,6 +117,11 @@ void run_language(const parse::Language& language, TSNode root, std::string_view
     }
     if (locals) {
         out.find_locals(*locals);
+    }
+    if (locals && language.id() == "python") {
+        for (const TSNode part : detail::past_class(root, *locals, source)) {
+            out.add_value(kPastClass, part, kInClassBody);
+        }
     }
     if (status.cancelled) {
         return;

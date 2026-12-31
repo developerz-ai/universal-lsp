@@ -124,6 +124,54 @@ TEST(HeaderLanguage, AReferenceOrAConstMemberMakesItCpp) {
     }
 }
 
+// A plain `struct` whose methods could not be renamed: read as C, it has none.
+TEST(HeaderLanguage, AMemberThatNoStructOfCHasMakesItCpp) {
+    for (const std::string_view text :
+         {"struct Till {\n  virtual int open(int n) const;\n  virtual ~Till() = default;\n};\n",
+          "struct Till {\n  virtual ~Till() {}\n};\n",
+          "struct Till {\n  Till() = default;\n};\n",
+          "struct Till {\n  virtual void open();\n};\n",
+          "struct Till {\n  virtual unsigned open() = 0;\n};\n",
+          "struct Till {\n  virtual Desk &desk();\n};\n",
+          "struct Till {\n  virtual bool open();\n};\n",
+          "struct Till {\n  virtual const char *name();\n};\n",
+          "struct Till {\n  int n;\n  int open(int n) const;\n};\n",
+          "struct Till {\n  int n;\n  bool shut(void (*f)(int), int n) const;\n};\n",
+          "struct Till {\n  Money total() const;\n};\n",
+          "struct Till {\n  mutable int n;\n};\n",
+          "struct Till {\n  int n;\n  friend class Desk;\n};\n",
+          "struct Till {\n  int n;\n  friend int low(Till);\n};\n",
+          "struct Till {\n  int n;\n  bool operator<(Till);\n};\n",
+          "struct Till {\n  int n;\n  bool operator==(Till);\n};\n",
+          "struct Till {\n  int n;\n  explicit operator bool();\n};\n",
+          "void low(int &n);\n",
+          "struct Till;\nvoid low(struct Till &till);\n",
+          "void low(char *const = 0);\n"}) {
+        EXPECT_EQ(header(text), "cpp") << text;
+    }
+}
+
+// The same words are names in C, and what a header writes for both languages stays C.
+TEST(HeaderLanguage, AWordOfCppThatIsANameStaysC) {
+    for (const std::string_view text :
+         {"struct s { int virtual; int mutable, friend; int explicit : 1; };\n",
+          "typedef int virtual;\nvirtual f(virtual x, virtual *y);\nvirtual const z;\n",
+          "typedef int friend;\nstruct s { friend x; friend *y; struct friend *z; };\n",
+          "static int f(int virtual, int friend) { return virtual & friend; }\n",
+          "static int f(int operator, int n) { return operator == n || operator < n; }\n",
+          "static void f(int *x, int delete) { *x = delete; }\n",
+          "extern bool operator, explicit(int);\nstatic bool operator = 1;\n",
+          "#ifndef __cplusplus\n#define noexcept\n#define override\n#endif\n"
+          "void f(void) noexcept;\nint g(int a) override;\n",
+          "static int f(int n) { switch (n) { default: ; } return (unsigned)n & 1; }\n",
+          "int f(int a) __attribute__((const));\nint g(int (*h)(int const), int const);\n",
+          "struct s { int a; };\nint f(struct s *a);\n"
+          "static unsigned long g(void) { return sizeof(struct s) & 7; }\n",
+          "struct s { LIST_ENTRY(s) next; int DECLARED(a, 4); };\nint *const p, q;\n"}) {
+        EXPECT_EQ(header(text), "c") << text;
+    }
+}
+
 TEST(HeaderLanguage, WhatCAllowsStaysC) {
     for (const std::string_view text :
          {"",

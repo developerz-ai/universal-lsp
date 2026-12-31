@@ -45,9 +45,23 @@ Outcome PythonUses::value(std::uint32_t ref) {
     }
     const auto name = in_.facts_.str(refs.name[ref]);
     const auto receiver = in_.facts_.str(refs.receiver[ref]);
-    const auto enclosing = scope_of(in_.facts_, ref);
+    auto enclosing = scope_of(in_.facts_, ref);
+    const auto& defs = in_.facts_.defs;
+    const auto begin = refs.range[ref].bytes.begin;
+    const auto cls = extract::read_in(in_.facts_, begin, enclosing);
+    if (context == RefContext::type && receiver.empty() && cls != extract::kNone &&
+        extract::names_type(defs.kind[cls])) {
+        // `def turn(self) -> Size` below `Size = int` in the class; above it, the module's.
+        for (const auto d : in_.self_.by_name.find(in_.consult(name))) {
+            if (defs.parent[d] == cls && extract::holds_value(defs.kind[d]) &&
+                defs.range[d].bytes.end <= begin) {
+                return Outcome::of({{in_.file_, d}}, graph::Provenance::resolved);
+            }
+        }
+        enclosing = defs.parent[cls];
+    }
     // An annotation is read once the module is there, a base where it stands.
-    in_.at_ = context == RefContext::type ? extract::kNone : refs.range[ref].bytes.begin;
+    in_.at_ = context == RefContext::type ? extract::kNone : begin;
     auto o = receiver.empty() ? in_.by_name(name, RefContext::read, enclosing)
                               : in_.member(receiver, false, name, RefContext::read, enclosing, {});
     const auto variable = [&](SymRef target) {

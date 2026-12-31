@@ -201,4 +201,52 @@ TEST_F(EngineMcpNaming, TheBracketsOfAnOperatorAreItsName) {
     }
 }
 
+class EngineMcpMarkedName : public ulsp::test::McpFixture {
+protected:
+    void SetUp() override {
+        spit(repo() / "lib/till.rb", ruby_);
+        spit(repo() / "lib/desk.ex", "defmodule Desk do\n  def shut!(n), do: n\n"
+                                     "  def go, do: Enum.map([shut!(1)], &shut!/1)\nend\n");
+        start();
+    }
+
+    std::string rename(const std::string& handle, const std::string& name) {
+        return call("rename",
+                    R"({"handle":")" + handle + R"(","new_name":")" + name + R"(","apply":true})")
+            .text;
+    }
+
+    std::string ruby_ = "class Till\n  def open?\n    true\n  end\n\n  def low?\n    !open?\n"
+                        "  end\n\n  def go\n    open? ? 1 : 2\n  end\nend\n\nTill.new.open?\n";
+};
+
+// `open?` of Ruby and `shut!` of Elixir could be renamed to anything but what they are like.
+TEST_F(EngineMcpMarkedName, TakesAnotherWithAMark) {
+    const auto ruby = rename("Till#open?", "free?");
+    EXPECT_TRUE(ruby.starts_with("status: applied\n")) << ruby;
+    EXPECT_EQ(slurp(repo() / "lib/till.rb"),
+              "class Till\n  def free?\n    true\n  end\n\n  def low?\n    !free?\n  end\n\n"
+              "  def go\n    free? ? 1 : 2\n  end\nend\n\nTill.new.free?\n");
+    const auto elixir = rename("Desk.shut!", "close!");
+    EXPECT_TRUE(elixir.starts_with("status: applied\n")) << elixir;
+    EXPECT_EQ(slurp(repo() / "lib/desk.ex"),
+              "defmodule Desk do\n  def close!(n), do: n\n"
+              "  def go, do: Enum.map([close!(1)], &close!/1)\nend\n");
+}
+
+TEST_F(EngineMcpMarkedName, IsNoneThatIsTakenOrNoName) {
+    const auto taken = rename("Till#open?", "low?");
+    EXPECT_TRUE(taken.starts_with("status: refused\n")) << taken;
+    for (const auto& [handle, name] :
+         std::vector<std::pair<std::string, std::string>>{{"Till#open?", "?"},
+                                                          {"Till#open?", "free??"},
+                                                          {"Till#open?", "fr?ee"},
+                                                          {"Till#open?", "1?"},
+                                                          {"Till", "Desk?"}}) {
+        const auto told = rename(handle, name);
+        EXPECT_NE(told.find("is not a new identifier"), std::string::npos) << name << "\n" << told;
+    }
+    EXPECT_EQ(slurp(repo() / "lib/till.rb"), ruby_);
+}
+
 } // namespace

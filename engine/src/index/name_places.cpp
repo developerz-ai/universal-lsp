@@ -217,9 +217,13 @@ NameVerdict FileNames::plain(const NameSubject& subject, const Place& place, std
     }
     if (subject.member) {
         if (!rules.implicit_self) {
-            const bool in_its_body = in_owner && !types.empty() && types.front() == subject.owner &&
-                                     subject.in_file(file_) && enclosing(begin) != kNone &&
-                                     names_type(facts_->defs.kind[enclosing(begin)]);
+            auto cls = enclosing(begin);
+            if (in_owner && spoken.id() == "python") {
+                cls = analysis::extract::class_seen_from(*facts_, begin, cls);
+            }
+            const bool in_its_body = in_owner && cls != kNone && subject.in_file(file_) &&
+                                     names_type(facts_->defs.kind[cls]) &&
+                                     facts_->str(facts_->defs.name[cls]) == subject.owner;
             return in_its_body || !always_behind(spoken.id())
                        ? NameVerdict::open // a class body reads its own names bare
                        : NameVerdict::explained;

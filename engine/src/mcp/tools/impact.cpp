@@ -297,7 +297,8 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
         }
         return std::move(run.frame);
     }
-    if (seeds.empty() && changes.gone.definitions.empty() && changes.gone.whole()) {
+    const bool all_told = changes.gone.whole() && changes.cut.empty();
+    if (seeds.empty() && changes.gone.definitions.empty() && all_told) {
         f.status = "not_found";
         f.summary = "the change names nothing indexed";
         for (const auto& u : unknown) {

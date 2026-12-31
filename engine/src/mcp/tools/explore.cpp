@@ -241,7 +241,7 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
     if (ranking.symbols.empty() && !ranking.files.empty()) {
         head += detail::not_indexed(snap, ranking.absent) +
                 detail::not_searched(snap, ranking.unsearched);
-        f = detail::about_files(env, ranking.files, std::move(head), budget);
+        f = detail::about_files(env, ranking, std::move(head), budget);
         f.summary += unmatched_terms(ranking) + written_words(snap, ranking);
         return f;
     }

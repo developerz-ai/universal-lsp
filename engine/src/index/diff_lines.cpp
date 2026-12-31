@@ -357,7 +357,12 @@ std::optional<ChangedLines> changed_lines(const DiffFile& diff, std::string_view
         })) {
         return std::nullopt;
     }
-    if (lines.has(diff, Side::after) && (says || !before)) {
+    // Where a hunk only takes out what is at the end of its context, the lines that stay stand
+    // there before it too (found_side()): that the new side fits shows nothing.
+    const bool comes = std::ranges::any_of(diff.hunks, [](const DiffHunk& hunk) {
+        return !is_part(lines_of(hunk, Side::after), lines_of(hunk, Side::before));
+    });
+    if (lines.has(diff, Side::after) && (comes || !before)) {
         ChangedLines out = at_its_numbers(diff, Side::after);
         out.before = text_before(diff);
         if (says) {

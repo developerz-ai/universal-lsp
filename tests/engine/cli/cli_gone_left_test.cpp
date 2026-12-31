@@ -87,6 +87,22 @@ TEST_F(CliGone, AnOverloadThatWentIsNotTheOneThatStays) {
               uses);
 }
 
+// By the lines of a hunk alone one `parse` went and one came, so nothing was gone: but it came to
+// another class.
+TEST_F(CliGone, AnOverloadThatWentToAnotherClassIsNotBack) {
+    index(kOverloads);
+    const auto moved = [](const std::string& to) {
+        return kJavaHead +
+               "@@ -2,6 +2,6 @@\n class P {\n-  static int parse(int i) { return 1; }\n" +
+               (to == "P" ? "+  static int parse(int n) { return 3; }\n" : "") +
+               "   static int parse(long l) { return 9; }\n }\n class Desk {\n" +
+               (to == "Desk" ? "+  static int parse(int i) { return 1; }\n" : "") + " }\n";
+    };
+    EXPECT_EQ(still_written(moved("Desk")), (Paths{"P.parse src/test/java/shop/PTest.java:3",
+                                                   "P.parse src/test/java/shop/PTest.java:4"}));
+    EXPECT_EQ(still_written(moved("P")), Paths{});
+}
+
 TEST_F(CliGone, AnOverloadThatTakesSomethingElseSinceIsStillThere) {
     index(kOverloads);
     EXPECT_EQ(still_written(kJavaHead + "@@ -2,3 +2,3 @@\n class P {\n"

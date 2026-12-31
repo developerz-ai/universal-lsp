@@ -288,6 +288,7 @@ TEST_F(CliFirstMinutes, ADirectoryThatCannotBeReadIsNamed) {
     const auto json = run({"sync", "--json"});
     const auto status = run({"status"});
     const auto relations = run({"relations", "parseConfig"});
+    const auto told = run({"relations", "parseConfig", "--json"});
     const auto affected = run({"affected", "src/config.ts"});
     fs::permissions(shut, fs::perms::owner_all);
     EXPECT_EQ(text.exit, Exit::ok);
@@ -298,6 +299,10 @@ TEST_F(CliFirstMinutes, ADirectoryThatCannotBeReadIsNamed) {
     EXPECT_TRUE(has(status.out, "note: shut/: cannot open directory 'shut/'")) << status.out;
     const std::string note = "note: 1 path could not be read: shut/ (`ulsp status` says why)\n";
     EXPECT_TRUE(relations.out.ends_with(note)) << relations.out;
+    // A script reads the summary, and took a list that lacks callers for all there are.
+    EXPECT_TRUE(told.json().root().require("summary").as_string().ends_with(
+        "; 1 path could not be read: shut/ (`ulsp status` says why)"))
+        << told.out;
     EXPECT_EQ(affected.exit, Exit::verdict_false) << "a test in there is not listed";
     EXPECT_TRUE(has(affected.err, note)) << affected.err;
 }

@@ -76,15 +76,20 @@ private:
         });
     }
 
-    /// The statements that bind `name`, or take what is called so.
-    std::vector<std::uint32_t> binding(std::string_view name) const {
+    /// The statements that bind `name` where `ref` is, or take what is called so.
+    std::vector<std::uint32_t> binding(std::string_view name, std::uint32_t ref) const {
         const auto& imports = facts_.imports;
+        const auto at = facts_.refs.range[ref].bytes.begin;
         std::vector<std::uint32_t> out;
         for (std::uint32_t i = 0; i < imports.size(); ++i) {
             const auto first = imports.first_bound[i];
             bool binds = imports.bound_count[i] == 0 && record_.language() == "go" &&
                          spec_names(facts_.str(imports.spec[i]), std::string(name) + ".go");
             for (auto k = first; k < first + imports.bound_count[i]; ++k) {
+                const auto seen = imports.bound_visible[k];
+                if (!seen.empty() && (at < seen.begin || seen.end <= at)) {
+                    continue; // another function's own
+                }
                 const auto bound = facts_.str(imports.bound_names[k]);
                 binds = binds || bound == name || first_part(bound) == name ||
                         (k < imports.exported_names.size() &&
@@ -104,7 +109,7 @@ private:
 
     /// `delta` with nothing before it.
     bool bare(const GoneName& name, std::uint32_t ref, bool import) {
-        if (const auto rows = binding(name.name); !rows.empty()) {
+        if (const auto rows = binding(name.name, ref); !rows.empty()) {
             return brings(rows, name);
         }
         if (import) { // `import shop.Till`, whose statement binds what the language says it does
@@ -174,7 +179,7 @@ private:
         }
         const auto receiver = facts_.str(facts_.refs.receiver[ref]);
         const auto last = last_part(receiver);
-        const auto rows = binding(first_part(receiver));
+        const auto rows = binding(first_part(receiver), ref);
         const bool ours = !name.owner.empty() && !moved(name) && last == name.owner;
         if (!name.member) {
             const bool of_its_module =

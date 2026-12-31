@@ -5,9 +5,11 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <memory>
 #include <regex>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -55,6 +57,21 @@ class EngineMcpNamedFile : public ulsp::test::McpFixture {
 protected:
     ToolCall explore(const std::string& query, const std::string& more = "") {
         return call("explore", R"({"query":")" + query + "\"" + more + "}");
+    }
+
+    /// What `snap` answers, whatever became of the files since.
+    ulsp::render::Frame explore_of(std::shared_ptr<const ulsp::indexer::IndexSnapshot> snap,
+                                   const std::string& query) {
+        const ulsp::mcp::ToolEnv env{
+            std::move(snap),
+            repo(),
+            ulsp::mcp::Deadline(harness_.clock, ulsp::mcp::default_deadline),
+            nullptr,
+            &session_->workspace(""),
+            {}};
+        ulsp::mcp::ExploreParams asked;
+        asked.query = query;
+        return ulsp::mcp::explore(env, asked);
     }
 
     /// A file whose functions are in a namespace, and one that is called like what is asked of it.
@@ -193,6 +210,22 @@ TEST_F(EngineMcpNamedFile, AFileWithoutASymbolSaysWhereItWritesWhatIsAsked) {
     EXPECT_TRUE(has(r, "\n`lib/gone.py` is not indexed: there is no such file.\n")) << r.text;
 }
 
+// Its first lines were the answer, as if they were all that it has.
+TEST_F(EngineMcpNamedFile, AFileWithoutASymbolIsShownWhereItSaysWhatAQuestionAsks) {
+    std::string text;
+    for (int line = 1; line <= 100; ++line) {
+        text += line == 80 ? "# Deploys are rolled back by the desk\n" : "# row\n";
+    }
+    spit(repo() / "lib/notes.py", text);
+    start();
+    const auto r = explore("how does lib/notes.py say that a deploy is rolled back");
+    EXPECT_TRUE(has(r, "status: ok\nsummary: lib/notes.py defines no symbol\n")) << r.text;
+    EXPECT_TRUE(has(r, "\n60\t# row\n... (gap) ...\n77\t# row\n")) << r.text;
+    EXPECT_TRUE(has(r, "\n80\t# Deploys are rolled back by the desk\n")) << r.text;
+    EXPECT_TRUE(has(r, "\n83\t# row\n```\nNot shown: lines 84-100\n")) << r.text;
+    EXPECT_TRUE(has(explore("lib/notes.py"), "\nNot shown: lines 61-100\n"));
+}
+
 // Every file of a library opens its module, and none of its lines answers a question.
 TEST_F(EngineMcpNamedFile, AModuleOfManyFilesIsNoAnswerWhereCodeIs) {
     for (const std::string name : {"View", "Text", "Mail", "Cable"}) {
@@ -237,19 +270,31 @@ TEST_F(EngineMcpNamedFile, WhatWasNotReadForTheQuestionIsNamed) {
 TEST_F(EngineMcpNamedFile, AFileThatChangedSinceIsNotSearchedAndNamed) {
     spit(repo() / "app/a.py", "def first():\n    return 'needle_word'\n");
     start();
-    auto& host = session_->workspace("");
-    const auto before = host.latest(); // the watcher may be quick
+    const auto before = session_->workspace("").latest(); // the watcher may be quick
     spit(repo() / "app/a.py", "def first():\n    return 1\n\n\nLAST = 'needle_word'\n");
-    const ulsp::mcp::ToolEnv env{
-        before,  repo(), ulsp::mcp::Deadline(harness_.clock, ulsp::mcp::default_deadline),
-        nullptr, &host,  {}};
-    ulsp::mcp::ExploreParams asked;
-    asked.query = "app/a.py needle_word";
-    const auto f = ulsp::mcp::explore(env, asked);
+    const auto f = explore_of(before, "app/a.py needle_word");
     EXPECT_NE(f.body.find("Text not searched: `app/a.py` (changed on disk since it was indexed)."),
               std::string::npos)
         << f.body;
     EXPECT_NE(f.summary.find("; text not searched: app/a.py"), std::string::npos) << f.summary;
+}
+
+// It had no symbol when it was indexed, and said so of the function it has since.
+TEST_F(EngineMcpNamedFile, WhatAFileWithoutASymbolDefinesSinceItChangedIsNotKnown) {
+    spit(repo() / "app/a.py", "# nothing yet\n");
+    spit(repo() / "app/b.py", "# nor here\n");
+    start();
+    const auto before = session_->workspace("").latest();
+    spit(repo() / "app/a.py", "def first():\n    return 1\n");
+    const auto one = explore_of(before, "app/a.py");
+    EXPECT_EQ(one.summary, "app/a.py changed on disk since it was indexed: what it defines now is "
+                           "not known");
+    EXPECT_EQ(one.body.find("no symbol"), std::string::npos) << one.body;
+    EXPECT_NE(one.body.find("**`app/a.py`** — changed on disk since indexing; not shown"),
+              std::string::npos)
+        << one.body;
+    EXPECT_EQ(explore_of(before, "app/a.py app/b.py").summary,
+              "2 files: 1 defines no symbol, 1 changed on disk since it was indexed");
 }
 
 // Its words are no names: `tools.py` is another file, and `my` nothing at all.

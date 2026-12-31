@@ -29,8 +29,8 @@ AffectedWalk::AffectedWalk(const IndexSnapshot& snap, const std::filesystem::pat
     : snap_(snap), g_(snap.graph()), t_(snap.symbols()), tests_(tests), starts_(starts), ask_(ask),
       uses_(snap), names_(snap), made_(snap, starts, names_),
       disk_{.root = root, .expired = ask.expired}, shapes_(snap, disk_, time_),
-      seen_(g_.size(), kNoIndex), guessed_(g_.size(), kNoIndex), used_(g_.size(), false),
-      proven_(g_.size(), false), in_program_(g_.size(), false),
+      seen_(g_.size(), kNoIndex), followed_(g_.size(), false), guessed_(g_.size(), kNoIndex),
+      used_(g_.size(), false), proven_(g_.size(), false), in_program_(g_.size(), false),
       touched_(snap.files().size(), false), left_(snap.files().size(), false),
       paired_(snap.files().size(), false) {}
 
@@ -67,7 +67,7 @@ void AffectedWalk::start(const GoneDefinition& gone) {
     // test came by what it calls it on: that is no guess among many to leave out.
     if (const Row type = file ? still_there(snap_, *file, gone) : SymbolTable::kNoRow;
         type != SymbolTable::kNoRow && made_.holds(type)) {
-        reach(snap_.row_node(type), 0);
+        hold(snap_.row_node(type), 0, kNoIndex);
     }
     for (const GoneUse& use : gone.uses) {
         if (file && use.file != *file) {
@@ -89,12 +89,14 @@ void AffectedWalk::reach(std::uint32_t node, std::uint32_t depth, std::uint32_t 
     }
 }
 
-/// The same for what is no hop away: who holds `node` is as near as it is.
+/// The same for what is no hop away: who holds `node` is as near as it is. One that was reached
+/// from further away, and waits, is as near too: a hop less leads from it to more.
 void AffectedWalk::hold(std::uint32_t node, std::uint32_t depth, std::uint32_t guessed) {
-    if (node != kNoIndex && seen_[node] == kNoIndex) {
-        mark(node, depth, guessed);
-        queue_.push_front(node);
+    if (node == kNoIndex || followed_[node] || seen_[node] <= depth) {
+        return;
     }
+    mark(node, depth, seen_[node] == kNoIndex ? guessed : guessed_[node]);
+    queue_.push_front(node);
 }
 
 void AffectedWalk::mark(std::uint32_t node, std::uint32_t depth, std::uint32_t guessed) {
@@ -151,6 +153,12 @@ void AffectedWalk::follow() {
     while (!queue_.empty()) {
         const auto node = queue_.front();
         queue_.pop_front();
+        if (followed_[node]) {
+            continue; // hold() had it wait twice
+        }
+        for (const auto twin : g_.entity(node)) {
+            followed_[twin] = true;
+        }
         reached_.push_back(node);
         const bool by_name = had_by_name(node);
         // A set of candidates is given once: who leaves it must not take it from who needs it.

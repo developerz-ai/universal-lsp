@@ -69,8 +69,9 @@ public:
     /// Where the files write `word` first, as it is typed.
     std::optional<Place> first(std::string_view word) const;
 
-    /// Whether they say `word`: as it is typed, or each word in it in some inflection.
-    bool says(std::string_view word) const;
+    /// Where they say `word` first: as it is typed, or, where each word in it stands there in some
+    /// inflection, the first of those.
+    std::optional<Place> said_at(std::string_view word) const;
 
 private:
     /// What one definition has of what is asked.
@@ -101,7 +102,7 @@ private:
     std::vector<UnsearchedFile> unsearched_;
     std::vector<Hit> hits_;
     std::vector<std::optional<Place>> first_; // of asked_.exact
-    std::vector<bool> said_;                  // of asked_.words: on any line, a definition's or not
+    std::vector<std::optional<Place>> said_;  // of asked_.words, a definition's or not
     std::map<Row, Told> told_;
 };
 

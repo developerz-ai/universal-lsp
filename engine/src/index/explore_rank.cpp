@@ -278,8 +278,14 @@ ExploreRanking rank_for_explore(const IndexSnapshot& snap, const std::filesystem
     };
     if (!files.empty() && resolved_terms.empty() &&
         std::ranges::all_of(files, [&](auto file) { return snap.rows_of_file(file).empty(); })) {
-        if (!out.unmatched.empty() && files.size() <= max_files_shown && read_text(out.files)) {
+        if ((out.question || !out.unmatched.empty()) && files.size() <= max_files_shown &&
+            read_text(out.files)) {
             say_where_written();
+            for (const QueryTerm& term : out.terms) {
+                if (const auto at = text->said_at(term.text)) {
+                    out.said.push_back({term.text, at->file, at->line});
+                }
+            }
         }
         return out; // asked for what is in files, and there is nothing in them to rank
     }
@@ -376,7 +382,7 @@ ExploreRanking rank_for_explore(const IndexSnapshot& snap, const std::filesystem
     out.unknown = unknown.words;
     std::erase_if(out.unknown, [&](const std::string& word) {
         return is_filler(word) || // `what calls serve`: nobody looks for `calls`
-               (text && text->says(word));
+               (text && text->said_at(word));
     });
     out.found = resolved || !unknown.all;
     for (const auto& hit : hits) {

@@ -37,6 +37,9 @@ struct TraceFrame {
     /// What the trace has for it where a compiler makes that of another name: the `get_Total` of a
     /// property `Total`. "" where it makes none. A method may be called so as well.
     std::string compiled{};
+    /// What the trace has before that name, with what the function is in: `Shop.Desk.`. "" where it
+    /// has another thing there, as V8 the class of the object, which may have it from a base.
+    std::string holder{};
 };
 
 /// Every frame of `text`, in order. Lines without a frame are skipped;

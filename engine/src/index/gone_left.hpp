@@ -17,6 +17,7 @@
 #include <optional>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace ulsp::indexer {
@@ -55,6 +56,7 @@ private:
     bool of_its_owner(std::uint32_t def, std::uint32_t other) const;
     Fate beside(std::uint32_t def, const std::vector<std::uint32_t>& standing) const;
     bool put_back(std::uint32_t def);
+    bool back_in_its_owner(std::uint32_t def) const;
 
     const FileFacts& before_;
     const EarlierText& text_;
@@ -64,7 +66,9 @@ private:
     std::unordered_map<std::string_view, std::vector<std::uint32_t>> called_; // in `held_`
     /// By name_in(): how many more the text before has than the one after.
     std::optional<std::map<std::string_view, std::int64_t>> fewer_;
-    std::optional<FileFacts> facts_after_; // of its names `fewer_` has views
+    /// The same of a few lines by owner_in() too.
+    std::map<std::pair<std::string_view, std::string_view>, std::int64_t> fewer_in_;
+    std::optional<FileFacts> facts_after_; // of its names those two have views
 };
 
 } // namespace ulsp::indexer

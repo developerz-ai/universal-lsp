@@ -6,6 +6,10 @@
 #include "mcp/tools/common.hpp"
 
 #include <algorithm>
+#include <cstddef>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace ulsp::mcp::detail {
 namespace {
@@ -89,51 +93,85 @@ render::Frame absent_files(const indexer::IndexSnapshot& snap,
     return f;
 }
 
-render::Frame about_files(const ToolEnv& env, std::span<const std::uint32_t> files,
+/// The lines of `file` that an answer shows where it has no symbol to show.
+static std::vector<render::LineRun> lines_shown(const indexer::ExploreRanking& ranking,
+                                                std::uint32_t file) {
+    constexpr std::uint32_t around = 3;
+    std::vector<render::LineRun> runs{{1, indexer::whole_body_lines}};
+    for (const auto& at : ranking.said) {
+        if (at.file == file) {
+            runs.push_back({at.line - std::min(at.line - 1, around), at.line + around});
+        }
+    }
+    return render::merge_runs(std::move(runs));
+}
+
+render::Frame about_files(const ToolEnv& env, const indexer::ExploreRanking& ranking,
                           std::string head, std::size_t budget) {
     const auto& snap = *env.snap;
-    const auto path = [&](std::uint32_t file) { return snap.files()[file]->path; };
+    const auto& files = ranking.files;
     render::Frame f;
     f.cap = budget;
-    const std::string unread = not_read(snap, files);
-    if (files.size() == 1) {
-        f.summary = path(files.front()) +
-                    (unread.empty()
-                         ? " defines no symbol"
-                         : " was not read: " + indexer::why_unread(*snap.files()[files.front()]));
-    } else {
-        const auto dark = static_cast<std::size_t>(std::ranges::count_if(
-            files, [&](auto file) { return !indexer::why_unread(*snap.files()[file]).empty(); }));
-        const auto read = files.size() - dark; // of these alone it is known what they define
-        f.summary =
-            std::to_string(files.size()) + " files" +
-            (dark == 0   ? ", none of which defines a symbol"
-             : read == 0 ? ", none of which was read"
-                         : ": " + std::to_string(read) +
-                               (read == 1 ? " defines no symbol, " : " define no symbol, ") +
-                               std::to_string(dark) + (dark == 1 ? " was" : " were") + " not read");
-    }
-    f.body = std::move(head) + unread;
+    f.body = std::move(head) + not_read(snap, files);
+    std::size_t dark = 0;
+    std::size_t changed = 0; // of those shown: what it defines is known of the text indexed alone
     std::size_t shown = 0;
     bool truncated = false;
     for (const auto file : files) {
         const auto& record = *snap.files()[file];
-        if (!indexer::why_unread(record).empty() || shown++ >= files_shown) {
+        if (!indexer::why_unread(record).empty()) {
+            ++dark;
             continue;
         }
+        if (shown++ >= files_shown) {
+            continue; // of a directory there may be thousands
+        }
         const auto source = render::SourceFile::read(env.root, record);
+        if (source.state() != render::SourceFile::State::fresh) {
+            ++changed;
+            f.body += "**`" + record.path +
+                      "`** — changed on disk since indexing; not shown (settle, then explore "
+                      "again)\n\n";
+            continue;
+        }
         const std::string block = "**`" + record.path + "`** — no symbol\n\n";
         const std::size_t room = budget - std::min(budget, f.body.size() + block.size() + 1);
-        f.body += block;
-        f.body += source.state() == render::SourceFile::State::fresh
-                      ? render::fenced(source, {{1, indexer::whole_body_lines}},
-                                       fence_language(snap, file), room / 2, truncated)
-                      : "changed on disk since indexing; not shown (settle, then explore again)\n";
+        const auto runs = lines_shown(ranking, file);
+        f.body +=
+            block + render::fenced(source, runs, fence_language(snap, file), room / 2, truncated);
+        if (const auto last = runs.back().last; last < source.line_count()) {
+            f.body += "Not shown: lines " + std::to_string(last + 1) + "-" +
+                      std::to_string(source.line_count()) + "\n";
+        }
         f.body += "\n";
     }
     if (shown > files_shown) {
-        f.body += "+" + std::to_string(shown - files_shown) + " more files without a symbol\n";
+        f.body += "+" + std::to_string(shown - files_shown) + " more files\n";
     }
+    if (files.size() == 1) {
+        const auto& record = *snap.files()[files.front()];
+        f.summary = record.path + (dark != 0 ? " was not read: " + indexer::why_unread(record)
+                                   : changed != 0
+                                       ? " changed on disk since it was indexed: what it defines "
+                                         "now is not known"
+                                       : " defines no symbol");
+        return f;
+    }
+    std::string parts;
+    const auto part = [&](std::size_t count, std::string_view one, std::string_view many) {
+        if (count != 0) {
+            parts.append(parts.empty() ? ": " : ", ").append(std::to_string(count));
+            parts.append(count == 1 ? one : many);
+        }
+    };
+    part(files.size() - dark - changed, " defines no symbol", " define no symbol");
+    part(dark, " was not read", " were not read");
+    part(changed, " changed on disk since it was indexed",
+         " changed on disk since they were indexed");
+    f.summary = std::to_string(files.size()) + " files" +
+                (dark == files.size()        ? ", none of which was read"
+                 : dark == 0 && changed == 0 ? ", none of which defines a symbol"
+                                             : parts);
     return f;
 }
 

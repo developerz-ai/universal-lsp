@@ -143,6 +143,7 @@ private:
     /// owner_of(), which looks for the type by its name and is asked of a node at each step.
     mutable analysis::FlatMap<Row, Row> owners_;
     std::vector<std::uint32_t> seen_;    // by node: how far from the change
+    std::vector<bool> followed_;         // by node: follow() had it, or a twin of it
     std::vector<std::uint32_t> guessed_; // by node reached: Doubt::guessed
     std::vector<bool> used_;             // by node reached: something but itself uses it
     std::vector<bool> proven_;           // of those, by a certain edge

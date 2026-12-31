@@ -28,9 +28,11 @@ struct Def {
     std::uint32_t def = kNone;
     std::string signature;
     std::string path;            // of its file in the folder; empty: it is in none
-    std::optional<Symbol> owner; // the type it is a member of
+    std::optional<Symbol> owner; // the type it is a member of, or is written for (written_out)
     std::string owner_signature;
     std::optional<analysis::extract::DefKind> owner_kind;
+    /// Of an object: `{ area() {} }`, which has the members of its owner, and nothing is built on.
+    bool written_out = false;
 
     std::string_view language() const { return facts->language; }
 
@@ -43,6 +45,14 @@ struct Def {
 /// nullopt: it is gone.
 std::optional<Def> def_of(Service& service, Places& places, const indexer::SnapshotPtr& snap,
                           const Symbol& symbol, const std::stop_token& stop);
+
+/// Whether `of` is a member of an object that no type here names: `{ area() {} }`, `new Shape() {
+/// int area() {...} }`. Whatever that is given as has the member, by the name that it has there.
+bool of_unnamed_object(const Def& of);
+
+/// The constant of an enum whose body has `of`: a class below the enum, and each has its own.
+/// kNone: it is in none.
+std::uint32_t constant_around(const Def& of);
 
 /// Both stand in one document, in one type or in none.
 bool same_scope(const Def& a, const Def& b);

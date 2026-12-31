@@ -93,7 +93,7 @@ public:
               !indexer::overridden_by(*method.snap, method.snap->row_node(method.row)).empty()) {
         if (base_ && base_->language() == "rust") {
             add_impls(); // whose trait says it
-        } else if (base_ && base_->owner && !constructs()) {
+        } else if (base_ && base_->owner && !base_->written_out && !constructs()) {
             walk(*base_->owner);
         }
     }

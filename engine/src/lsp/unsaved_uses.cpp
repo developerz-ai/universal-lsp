@@ -4,6 +4,7 @@
 #include "engine/index/queries.hpp"
 #include "index/place_verdict.hpp"
 #include "index/single_refs.hpp"
+#include "lsp/alike_defs.hpp"
 #include "lsp/ends.hpp"
 #include "lsp/imported.hpp"
 #include "lsp/led_files.hpp"
@@ -137,6 +138,17 @@ public:
         return member || may_.bare(text) ? Means::perhaps : Means::another;
     }
 
+    /// Whether the place defines what an object has that no type here names (alike_defs.hpp): it
+    /// may be given as the type that the symbol is a member of. Of a text that nobody typed
+    /// typed_kin() does not say so.
+    bool may_implement(const Asked& ask, const Spelled& place) const {
+        Def def;
+        def.facts = &ask.facts;
+        def.def = place.cursor.index;
+        return may_.member() && place.cursor.kind == Cursor::Kind::definition &&
+               of_unnamed_object(def);
+    }
+
     /// Whether reference `ref` of `text`, which nothing explains, may mean it.
     bool may_mean(const Writer& text, std::uint32_t ref) {
         const auto& refs = text.facts.refs;
@@ -185,11 +197,14 @@ std::vector<Site> unsaved_uses(Service& service, Places& places, const Symbol& s
         // The index has a text of it to go by (live_uses).
         return each.file && (symbol.row != kNoRow || led.contains(*each.file));
     });
+    const auto typed = documents.size();
     std::ranges::move(as_new(service, symbol.folder, snap, led), std::back_inserter(documents));
-    for (const Unsaved& document : documents) {
+    for (std::size_t d = 0; d < documents.size(); ++d) {
+        const Unsaved& document = documents[d];
         Asked ask = asked_of(service, symbol.folder, snap, document, stop);
         for (const Spelled& place : spelled_in(ask, symbol.name)) {
-            const auto means = uses.at(ask, place);
+            const auto means =
+                d >= typed && uses.may_implement(ask, place) ? Means::perhaps : uses.at(ask, place);
             if (means == Means::another) {
                 continue;
             }

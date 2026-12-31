@@ -6,6 +6,7 @@
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace ulsp::test {
 namespace {
@@ -106,6 +107,25 @@ TEST_F(CliGone, OfTwoOfOneNameTheTypesSayWhetherOneIsGone) {
     EXPECT_EQ(still_written("--- a/own.cpp\n+++ b/own.cpp\n@@ -1,2 +1 @@\n-int count(int);\n"
                             " int count(int i) { return i; }\n"),
               Paths{});
+}
+
+// Its declaration takes the changed type for certain, and its body writes what is gone: a guess
+// beside that is no second dependent.
+TEST_F(CliGone, AFunctionThatIsProvenByItsDeclarationIsNoGuessByItsBody) {
+    index({{"a.hpp", "struct Till final {\n  int n;\n};\n\n// the desk\nvoid desk(Till t);\n"},
+           {"desk.cpp", "#include \"a.hpp\"\nvoid desk(Till t) { lost(t); }\n"}});
+    const auto r = run({"impact", "--allow-heuristic", "--json", "--diff", "-"},
+                       "--- a/a.hpp\n+++ b/a.hpp\n@@ -1,8 +1,6 @@\n-struct Till {\n"
+                       "+struct Till final {\n   int n;\n };\n \n-void lost(Till t);\n-\n"
+                       " // the desk\n void desk(Till t);\n");
+    std::vector<bool> guessed;
+    const auto json = r.json();
+    for (const auto& each : json.root().require("data").require("dependents").elements()) {
+        if (const auto name = each.field("name"); name.present() && name.as_string() == "desk") {
+            guessed.push_back(each.require("heuristic").as_bool());
+        }
+    }
+    EXPECT_EQ(guessed, std::vector<bool>{false}) << r.out;
 }
 
 // Only pytest looks at what a parameter is called.

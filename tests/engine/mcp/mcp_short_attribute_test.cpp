@@ -62,6 +62,49 @@ TEST_F(EngineMcpShortAttribute, IsNamedWholeWhereItsNewShortNameIsTaken) {
     EXPECT_EQ(slurp(repo() / "Use.cs"), "using Shop;\n[TraceAttribute]\nclass A { }\n") << done;
 }
 
+// `[Trace]` would be either of the two, whether it is written there now or stood there.
+TEST_F(EngineMcpShortAttribute, IsAskedAboutWhereTheOtherOfTheTwoNamesIsAnAttribute) {
+    const std::string use = "using Shop;\n[Audit]\nclass A { }\n[AuditAttribute]\nclass B { }\n";
+    spit(repo() / "Audit.cs", kAudit);
+    spit(repo() / "Trace.cs",
+         "namespace Shop;\npublic class TraceAttribute : System.Attribute { }\n");
+    spit(repo() / "Use.cs", use);
+    start();
+    const auto done = renamed("Trace");
+    EXPECT_TRUE(done.starts_with("status: refused\n")) << done;
+    EXPECT_NE(done.find("takes neither, and 2 places would say it"), std::string::npos) << done;
+    EXPECT_NE(done.find("\n- Trace.cs:2  public class TraceAttribute"), std::string::npos) << done;
+    EXPECT_EQ(slurp(repo() / "Use.cs"), use);
+    const auto meant = renamed("Trace", R"(,"keep":["Trace.cs:2"])");
+    EXPECT_TRUE(meant.starts_with("status: applied\n")) << meant;
+    EXPECT_EQ(slurp(repo() / "Use.cs"),
+              "using Shop;\n[Trace]\nclass A { }\n[Trace]\nclass B { }\n");
+}
+
+TEST_F(EngineMcpShortAttribute, IsAskedAboutWhereItsNewShortNameIsInUse) {
+    const std::string use = "using Shop;\n[Trace]\nclass A { }\n";
+    spit(repo() / "Audit.cs", kAudit);
+    spit(repo() / "Trace.cs", "namespace Shop;\npublic class Trace : System.Attribute { }\n");
+    spit(repo() / "Use.cs", use);
+    start();
+    const auto done = renamed("TraceAttribute");
+    EXPECT_TRUE(done.starts_with("status: refused\n")) << done;
+    EXPECT_NE(done.find("takes neither, and 1 place would say it"), std::string::npos) << done;
+    EXPECT_EQ(slurp(repo() / "Audit.cs"), kAudit);
+}
+
+// A class that is no attribute is not what `[Trace]` says.
+TEST_F(EngineMcpShortAttribute, IsNotAskedOfAClassThatIsNone) {
+    spit(repo() / "Box.cs", "namespace Shop;\npublic class Box { }\n");
+    spit(repo() / "Trace.cs",
+         "namespace Shop;\npublic class TraceAttribute : System.Attribute { }\n");
+    spit(repo() / "Use.cs", "using Shop;\n[Trace]\nclass A { Box box; }\n");
+    start();
+    const auto done = call("rename", R"({"handle":"Shop.Box","new_name":"Trace"})").text;
+    EXPECT_TRUE(done.starts_with("status: preview\n")) << done;
+    EXPECT_EQ(done.find("takes neither"), std::string::npos) << done;
+}
+
 TEST_F(EngineMcpShortAttribute, IsAskedAboutWhereItIsNotProven) {
     const std::string use = "namespace Web;\n[Audit]\nclass A { }\n"; // which namespace?
     spit(repo() / "Audit.cs", kAudit);

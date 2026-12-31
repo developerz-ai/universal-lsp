@@ -19,7 +19,8 @@ bool by_short_name(const IndexSnapshot& snap, const analysis::extract::FileFacts
 
 /// What such a place has to say where `row` is called `name`: `Trace` for `TraceAttribute`, and
 /// `Trace` too for a `Trace`. The whole of it where a type is called `Trace`: which of the two
-/// `[Trace]` is no compiler says, and `[TraceAttribute]` is right wherever it stands.
+/// `[Trace]` is no compiler says, and `[TraceAttribute]` is right wherever it stands. Of a `Trace`
+/// beside a `TraceAttribute` nothing is: new_name() (engine/index/fixed_names.hpp) asks first.
 std::string_view shortened(const IndexSnapshot& snap, analysis::index::Row row,
                            std::string_view name);
 

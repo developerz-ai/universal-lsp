@@ -558,7 +558,7 @@
     },
     {
       "name": "rename",
-      "description": "Renames a symbol with every proven use of it, a method with its overrides; or moves a file or directory (`handle`, `new_name`: paths) with every import of it. An unproven use stops it and is listed: `keep` leaves it, allow_heuristic renames it. Returns the diff; writes only with apply:true.",
+      "description": "Renames a symbol with every proven use of it, a method with its overrides; or moves a file or directory (`handle`, `new_name`: paths) with every proven import. An unproven use is listed and may stop it: `keep` leaves it, allow_heuristic renames it. Returns the diff; writes only with apply:true.",
       "inputSchema": {
         "type": "object",
         "properties": {

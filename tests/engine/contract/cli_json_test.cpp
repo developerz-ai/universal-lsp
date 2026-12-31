@@ -418,7 +418,7 @@ TEST_F(CliJson, EveryAnswerIsTheTableOfItsCommand) {
         // either happen (workspace_index_test and cli_rewrite_test inject them). The client
         // adds the daemon's `crash` (daemon_process_test). Two fields are Linux's alone.
         const bool injected = field.ends_with("failures[]") || field == "sg: not_written" ||
-                              field == "daemon status: crash";
+                              field == "sg: restored" || field == "daemon status: crash";
 #if defined(__linux__)
         const bool of_linux = false;
 #else

@@ -1,6 +1,7 @@
 // Rust modules whose file a `#[path = ".."]` names: which file that is, whose module it
 // is, and what lies beside it. Each layout here was built with rustc.
 #include "project.hpp"
+#include "rust_files.hpp"
 
 #include <gtest/gtest.h>
 
@@ -147,6 +148,87 @@ TEST(RustMoved, ItsModulesLieBesideIt) {
     expect(found, "src/other/b/c.rs:f -calls[resolved]-> src/other/real.rs:up");
     expect(found, "src/other/b/c.rs:f -calls[resolved]-> src/lib.rs:top");
     expect_no(found, "-> src/other/real/b.rs");
+}
+
+TEST(RustMoved, AChildOfAMovedModuleFindsItsParentAndCrate) {
+    for (const std::string decoy : {"src/moved/parent/child.rs", "src/moved/parent/child/mod.rs"}) {
+        SCOPED_TRACE(decoy);
+        const auto found =
+            edges({{"src/lib.rs", "#[path = \"moved/parent.rs\"]\nmod parent;\nfn root() {}\n"
+                                  "fn run() { parent::child::f(); }\n"},
+                   {"src/moved/parent.rs", "pub mod child;\nfn near() {}\n"},
+                   {"src/moved/child.rs", "pub fn f() { super::near(); crate::root(); }\n"},
+                   {decoy, kF}});
+        expect(found, "src/lib.rs:run -calls[resolved]-> src/moved/child.rs:f");
+        expect(found, "src/moved/child.rs:f -calls[resolved]-> src/moved/parent.rs:near");
+        expect(found, "src/moved/child.rs:f -calls[resolved]-> src/lib.rs:root");
+        expect_no(found, "-> " + decoy);
+    }
+}
+
+TEST(RustMoved, TakenUsesOnlyTheLayoutsThatMountTheParent) {
+    for (const std::string owner :
+         {"", "mod moved;\n", "#[path = \"moved/container.rs\"] mod container;\n",
+          "#[path = \"moved\"] mod container { pub mod parent; }\n"}) {
+        SCOPED_TRACE(owner);
+        test::Given given(
+            {{"src/lib.rs",
+              "#[path = \"moved/parent.rs\"]\nmod parent;\n" + owner + "use parent::child::f;\n"},
+             {"src/moved/container.rs", "pub mod parent;\n"},
+             {"src/moved.rs", "pub mod parent;\n"},
+             {"src/moved/parent.rs", "pub mod child;\n"},
+             {"src/moved/child.rs", kF},
+             {"src/stray.rs", "#[path = \"moved\"] mod container { pub mod parent; }\n"},
+             {"src/moved/parent/child.rs", kF}});
+        const auto file = given.file("src/lib.rs");
+        ASSERT_TRUE(file);
+        const auto taken = resolve::RustLinks(given).taken(*file, 0, "f");
+        EXPECT_EQ(given.said(taken), owner.empty()
+                                         ? "src/moved/child.rs:f"
+                                         : "src/moved/child.rs:f src/moved/parent/child.rs:f");
+    }
+}
+
+TEST(RustMoved, BesideOwnersDoNotMountChildrenUnderTheirFileStem) {
+    for (const std::string owner :
+         {"src/lib.rs", "src/main.rs", "src/outer/mod.rs", "src/entry.rs"}) {
+        for (const std::string layout : {"child.rs", "child/mod.rs"}) {
+            SCOPED_TRACE(owner + ":" + layout);
+            const auto slash = owner.rfind('/');
+            const auto dir = owner.substr(0, slash);
+            const auto stem = owner.substr(slash + 1, owner.size() - slash - 4);
+            test::Given given(
+                {{"Cargo.toml",
+                  test::kEdition2021 +
+                      (owner == "src/entry.rs" ? "[lib]\npath = \"src/entry.rs\"\n" : "")},
+                 {owner, "mod parent;\n#[path = \"" + stem +
+                             "/parent.rs\"] mod moved;\n"
+                             "use moved::child::f;\n"},
+                 {dir + "/parent.rs", ""},
+                 {dir + "/" + stem + "/parent.rs", "pub mod child;\n"},
+                 {dir + "/" + stem + "/child.rs", kF},
+                 {dir + "/" + stem + "/parent/" + layout, kF}});
+            const auto file = given.file(owner);
+            ASSERT_TRUE(file);
+            EXPECT_EQ(given.said(resolve::RustLinks(given).taken(*file, 0, "f")),
+                      dir + "/" + stem + "/child.rs:f");
+        }
+    }
+}
+
+TEST(RustMoved, APathOnlyOwnerDoesNotInventAPlainMount) {
+    test::Given given({{"src/lib.rs", "#[path = \"moved/container.rs\"] mod container;\n"
+                                      "#[path = \"moved/container/parent.rs\"] mod parent;\n"
+                                      "use parent::child::f;\n"},
+                       {"src/moved/container.rs", "pub mod parent;\n"},
+                       {"src/moved/parent.rs", "pub fn unused() {}\n"},
+                       {"src/moved/container/parent.rs", "pub mod child;\n"},
+                       {"src/moved/container/child.rs", kF},
+                       {"src/moved/container/parent/child.rs", kF}});
+    const auto file = given.file("src/lib.rs");
+    ASSERT_TRUE(file);
+    EXPECT_EQ(given.said(resolve::RustLinks(given).taken(*file, 0, "f")),
+              "src/moved/container/child.rs:f");
 }
 
 // `#[cfg(unix)] #[path = "unix.rs"] mod sys;` beside another for Windows: the build picks.

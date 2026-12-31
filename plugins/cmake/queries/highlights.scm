@@ -98,8 +98,12 @@
   )
   (endblock_command (endblock) @function.builtin))
 
+; Keep the exact words on the literal-set fast path. Only the suffix needs a regex.
 ((argument) @boolean
-  (#match? @boolean "^(1|[oO][nN]|[yY][eE][sS]|[tT][rR][uU][eE]|[yY]|0|[oO][fF][fF]|[nN][oO]|[fF][aA][lL][sS][eE]|[nN]|[iI][gG][nN][oO][rR][eE]|[nN][oO][tT][fF][oO][uU][nN][dD]|.*-[nN][oO][tT][fF][oO][uU][nN][dD])$"))
+  (#match? @boolean "^(1|[oO][nN]|[yY][eE][sS]|[tT][rR][uU][eE]|[yY]|0|[oO][fF][fF]|[nN][oO]|[fF][aA][lL][sS][eE]|[nN]|[iI][gG][nN][oO][rR][eE]|[nN][oO][tT][fF][oO][uU][nN][dD])$"))
+
+((argument) @boolean
+  (#match? @boolean "^.*-[nN][oO][tT][fF][oO][uU][nN][dD]$"))
 
 (if_command
   (if)

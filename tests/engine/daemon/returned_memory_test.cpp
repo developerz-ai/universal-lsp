@@ -58,9 +58,6 @@ class ReturnedMemoryTest : public testing::Test {
 protected:
     static constexpr int files = 300; // more than a request integrates by itself: bulk work
     static_assert(files > static_cast<int>(indexer::WorkspaceIndex::bulk_batch));
-    static constexpr int functions = 20;
-    /// Measured, in five runs of each: at most 104 B. Without WorkspaceHost::return_memory()
-    /// 5.2 to 7.6 MB after the saves, 3.0 to 4.0 MB after the reader's reopening.
     static constexpr std::int64_t budget = std::int64_t{1} << 20;
 
     fs::path repo() const { return scratch_.path() / "repo"; }
@@ -79,9 +76,8 @@ protected:
         return "src/d" + std::to_string(file / 20) + "/m" + std::to_string(file) + ".ts";
     }
 
-    /// Files as they are, with a few dozen functions each: their facts outweigh whatever
-    /// else a save allocates.
-    void write_files(int count) const {
+    /// The facts of the functions outweigh whatever else a save allocates.
+    void write_files(int count, int functions = 20) const {
         for (int file = 0; file < count; ++file) {
             std::string text;
             for (int i = 0; i < functions; ++i) {
@@ -113,10 +109,33 @@ protected:
 };
 
 TEST_F(ReturnedMemoryTest, SavingEveryFileOnceLeavesNothingWithTheThreadsThatIndexedThem) {
-    write_files(files);
-    session::WorkspaceHost host(fs::canonical(repo()), options());
-    ASSERT_FALSE(host.settle({}, 60s).timed_out);
+    // Cross the facts' capacity boundary: 14 functions still held less than 1 MiB in total.
+    write_files(files, 18);
+    const fs::path root = fs::canonical(repo());
+    const auto opts = options();
+    const fs::path cache_dir = cache::cache_dir_for(root, opts.cache_env);
+    cache::ensure_private_dir(cache_dir);
+    // A writer replaces bulk facts with mapped parts before the first save. A reader
+    // with an empty cache keeps the bulk workers' allocations for the saves to free.
+    session::CacheWriterLock lock(cache_dir);
+    ASSERT_TRUE(lock.try_acquire());
+    session::WorkspaceHost host(root, opts);
+    {
+        const auto initial = host.settle({}, 60s);
+        ASSERT_FALSE(initial.timed_out);
+        ASSERT_EQ(host.status().role, session::CacheRole::reader);
+        ASSERT_EQ(initial.snapshot->files().size(), files);
+        std::size_t fact_bytes = 0;
+        for (const auto& record : initial.snapshot->files()) {
+            ASSERT_TRUE(record->extracted);
+            ASSERT_TRUE(record->extracted->encoded_body().empty());
+            fact_bytes += record->extracted->facts().memory_bytes();
+        }
+        ASSERT_GT(fact_bytes, static_cast<std::size_t>(budget))
+            << "the original facts replaced by the saves must outweigh the retention budget";
+    } // Don't keep the original snapshot alive across the saves.
     constexpr int at_once = 75; // enough for the host to act on after each
+    static_assert(files % at_once == 0);
     for (int file = 0; file < files; file += at_once) {
         for (int i = file; i < file + at_once; ++i) {
             save(i);

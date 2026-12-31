@@ -46,11 +46,15 @@ TEST(TextSteps, AGrowthThatIsTooMuchNamesItsFunctions) {
             }
         });
     };
+    (void)cost(10); // Warm the input before comparing ordinary measurements.
+    const auto before = cost(10);
     testing::internal::CaptureStderr();
     EXPECT_GT(ulsp::test::growth(cost, 10), ulsp::test::linear);
     const auto said = testing::internal::GetCapturedStderr();
     EXPECT_NE(said.find("steps at 80, "), std::string::npos) << said;
     EXPECT_NE(said.find(" before: ulsp::analysis::parse::"), std::string::npos) << said;
+    EXPECT_GT(before, 0U);
+    EXPECT_EQ(cost(10), before);
 }
 #endif
 

@@ -75,8 +75,8 @@ TEST(RouteBudget, ALongPrefixBuildsNoRouteItCannotKeep) {
 // Rails builds its routes whole, by its own rules: the same bounds hold for
 // them, as they are built. 60 scopes of 900 bytes each (no line long enough
 // to skip the file as minified) over 16,000 routes would be 860 MiB of paths
-// built and then dropped: none is built. 20,000 short ones keep what fits in the file's bytes.
-TEST(RouteBudget, RailsRoutesKeepTheSameBounds) {
+// built and then dropped: none is built.
+TEST(RouteBudget, RailsRejectsRoutesWithALongPrefix) {
     std::string text = "Rails.application.routes.draw do\n";
     for (int i = 0; i < 60; ++i) {
         text += "  scope '/" + std::string(900, 's') + "' do\n";
@@ -89,7 +89,7 @@ TEST(RouteBudget, RailsRoutesKeepTheSameBounds) {
     }
     text += "end\n";
     const auto before = peak_kib();
-    auto c = count("ruby", text);
+    const auto c = count("ruby", text);
     EXPECT_EQ(c.routes, 0U);
     EXPECT_TRUE(c.partial);
     // What was built, not only what was kept: 860 MiB if each path were.
@@ -98,12 +98,17 @@ TEST(RouteBudget, RailsRoutesKeepTheSameBounds) {
     EXPECT_LT(held, 256L * 1024) << "KiB held reading it";
 #endif
     std::printf("held reading it: %ld KiB\n", held);
-    text = "Rails.application.routes.draw do\n  scope '/" + std::string(1'000, 's') + "' do\n";
+}
+
+// Of 20,000 short routes, keep only what fits in the file's route-name byte budget.
+TEST(RouteBudget, RailsBoundsRouteNameBytesPerFile) {
+    std::string text =
+        "Rails.application.routes.draw do\n  scope '/" + std::string(1'000, 's') + "' do\n";
     for (int i = 0; i < 20'000; ++i) {
         text += "    get '/m" + std::to_string(i) + "', to: 'pages#a'\n";
     }
     text += "  end\nend\n";
-    c = count("ruby", text);
+    const auto c = count("ruby", text);
     EXPECT_GT(c.routes, 0U);
     EXPECT_LE(c.bytes, std::size_t{1} << 20);
     EXPECT_TRUE(c.partial);

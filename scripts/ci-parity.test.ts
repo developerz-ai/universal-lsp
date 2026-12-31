@@ -116,6 +116,15 @@ describe('CI parity', () => {
       (s) => !(s.id in SHARDED || s.id in OTHER_FORM) && !ci.includes(stepCommand(s)),
     );
     expect(missing.map(stepCommand)).toEqual([]);
+
+    // Substring parity above also accepts the release configure without its debug-info override.
+    const argv = (id: string) => GATE_STEPS.find((s) => s.id === id)?.argv;
+    const configure = (job: string) => ciJobs[job]?.steps.find((s) => s.name === 'Configure')?.run;
+    expect(configure('release')).toBe('cmake --preset release -DULSP_DEBUG_INFO=OFF');
+    expect(argv('release-configure')?.join(' ')).toBe(configure('release'));
+    expect(configure('sanitizers')).toBe('cmake --preset asan');
+    expect(argv('asan-configure')?.join(' ')).toBe(configure('sanitizers'));
+    expect(argv('asan-build')).toEqual(['cmake', '--build', '--preset', 'asan']);
   });
 
   it('CI builds and runs both suites through the shard driver, which runs the gate argv', () => {

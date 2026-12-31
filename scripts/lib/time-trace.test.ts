@@ -78,7 +78,7 @@ describe('configureTraced', () => {
       [
         'cmake_minimum_required(VERSION 3.24)',
         'project(traced LANGUAGES NONE)',
-        'execute_process(COMMAND ${CMAKE_COMMAND} -E echo {} OUTPUT_FILE -.json)',
+        `execute_process(COMMAND \${CMAKE_COMMAND} -E echo {} OUTPUT_FILE -.json)`,
         '',
       ].join('\n'),
     );
@@ -87,7 +87,7 @@ describe('configureTraced', () => {
       JSON.stringify({
         version: 5,
         configurePresets: [
-          { name: 'trace', generator: 'Ninja', binaryDir: '${sourceDir}/build/${presetName}' },
+          { name: 'trace', generator: 'Ninja', binaryDir: `\${sourceDir}/build/\${presetName}` },
         ],
       }),
     );

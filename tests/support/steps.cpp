@@ -151,6 +151,25 @@ void tell_growth(const std::function<void(int)>& /*cost*/, int /*n*/) {}
 // NOLINTNEXTLINE(bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp,readability-identifier-naming)
 extern "C" void __sanitizer_cov_trace_pc();
 
+namespace {
+
+// Keep map bookkeeping out of the callback's hot path. Clear the pointer before calling any
+// library code: even a standard library template may have come from a counted object.
+[[gnu::cold, gnu::noinline]] void record_step(ulsp::test::Address from) {
+    using namespace ulsp::test;
+    auto* const heard = t_heard;
+    t_heard = nullptr;
+    ++(*heard)[from];
+    t_heard = heard;
+}
+
+} // namespace
+
+// The GCC Debug build otherwise runs an unoptimised call at every counted block. Optimise only
+// the recorder, not the instrumented sources whose blocks the tests measure.
+#if defined(__GNUC__) && !defined(__clang__)
+[[gnu::optimize("O2")]]
+#endif
 // NOLINTNEXTLINE(bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp,readability-identifier-naming)
 void __sanitizer_cov_trace_pc() {
     using namespace ulsp::test;
@@ -158,9 +177,6 @@ void __sanitizer_cov_trace_pc() {
         t_act->run();
     }
     if (t_heard != nullptr) [[unlikely]] {
-        // Not while it is written down: a counted source may have the map's code too.
-        auto* const heard = std::exchange(t_heard, nullptr);
-        ++(*heard)[reinterpret_cast<Address>(__builtin_return_address(0))];
-        t_heard = heard;
+        record_step(reinterpret_cast<Address>(__builtin_return_address(0)));
     }
 }

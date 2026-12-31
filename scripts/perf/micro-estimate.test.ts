@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'bun:test';
+import { existsSync, realpathSync, writeFileSync } from 'node:fs';
+import { isAbsolute, join, relative, sep } from 'node:path';
 
-import { likelyRefused, refusedOnPins, verdictOf } from './micro-estimate.ts';
+import { run } from '../lib/cmd.ts';
+import { REPO_ROOT } from '../lib/git.ts';
+import {
+  likelyRefused,
+  MicroBuildError,
+  measureArchivedBase,
+  refusedOnPins,
+  verdictOf,
+} from './micro-estimate.ts';
 
 const pin = (value: number, tolerance = 0.03) => ({ value, tolerance, better: 'lower' as const });
 const judge = (base: number, now: number, pinned: number, repinned = pinned) =>
@@ -63,4 +73,74 @@ describe("on the runner's own toolchain", () => {
       refused: ['ratio line'],
     });
   });
+
+  it('reports no estimate when the archived base benchmark cannot build', async () => {
+    const ratio = async () => {
+      throw new MicroBuildError('archived-base', 1);
+    };
+    expect(await verdictOf(now(1020, 'gcc 13.3.0'), pins, ratio)).toEqual({
+      unavailable:
+        'cmake --build --preset perf --target engine_micro_bench in archived-base exited 1',
+    });
+    expect(await verdictOf(now(1040), pins, ratio)).toEqual({
+      binding: true,
+      refused: ['k.x: 1040 against its pin 1000, regressed'],
+    });
+  });
+
+  it('does not treat an unexpected comparison failure as a base build failure', async () => {
+    const broken = new Error('invalid base counts');
+    await expect(
+      verdictOf(now(1020, 'gcc 13.3.0'), pins, async () => {
+        throw broken;
+      }),
+    ).rejects.toBe(broken);
+  });
+
+  it('reports an unavailable estimate after the archived configure step fails', async () => {
+    // A child keeps a configure helper's process.exit from ending the test runner.
+    const done = await run([
+      'bun',
+      '-e',
+      `import { measureArchivedBase, verdictOf } from ${JSON.stringify(join(import.meta.dir, 'micro-estimate.ts'))};
+       const now = ${JSON.stringify(now(1020, 'gcc 13.3.0'))};
+       const pins = ${JSON.stringify(pins)};
+       const verdict = await verdictOf(now, pins, async () => {
+         await measureArchivedBase('fixture-base', async (_, tree) => {
+           await Bun.write(tree + '/CMakePresets.json', JSON.stringify({ version: 3, configurePresets: [] }));
+         });
+         throw new Error('the missing preset unexpectedly configured');
+       });
+       console.log(JSON.stringify(verdict));`,
+    ]);
+    expect(done.stderr).toContain('perf');
+    expect(done.code).toBe(0);
+    const verdict = JSON.parse(done.stdout);
+    expect(verdict.unavailable).toContain('cmake --preset perf');
+    expect(verdict.unavailable).toContain('exited 1');
+  });
+});
+
+it('stages archived tests outside the checkout and disposes them on build failure', async () => {
+  const archivedTest = 'archived.test.ts';
+  let staged: string | undefined;
+  const buildFailure = new MicroBuildError('fixture base', 1);
+  await expect(
+    measureArchivedBase(
+      'base-commit',
+      async (commit, tree) => {
+        expect(commit).toBe('base-commit');
+        const fromCheckout = relative(realpathSync(REPO_ROOT), realpathSync(tree));
+        expect(isAbsolute(fromCheckout) || fromCheckout.startsWith(`..${sep}`)).toBe(true);
+        staged = tree;
+        writeFileSync(join(tree, archivedTest), 'export {};');
+      },
+      async (tree) => {
+        expect(tree).toBe(staged);
+        expect(existsSync(join(tree, archivedTest))).toBe(true);
+        throw buildFailure;
+      },
+    ),
+  ).rejects.toBe(buildFailure);
+  expect(staged && existsSync(staged)).toBe(false);
 });

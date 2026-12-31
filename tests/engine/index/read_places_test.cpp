@@ -245,31 +245,45 @@ TEST(ReadPlaces, TextsThatGoWhileOthersAskChangeNoAnswer) {
     EXPECT_EQ(places.bytes(), 0U);
 }
 
-// A generated file with a hundred thousand places of one name. Its answers would take more than
-// everything else: it is parsed for each question, as if nothing were kept, and the others stay.
+// One text which exceeds its own allowance, even though there is room in the workspace cache.
+// It is parsed once per request, as if nothing were kept, and the other texts stay.
 TEST(ReadPlaces, ATextWithTooManyPlacesSendsNoOtherAway) {
-    ReadPlaces places;
+    constexpr std::size_t cap = std::size_t{512} << 10;
+    constexpr std::size_t count = 1'024;
+    ReadPlaces places(cap);
     std::vector<Source> others;
     for (int i = 0; i < 50; ++i) {
         others.emplace_back(program(5, "x" + std::to_string(i) + " = 1\n"));
         (void)ask(places, others.back());
     }
     const auto before = places.bytes();
+    ASSERT_EQ(places.size(), others.size());
     std::string text = "rows = [\n";
-    for (int i = 0; i < 100'000; ++i) {
+    for (std::size_t i = 0; i < count; ++i) {
         text += "run,\n";
     }
     const Source huge(text + "]\n");
-    const auto first = ask(places, huge);
-    EXPECT_EQ(first.size(), 100'000U);
-    EXPECT_LE(places.bytes(), before + 1024);
+    ReadPlaces ample;
+    const auto first = ask(ample, huge);
+    ASSERT_EQ(first.size(), count);
+    const auto before_repeat = ample.parses();
+    ASSERT_EQ(ask(ample, huge), first);
+    ASSERT_EQ(ample.parses(), before_repeat) << "the control must retain all answers";
+    ASSERT_GT(ample.bytes(), cap / ReadPlaces::one_text + 1024);
+    ASSERT_LE(before + ample.bytes(), cap);
+
+    for (int repeat = 0; repeat < 3; ++repeat) {
+        SCOPED_TRACE(repeat);
+        const auto parses = places.parses();
+        EXPECT_EQ(ask(places, huge), first);
+        EXPECT_EQ(places.parses(), parses + 1) << "once a request, not once a place";
+        EXPECT_LE(places.bytes(), before + 1024);
+    }
     const auto parses = places.parses();
-    EXPECT_EQ(ask(places, huge), first);
-    EXPECT_EQ(places.parses(), parses + 1) << "once a request, not once a place";
     for (const Source& each : others) {
         (void)ask(places, each);
     }
-    EXPECT_EQ(places.parses(), parses + 1);
+    EXPECT_EQ(places.parses(), parses);
 }
 
 } // namespace

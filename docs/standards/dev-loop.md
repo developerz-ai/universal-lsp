@@ -193,7 +193,18 @@ bin/dev clean [preset|--all|--stale]   # start over; ccache keeps the objects. -
 ```
 
 **Everything inside a build tree goes with it, your own notes and files too.** What is under `build/` and no tree
-CMake configured there stays, and is named. Nothing deletes directories in `/tmp` for you.
+CMake configured there stays, and is named. `bin/dev clean` does not touch directories in `/tmp`.
+
+To reproduce a fleet gate failure, use separate clean checkouts of the exact base and candidate SHAs on the same
+fleet image, with equivalent starting disk and cache conditions. Run `bin/setup` on each to select the pinned
+tools, then run `./bin/check` from the beginning without `--fast` or `--from`. For each capture, name the revision
+and fleet image, setup command and exit status, selected toolchain versions, resource limits and worker settings,
+starting cache conditions, complete gate output and gate exit status. A resumed run or partial log never proves
+the complete gate green, even when its last stage passed.
+Record `bin/dev disk`, free blocks and inodes, available memory and machine load before the run, around release
+and ASan, and at the first failure. Compare base and candidate only under equivalent resource conditions.
+Archived Micro benchmark sources are scratch data and must stay outside the checkout, where test discovery cannot
+reach them even if the build is killed. Only the count JSON belongs under `tmp/micro`.
 
 When `ulsp` itself is slow, `bin/dev profile status` (any `ulsp` command line) counts the instructions each
 function runs, under callgrind.
@@ -210,6 +221,11 @@ function runs, under callgrind.
 - `trace`: clang `-ftime-trace`, one JSON per object. `bin/dev build-times --trace`
 - `bench`: Release with frame pointers. `bin/dev bench`, `bin/dev profile`
 - `release`: what ships. `bin/dev build release`
+
+The full gate configures the release smoke build with `cmake --preset release -DULSP_DEBUG_INFO=OFF`, just like CI.
+This reduces static archive size without changing optimisation, targets, smoke checks or query cost checks. The
+interactive `release` preset still defaults to `RelWithDebInfo` with debug info. CMake caches the gate's override in
+`build/release`; to debug in that same tree, reconfigure it with `-DULSP_DEBUG_INFO=ON`. ASan keeps its line tables.
 
 A daemon of a build you replaced: `ulsp daemon stop`, with the `XDG_CACHE_HOME` you gave it
 ([daemon.md](../engine/daemon.md)).

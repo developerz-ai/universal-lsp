@@ -885,6 +885,9 @@ Each of these breaks the program, and nothing in the answer says so.
 - **What a doc comment says of the name**: `@param {import('./a').Till}`, `{@link Till#open()}`, `>>> area(3)`
   in a docstring. A rename writes none of them and lists none. Where a tool reads them, `checkJs` of
   TypeScript or doctest, it fails from then on.
+- **A method that an object is given from outside, when that one is renamed.** `t.open = () => 5` of a script
+  or Lua, `def s.area` of Ruby: the method of the class that it runs in place of stays, and `t.open()` with
+  it. The other way round, from the method of the class, a rename asks (`GivenFromOutside`).
 - **JavaScript: a second function for an object whose class is a function.** `Till.prototype.open =
   function () {}` is no method to the index, and `t.open = () => 5` in another file is not told when that
   one is renamed. Of a `class Till` it is asked about, as Ruby's and Lua's are.

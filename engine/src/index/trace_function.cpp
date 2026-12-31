@@ -21,20 +21,39 @@ bool ends_in(std::string_view path, std::initializer_list<std::string_view> ends
     return std::ranges::any_of(ends, [&](std::string_view end) { return path.ends_with(end); });
 }
 
+bool of_the_jvm(std::string_view path) {
+    return ends_in(path, {".java", ".kt", ".kts", ".scala", ".groovy"});
+}
+
 bool name_char(char c) {
     const auto byte = static_cast<unsigned char>(c);
     return byte >= 0x80 || std::isalnum(byte) != 0 || c == '_' || c == '$' || c == '?' ||
            c == '!' || c == '=';
 }
 
-/// `open` of `Shop::Till#open` and `(*Till).open`; "" where the text ends in no name.
+/// `open` of `Shop::Till#open` and `(*Till).open`, `~Till` of `Till::~Till`; "" where the text ends
+/// in no name.
 std::string_view last_name(std::string_view text) {
     auto begin = text.size();
     while (begin > 0 && name_char(text[begin - 1])) {
         --begin;
     }
     const auto name = text.substr(begin);
-    return name.empty() || digit(name.front()) ? std::string_view{} : name;
+    if (name.empty() || digit(name.front())) {
+        return {};
+    }
+    return begin > 0 && text[begin - 1] == '~' ? text.substr(begin - 1) : name;
+}
+
+/// What `text` has before `name`, a part of it.
+std::string before_name(std::string_view text, std::string_view name) {
+    return name.empty()
+               ? std::string()
+               : std::string(text.substr(0, static_cast<std::size_t>(name.data() - text.data())));
+}
+
+FrameFunction said_in(std::string_view text, std::string_view name) {
+    return {std::string(name), {}, before_name(text, name)};
 }
 
 /// Behind `in`: Python's and pytest's `open`, Ruby's `block in Till#open'`, Lua's `function
@@ -91,7 +110,7 @@ std::string_view behind_at(std::string_view said, std::string_view path) {
         return {}; // text that is run, `Till.<init>`, `Object.<anonymous>`
     }
     const auto name = last_name(said);
-    if (ends_in(path, {".java", ".kt", ".kts", ".scala", ".groovy"})) { // `open-impl`
+    if (of_the_jvm(path)) { // `open-impl`
         return said.find('-') == npos ? of_jvm(name, path) : std::string_view{};
     }
     return name == "default" ? std::string_view{} : name; // of `export default function () {}`
@@ -102,7 +121,8 @@ FrameFunction dotnet_function(std::string_view said, std::string_view path) {
     const auto compiled = behind_at(said, path);
     const auto name = of_dotnet(compiled);
     return {std::string(name),
-            name.empty() || name == compiled ? std::string() : std::string(compiled)};
+            name.empty() || name == compiled ? std::string() : std::string(compiled),
+            before_name(said, compiled)};
 }
 
 /// ASan's `#1 0x55 in shop::open(int) /src/till.cc:4`, gdb's `#1  open (n=1) at till.c:4`.
@@ -185,24 +205,27 @@ std::string_view of_elixir(std::string_view said) {
 FrameFunction function_of(std::string_view line, std::string_view before, std::string_view path) {
     const auto text = trimmed(line);
     if (path.ends_with(".rs") && text.starts_with("at ")) {
-        return {std::string(of_rust(trimmed(before))), {}};
+        return said_in(before, of_rust(trimmed(before)));
     }
     if (path.ends_with(".go") && line.starts_with('\t')) {
-        return {std::string(of_go(trimmed(before))), {}};
+        return said_in(before, of_go(trimmed(before)));
     }
     if (text.starts_with("at ")) {
         if (text.find('(') == npos) {
             return {};
         }
-        return ends_in(path, {".cs", ".fs", ".vb"})
-                   ? dotnet_function(text.substr(3), path)
-                   : FrameFunction{std::string(behind_at(text.substr(3), path)), {}};
+        const auto said = text.substr(3);
+        if (ends_in(path, {".cs", ".fs", ".vb"})) {
+            return dotnet_function(said, path);
+        }
+        const auto name = behind_at(said, path);
+        // V8 says the class of the object, whose base may be what has the function.
+        return of_the_jvm(path) ? said_in(said, name) : FrameFunction{std::string(name), {}, {}};
     }
     if (text.starts_with('#')) {
         const auto space = text.find(' ');
-        return {
-            std::string(space == npos ? std::string_view{} : numbered(trimmed(text.substr(space)))),
-            {}};
+        return said_in(text,
+                       space == npos ? std::string_view{} : numbered(trimmed(text.substr(space))));
     }
     const auto at = text.find(path);
     if (at == npos) {
@@ -222,11 +245,10 @@ FrameFunction function_of(std::string_view line, std::string_view before, std::s
     }
     behind.remove_prefix(said);
     if (ends_in(path, {".ex", ".exs"})) {
-        return {std::string(of_elixir(behind)), {}};
+        return said_in(behind, of_elixir(behind));
     }
-    return {std::string(behind.starts_with("in ") ? behind_in(behind.substr(3), path)
-                                                  : std::string_view{}),
-            {}};
+    return said_in(behind, behind.starts_with("in ") ? behind_in(behind.substr(3), path)
+                                                     : std::string_view{});
 }
 
 } // namespace ulsp::indexer::trace_detail

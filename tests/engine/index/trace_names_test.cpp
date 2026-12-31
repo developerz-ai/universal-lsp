@@ -73,6 +73,42 @@ TEST_F(TraceNames, AnAccessorsNameIsAMethodsWhereThereIsOne) {
     EXPECT_EQ(frames("Both.cs", property + "class Vault\n{\n    int get_Total() { return 4; }\n}\n",
                      "   at Desk.get_Total() in Both.cs:line 3\n"),
               (Frames{{"Desk.Total", Named::there}}));
+    EXPECT_EQ(frames("Both.cs", property + "class Vault\n{\n    int get_Total() { return 4; }\n}\n",
+                     "   at Desk.get_Total() in Both.cs:line 4\n"
+                     "   at Desk.get_Total() in Both.cs:line 8\n"
+                     "   at Vault.get_Total() in Both.cs:line 3\n"),
+              (Frames{{"Desk.Total", Named::elsewhere},
+                      {"Desk.Total", Named::elsewhere},
+                      {"Vault.get_Total", Named::elsewhere}}))
+        << "whatever is at that line since";
+}
+
+// Two classes of one file have an `open`, and the trace says whose it was.
+TEST_F(TraceNames, AMethodIsOfTheClassThatTheTraceNames) {
+    EXPECT_EQ(frames("Till.java",
+                     "class Till {\n  void open() {}\n  static class Desk {\n    void open() {}\n"
+                     "  }\n}\n",
+                     "\tat Till$Desk.open(Till.java:4)\n\tat Till.open(Till.java:4)\n"),
+              (Frames{{"Till.Desk.open", Named::there}, {"Till.open", Named::elsewhere}}));
+    // V8 has the class of the object there: `open` of the base, which that of `Desk` calls.
+    EXPECT_EQ(frames("till.js",
+                     "class Till {\n  open() { throw 1; }\n}\nclass Desk extends Till {\n"
+                     "  open() { super.open(); }\n}\n",
+                     "    at Desk.open (till.js:2:12)\n    at Desk.open (till.js:5:18)\n"),
+              (Frames{{"Till.open", Named::there}, {"Desk.open", Named::there}}));
+}
+
+// `Till` alone is the class, or its constructor.
+TEST_F(TraceNames, ADestructorIsNoConstructor) {
+    EXPECT_EQ(frames("src/till.cc",
+                     "struct Till {\n  Till();\n  ~Till();\n  int* n;\n};\n\n"
+                     "Till::Till() { n = new int; }\n\nTill::~Till() { delete n; }\n",
+                     "    #0 0x55d4 in Till::~Till() src/till.cc:9:17\n"
+                     "    #1 0x55d4 in Till::~Till() src/till.cc:7:17\n"
+                     "    #2 0x55d4 in Till::Till() src/till.cc:7:17\n"),
+              (Frames{{"Till::~Till", Named::there},
+                      {"Till::~Till", Named::elsewhere},
+                      {"Till::Till", Named::there}}));
 }
 
 } // namespace

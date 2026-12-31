@@ -95,8 +95,9 @@ TEST(EngineTraceParse, AFrameNamesItsFunction) {
                    "    #2 0x55d4 in till_open /a/till.c:41:7\n"
                    "    #3 0x55d4 in void shop::map<int>(int) /a/till.cc:41:7\n"
                    "#4  0x000055 in till_open (n=1) at src/till.c:12\n"
-                   "#5 /a/till.php(12): Till->open()\n"),
-              "open till_open - till_open -")
+                   "#5 /a/till.php(12): Till->open()\n"
+                   "    #6 0x55d4 in shop::Till::~Till() /a/till.cc:41:7\n"),
+              "open till_open - till_open - ~Till")
         << "PHP says what is called there";
     EXPECT_EQ(said("app/till.rb:3:in 'Shop::Till#open'\n\tfrom app/till.rb:3:in `block in open'\n"
                    "app/till.rb:3:in `<main>'\nlib/till.lua:3: in function 'open'\n"

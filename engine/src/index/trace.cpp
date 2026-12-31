@@ -4,6 +4,8 @@
 #include "engine/core/path_encoding.hpp"
 #include "engine/render/source_block.hpp"
 #include "engine/text/position.hpp"
+#include "index/name_subject.hpp"
+#include "index/name_syntax.hpp"
 #include "index/trace_path_win.hpp"
 #include "index/workspace_words.hpp"
 
@@ -213,19 +215,30 @@ void hold_to_name(const IndexSnapshot& snap, ResolvedFrame& r) {
         return is_called(snap, row, name) &&
                (compiled.empty() || !analysis::graph::callable(t.kind[row]));
     };
+    // Where the trace names what one of them is in, no other is meant: `Desk.get_Total` is not that
+    // of `Vault`. Any part of the name will do, for `Till.IDesk.Open` is in `Till`.
+    const auto rows = snap.rows_of_file(*r.file);
+    const auto held = [&](Row row) {
+        const auto owner = owner_part(t.qualified_name(row));
+        return !owner.empty() && has_word(r.frame.holder, owner);
+    };
+    const bool by_holder = std::ranges::any_of(rows, [&](Row row) {
+        return t.live(row) && (has_name(row) || has_compiled(row)) && held(row);
+    });
+    const auto meant = [&](Row row) { return t.live(row) && (!by_holder || held(row)); };
     for (Row row = r.symbol.value_or(kNoIndex); row != kNoIndex; row = t.parent[row]) {
-        if (has_name(row) || has_compiled(row)) {
+        if (meant(row) && (has_name(row) || has_compiled(row))) {
             return; // `new Till()` is in its constructor, a callback in who has it
         }
     }
     const auto line = std::int64_t{r.frame.line} - 1;
     const auto nearest_of = [&](const auto& is_it) {
         std::optional<Row> nearest;
-        for (const Row row : snap.rows_of_file(*r.file)) {
+        for (const Row row : rows) {
             const auto away = [&](Row of) {
                 return std::abs(std::int64_t{t.start_line[of]} - line);
             };
-            if (t.live(row) && is_it(row) && (!nearest || away(row) < away(*nearest))) {
+            if (meant(row) && is_it(row) && (!nearest || away(row) < away(*nearest))) {
                 nearest = row;
             }
         }

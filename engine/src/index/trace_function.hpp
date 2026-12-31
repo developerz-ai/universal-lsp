@@ -11,6 +11,7 @@ namespace ulsp::indexer::trace_detail {
 struct FrameFunction {
     std::string name;     // TraceFrame::function
     std::string compiled; // TraceFrame::compiled
+    std::string holder;   // TraceFrame::holder
 };
 
 /// The last part of the name, as code spells it: `open` of `at Desk.open (src/till.ts:8:3)`. ""

@@ -4,13 +4,17 @@
 #include "engine/core/beneath.hpp"
 #include "engine/core/move_file.hpp"
 #include "engine/core/path_encoding.hpp"
+#include "engine/edit/closed_places.hpp"
 #include "staged_file_posix.hpp"
 #include "staged_file_win.hpp"
 #include "workspace/read_text.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <iterator>
+#include <map>
 #include <ranges>
+#include <set>
 #include <system_error>
 #include <utility>
 
@@ -108,7 +112,10 @@ std::string respell(const Respelling& name) {
                : "the disk keeps the spelling it has: rename it to a third name, and then to this";
 }
 
-Target target_of(const fs::path& root, const FileMove& move) {
+namespace {
+
+/// What is at the new place, or on the way there.
+Target at_new_place(const fs::path& root, const FileMove& move) {
     const auto blocked = [](std::string problem, std::string fix) {
         return Target{Target::Is::in_the_way, {std::move(problem), std::move(fix)}, {}};
     };
@@ -160,14 +167,72 @@ Target target_of(const fs::path& root, const FileMove& move) {
                                  "remove it if it is not needed, settle, then make the same call");
         }
     }
+    if (const auto as_put = is_as_it_was_put(move.to)) {
+        const auto old = core::path_beneath(root, move.from);
+        return *as_put ? blocked(name + " is there already: a call that was stopped has put it "
+                                        "there, and nobody has written to it since",
+                                 "remove it, for " + old +
+                                     " is still there and is what moves; settle, then make the "
+                                     "same call")
+                       : blocked(name + " is there already: a call that was stopped has put it "
+                                        "there, and it was saved since",
+                                 "take over into " + old +
+                                     " what is new in it, remove it, "
+                                     "settle, then make the same call");
+    }
     return blocked(name + " is there already, and nothing is overwritten",
                    "name another path, or move what is there away first");
 }
 
-std::optional<MoveOutcome::Left> take_away(const fs::path& root, const FileText& old,
-                                           const FileText& kept, bool& wait,
-                                           const ReplaceFault& fault,
-                                           const std::function<void()>& proven) {
+} // namespace
+
+Target target_of(const fs::path& root, const FileMove& move) {
+    auto target = at_new_place(root, move);
+    if (target.is == Target::Is::nothing || target.is == Target::Is::done) {
+        // Else the move would be made with the old file still there, for everybody to edit.
+        if (const auto refused = leave_refused(move.from)) {
+            return {Target::Is::in_the_way,
+                    {core::path_beneath(root, move.from) +
+                         " cannot be taken out of its directory: " + refused.message(),
+                     "make the directory writable for this account, then make the same call"},
+                    {}};
+        }
+    }
+    return target;
+}
+
+void find_gone(const fs::path& root, std::span<const FileMove> moves,
+               std::span<const std::optional<FileId>> alone, std::vector<MoveOutcome::Gone>& gone) {
+    std::map<FileId, MoveOutcome::Gone*> wanted;
+    std::set<fs::path> new_paths;
+    for (auto& each : gone) {
+        new_paths.insert(moves[each.move].to);
+        if (alone[each.move]) {
+            wanted.emplace(*alone[each.move], &each);
+        }
+    }
+    constexpr std::size_t most = 200'000; // a second or so
+    std::size_t seen = 0;
+    std::error_code ec;
+    const auto options = fs::directory_options::skip_permission_denied;
+    for (fs::recursive_directory_iterator at(root, options, ec), end;
+         !wanted.empty() && !ec && at != end && ++seen <= most; at.increment(ec)) {
+        const auto name = at->path().filename();
+        if (is_staging(name) || !repository_data(core::path_to_utf8(name)).empty()) {
+            at.disable_recursion_pending();
+            continue;
+        }
+        const auto id = file_id(at->path());
+        const auto found = id ? wanted.find(*id) : wanted.end();
+        if (found != wanted.end() && !new_paths.contains(at->path())) {
+            found->second->now = at->path();
+            wanted.erase(found);
+        }
+    }
+}
+
+TakenAway take_away(const fs::path& root, const FileText& old, const FileText& kept, bool& wait,
+                    const ReplaceFault& fault, const std::function<void()>& proven) {
     using Left = MoveOutcome::Left;
     try {
         AsideFile aside(
@@ -175,7 +240,7 @@ std::optional<MoveOutcome::Left> take_away(const fs::path& root, const FileText&
             staging_tag(Staged::old, old.text.value_or(""), kept.text.value_or(""), old.path));
         if (const auto refused = aside.take(wait)) {
             if (!is_there(old.path)) {
-                return std::nullopt;
+                return {{}, true};
             }
             wait = false;
             auto why = "it cannot be moved: " + refused.message();
@@ -183,7 +248,7 @@ std::optional<MoveOutcome::Left> take_away(const fs::path& root, const FileText&
                 why +=
                     "; till it can, the two names are one file, and nothing written to it is lost";
             }
-            return Left{old.path, std::move(why)};
+            return {Left{old.path, std::move(why)}};
         }
         std::string why;
         try {
@@ -199,17 +264,17 @@ std::optional<MoveOutcome::Left> take_away(const fs::path& root, const FileText&
                 proven();
             }
             if (aside.remove()) {
-                return std::nullopt;
+                return {};
             }
             why = "it cannot be removed";
         }
         if (aside.put_back()) {
-            return Left{old.path, why};
+            return {Left{old.path, why}};
         }
-        return Left{aside.path(), why + (is_there(old.path) ? ", and another file is in its place"
-                                                            : ", nor be put back")};
+        return {Left{aside.path(), why + (is_there(old.path) ? ", and another file is in its place"
+                                                             : ", nor be put back")}};
     } catch (const core::Error& e) { // nothing can be made beside it
-        return is_there(old.path) ? std::optional(Left{old.path, e.problem()}) : std::nullopt;
+        return is_there(old.path) ? TakenAway{Left{old.path, e.problem()}} : TakenAway{{}, true};
     }
 }
 
@@ -220,7 +285,7 @@ MovedDirectories::~MovedDirectories() {
         return;
     }
     for (const auto& path : made_ | std::views::reverse) {
-        static_cast<void>(remove_dir(root_, path)); // unless somebody put something in it
+        [[maybe_unused]] const auto kept = remove_dir(root_, path); // somebody put something in it
     }
 }
 

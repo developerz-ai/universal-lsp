@@ -59,9 +59,10 @@ struct MoveProblem {
     std::string fix;
 };
 
-/// What is where `move` goes, or on the way there, and keeps it from being made. Not the new file
-/// that a call which was stopped has a record of, nor the old one itself on a disk where the two
-/// paths are spellings of one.
+/// What is where `move` goes, or on the way there, and keeps it from being made; or that this
+/// account may take nothing out of the directory of the old file, as far as the system says so. Not
+/// the new file that a call which was stopped has a record of, nor the old one itself on a disk
+/// where the two paths are spellings of one.
 std::optional<MoveProblem> in_the_way(const std::filesystem::path& root, const FileMove& move);
 
 struct MoveOutcome {
@@ -88,6 +89,18 @@ struct MoveOutcome {
     /// move that was not made, the new files. On Windows either stays while somebody has the file
     /// open who does not share its removal.
     std::vector<Left> left;
+
+    /// Old files that were gone before their turn came: another process moved or removed them
+    /// meanwhile, so the new file may not be the only one there is of it.
+    struct Gone {
+        std::size_t move = 0;
+        /// Where that one has put it. Empty: it is nowhere below the root, or it has another text
+        /// by now, or had one more name before, and which of them is new nobody knows.
+        std::filesystem::path now;
+        bool new_too = false; // neither is there
+    };
+
+    std::vector<Gone> gone;
     /// The moves whose new file was there before, as it was to be: that of a call that was stopped,
     /// or one more name of the old one.
     std::vector<std::size_t> there;
@@ -120,6 +133,16 @@ Resumed finish_move(const std::filesystem::path& root, const std::filesystem::pa
 
 /// Whether `name` is that of a directory in which an edit is staged: no part of the workspace.
 bool is_staging(const std::filesystem::path& name);
+
+/// Those of `stagings`, such directories below `root`, that a call which is not at work any more
+/// had made and that clear_stopped() would leave with something in them: it may be the only copy of
+/// a save. Nothing is removed.
+std::vector<std::filesystem::path> left_by_stopped(const std::filesystem::path& root,
+                                                   std::span<const std::filesystem::path> stagings);
+
+/// Where the file belongs that such a call has out of its place in `staging`: finish_move() puts it
+/// there again, or removes it for the new one. nullopt: that is not what `staging` is for.
+std::optional<std::filesystem::path> out_of_its_place(const std::filesystem::path& staging);
 
 /// Removes those of `stagings`, such directories below `root`, that a call which is not at work any
 /// more had made, and in which nothing is but what it had replaced or was to write: by the record

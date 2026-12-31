@@ -117,11 +117,12 @@ std::vector<Unsaved> documents_beside(Service& service, const FolderPtr& folder,
     std::vector<Unsaved> out;
     for (const ViewPtr& view : service.documents().all()) {
         const auto* language = view->language();
-        if (!view->path() || language == nullptr || !edit::imports_files(language->id()) ||
+        const auto& path = view->path();
+        if (!path || language == nullptr || !edit::imports_files(language->id()) ||
             snap.languages().find(language->id()) == nullptr) {
             continue;
         }
-        auto hit = service.folders().locate(*view->path());
+        auto hit = service.folders().locate(*path);
         if (hit && hit->folder == folder && !snap.file_index(hit->relative)) {
             out.push_back({view, std::move(hit->relative), std::nullopt});
         }

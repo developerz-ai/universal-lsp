@@ -33,6 +33,12 @@ TEST(EngineLspUri, AMalformedEscapeIsTheClientsBug) {
     EXPECT_THROW((void)uri_to_path("file:///w/%"), ulsp::core::ProtocolError);
 }
 
+// The disk reads a path to there: it would be another file.
+TEST(EngineLspUri, AZeroByteIsTheClientsBugToo) {
+    EXPECT_THROW((void)uri_to_path("file:///w/a.sh%00.ts"), ulsp::core::ProtocolError);
+    EXPECT_EQ(uri_to_path("file:///w/a%0D"), std::filesystem::path("/w/a\r"));
+}
+
 TEST(EngineLspUri, PathsEncodeEverythingButUnreservedAndSlash) {
     EXPECT_EQ(path_to_uri("/w/a.ts"), "file:///w/a.ts");
     EXPECT_EQ(path_to_uri("/a b/c#d:e"), "file:///a%20b/c%23d%3Ae");

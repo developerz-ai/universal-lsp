@@ -155,13 +155,14 @@ void put_back(std::vector<CacheEntry>& entries, const SweepPolicy& policy, Sweep
                 known = std::max(known, other.last_used); // nullopt is less than any time
             }
         }
-        e.last_used = known.value_or(policy.now);
+        const WallTime last = known.value_or(policy.now);
+        e.last_used = last;
         const fs::path stamp = e.dir / last_used_file;
         if (policy.dry_run || !modified_time(stamp)) {
             continue;
         }
         try {
-            set_modified_time(stamp, *e.last_used);
+            set_modified_time(stamp, last);
         } catch (const core::IoError& error) {
             report.warnings.push_back(error.problem());
         }

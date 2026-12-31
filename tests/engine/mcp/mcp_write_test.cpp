@@ -214,6 +214,38 @@ TEST_F(EngineMcpStoppedRename, NamesWhatIsWrittenAndTheSameCallDoesTheRest) {
     EXPECT_EQ(slurp(repo() / "desk/c.py"), used);
 }
 
+// The file of a public class of Java goes along by the same steps as one that is moved by its path,
+// and the same is said of it.
+TEST_F(EngineMcpStoppedRename, AFileThatGoesAlongAndSomebodyElseHasMoved) {
+    ulsp::test::spit(repo() / "shop/Till.java", "package shop;\npublic class Till {}\n");
+    ulsp::test::spit(repo() / "web/Use.java",
+                     "package web;\nimport shop.Till;\nclass Use { Till till; }\n");
+    start();
+    ulsp::mcp::detail::RenameParams params;
+    params.new_name = "Chest";
+    params.apply = true;
+    params.fault = [&](const std::filesystem::path& path) {
+        if (path.filename() == "Use.java" && std::filesystem::exists(repo() / "shop/Till.java")) {
+            std::filesystem::rename(repo() / "shop/Till.java", repo() / "shop/Old.java");
+        }
+    };
+    const auto env = env_of(*session_, repo());
+    const auto rows = ulsp::indexer::resolve_symbol(*env.snap, "shop/Till.java:Till");
+    ASSERT_EQ(rows.size(), 1U);
+    const auto frame = ulsp::mcp::detail::rename_symbol(env, params, rows.front());
+    EXPECT_EQ(frame.status, "error") << frame.summary;
+    EXPECT_NE(frame.summary.find("; somebody else moved or removed 1 old file meanwhile"),
+              std::string::npos)
+        << frame.summary;
+    EXPECT_NE(frame.body.find("- shop/Till.java  it is at shop/Old.java now, and at "
+                              "shop/Chest.java\n"),
+              std::string::npos)
+        << frame.body;
+    EXPECT_EQ(slurp(repo() / "shop/Chest.java"), "package shop;\npublic class Chest {}\n");
+    EXPECT_EQ(slurp(repo() / "web/Use.java"),
+              "package web;\nimport shop.Chest;\nclass Use { Chest till; }\n");
+}
+
 /// Its files are there before the index is built.
 class EngineMcpCppWrite : public ulsp::test::McpFixture {};
 

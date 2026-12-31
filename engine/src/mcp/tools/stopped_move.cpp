@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <iterator>
+#include <system_error>
 #include <vector>
 
 namespace ulsp::mcp::detail {
@@ -101,6 +102,50 @@ std::optional<render::Frame> end_stopped_call(const ToolEnv& env, const std::str
                 ": a call that was stopped had moved it, and the old one is gone now; 0 edits in "
                 "0 files";
     return f;
+}
+
+void LeftStagings::add(std::string_view path) {
+    found_.insert(env_.root / core::path_from_utf8(path));
+}
+
+void LeftStagings::look_beside(std::string_view path) {
+    const auto at = env_.root / core::path_from_utf8(path);
+    for (const auto& dir : {at.parent_path(), at}) {
+        std::error_code ec; // nothing to be seen is nothing to tell
+        for (fs::directory_iterator each(dir, ec), end; !ec && each != end; each.increment(ec)) {
+            if (edit::is_staging(each->path().filename())) {
+                found_.insert(each->path());
+            }
+        }
+    }
+}
+
+std::string LeftStagings::that_has(std::string_view path) const {
+    const auto at = env_.root / core::path_from_utf8(path);
+    const auto it = std::ranges::find_if(
+        found_, [&](const fs::path& each) { return edit::out_of_its_place(each) == at; });
+    return it == found_.end() ? std::string{} : core::path_beneath(env_.root, *it) + "/";
+}
+
+void LeftStagings::tell(render::Frame& f) const {
+    const std::vector<fs::path> all(found_.begin(), found_.end());
+    const auto left = f.status == "applied" ? edit::clear_stopped(env_.root, all)
+                                            : edit::left_by_stopped(env_.root, all);
+    if (left.empty()) {
+        return;
+    }
+    const auto lines = first_of(left.size(), [&](std::size_t i) {
+        const auto place = edit::out_of_its_place(left[i]);
+        return "- " + core::path_beneath(env_.root, left[i]) + "/" +
+               (place ? "  the file of it belongs to " + core::path_beneath(env_.root, *place)
+                      : "") +
+               "\n";
+    });
+    // Right behind what is to be done, or first: a long answer is cut at its end.
+    const auto fix = f.body.starts_with("fix: ") ? 0 : f.body.find("\nfix: ");
+    const auto at = fix == std::string::npos ? 0 : f.body.find('\n', fix + 1) + 1;
+    f.body.insert(at, "left by a call that was stopped: look what is in it, then remove it (" +
+                          std::to_string(left.size()) + "):\n" + lines);
 }
 
 } // namespace ulsp::mcp::detail

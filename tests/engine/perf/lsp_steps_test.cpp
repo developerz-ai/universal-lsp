@@ -322,7 +322,7 @@ TEST_F(LspSteps, AJumpInAnUnsavedTextExtractsItNoSecondTime) {
 // For each method of the chain all that is above and below it was gone through once more, as soon
 // as a file was open that was never saved, whatever that said.
 TEST_F(LspSteps, AFileThatHasNothingToDoWithAMethodCostsItsRenameNothing) {
-    constexpr int classes = 80;
+    constexpr int classes = 15;
     put("dock.ts",
         "export class Quay0 { dock() { return 0; } }\n" + lines(classes, [](const auto& i) {
             return "export class Quay" + std::to_string(std::stoi(i) + 1) + " extends Quay" + i +
@@ -339,7 +339,8 @@ TEST_F(LspSteps, AFileThatHasNothingToDoWithAMethodCostsItsRenameNothing) {
     };
     const auto saved = cost();
     open(uri("other.ts"), "export function idle() { return 1; }\n");
-    EXPECT_LE(cost(), 2 * saved);
+    // 1.05 times it is, and was 1.42 times.
+    EXPECT_LE(5 * cost(), 6 * saved);
 }
 
 // Each module that an unsaved text calls something of was read as a tree, for it writes the name

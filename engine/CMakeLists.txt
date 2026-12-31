@@ -573,6 +573,7 @@ add_library(ulsp_index
     src/lsp/rename_refusals.cpp
     src/lsp/rename_short.cpp
     src/lsp/rename_sites.cpp
+    src/lsp/rename_taken.cpp
     src/lsp/rename_target.cpp
     src/lsp/renamed_defs.cpp
     src/lsp/semantic_tokens.cpp

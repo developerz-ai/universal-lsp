@@ -355,7 +355,8 @@ of the two in `lib.open() + open()`), or a use of the name no edge explains
 refuse with the sites listed and nothing changed; so does a use by an accessor of another language
 (Java's `getSize()` of Kotlin's `size`), or by a framework's rule (`belongs_to :customer`), and a new name
 that makes something else of the definition (`type` in Rust, `__len__`, Go's `open` where another package
-uses `Open`). The MCP `rename` tool shares both
+uses `Open`) or that another definition has beside it, where one of the two would hide the other: in the
+same scope, a type above or below, or the package, not an overload. The MCP `rename` tool shares both
 (`engine/index/reference_sites`, `engine/index/name_uses`) and adds `allow_heuristic` and
 `keep`; the LSP has no such switch. What is renamed with a type, from the type or from one
 of its constructors, is the same in both, and so is what makes several definitions one

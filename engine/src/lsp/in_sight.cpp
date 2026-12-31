@@ -9,6 +9,7 @@
 #include "lsp/members.hpp"
 #include "lsp/owners.hpp"
 #include "lsp/receivers.hpp"
+#include "lsp/told_apart.hpp"
 #include "lsp/unsaved.hpp"
 
 #include <algorithm>
@@ -246,6 +247,7 @@ void hold_to_sight(Asked& ask, const Cursor& cursor, std::vector<Symbol>& found)
         };
         if (std::ranges::any_of(found, by_name)) {
             std::erase_if(found, std::not_fn(by_name));
+            tell_apart(ask, cursor, found);
             return;
         }
     }
@@ -257,6 +259,7 @@ void hold_to_sight(Asked& ask, const Cursor& cursor, std::vector<Symbol>& found)
                              [&](const Symbol& each) { return sight.is_its(each.def); });
         if (!its.empty()) {
             found = std::move(its);
+            tell_apart(ask, cursor, found);
             return;
         }
         above = sight.is_base();

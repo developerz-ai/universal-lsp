@@ -18,6 +18,10 @@ namespace ulsp::lsp::detail {
 /// Whether `word` is the object, or the type, that the code around it is of: `this`, `Self`.
 bool own_word(std::string_view word, std::string_view language);
 
+/// Whether a type of `language` may have two members of one name, of which one is the type's own:
+/// `static veer()` beside `veer()`. What a member is asked of says which.
+bool static_apart(std::string_view language);
+
 /// What a member is asked of.
 struct Receiver {
     std::vector<Declared> types; // one; the bases for `super`
@@ -43,7 +47,7 @@ public:
                     const std::optional<Declared>& on = {});
 
     /// The member of `on` or of a base of it that a path step names; none when a type
-    /// has two of the name.
+    /// has two of the name that `on` does not tell apart.
     std::optional<Declared> member(const Receiver& on, std::string_view name);
 
     Owners& owners() { return owners_; }
@@ -53,6 +57,7 @@ public:
     std::uint32_t enclosing() const { return facts_.refs.enclosing[ref_]; }
 
 private:
+    /// Whether what the code there calls `this` is the type.
     bool in_static() const;
 
     /// Whether `name` is a local there, of whatever type.
@@ -84,6 +89,10 @@ private:
 /// What the text says that the reference at the cursor is called on: the type of the value in front
 /// of it, or the type that it names there. None where nothing says it.
 std::vector<Declared> types_called_on(Asked& ask, const Cursor& cursor);
+
+/// Whether the name at the cursor is asked of an instance, or of the type itself; one that stands
+/// alone, of what the code around it is of. nullopt: nothing says.
+std::optional<bool> asked_of_instance(Asked& ask, const Cursor& cursor);
 
 } // namespace ulsp::lsp::detail
 

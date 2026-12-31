@@ -2,11 +2,17 @@
 
 #include "analysis/extract/type_hints.hpp"
 #include "index/place_verdict.hpp"
+#include "lsp/imported.hpp"
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <iterator>
+#include <optional>
+#include <set>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 namespace ulsp::lsp::detail {
 
@@ -30,12 +36,35 @@ Receiver instance_of(const Receiver& type) {
     return {type.types, {}, true};
 }
 
+/// Whether `this` is the type in the code of `def`, which may be in a member of it; nullopt: it is
+/// in none.
+std::optional<bool> type_is_this(const FileFacts& facts, std::uint32_t def) {
+    for (; def != kNone; def = facts.defs.parent[def]) {
+        if (Owners::type_kind(facts.defs.kind[def])) {
+            return facts.language == "ruby" ? std::optional(true) : std::nullopt; // its body
+        }
+        if (analysis::extract::is_member(facts, def)) {
+            return (facts.defs.modifiers[def] & analysis::extract::modifier::static_) != 0;
+        }
+    }
+    return std::nullopt;
+}
+
+/// `this` and `super`: what the code around is of, or what that is built on.
+bool of_around(std::string_view word, std::string_view language) {
+    return own_word(word, language) || word == "super()" || indexer::base_word(word, language);
+}
+
 } // namespace
 
 bool own_word(std::string_view word, std::string_view language) {
     return word == "self"   ? says_self(language) || language == "php"
            : word == "this" ? !says_self(language)
                             : word == "$this" || word == "@" || word == "Self" || word == "static";
+}
+
+bool static_apart(std::string_view language) {
+    return script(language) || language == "ruby" || language == "swift";
 }
 
 Receiver Reader::receiver() {
@@ -88,16 +117,27 @@ Receiver Reader::result(const std::optional<Declared>& function,
 }
 
 std::optional<Declared> Reader::member(const Receiver& on, std::string_view name) {
+    std::set<std::pair<const FileFacts*, std::uint32_t>> walked;
     std::vector<Declared> level = on.types;
-    for (int depth = 0; depth < 32 && !level.empty(); ++depth) {
+    while (!level.empty()) {
         std::vector<Declared> found;
         std::vector<Declared> next;
         for (const auto& type : level) {
+            if (!walked.emplace(type.in.facts, type.def).second) {
+                continue; // a base of two of them, or a cycle
+            }
             std::ranges::copy_if(owners_.members(type), std::back_inserter(found),
                                  [&](const Declared& m) { return m.name() == name; });
             std::ranges::move(owners_.bases(type), std::back_inserter(next));
         }
         if (!found.empty()) {
+            const auto other = [&](const Declared& m) {
+                const auto modifiers = m.in.facts->defs.modifiers[m.def];
+                return ((modifiers & analysis::extract::modifier::static_) != 0) == on.instance;
+            };
+            if (found.size() > 1 && static_apart(facts_.language)) {
+                std::erase_if(found, other);
+            }
             return found.size() == 1 ? std::optional(std::move(found.front())) : std::nullopt;
         }
         level = std::move(next);
@@ -106,8 +146,7 @@ std::optional<Declared> Reader::member(const Receiver& on, std::string_view name
 }
 
 bool Reader::in_static() const {
-    const auto def = facts_.refs.enclosing[ref_];
-    return def != kNone && (facts_.defs.modifiers[def] & analysis::extract::modifier::static_) != 0;
+    return type_is_this(facts_, facts_.refs.enclosing[ref_]).value_or(false);
 }
 
 bool Reader::variable(std::string_view name) const {
@@ -194,12 +233,32 @@ Receiver Reader::base(std::string_view step) {
     return seen.visible ? Receiver{} : value(step, owners_.here(), enclosing);
 }
 
+namespace {
+
+/// Whether the cursor is at a reference that is asked of something.
+bool has_receiver(const Asked& ask, const Cursor& cursor) {
+    return cursor.kind == Cursor::Kind::reference && ask.view->language() != nullptr &&
+           ask.facts.refs.receiver[cursor.index].length != 0;
+}
+
+} // namespace
+
 std::vector<Declared> types_called_on(Asked& ask, const Cursor& cursor) {
-    if (cursor.kind != Cursor::Kind::reference || ask.view->language() == nullptr ||
-        ask.facts.refs.receiver[cursor.index].length == 0) {
-        return {};
+    return has_receiver(ask, cursor)
+               ? Reader(ask.service, ask.view, cursor.index, ask.ctx, ask.stop).receiver().types
+               : std::vector<Declared>{};
+}
+
+std::optional<bool> asked_of_instance(Asked& ask, const Cursor& cursor) {
+    const FileFacts& facts = ask.facts;
+    const bool asked = has_receiver(ask, cursor);
+    const auto on = asked ? facts.str(facts.refs.receiver[cursor.index]) : std::string_view{};
+    if (!asked || (of_around(on, facts.language) && on != "Self")) {
+        const auto type = type_is_this(facts, cursor.enclosing);
+        return type ? std::optional(!*type) : std::nullopt;
     }
-    return Reader(ask.service, ask.view, cursor.index, ask.ctx, ask.stop).receiver().types;
+    const auto its = Reader(ask.service, ask.view, cursor.index, ask.ctx, ask.stop).receiver();
+    return its.types.empty() ? std::nullopt : std::optional(its.instance);
 }
 
 } // namespace ulsp::lsp::detail

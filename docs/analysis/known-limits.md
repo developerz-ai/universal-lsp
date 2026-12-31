@@ -779,6 +779,10 @@ What a request about one place leaves out. Each answers less and nothing wrong, 
   names. In another language the hierarchies and completion have what it brings once it is saved, and
   document links go by the imports that the saved text has too, so a file that was never saved has
   none.
+- **In a file that was never saved an overload is told by how many arguments a call passes** (Java,
+  Kotlin, C#, Scala), and not by their types. Of two that take as many the jump offers both, the
+  hierarchy lists the call for neither, and a rename of either is refused until the save. One method in
+  ten shares its name and number with another of its file in spark, spring-boot and aspnetcore.
 - **A call that only its name speaks for is in no call hierarchy until the save**: `other.moor()` on a
   value whose type no declaration spells. The jump at it offers what is called so.
 - **`codeLens` counts what the index has, by its edges**: in a buffer that is not saved, and where one

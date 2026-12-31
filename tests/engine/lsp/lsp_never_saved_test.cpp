@@ -43,6 +43,15 @@ protected:
         }
         return out;
     }
+
+    /// The places of `name` in the file, by which of them they are.
+    Places places(const std::string& path, const std::string& name, const std::vector<int>& nths) {
+        Places out;
+        for (const int nth : nths) {
+            out.push_back(spot(path, name, nth));
+        }
+        return out;
+    }
 };
 
 using Links = std::vector<std::pair<std::uint32_t, std::string>>;
@@ -71,6 +80,59 @@ TEST_F(LspNeverSaved, ItsImportsAreLinks) {
     EXPECT_EQ(links("bay/new.ts"), (Links{{0, "bay/a.ts"}, {1, "bay/more.ts"}}));
     create("cove/new.py", "from cove.a import dock\nfrom . import b\n");
     EXPECT_EQ(links("cove/new.py"), (Links{{0, "cove/a.py"}, {1, "cove/b.py"}}));
+}
+
+// `static veer()` beside `veer()`: what the name is asked of says which.
+TEST_F(LspNeverSaved, AStaticMethodIsNotTheOneOfTheInstances) {
+    create("bay/new.ts", "export class Quay {\n  static veer() { return 1; }\n"
+                         "  veer() { return 2; }\n  static one() { return this.veer(); }\n"
+                         "  two() { return [1].map(() => this.veer()); }\n"
+                         "  three(other: Quay) { return other.veer() + Quay.veer(); }\n}\n");
+    const auto type = places("bay/new.ts", "veer", {0, 2, 5});
+    const auto object = places("bay/new.ts", "veer", {1, 3, 4});
+    for (const auto& from : type) {
+        EXPECT_EQ(renamed(from), type) << refusal(from);
+    }
+    for (const auto& from : object) {
+        EXPECT_EQ(renamed(from), object) << refusal(from);
+    }
+}
+
+TEST_F(LspNeverSaved, AnOverloadHasTheCallsThatPassWhatItTakes) {
+    create("quay/Cart.java", "package quay;\nclass Cart {\n  int add = 0;\n  void add(int a) {}\n"
+                             "  void add(String b, int c) {}\n  void one() { add(1); }\n"
+                             "  void two() { this.add(\"x\", this.add); }\n}\n");
+    EXPECT_EQ(callers(spot("quay/Cart.java", "add(int")), Places{spot("quay/Cart.java", "one")});
+    EXPECT_EQ(callers(spot("quay/Cart.java", "add(String")), Places{spot("quay/Cart.java", "two")});
+    EXPECT_EQ(renamed(spot("quay/Cart.java", "add(int")), places("quay/Cart.java", "add", {1, 3}))
+        << refusal(spot("quay/Cart.java", "add(int"));
+}
+
+// What `1` is nobody works out in a text that no index has.
+TEST_F(LspNeverSaved, OfTwoOverloadsThatTakeAsManyNoneIsProven) {
+    create("quay/Crate.java", "package quay;\nclass Crate {\n  void put(int a) {}\n"
+                              "  void put(String b) {}\n  void one() { put(1); }\n}\n");
+    EXPECT_EQ(jump(spot("quay/Crate.java", "put", 2)), places("quay/Crate.java", "put", {0, 1}));
+    refused_for(spot("quay/Crate.java", "put"), "quay/Crate.java:5");
+    refused_for(spot("quay/Crate.java", "put", 1), "quay/Crate.java:5");
+}
+
+// Each of two that are built on the same two: by every way there are 2^24 of the last.
+TEST_F(LspNeverSaved, ABaseIsLookedAtOnce) {
+    constexpr int levels = 24;
+    std::string text;
+    for (int i = 0; i < levels; ++i) {
+        const auto up = std::to_string(i + 1);
+        for (const std::string side : {"A", "B"}) {
+            text +=
+                "interface " + side + std::to_string(i) + " extends A" + up + ", B" + up + " {}\n";
+        }
+    }
+    text += "interface A24 { far(): number }\ninterface B24 {}\n"
+            "export function go(a: A0) { return a.far(); }\n";
+    create("bay/new.ts", text);
+    EXPECT_EQ(renamed(spot("bay/new.ts", "far")), all_of("far"))
+        << refusal(spot("bay/new.ts", "far"));
 }
 
 // The file imports a `Till` of its own accord, and means the other by `shop.Till`.

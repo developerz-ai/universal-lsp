@@ -526,6 +526,7 @@ add_library(ulsp_index
     src/lsp/owners.cpp
     src/lsp/owners_imported.cpp
     src/lsp/patterns.cpp
+    src/lsp/told_apart.cpp
     src/lsp/type_imports.cpp
     src/lsp/type_imports_jvm.cpp
     src/lsp/receivers.cpp

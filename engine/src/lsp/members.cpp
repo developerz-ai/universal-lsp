@@ -301,6 +301,7 @@ std::optional<TypedMember> member_meant(Asked& ask, const Cursor& cursor) {
     } else if (ask.view->language()->rules().receivers.implicit_self) {
         if (auto around = Owners::around(reader.owners().here(), reader.enclosing())) {
             on.types.push_back(std::move(*around));
+            on.instance = asked_of_instance(ask, cursor).value_or(true);
         }
     }
     const auto exported = std::ranges::find(on.exported, cursor.name, &Declared::name);

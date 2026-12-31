@@ -1,6 +1,6 @@
 // What a module that hands on N names costs, whichever way it says them: an icon library's
 // index has thousands. Counted in steps (steps.hpp) at N and at 8 N; each name was looked
-// for in every import of the file.
+// for in every import of the file. And what a name costs that N modules hand on, one to the next.
 #include "project.hpp"
 #include "steps.hpp"
 
@@ -72,6 +72,34 @@ TEST(BarrelSteps, AStatementForAllNames) {
     grows_with_its_names([](int n) {
         return "import " + clause(n) + " from './all';\nexport " + clause(n) + ";\n";
     });
+}
+
+TEST(BarrelSteps, AChainOfLuaModulesThatReturnTheNext) {
+    constexpr int names = 20;
+    const auto cost = [](int n) {
+        const auto module = [](int i) { return "m" + std::to_string(i); };
+        const auto last = module(n) + ".lua";
+        Files files{{last, "local Kit = {}\n" + each(names, [](const std::string& x) {
+                               return "function Kit." + x + "() end\n";
+                           }) + "return Kit\n"}};
+        for (int i = 0; i < n; ++i) {
+            files[module(i) + ".lua"] = "return require('" + module(i + 1) + "')\n";
+        }
+        graph::CodeGraph g{parse::LanguageRegistry::builtin()};
+        test::load(g, files);
+        const auto steps = ulsp::test::steps_of([&] {
+            test::feed(g, "main.lua",
+                       "local Kit = require('m0')\n" +
+                           each(names, [](const std::string& x) { return "Kit." + x + "()\n"; }));
+            (void)g.settle();
+        });
+        EXPECT_NE(test::reference_edges(g).find("main.lua -calls[resolved]-> " + last +
+                                                ":Kit.Icon" + std::to_string(names - 1) + "\n"),
+                  std::string::npos)
+            << n;
+        return steps;
+    };
+    EXPECT_LE(ulsp::test::growth(cost, kFew), ulsp::test::linear);
 }
 
 } // namespace

@@ -612,11 +612,14 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
 - **Lua and Luau: what a module gives is known where its last line returns a name or a module.**
   `return d`, `return setmetatable(d, ..)` and `return require("real")` say whose functions
   `data.go()` means after `local data = require 'a'`. Of a module that returns anything else
-  (`return { go = go }`, `return make(d)`, one of two in an `if`) its functions are found by their names: the
-  only one, or the one of the table that is called as the variable is, is certain, and of several
-  each is a guess. A function that its table lacks is a guess at one of another file, but where that
-  file has the table from the same module and adds to it. Pinned: `HandedTables`,
-  `resolve_lua_modules_test.cpp`.
+  (`return make(d)`, one of two in an `if`) or nothing, each function of a table is a guess, that of the
+  table called as the variable is before others. A function of no table is certain where it is the
+  only one of the name, whether the module gives it to a table (`return { go = go }`, `d.go = go`) or
+  not: that is no fact. Each of the 892 such uses in neovim is right.
+- **Lua and Luau: a function that a third file adds to a module's table is certain only where the
+  file that calls it requires that one too**, in view of the call. That another module it requires
+  does so is not looked at: such a call is a guess, as is one of a function that only another table
+  of the name has. neovim has neither. Pinned, both: `HandedTables`, `resolve_lua_modules_test.cpp`.
 - **JavaScript, TypeScript, Zig: a list of modules that is taken apart binds no name.** After
   `const [a, b] = await Promise.all([import("./a"), import("./b")])`, or `[require("./a"), ...]`, both
   files are imported and `b.f()` is a guess, at every `f`; Zig's `const a, const b = .{ @import("a.zig"),

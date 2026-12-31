@@ -88,19 +88,24 @@ bool may_be_one(StringPool& strings, const FileRecord& a, const FileRecord& b,
 
 } // namespace
 
-bool java_spell_one_list(StringPool& strings, const FileRecord& a, const FileRecord& b,
-                         std::string_view parameters) {
-    if (parameters.size() < 2) {
+bool Overloads::java_spells_one(SymRef own, SymRef member) const {
+    const auto finds = [&](SymRef from, std::string_view type) {
+        Lookup there(in_.ws_, from.file, in_.rec(from.file).surface(), in_.consulted_, in_.stems_);
+        return there.by_name(type, RefContext::type, from.def).found();
+    };
+    auto list = in_.rec(own.file).surface().parameters_of(own.def);
+    if (list.size() < 2) {
         return false;
     }
-    parameters = parameters.substr(1, parameters.size() - 2);
-    while (!parameters.empty()) {
-        const auto each = take_parameter(parameters);
+    list = list.substr(1, list.size() - 2);
+    while (!list.empty()) {
+        const auto each = take_parameter(list);
         const auto type = each.substr(0, each.find('['));
-        const bool plain = primitive(type) || type.size() == 1 || // `T`, of the class or the method
+        const bool plain = primitive(type) || type.size() == 1 || // `T`, of the class
                            type.find('.') != std::string_view::npos ||
                            !java_lang_type(type).empty();
-        if (!plain && !may_be_one(strings, a, b, type)) {
+        if (!plain && !may_be_one(in_.ws_.strings, in_.rec(own.file), in_.rec(member.file), type) &&
+            !finds(own, type) && !finds(member, type)) {
             return false;
         }
     }

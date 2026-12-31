@@ -64,12 +64,10 @@ bool Overloads::overrides(SymRef own, SymRef member, const std::vector<SymRef>& 
         // `int` and `const char*` may be one type to C++, and a `using` is there for another.
         return same == Tri::yes;
     }
-    const auto& there = in_.rec(member.file);
     const auto& mine = in_.rec(own.file).surface();
     const auto said = mine.parameters_of(own.def);
-    if (!said.empty() && said == there.surface().parameters_of(member.def) &&
-        (language != "java" ||
-         java_spell_one_list(in_.ws_.strings, in_.rec(own.file), there, said))) {
+    if (!said.empty() && said == in_.rec(member.file).surface().parameters_of(member.def) &&
+        (language != "java" || java_spells_one(own, member))) {
         return true; // a type that both spell so
     }
     // `Int` over `T`, or beside `[Int]`: where it does not say that it overrides one, it is

@@ -256,13 +256,14 @@ INSTANTIATE_TEST_SUITE_P(
               "Low.two -calls[resolved]-> a.scala:Base.show"}}),
     name_of);
 
-/// How sure `low.put(at)` is of the `put` of Base and of that of Low, which is built on it: each
-/// says in its own file what its `Date` is.
-Lines puts(const std::string& base, const std::string& low) {
+/// How sure `low.put(<passed>)` is of the `put` of Base and of that of Low, which is built on it:
+/// each says in its own file what its `Date` is.
+Lines puts(const std::string& base, const std::string& low, const std::string& passed = "at") {
     const Files files{{"Base.java", "package shop;\n" + base + "\n"},
                       {"Low.java", "package shop;\n" + low + "\n"},
                       {"Use.java", "package shop;\nclass Use {\n"
-                                   "  void run(Low low, Object at) { low.put(at); }\n}\n"}};
+                                   "  void run(Low low, Object at) { low.put(" +
+                                       passed + "); }\n}\n"}};
     return {test::edge({"", files, "Use.java:Use.run", "Base.java:Base.put", ""}),
             test::edge({"", files, "Use.java:Use.run", "Low.java:Low.put", ""})};
 }
@@ -289,6 +290,10 @@ TEST(OverloadsInJava, ANameOfTwoPackagesIsTwoTypes) {
               kItsOwn);
     EXPECT_EQ(puts(util + "class Base<T> { void put(T at) {} }",
                    sql + "class Low<T> extends Base<T> { void put(T at) {} }"),
+              kItsOwn);
+    // Nor is what the workspace has, whichever packages are open beside it.
+    EXPECT_EQ(puts(util + "class Base<T> { void put(T at, Row of) {} }\nclass Row { }",
+                   sql + "class Low<T> extends Base<T> { void put(T at, Row of) {} }", "at, at"),
               kItsOwn);
 }
 

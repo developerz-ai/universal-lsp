@@ -119,6 +119,12 @@ std::vector<Spelled> spelled_in(Asked& ask, std::string_view name) {
             syntax.may_hand_out(begin, end) ? syntax.hand_out(begin, end) : std::nullopt;
         return given && given->given && given->module;
     };
+    const auto add = [&](Cursor cursor, Spelled::How how) -> Spelled& {
+        Spelled& each = out.emplace_back();
+        each.cursor = std::move(cursor);
+        each.how = how;
+        return each;
+    };
     for (auto at = text.find(name); at != std::string_view::npos; at = text.find(name, at + 1)) {
         const auto begin = static_cast<std::uint32_t>(at);
         const auto end = begin + static_cast<std::uint32_t>(name.size());
@@ -126,23 +132,25 @@ std::vector<Spelled> spelled_in(Asked& ask, std::string_view name) {
             continue;
         }
         if (const auto def = defs.find(begin); def != defs.end()) {
-            out.push_back({{Cursor::Kind::definition, def->second, std::string(name), begin, end,
-                            def->second},
-                           Spelled::How::bare});
+            add({Cursor::Kind::definition, def->second, std::string(name), begin, end, def->second},
+                Spelled::How::bare);
             continue;
         }
         const auto place = syntax.at(begin, end);
+        Spelled* added = nullptr;
         if (const auto ref = refs.find(begin); ref != refs.end()) {
             const auto how = in_a_string(tree, begin)                      ? Spelled::How::quoted
                              : facts.refs.receiver[ref->second].length > 0 ? Spelled::How::member
                                                                            : Spelled::How::bare;
-            out.push_back({ask.cursor(ref->second), how, place.shorthand, handed_out(begin, end)});
-        } else if (const auto how = stands_as(place)) {
-            out.push_back({{Cursor::Kind::word, kNone, std::string(name), begin, end,
-                            enclosing_def(facts, begin)},
-                           *how,
-                           place.shorthand,
-                           handed_out(begin, end)});
+            added = &add(ask.cursor(ref->second), how);
+        } else if (const auto stands = stands_as(place)) {
+            added = &add({Cursor::Kind::word, kNone, std::string(name), begin, end,
+                          enclosing_def(facts, begin)},
+                         *stands);
+        }
+        if (added != nullptr) {
+            added->shorthand = place.shorthand;
+            added->handed_out = handed_out(begin, end);
         }
     }
     return out;

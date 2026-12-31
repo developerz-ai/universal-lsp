@@ -246,7 +246,8 @@ here can place and that may be of it (`@/till`), a string of the moved file that
 the old place alone (`vi.mock("./dep")`), a file whose place says what it declares, a `.d.ts` or a `.pyi`
 that stays when the file it is of moves, a file that nobody can read and that has the name in it, a move
 from one workspace folder to another. Places elsewhere that
-write the path and are no import (`jest.mock("./till")`) are not looked for here, as the tool does.
+write the path and are no import (`jest.mock("./till")`) are not looked for here, as the tool does, nor
+is an import that goes through a symbolic link to a directory.
 
 **Locals and parameters** are answered by the language's `locals` query
 ([authoring.md](../plugins/authoring.md#locals-captures)) over the open buffer, the

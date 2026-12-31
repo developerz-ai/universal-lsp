@@ -264,6 +264,45 @@ std::string Leads::named_as_url(const ImportText& text, ImportStyle style, const
     return goes ? std::string{} : files[0];
 }
 
+std::string Leads::through_link(const ImportText& text, ImportStyle style) const {
+    if (links_.empty()) {
+        return {};
+    }
+    std::vector<std::string> said; // the places of it, as far as they are known
+    if (style != ImportStyle::python) {
+        said.push_back(place_of(text, style).value_or(""));
+        if (style != ImportStyle::script && !is_a_place(text)) {
+            said.emplace_back(text.spec); // from the root
+        }
+    } else if (text.spec.starts_with('.')) {
+        said.push_back(python_path(text.importer, text.spec).value_or(""));
+    } else {
+        said.push_back(python_path("", "." + std::string(text.spec)).value_or(""));
+        said.push_back("src/" + said.front());
+    }
+    for (const auto& path : said) {
+        const auto real = path.empty() ? std::nullopt : behind_link(links_, path);
+        if (!real) {
+            continue;
+        }
+        auto meant = text;
+        const auto root = std::string(name_of(text.importer)); // it is said from there
+        auto spec = (style == ImportStyle::script ? "./" : "") + *real;
+        if (style == ImportStyle::python) {
+            std::ranges::replace(spec, '/', '.');
+        }
+        meant.importer = root;
+        meant.spec = spec;
+        meant.angled = false;
+        for (const auto& file : lead(layouts_.before, meant, style, false).files) {
+            if (now(file) != file) {
+                return file;
+            }
+        }
+    }
+    return {};
+}
+
 std::string Leads::parted(const Lead& was) const {
     if (was.files.size() != 1) {
         return {};
@@ -318,6 +357,15 @@ std::vector<Stale> Leads::stale_in(const FileFacts& facts, std::string_view impo
                            "it names " + file +
                                " by an escape or with a fragment or query, which are not "
                                "followed"});
+            continue;
+        }
+        if (const auto file = was.files.empty() ? through_link(text, style) : std::string{};
+            !file.empty()) {
+            out.push_back(
+                {row,
+                 std::move(was),
+                 {},
+                 "it leads to " + file + " through a symbolic link, and nothing here follows one"});
             continue;
         }
         auto due = expected(was);

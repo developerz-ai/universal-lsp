@@ -944,9 +944,24 @@ rename to src/desk/till.ts
 - **What the moved file imports** is written from its new place, a file that is not indexed too
   (`./logo.svg`, `__DIR__ . "/../vendor/autoload.php"`).
 - **What names the path and is no import** is listed and not changed: `jest.mock("./till")`,
-  `patch("app.till.open")`, `import_module(".till", __package__)`, a list in `CMakeLists.txt`, a page, a
-  symbolic link to it (`- pkg/till.ts  a symbolic link to ../src/till.ts`), a path that is made when it
-  runs and may be of it (``import(`./locales/${l}.js`)``).
+  `patch("app.till.open")`, `import_module(".till", __package__)` or with `"app"`, Lua's
+  `package.loaded["app.till"]`, `File.expand_path("../src/till", __FILE__)`, a list in `CMakeLists.txt`, a
+  page, a symbolic link to it (`- pkg/till.ts  a symbolic link to ../src/till.ts`). In Python code also
+  `app.till.open()` below an `import app` or `from app import core as c` with `c.till`. The first 20 have
+  their line, the others are named by path and line; where there are too many for that, the last are a
+  number, and the word that a text search finds them by.
+- **A path that is made when it runs** is listed where a string says the directory of what moves up to its
+  last `/` and goes on with something put in: `${x}` in a script, `#{x}` or `%s` in Ruby, `{x}` or `%s` in
+  Python, `$x` or `{$x}` in PHP, the `*` of a pattern (``import(`./locales/${l}.js`)``, `"src/*.rb"`), or is
+  joined to the next by `+` (`..` in Lua, `.` in PHP, `%` in Python too): `"./src/" + name`,
+  `__dirname + "/src/" + name`. In Python and Lua so is a module's name up to its last `.`
+  (`f"app.{name}"`, `"app." .. name`). What stands behind has to fit, as `.js` does. Not read: a path that is
+  given in parts (`path.join(dir, "src", name)`, `os.path.join("app", "till.py")`), one whose directory is a
+  variable's, `**`, `getattr(app, "till")`, `__import__("app").till`, `pkgutil`, and the name of a module in
+  the root (`"till.open"` for `till.py`).
+- **An import that goes through a symbolic link** to a directory (`./shared/till`, where `shared` leads to
+  `common`) stops the move of `common/till.ts`: no index follows a link, so nothing could check a new text.
+  Not seen: a link in `node_modules`, and one that an alias leads through.
 - **What the moved file names by its old place** and is no import is listed too, and not changed:
   `vi.mock("./dep")`, `new URL("./dep.ts", import.meta.url)`, `require.resolve`, a page's `src` and
   `href`, and what is put behind its directory (`__dirname + "/data.txt"`, `dirname(__DIR__) . "/a.php"`).

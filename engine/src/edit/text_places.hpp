@@ -17,6 +17,18 @@
 
 namespace ulsp::edit::detail {
 
+/// What a path or a module is written with, whatever the file.
+inline bool path_char(char c) {
+    const auto u = static_cast<unsigned char>(c);
+    return (u >= '0' && u <= '9') || (u >= 'A' && u <= 'Z') || (u >= 'a' && u <= 'z') ||
+           u >= 0x80U || std::string_view("_-./@#~+").find(c) != std::string_view::npos;
+}
+
+/// What a part of one is.
+inline bool word_char(char c) {
+    return path_char(c) && std::string_view("./@#~+").find(c) == std::string_view::npos;
+}
+
 /// The line that a place is in.
 class LineAt {
 public:

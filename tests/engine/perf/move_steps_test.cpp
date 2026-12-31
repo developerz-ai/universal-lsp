@@ -67,6 +67,18 @@ TEST_F(MoveSteps, TheWordOfAFileInALongLine) {
     EXPECT_LE(growth(cost, 500), linear);
 }
 
+TEST_F(MoveSteps, ThePathsThatALongLinePutsTogether) {
+    const auto cost = [&](int paths) {
+        const auto taken = steps_to_move(
+            paths, "src/till.ts", "src/desk.ts",
+            {{"src/till.ts", "export const open = 1;\n"},
+             {"web/all.js", repeated(paths, "import(`./src/${n}`);load('./src/' + n);") + "\n"}});
+        EXPECT_TRUE(plan_.mentions.empty()) << "they are of web/src";
+        return taken;
+    };
+    EXPECT_LE(growth(cost, 500), linear);
+}
+
 TEST_F(MoveSteps, ThePathsOfAFileThatMoves) {
     const auto cost = [&](int paths) {
         const auto taken = steps_to_move(

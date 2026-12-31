@@ -31,7 +31,7 @@ namespace {
 
 namespace fs = std::filesystem;
 
-constexpr std::size_t mentions_shown = 20;
+constexpr std::size_t mentions_named = 2000; // the rest is a number
 constexpr std::string_view may_import = "import it";
 
 std::string below_root(const ToolEnv& env, const fs::path& path) {
@@ -154,7 +154,7 @@ private:
 
     bool plan(render::Frame& f) {
         edit::MoveRequest request{
-            .moves = carried_.moves, .beside = {}, .drafts = {}, .mentions = mentions_shown};
+            .moves = carried_.moves, .beside = {}, .drafts = {}, .mentions = mentions_named};
         for (const auto& each : carried_.files) {
             if (each.file == indexer::kNoIndex) {
                 request.beside.push_back(each.from);

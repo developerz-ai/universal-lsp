@@ -47,6 +47,7 @@ set(_suites
     module_uses
     move_disk
     move_doubt
+    move_mentions
     move_names
     move_paths
     move_python

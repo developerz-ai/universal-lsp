@@ -66,9 +66,12 @@ public:
             return 0; // nothing is known of a text that is not at hand
         }
         if (text_[begin] >= 'A' && text_[begin] <= 'Z') { // one of `alias Shop.{Low, Till}`
-            const auto statement = text_.rfind("alias", begin);
-            begin =
-                statement == std::string_view::npos ? begin : static_cast<std::uint32_t>(statement);
+            const auto brace = std::min<std::size_t>(text_.rfind('{', begin), begin);
+            const auto line = text_.substr(0, brace).rfind('\n') + 1; // npos + 1 is 0
+            const auto statement = text_.substr(line, brace - line).find("alias");
+            begin = statement == std::string_view::npos
+                        ? begin
+                        : static_cast<std::uint32_t>(line + statement);
         }
         const auto line = text_.substr(0, begin).rfind('\n') + 1; // npos + 1 is 0
         const auto first = text_.find_first_not_of(" \t", line);

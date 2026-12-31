@@ -45,9 +45,6 @@ TakenNames taken_names(const IndexSnapshot& snap, std::uint32_t node,
                        std::span<const SitePlace> places, std::string_view name,
                        const NameScan& scan, std::span<const std::uint32_t> along = {});
 
-/// What stands at `at` of `file`, whose text that is, with its line for a reader.
-NameUse use_at(std::uint32_t file, std::string_view text, std::uint32_t at, std::size_t length);
-
 } // namespace ulsp::indexer
 
 #endif // ULSP_ENGINE_SRC_INDEX_TAKEN_NAMES_HPP

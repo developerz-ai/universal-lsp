@@ -5,8 +5,6 @@
 #include "analysis/graph/vocabulary.hpp"
 #include "analysis/parse/time_limit.hpp"
 #include "engine/core/hash.hpp"
-#include "engine/core/one_line.hpp"
-#include "engine/core/utf8.hpp"
 #include "engine/index/symbol_parts.hpp"
 #include "index/called_variables.hpp"
 #include "index/declared_names.hpp"
@@ -15,6 +13,7 @@
 #include "index/name_subject.hpp"
 #include "index/name_syntax.hpp"
 #include "index/parse_budget.hpp"
+#include "index/text_lines.hpp"
 #include "index/workspace_words.hpp"
 
 #include <algorithm>
@@ -38,6 +37,13 @@ using analysis::extract::Span;
 
 /// The places of a name that nobody is told more of.
 constexpr std::size_t kUsesTold = 60;
+
+/// Whether `uses` had enough when it had `told`, and has more: those are left out.
+bool cut_back(std::vector<NameUse>& uses, std::size_t told) {
+    const bool more = told >= kUsesTold && uses.size() > told;
+    uses.resize(more ? told : uses.size());
+    return more;
+}
 
 bool holds(const Span& span, std::uint32_t at) {
     return at >= span.begin && at < span.end;
@@ -423,19 +429,6 @@ private:
 
 } // namespace
 
-NameUse use_at(std::uint32_t file, std::string_view text, std::uint32_t at, std::size_t length) {
-    constexpr std::size_t longest = 160;
-    const auto before = text.substr(0, at);
-    const auto line = before.rfind('\n') + 1; // npos + 1 is 0
-    const auto from = std::min(text.find_first_not_of(" \t", line), text.size());
-    const auto code = text.substr(from, text.find('\n', at) - from);
-    return {.file = file,
-            .begin = at,
-            .end = at + static_cast<std::uint32_t>(length),
-            .line = static_cast<std::uint32_t>(std::ranges::count(before, '\n')),
-            .code = core::one_line(std::string(core::utf8::head(code, longest)))};
-}
-
 TakenNames taken_names(const IndexSnapshot& snap, std::uint32_t node,
                        std::span<const SitePlace> places, std::string_view name,
                        const NameScan& scan, std::span<const std::uint32_t> along) {
@@ -477,14 +470,9 @@ TakenNames taken_names(const IndexSnapshot& snap, std::uint32_t node,
         if (!read) {
             out.unread.push_back(file);
         }
-        // The word alone is none: it may be a parameter there.
-        if (asked.begins.empty() && told >= kUsesTold && out.declared.size() > told) {
-            out.declared.resize(told);
-            out.more = true;
-        }
-        if (asked.begins.empty() && beside >= kUsesTold && out.beside.size() > beside) {
-            out.beside.resize(beside);
-            out.more_beside = true;
+        if (asked.begins.empty()) { // the word alone is none: it may be a parameter there
+            out.more = cut_back(out.declared, told) || out.more;
+            out.more_beside = cut_back(out.beside, beside) || out.more_beside;
         }
     }
     const auto path = [&](std::uint32_t file) -> const std::string& {

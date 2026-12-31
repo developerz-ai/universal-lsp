@@ -14,7 +14,7 @@
 #include "index/parse_budget.hpp"
 #include "index/reserved_words.hpp"
 #include "index/short_names.hpp"
-#include "index/taken_names.hpp"
+#include "index/text_lines.hpp"
 #include "index/type_scopes.hpp"
 
 #include <algorithm>

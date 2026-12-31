@@ -103,6 +103,28 @@ public:
     /// Whether `--- x`, `+++ y` are the last two lines it counts, and not the head of a file.
     bool ends_with_two() const noexcept { return before_left_ == 1 && after_left_ == 1; }
 
+    /// Whether the hunk that `rest` begins with is the next one of the same file. Its numbers go on
+    /// from this one, which has no line around its changes, as `diff -U0` writes: any other hunk
+    /// with one behind it ends in some.
+    bool goes_on_in(std::string_view rest) const {
+        const auto nl = std::min(rest.find('\n'), rest.size());
+        const auto before = read_span(rest.substr(0, nl), " -");
+        const auto after = read_span(rest.substr(0, nl), " +");
+        rest.remove_prefix(std::min(nl + 1, rest.size()));
+        const bool has_lines = !hunk_.lines.empty() || rest.starts_with(DiffMark::after) ||
+                               (rest.starts_with(DiffMark::before) && !rest.starts_with("--- "));
+        if (!before || !after || !has_lines) { // a diff of headers alone has the next file there
+            return false;
+        }
+        const auto between = [](const DiffSpan& one, const DiffSpan& next) {
+            return std::int64_t{next.first} - one.first - one.count;
+        };
+        return between(hunk_.before, *before) >= 0 &&
+               between(hunk_.before, *before) == between(hunk_.after, *after) &&
+               std::ranges::none_of(
+                   hunk_.lines, [](const DiffLine& line) { return line.mark == DiffMark::both; });
+    }
+
     /// False: `line`, which has no '\n', is no line of the hunk.
     bool read(std::string_view line) {
         if (line.starts_with('\\')) { // "\ No newline at end of file"
@@ -244,11 +266,15 @@ void find_cut_headers(UnifiedDiff& diff) {
     }
 }
 
-/// Whether `rest`, which stands after a line `--- a/x`, goes on as the head of a file does.
-bool heads_a_file(std::string_view rest) {
+/// The first hunk of the file that a line `--- a/x` is the head of, and all behind it: `rest` is
+/// what stands after that line. "" where that does not go on as the head of a file does.
+std::string_view hunk_of_head(std::string_view rest) {
     const auto nl = rest.find('\n');
-    return rest.starts_with("+++ ") && nl != std::string_view::npos &&
-           rest.substr(nl + 1).starts_with("@@");
+    if (!rest.starts_with("+++ ") || nl == std::string_view::npos) {
+        return {};
+    }
+    rest.remove_prefix(nl + 1);
+    return rest.starts_with("@@") ? rest : std::string_view{};
 }
 
 /// Whether the two lines of such a head say one path, or none on one side. The last two that a hunk
@@ -303,8 +329,11 @@ UnifiedDiff parse_unified_diff(std::string_view diff) {
         diff.remove_prefix(nl == std::string_view::npos ? diff.size() : nl + 1);
         // Inside a hunk `--- x` is a removed line that reads `-- x`. One written by hand may count
         // more lines than it has, and the next file begins there: that hunk is cut short.
-        const bool next_file = hunk && raw.starts_with("--- ") && heads_a_file(diff) &&
-                               (!hunk->ends_with_two() || names_one_file(raw, diff));
+        const auto its_hunk =
+            hunk && raw.starts_with("--- ") ? hunk_of_head(diff) : std::string_view{};
+        const bool next_file =
+            !its_hunk.empty() &&
+            (!hunk->ends_with_two() || (names_one_file(raw, diff) && !hunk->goes_on_in(its_hunk)));
         if (hunk && !next_file && (hunk->open() || raw.starts_with('\\')) && hunk->read(raw)) {
             continue;
         }

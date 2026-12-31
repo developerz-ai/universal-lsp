@@ -212,6 +212,29 @@ TEST(UnifiedDiff, AFileBeginsWhereItsHeadIsWhateverTheHunkBeforeItCounts) {
     EXPECT_EQ(lines.at("q.sql").hunks.size(), 2U);
 }
 
+// `git diff -U0` ends a hunk in its last change, and two lines of that may read as a head does.
+TEST(UnifiedDiff, TwoLinesThatReadLikeAHeadAreOfTheHunkThatTheNextOneGoesOnFrom) {
+    for (const std::string hunks : {"@@ -4 +4 @@\n--- a/x\n+++ b/x\n@@ -9 +9 @@\n-c\n+d\n",
+                                    "@@ -4,2 +4 @@\n-old\n--- a/x\n+++ b/x\n@@ -9 +8 @@\n-c\n+d\n",
+                                    "@@ -4,0 +5,2 @@\n+new\n+more\n@@ -7,2 +9,2 @@\n-old\n+new\n"
+                                    "--- a/x\n+++ b/x\n@@ -9,0 +12 @@\n+d\n"}) {
+        SCOPED_TRACE(hunks);
+        const auto text = "--- a/q.py\n+++ b/q.py\n" + hunks;
+        const auto diff = parse_unified_diff(text);
+        ASSERT_EQ(diff.size(), 1U);
+        const auto& file = diff.at("q.py");
+        EXPECT_FALSE(file.torn);
+        for (const auto& hunk : file.hunks) {
+            EXPECT_EQ(hunk.missing_before + hunk.missing_after, 0U);
+        }
+        EXPECT_EQ(file.hunks.back().lines.back().text, "d");
+    }
+    // Of headers alone the next file is the next head.
+    const std::string heads = "--- a/a.py\n+++ b/a.py\n@@ -4 +4 @@\n"
+                              "--- a/c.py\n+++ b/c.py\n@@ -9 +9 @@\n";
+    EXPECT_EQ(parse_unified_diff(heads).size(), 2U);
+}
+
 TEST(DiffLines, AreTheChangedOnesAndNotTheHunk) {
     std::string text;
     for (int i = 1; i <= 40; ++i) {

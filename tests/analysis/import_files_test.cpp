@@ -42,6 +42,21 @@ TEST(SassPartials, AFileOfTheNameItselfIsBefore) {
     EXPECT_EQ(found.find("-> _colors.scss"), std::string::npos) << found;
 }
 
+// Sass looks in a directory of the name last, and there for a partial or a file as well.
+TEST(SassPartials, AnIndexOfTheDirectoryIsLast) {
+    for (const std::vector<std::string>& there : {std::vector<std::string>{"colors/_index.scss"},
+                                                  {"colors/index.scss"},
+                                                  {"_colors.scss", "colors/_index.scss"},
+                                                  {"_colors.scss", "colors/index.scss"},
+                                                  {"colors.scss", "colors/_index.scss"}}) {
+        Files sheets{{"main.scss", "@use \"theme/colors\";\n"}};
+        for (const auto& path : there) {
+            sheets["theme/" + path] = "$red: red;\n";
+        }
+        EXPECT_EQ(edges(sheets), "main.scss -imports[resolved]-> theme/" + there.front() + "\n");
+    }
+}
+
 // The import says no `_`: what waits for the partial has to be told by its name.
 TEST(SassPartials, APartialThatComesLater) {
     graph::CodeGraph g(parse::LanguageRegistry::builtin());
@@ -51,6 +66,12 @@ TEST(SassPartials, APartialThatComesLater) {
     const auto found = test::reference_edges(g);
     EXPECT_NE(found.find("main.scss -imports[resolved]-> _colors.scss\n"), std::string::npos)
         << found;
+    test::load(g, {{"far.scss", "@use \"lamps\";\n"}, {"lamps/_index.scss", "$dim: dim;\n"}});
+    test::feed(g, "_lamps.scss", "$dim: dim;\n");
+    g.settle();
+    const auto then = test::reference_edges(g);
+    EXPECT_NE(then.find("far.scss -imports[resolved]-> _lamps.scss\n"), std::string::npos) << then;
+    EXPECT_EQ(then.find("far.scss -imports[resolved]-> lamps/"), std::string::npos) << then;
 }
 
 // `require` is no function, and half of PHP writes it as one.

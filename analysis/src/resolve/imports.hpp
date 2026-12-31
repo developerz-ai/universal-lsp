@@ -198,7 +198,8 @@ inline std::string_view php_qualified(std::string_view name) {
 ImportResolution resolve_php_use(const ImportRequest& r, Workspace& ws);
 ImportResolution resolve_c(const ImportRequest& r, const FileSet& files,
                            const ProjectConfig& config);
-/// `found`, or for a Sass module that is nowhere else the partial `_colors.scss`.
+/// Of `found`, what the plugin's table has for a Sass module, the one that Sass takes, or what the
+/// table cannot say: the partial `_colors.scss`, and a directory's index.scss.
 ImportResolution or_partial(ImportResolution found, const ImportRequest& r, const FileSet& files);
 } // namespace detail
 

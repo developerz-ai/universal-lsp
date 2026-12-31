@@ -160,9 +160,10 @@ Target at_new_place(const fs::path& root, const FileMove& move) {
         const auto old = move.before ? move.before : workspace::read_text_if_exists(move.from);
         if (there && old && there == (move.after ? move.after : old)) {
             // The same text is no proof that it is the same file: this one has a mode and names of
-            // its own, and so has the old one.
-            auto records = records_of_new(move.to, *old, *there);
-            return !records.empty()
+            // its own, and so has the old one. Nor is a record, where a call was killed before it
+            // had put anything there: but one of ours is open to whom the old one is.
+            auto records = records_of_new(move.to, move.from, *old, *there);
+            return !records.empty() && has_access_of(move.to, move.from)
                        ? Target{Target::Is::done, {}, std::move(records)}
                        : blocked(name +
                                      " is there already, with the text that was to go there, and "
@@ -170,7 +171,7 @@ Target at_new_place(const fs::path& root, const FileMove& move) {
                                  "remove it if it is not needed, settle, then make the same call");
         }
     }
-    if (const auto as_put = is_as_it_was_put(move.to)) {
+    if (const auto as_put = is_as_it_was_put(move.to, move.from)) {
         const auto old = core::path_beneath(root, move.from);
         return *as_put ? blocked(name + " is there already: a call that was stopped has put it "
                                         "there, and nobody has written to it since",

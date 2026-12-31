@@ -8,6 +8,7 @@
 #include "engine/core/handles.hpp"
 #include "file_names_posix.hpp"
 
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -65,11 +66,25 @@ struct FileAccess {
     /// Takes the list away that a new file got from its directory.
     static bool clear_acl(int file) { return give_acl(file, {}); }
 
+    /// Gives the directory `to` the list that what is made in the directory `from` gets, or none.
+    /// It is one of its own on Linux; on macOS the entries of the one list say it.
+    static bool give_default_acl(int from, int to) {
+#if defined(__linux__)
+        std::string acl;
+        return read_acl(from, acl, default_list) && give_acl(to, acl, default_list);
+#else
+        static_cast<void>(from);
+        static_cast<void>(to);
+        return true;
+#endif
+    }
+
 private:
 #if defined(__linux__)
-    static constexpr const char* name = "system.posix_acl_access";
+    static constexpr const char* access_list = "system.posix_acl_access";
+    static constexpr const char* default_list = "system.posix_acl_default";
 
-    static bool read_acl(int file, std::string& acl) {
+    static bool read_acl(int file, std::string& acl, const char* name = access_list) {
         const auto size = ::fgetxattr(file, name, nullptr, 0);
         if (size < 0) {
             return errno == ENODATA || errno == ENOTSUP;
@@ -81,7 +96,7 @@ private:
         return got >= 0;
     }
 
-    static bool give_acl(int file, const std::string& acl) {
+    static bool give_acl(int file, const std::string& acl, const char* name = access_list) {
         if (acl.empty()) {
             return ::fremovexattr(file, name) == 0 || errno == ENODATA || errno == ENOTSUP;
         }
@@ -113,16 +128,29 @@ private:
 #endif
 };
 
+/// Whether the file `file` has the owner, the group, the mode and the list of `other`, as a copy
+/// that is made of it has them all.
+inline bool has_access_of(const fs::path& file, const fs::path& other) {
+    const auto access = [](const fs::path& path) {
+        const core::UniqueFd opened(
+            ::open(path.c_str(), O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC));
+        return opened.valid() ? FileAccess::read(opened.get()) : std::nullopt;
+    };
+    const auto one = access(file);
+    return one && one == access(other);
+}
+
 /// Lets into the new directory `to` whom the old one, `from`, lets in, and the owner for all: its
-/// group, its list and its mode. What a directory has from the one it is made in would let in
+/// group, its lists and its mode. What a directory has from the one it is made in would let in
 /// others: the group, where that one has the set-group-id bit and on macOS always, and a default
-/// list. An error: this account cannot, and somebody would get more than before.
+/// list, which is also what each file gets that is made in it later. An error: this account cannot,
+/// and somebody would get more than before.
 inline std::error_code give_access(const fs::path& root, const fs::path& from, const fs::path& to) {
     const auto old_dir = open_dir(root, from);
     const auto new_dir = old_dir.valid() ? open_dir(root, to) : core::UniqueFd();
     auto access = new_dir.valid() ? FileAccess::read(old_dir.get()) : std::nullopt;
     const auto made = access ? FileAccess::read(new_dir.get()) : std::nullopt;
-    if (!access || !made) {
+    if (!access || !made || !FileAccess::give_default_acl(old_dir.get(), new_dir.get())) {
         return {errno, std::system_category()};
     }
     access->owner = made->owner;

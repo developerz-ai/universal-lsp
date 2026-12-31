@@ -28,6 +28,7 @@ using ulsp::edit::FileMove;
 using ulsp::edit::move_files;
 using ulsp::edit::Replacement;
 using ulsp::test::aside_name;
+using ulsp::test::new_name;
 using ulsp::test::slurp;
 using ulsp::test::staging_name;
 using ulsp::test::TempDir;
@@ -106,7 +107,7 @@ TEST_F(EngineStoppedStagings, WhatMayBeTheOnlyCopyIsKnownWithoutRemovingAnything
     const FileMove move = util().front();
     const auto save = staging_name('w', kOld, kNew, "main.ts");
     const auto replaced = staging_name('w', kOld, kNew + "\n", "main.ts");
-    const auto placed = "lib/" + staging_name('n', *move.before, *move.after, "util.ts");
+    const auto placed = "lib/" + new_name(*move.before, *move.after, "util.ts", "../util.ts");
     const auto aside = aside_name("x", "x", "gone.ts", "lib/gone.ts");
     dir_.write(save + "/main.ts", "saved\n");
     dir_.write(replaced + "/main.ts", kOld);
@@ -142,7 +143,7 @@ TEST_F(EngineStoppedStagings, ADirectoryOfSomebodysWithOurPrefix) {
 // what is called so, whatever it says and whoever else writes now.
 TEST_F(EngineStoppedStagings, ATextThatWasNotWholeYetGoes) {
     const FileMove move = util().front();
-    const auto first = "lib/" + staging_name('n', *move.before, *move.after, "util.ts");
+    const auto first = "lib/" + new_name(*move.before, *move.after, "util.ts", "../util.ts");
     const auto second = staging_name('w', kOld, kNew, "main.ts");
     const auto other = staging_name('w', kOld, "import './desk/util'\n", "main.ts");
     const std::string unfinished = std::string("/") + ulsp::test::unfinished_name;
@@ -182,11 +183,12 @@ TEST_F(EngineStoppedStagings, ANewFileCountsAsDoneByItsRecordAlone) {
     EXPECT_NE(none.blocked[0].problem.find("lib/util.ts is there already"), std::string::npos);
     EXPECT_EQ(slurp(at("main.ts")), kOld);
 
-    fs::create_directories(at("lib/" + staging_name('n', "other", *move.after, "util.ts")));
-    fs::create_directories(at("lib/" + staging_name('n', *move.before, *move.after, "other.ts")));
+    fs::create_directories(at("lib/" + new_name("other", *move.after, "util.ts", "../util.ts")));
+    fs::create_directories(
+        at("lib/" + new_name(*move.before, *move.after, "other.ts", "../util.ts")));
     EXPECT_FALSE(move_files(dir_.path(), util(), main()).moved);
 
-    const auto record = "lib/" + staging_name('n', *move.before, *move.after, "util.ts");
+    const auto record = "lib/" + new_name(*move.before, *move.after, "util.ts", "../util.ts");
     fs::create_directories(at(record));
     EXPECT_TRUE(stays(record)) << "the old file is still there, and only this says that it may go";
     const auto out = move_files(dir_.path(), util(), main());
@@ -197,6 +199,46 @@ TEST_F(EngineStoppedStagings, ANewFileCountsAsDoneByItsRecordAlone) {
     EXPECT_FALSE(fs::exists(at(record)));
     EXPECT_EQ(slurp(at("lib/util.ts")), *move.after);
 }
+
+// Who it was made of had the same text, and is another file: what moves now has names and a mode of
+// its own, and a process may have it open.
+TEST_F(EngineStoppedStagings, ANewFileThatWasMadeOfAnotherOneIsInTheWay) {
+    const FileMove move = util().front();
+    dir_.write("also.ts", *move.before);
+    dir_.write("lib/util.ts", *move.after);
+    const auto record = "lib/" + new_name(*move.before, *move.after, "util.ts", "../util.ts");
+    fs::create_directories(at(record));
+    const std::vector<FileMove> also{{at("also.ts"), move.to, move.before, move.after}};
+    const auto out = move_files(dir_.path(), also, {});
+    EXPECT_FALSE(out.moved);
+    ASSERT_EQ(out.blocked.size(), 1U);
+    EXPECT_NE(out.blocked[0].problem.find("lib/util.ts is there already"), std::string::npos);
+    EXPECT_EQ(slurp(at("also.ts")), *move.before);
+    EXPECT_TRUE(fs::exists(at(record))) << "it is still that of the other one";
+    EXPECT_TRUE(move_files(dir_.path(), util(), main()).moved);
+    EXPECT_FALSE(fs::exists(at("util.ts")));
+}
+
+#if !defined(_WIN32) // where the lists of the two are not compared
+// It was killed before it had written anything, and then somebody made the new file by hand. A copy
+// of ours would be open to whom the old one is.
+TEST_F(EngineStoppedStagings, ANewFileWithAnotherModeIsNotTheOneOfTheRecord) {
+    const FileMove move = util().front();
+    fs::create_directories(
+        at("lib/" + new_name(*move.before, *move.after, "util.ts", "../util.ts")));
+    dir_.write("lib/util.ts", *move.after);
+    fs::permissions(move.from, fs::perms::owner_all);
+    const auto out = move_files(dir_.path(), util(), main());
+    EXPECT_FALSE(out.moved);
+    ASSERT_EQ(out.blocked.size(), 1U);
+    EXPECT_NE(out.blocked[0].problem.find("lib/util.ts is there already"), std::string::npos);
+    EXPECT_EQ(slurp(move.from), *move.before);
+    EXPECT_EQ(slurp(at("main.ts")), kOld);
+    fs::permissions(move.to, fs::perms::owner_all);
+    EXPECT_TRUE(move_files(dir_.path(), util(), main()).moved);
+    EXPECT_FALSE(fs::exists(move.from));
+}
+#endif
 
 // The number of a process says nothing of its own calls: another one is under way in it.
 TEST_F(EngineStoppedStagings, ACallOfTheSameProcessIsAtWork) {

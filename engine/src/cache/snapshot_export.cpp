@@ -18,34 +18,9 @@ namespace fs = std::filesystem;
 
 constexpr unsigned max_attempts = 16;
 
-/// Link, else copy. False when `from` vanished (a racing checkpoint removed it).
-bool place(const fs::path& from, const fs::path& to, bool& linked) {
-    std::error_code ec;
-    fs::create_hard_link(from, to, ec);
-    if (!ec) {
-        linked = true;
-        return true;
-    }
-    if (ec == std::errc::no_such_file_or_directory) {
-        return false;
-    }
-    linked = false;
-    fs::copy_file(from, to, fs::copy_options::overwrite_existing, ec);
-    if (ec == std::errc::no_such_file_or_directory) {
-        return false;
-    }
-    if (ec) {
-        throw core::IoError("cache::export_snapshot",
-                            "cannot copy '" + from.string() + "' to '" + to.string() +
-                                "': " + ec.message(),
-                            "check free space and permissions of the snapshot directory");
-    }
-    return true;
-}
-
 /// What the export has put into `dir`: it goes again when no snapshot came of it, for a copy that a
 /// full disk cut short holds the space, and the next try would find a directory that is not empty.
-/// Nothing else that is in there by then does.
+/// Nothing else that is in there by then does, by whatever name.
 class Placed {
 public:
     explicit Placed(const fs::path& dir) : dir_(dir) {}
@@ -57,15 +32,35 @@ public:
     Placed(Placed&&) = delete;
     Placed& operator=(Placed&&) = delete;
 
-    /// Where `name` goes. Throws FileExists when somebody has put one there since.
-    fs::path add(const std::string& name) {
+    /// Links the file `name` of `from`, else copies it. False when it vanished (a racing checkpoint
+    /// removed it). Throws FileExists when somebody has put one of that name there: each of the two
+    /// ways makes the file or fails, so no look goes before, and what is not made here is not ours.
+    bool add(const fs::path& from, const std::string& name, bool& linked) {
+        const fs::path source = from / name;
+        const fs::path to = dir_ / name;
         std::error_code ec;
-        if (fs::exists(fs::symlink_status(dir_ / name, ec))) {
-            throw core::FileExists("cache::export_snapshot",
-                                   "'" + (dir_ / name).string() + "' was put there meanwhile",
-                                   "pass a directory that nobody else writes to");
+        fs::create_hard_link(source, to, ec);
+        linked = !ec;
+        if (linked) {
+            names_.push_back(name);
+            return true;
         }
-        return dir_ / names_.emplace_back(name);
+        if (ec == std::errc::no_such_file_or_directory) {
+            return false;
+        }
+        make_empty(to);
+        names_.push_back(name);
+        fs::copy_file(source, to, fs::copy_options::overwrite_existing, ec);
+        if (ec == std::errc::no_such_file_or_directory) {
+            return false;
+        }
+        if (ec) {
+            throw core::IoError("cache::export_snapshot",
+                                "cannot copy '" + source.string() + "' to '" + to.string() +
+                                    "': " + ec.message(),
+                                "check free space and permissions of the snapshot directory");
+        }
+        return true;
     }
 
     void clear() noexcept {
@@ -79,6 +74,16 @@ public:
     void done() noexcept { names_.clear(); }
 
 private:
+    static void make_empty(const fs::path& to) {
+        try {
+            core::NewFile(to).close();
+        } catch (const core::FileExists&) {
+            throw core::FileExists("cache::export_snapshot",
+                                   "'" + to.string() + "' was put there meanwhile",
+                                   "pass a directory that nobody else writes to");
+        }
+    }
+
     const fs::path& dir_;
     std::vector<std::string> names_;
 };
@@ -102,7 +107,7 @@ SnapshotExport export_snapshot(const fs::path& from, const fs::path& to,
     for (out.attempts = 1; out.attempts <= max_attempts; ++out.attempts) {
         placed.clear();
         bool linked = true;
-        if (!place(from / index_file, placed.add(index_file), linked)) {
+        if (!placed.add(from, index_file, linked)) {
             throw CacheRejected("cache::export_snapshot",
                                 "no checkpoint in '" + from.string() + "' (run `ulsp init`)");
         }
@@ -110,7 +115,7 @@ SnapshotExport export_snapshot(const fs::path& from, const fs::path& to,
         bool complete = true;
         for (const auto& part : checkpoint_parts(to)) {
             bool part_linked = true;
-            complete = complete && place(from / part, placed.add(part), part_linked);
+            complete = complete && placed.add(from, part, part_linked);
             linked = linked && part_linked;
         }
         if (!complete) {

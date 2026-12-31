@@ -1,5 +1,5 @@
-// A process of a test's own on Linux: one that is killed before a chosen change of the disk, or
-// whose kernel refuses a call, as a disk does that cannot do it.
+// A process of a test's own on Linux: one that is stopped or killed before a chosen change of the
+// disk, or whose kernel refuses a call, as a disk does that cannot do it.
 #ifndef ULSP_TESTS_ENGINE_EDIT_LINUX_PROCESS_HPP
 #define ULSP_TESTS_ENGINE_EDIT_LINUX_PROCESS_HPP
 
@@ -73,11 +73,11 @@ inline bool changes_a_disk(const ptrace_syscall_info& info) {
 
 enum class Ended : std::uint8_t { killed, by_itself, not_traced };
 
-/// Runs `body` in a process of its own that is killed right before its `nth` change of a disk, as
-/// SIGKILL or a crash would: no destructor runs, and nothing is flushed. `body` says with false
-/// that it could not even begin.
-template <class Body>
-Ended kill_before_change(int nth, const Body& body) {
+/// Runs `body` in a process of its own, which stands still right before its `nth` change of a disk
+/// while `then` is called. That says whether it goes on; else it is killed there. `body` says with
+/// false that it could not even begin.
+template <class Body, class Then>
+Ended stop_before_change(int nth, const Body& body, const Then& then) {
     const auto child = ::fork();
     if (child == 0) {
         if (::syscall(SYS_ptrace, PTRACE_TRACEME, 0, 0, 0) != 0) {
@@ -105,11 +105,19 @@ Ended kill_before_change(int nth, const Body& body) {
         }
         ptrace_syscall_info info{};
         ::syscall(SYS_ptrace, PTRACE_GET_SYSCALL_INFO, child, sizeof(info), &info);
-        if (info.op == PTRACE_SYSCALL_INFO_ENTRY && changes_a_disk(info) && ++changes == nth) {
+        if (info.op == PTRACE_SYSCALL_INFO_ENTRY && changes_a_disk(info) && ++changes == nth &&
+            !then()) {
             ::kill(child, SIGKILL);
             return next() ? Ended::killed : Ended::not_traced;
         }
     }
+}
+
+/// Runs `body` in a process of its own that is killed right before its `nth` change of a disk, as
+/// SIGKILL or a crash would: no destructor runs, and nothing is flushed.
+template <class Body>
+Ended kill_before_change(int nth, const Body& body) {
+    return stop_before_change(nth, body, [] { return false; });
 }
 
 } // namespace ulsp::test

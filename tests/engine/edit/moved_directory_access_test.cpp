@@ -90,24 +90,61 @@ TEST_F(EngineMovedDirectoryAccess, ItHasTheGroupOfTheOldOneAndNotThatOfItsNewPla
 }
 
 #if defined(__linux__)
-// The mode of a directory with a list shows its mask: what it lets one user do is not in it.
-TEST_F(EngineMovedDirectoryAccess, ItHasNoListFromItsNewPlace) {
+constexpr const char* access_list = "system.posix_acl_access";
+constexpr const char* default_list = "system.posix_acl_default"; // of what is made in it
+
+using List = std::array<std::uint32_t, 11>;
+
+/// user::rwx, user:12345:`somebody`, group::r-x, mask::`mask`, other::---
+constexpr List list_of(std::uint32_t somebody, std::uint32_t mask) {
     constexpr std::uint32_t no_id = 0xffffffff;
-    constexpr std::uint32_t somebody = 12345;
-    // user::rwx, user:12345:rwx, group::r-x, mask::rwx, other::---
-    const std::array<std::uint32_t, 11> list{2,        0x00070001, no_id, 0x00070002,
-                                             somebody, 0x00050004, no_id, 0x00070010,
-                                             no_id,    0x00000020, no_id};
-    if (::setxattr(at("shared").c_str(), "system.posix_acl_default", list.data(), sizeof(list),
-                   0) != 0) {
-        ASSERT_EQ(errno, ENOTSUP);
+    return {2,     0x00070001, no_id, 0x00000002 | somebody << 16U,
+            12345, 0x00050004, no_id, 0x00000010 | mask << 16U,
+            no_id, 0x00000020, no_id};
+}
+
+/// False: this disk has none.
+bool give(const fs::path& path, const char* name, const List& list) {
+    const bool given = ::setxattr(path.c_str(), name, list.data(), sizeof(list), 0) == 0;
+    EXPECT_TRUE(given || errno == ENOTSUP) << path;
+    return given;
+}
+
+/// nullopt: it has none.
+std::optional<List> list_at(const fs::path& path, const char* name) {
+    List list{};
+    const auto size = ::getxattr(path.c_str(), name, list.data(), sizeof(list));
+    EXPECT_TRUE(size == sizeof(list) || (size < 0 && errno == ENODATA)) << path;
+    return size < 0 ? std::nullopt : std::optional(list);
+}
+
+// The mode of a directory with a list shows its mask: what it lets one user do is not in it. Nor do
+// the files that are made in it later let that one in.
+TEST_F(EngineMovedDirectoryAccess, ItHasNoListFromItsNewPlace) {
+    if (!give(at("shared"), default_list, list_of(7, 7))) {
         GTEST_SKIP() << "the temp filesystem has no POSIX ACLs";
     }
     move_into_shared();
     for (const auto* made : {"shared/src", "shared/src/deep"}) {
-        EXPECT_EQ(::getxattr(at(made).c_str(), "system.posix_acl_access", nullptr, 0), -1) << made;
-        EXPECT_EQ(errno, ENODATA) << made;
+        EXPECT_FALSE(list_at(at(made), access_list)) << made;
+        EXPECT_FALSE(list_at(at(made), default_list)) << made;
     }
+}
+
+// Whom the old one keeps out is not in the mode either.
+TEST_F(EngineMovedDirectoryAccess, ItHasTheListsOfTheOldOne) {
+    const auto kept_out = list_of(0, 5);
+    const auto later = list_of(0, 7);
+    if (!give(at("src"), access_list, kept_out)) {
+        GTEST_SKIP() << "the temp filesystem has no POSIX ACLs";
+    }
+    ASSERT_TRUE(give(at("src"), default_list, later));
+    ASSERT_TRUE(give(at("shared"), default_list, list_of(7, 7)));
+    move_into_shared();
+    EXPECT_EQ(list_at(at("shared/src"), access_list), kept_out);
+    EXPECT_EQ(list_at(at("shared/src"), default_list), later);
+    EXPECT_FALSE(list_at(at("shared/src/deep"), access_list));
+    EXPECT_FALSE(list_at(at("shared/src/deep"), default_list));
 }
 #endif
 

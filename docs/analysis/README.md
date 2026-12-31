@@ -545,7 +545,7 @@ count as changed.
   - In a package it is no start for a file that speaks of the package: `from . import a`, `from
     shop.a import b` in `shop/util/where.py`. `import aiohttp` beside its `aiohttp.py` is the
     library's then, as it is in an `__init__.py` and in that `aiohttp.py` itself. A file that says
-    nothing of the kind may be a script.
+    nothing of the kind may be a script, and what the root has by that name is a guess as well.
   - In a folder that is no package, `import aiohttp` in `aiohttp.py` may be that file, where it takes
     something that the file has: whoever imports it by that name, or runs it as a script, has it so.
     A guess, as the library may be meant.

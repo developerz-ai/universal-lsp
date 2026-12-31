@@ -315,11 +315,9 @@ PythonLead lead(const ImportRequest& r, const ModuleFileLookup& files) {
         // That a folder above is a root as well nothing here says.
         root = above(asked);
     }
-    // In a package it means the module of a root, if one has it: nobody gives a file of the package
-    // that name for a script to find first.
-    if (here == Own::perhaps && (library || (root.empty() && src.empty()))) {
+    if (here == Own::perhaps) { // `python shop/main.py` finds shop/tool.py before any other
         place(std::move(beside));
-        out.outside = true;
+        out.outside = library || (root.empty() && src.empty());
     }
     place(std::move(root));
     place(std::move(src));

@@ -255,6 +255,25 @@ INSTANTIATE_TEST_SUITE_P(
         library("one that it starts with, at the root", "where.py",
                 "import os\n\n\ndef go():\n    os.get()\n", {"os.py"}, "os.py:get", "none")));
 
+/// `tool.get()` in shop/main.py, which has `imports`, with a tool.py in the package and at the
+/// root.
+EdgeCase two_tools(const char* what, const std::string& imports, const std::string& to,
+                   const std::string& expected) {
+    return library(what, "shop/main.py", imports + "\n\ndef go():\n    tool.get()\n",
+                   {"tool.py", "shop/tool.py", "shop/const.py", "shop/__init__.py"}, to + ":get",
+                   expected);
+}
+
+// `python shop/main.py` takes the one of the package, `python -m shop.main` the root's.
+INSTANTIATE_TEST_SUITE_P(
+    ThePackageAndTheRootHaveIt, PythonRoots,
+    ::testing::Values(two_tools("the package's", "import tool\n", "shop/tool.py", "candidate"),
+                      two_tools("the root's", "import tool\n", "tool.py", "candidate"),
+                      two_tools("no script speaks of its package",
+                                "import tool\nfrom . import const\n", "tool.py", "certain"),
+                      two_tools("and has not the one beside it",
+                                "import tool\nfrom . import const\n", "shop/tool.py", "none")));
+
 const std::string kFrom = "from shop import get\n\n\ndef go():\n    get()\n";
 
 /// `get()` of src/tests/test_go.py, beside a shop.py, with a package `shop` in src.

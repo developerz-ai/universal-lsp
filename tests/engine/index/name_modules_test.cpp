@@ -83,27 +83,39 @@ TEST_F(NameModules, AModuleOfElixirIsCalledByAPartOfItsName) {
 TEST_F(NameModules, WhatNoEdgeTellsIsUnexplained) {
     const std::string second = "lib/street.ex:2";
     const std::string third = "lib/street.ex:3";
-    each_of(whole_, {{"a type", "  alias Shop.Desk\n  @spec b(Desk.Braces.t()) :: any\n", {third}},
-                     {"an item", "  alias Shop.Desk\n  def b, do: [Desk.Braces]\n", {third}},
-                     {"a route",
-                      "  scope \"/\", Shop.Desk do\n    get \"/x\", Braces, :open\n  end\n",
-                      {third}},
-                     {"a name in two lines", "  def b, do: [Shop.Desk.\n    Braces]\n", {third}},
-                     {"one of two",
-                      "  alias Shop.Desk.Braces\n  alias Shop.Mall.Braces\n  def b, do: [Braces]\n",
-                      {second, "lib/street.ex:4"}}});
+    each_of(whole_,
+            {{"a type", "  alias Shop.Desk\n  @spec b(Desk.Braces.t()) :: any\n", {third}},
+             {"an item", "  alias Shop.Desk\n  def b, do: [Desk.Braces]\n", {third}},
+             {"a route",
+              "  scope \"/\", Shop.Desk do\n    get \"/x\", Braces, :open\n  end\n",
+              {third}},
+             {"a route below another",
+              "  resources \"/d\", Door, alias: Shop.Desk do\n    get \"/x\", Braces, :open\n"
+              "  end\n",
+              {third}},
+             {"a name in two lines", "  def b, do: [Shop.Desk.\n    Braces]\n", {third}},
+             {"one of two, which the last may hide",
+              "  alias Shop.Desk.Braces\n  def b(x) do\n    if x do\n"
+              "      alias Shop.Mall.Braces\n    else\n      [Braces]\n    end\n  end\n",
+              {second, "lib/street.ex:7"}}});
 }
 
 TEST_F(NameModules, AnotherModuleOfElixirIsNotCalledSo) {
     each_of(whole_,
             {{"another parent", "  alias Shop.Mall\n  def b, do: Mall.Braces.open(1)\n", {}},
              {"another's", "  alias Shop.Mall.{Braces}\n  def b, do: Braces.open(1)\n", {}},
+             {"the last of two",
+              "  alias Shop.Desk.Braces\n  alias Shop.Mall.Braces\n  def b, do: [Braces]\n",
+              {"lib/street.ex:2"}},
              {"a name given", "  alias Shop.Mall, as: Braces\n  def b, do: Braces.open(1)\n", {}},
              {"nobody gives it one", "  def b, do: Braces.open(1)\n", {}},
              {"nor does the language", "  use GenServer\n  def b, do: Braces.open(1)\n", {}},
              {"nor a macro that has none", "  use Shop.Web\n  def b, do: Braces.open(1)\n", {}},
              {"another scope of a router",
               "  scope \"/\", Shop.Mall do\n    get \"/x\", Braces, :open\n  end\n",
+              {}},
+             {"a route that no scope is put before",
+              "  scope \"/\", Shop.Desk do\n    get \"/x\", Braces, :open, alias: false\n  end\n",
               {}},
              {"one below it", "  alias Shop.Desk\n  def b, do: Desk.Braces.Row.open(1)\n", {}},
              {"no code",

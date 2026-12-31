@@ -21,6 +21,17 @@ class Other extends Lib {
   function a() { return parent::kind; }
 }
 )"}}},
+        // What is called is a method, whatever stands before it. `new` calls none.
+        {"CallBesideAPropertyPhp",
+         {{"src/Till.php", "<?php\nclass Till {\n  public $<!kind!> = 1;\n}\n"},
+          {"src/use.php", R"(<?php
+function a($till) { return $till->kind(); }
+function b($till) { return $till-><~kind~>; }
+function c($till) { return new $till-><~kind~>(); }
+)"}}},
+        {"CallBesideAConstantPhp",
+         {{"src/Till.php", "<?php\nclass Till {\n  const <!kind!> = 1;\n}\n"},
+          {"src/use.php", "<?php\nfunction a($till) { return $till::kind(); }\n"}}},
         // `parent` of a class is never that class.
         {"ConstantOfAParentFromOutsidePhp", {{"src/Till.php", R"(<?php
 class Till extends Lib {

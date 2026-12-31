@@ -74,6 +74,27 @@ TEST_F(MutationSafety, SwiftStateThatIsProjected) {
           "isOpen", "View.swift:3", "wrapped property");
 }
 
+// The wrapper declares `_isShown` too.
+TEST_F(MutationSafety, SwiftStateBesideTheNameOfItsBacking) {
+    check({{"View.swift", "import SwiftUI\nstruct Panel {\n    @State var isOpen = false\n"
+                          "    var _isShown = true\n}\n"}},
+          "isOpen", "View.swift:3", "a property wrapper would declare", "isShown", {}, false);
+}
+
+TEST_F(MutationSafety, SwiftNameOfTheBackingOfAnother) {
+    check({{"View.swift", "import SwiftUI\nstruct Panel {\n    @State var isShown = false\n"
+                          "    var till = true\n}\n"}},
+          "till", "View.swift:4", "a property wrapper would declare", "_isShown", {}, false);
+}
+
+// Of another type it is another's.
+TEST_F(MutationSafety, SwiftStateBesideAnotherTypesBacking) {
+    const std::string other = "struct Other {\n    var _isShown = true\n}\n";
+    const std::string head = other + "struct Panel {\n    @State var ";
+    check({{"View.swift", head + "isOpen = false\n}\n"}}, "isOpen", "View.swift:5", {}, "isShown",
+          {{"View.swift", head + "isShown = false\n}\n"}}, false);
+}
+
 TEST_F(MutationSafety, SwiftBinding) {
     const std::string head = "import SwiftUI\nstruct Panel {\n    @Binding var ";
     check({{"View.swift", head + "isOpen: Bool\n}\n"}}, "isOpen", "View.swift:3", {}, "isShown",

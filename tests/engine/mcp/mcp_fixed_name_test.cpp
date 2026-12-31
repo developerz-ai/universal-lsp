@@ -38,11 +38,13 @@ const std::vector<FixedNames>& fixed_names() {
                     "export class Till {\n  constructor(public n: number) {}\n"
                     "}\nexport const t = new Till(1);\nexport function main() { return t.n; }\n"},
                    {"till/desk.ts",
-                    "export class Desk {\n  static constructor() { return 1; }\n}\n"}},
+                    "export class Desk {\n  static constructor() { return 1; }\n}\n"},
+                   {"till/low.ts", "export interface Low {\n  constructor(): number;\n}\n"}},
          .constructors = {"till/till.ts:Till.constructor"},
          .of_no_name = {},
          .unnamed = {},
-         .ordinary = {"till/desk.ts:Desk.constructor", "till/till.ts:main"},
+         .ordinary = {"till/desk.ts:Desk.constructor", "till/low.ts:Low.constructor",
+                      "till/till.ts:main"},
          .of_a_contract = {}},
         {.test = "JavaScript",
          .files = {{"till/till.js", "export class Till {\n  constructor(n) { this.n = n; }\n}\n"

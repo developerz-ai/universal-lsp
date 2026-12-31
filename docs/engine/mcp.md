@@ -680,14 +680,16 @@ another class has a method that is called exactly so (`engine/src/index/other_ca
 **A module of Elixir** is called `Shop.Desk.Till`, and `alias Shop.Desk.Till` binds `Till`, for that
 is what the name ends in. So a rename to `Shop.Desk.One` writes `One.open(1)` below the statement as
 well, and `%One{}`, `[One]`, `<One.card />` in a `~H`, `Desk.One` below `alias Shop.Desk`, `{Low,
-One}` in braces and `get "/", One, :open` in a `scope "/", Shop.Desk`. A name that `as:` gives stays.
+One}` in braces and `get "/", One, :open` in a `scope "/", Shop.Desk`, up to an `alias: false`. A name that `as:` gives stays.
 `new_name` is the whole name of a module whose statement says its whole name: `One` takes it out of
 `Shop.Desk`, and the answer says so. The modules that stand in it go along; `Shop.Desk.Till.Far` with
 a `defmodule` of its own keeps its name, also below one that goes along. `apply` is refused, with each place listed
 
-- as unproven, which `allow_heuristic` writes: where the name is bound to two modules, where a macro's
-  `quote` has the `alias` (there, and in a file that has `use` of a module of the workspace), and in a
-  template of its own file, whose aliases are those of the module that has it;
+- as unproven, which `allow_heuristic` writes: where the last `alias` of the name may be of another part
+  of the block, of the `do` of an `else`; where a macro's `quote` has the `alias` (there, and in a file
+  that has `use`, `import` or `require` of that module, or of one that leads to it); in a template of its
+  own file, whose aliases are those of the module that has it; and `Shop.Desk.Till.Row` that no
+  `defmodule` here says, where `Till` runs macros that may make it;
 - as `named there in another spelling`, which only `keep` passes: `{Low, Till}` when Till leaves their
   parent, `__MODULE__.Till` in a `quote`, `Till.Far` and `__MODULE__.Far` of a module that keeps its
   name;
@@ -741,8 +743,8 @@ module is written, `title::text()`, `crate::title::Row`, for the tree of modules
 where `prepareRename` says so already: by another one nothing would run the definition
 (`engine/include/engine/index/fixed_names.hpp`). The answer says what can be renamed instead:
 
-- a constructor's, `constructor`, `__construct`, `__init__`, `initialize`, `init` in Swift: the type,
-  whose handle it gives. One that is called as its type (Java, C#, Dart, C++) is renamed with it;
+- a constructor's, `constructor` of a class, `__construct`, `__init__`, `initialize`, `init` in Swift: the
+  type, whose handle it gives. One that is called as its type (Java, C#, Dart, C++) is renamed with it;
 - what starts a program: `main` where the language means that one, by what it takes and gives. It is
   outside every type in C, C++, Objective-C, Dart, Zig and Elm, in `package main` in Go, in Haskell's
   module `Main`, outside every module and without a parameter in Rust, `pub` or not,
@@ -780,7 +782,8 @@ by `rename` and by an editor:
 - the constructor's, `constructor`, `__init__`, `initialize`;
 - one that fewer see: in Go `open` where another package uses `Open`, in Dart `_open` where another file
   does, in Python `__open`, which is `_Till__open` outside of `Till`. Where the old name of Python was such
-  a one, the places that write `_Till__open` are listed: no rename writes those;
+  a one, or a class that has one gets another name, the places that write `_Till__open` are listed: no
+  rename writes those;
 - one that the language or a library runs by itself, `__len__`, `init` of Go, `toString()` of Java: the file
   is read as it would be, and the plugin says so of the definition as it does of any other.
 
@@ -800,7 +803,8 @@ too ``:
   `load()` in a `class Till : Base()` whose `Base` has a `fetch`, or that another place which opens the
   namespace has, and in Java and Kotlin what the file's own package has in any source root that it is compiled with
   (`engine/src/index/seen_packages.hpp`), which is nearer than an `import till.*`, all of it whether that file writes the name or not (`engine/src/index/far_names.hpp`); a second `export { fetch } from './b'`; a member of the
-  same type, or of one that is proven to be above or below it, which would override or be overridden; what
+  same type, or of one that is proven to be above or below it, which would override or be overridden, a private
+  `virtual` one of C++ too; what
   another file of the same package has in Go, Java, Kotlin, Scala and C#, in `src/test/java` for `src/main/java` too; and a member of the type that an
   extension of Kotlin or C# is written for, which always wins (`engine/src/index/taken_beside.hpp`). And
   the other way round what uses the name with nothing that declares it, `fetch("/till")` of the browser's
@@ -812,7 +816,7 @@ too ``:
 - **`and may stand beside it`: stops nothing.** An overload that takes something else, a variable of Kotlin
   of a type that nobody says (`load()` calls it if it holds a function), a type of the same whole name in
   another directory: a project has the examples and the tests of several programs, and most of these are no
-  collision. Read them.
+  collision. Read them. Of more than 60 the answer says so, and that stops nothing either.
 
 A name that the language or a library gives, `len`, `puts`, `Integer`, `maxOf`, has no definition here: that
 the code uses it is what tells of it, in all code that sees the renamed definition by its bare name. That is

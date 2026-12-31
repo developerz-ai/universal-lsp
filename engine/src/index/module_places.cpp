@@ -36,6 +36,11 @@ bool routes(std::string_view called) {
     return one_of(called, those);
 }
 
+/// What puts a module before the paths below it, where it says one.
+bool holds_routes(std::string_view called) {
+    return called == "scope" || called == "resources";
+}
+
 class Walk {
 public:
     Walk(const analysis::parse::LanguageRegistry& languages, std::string_view text,
@@ -146,7 +151,9 @@ private:
         const auto calls = called(call);
         if (named) {
             const auto key = node_text(field(over(up), "key"), text_);
-            return !(key.starts_with("as:") && one_of(calls, directives));
+            if (!(key.starts_with("alias:") && holds_routes(calls))) {
+                return !(key.starts_with("as:") && one_of(calls, directives));
+            }
         }
         if (ts_node_eq(ts_node_named_child(over(list), 0), written)) {
             if (calls == "defmodule" || calls == "defprotocol") {
@@ -154,9 +161,10 @@ private:
             }
             place.at = one_of(calls, directives) ? ts_node_start_byte(call) : place.at;
         }
-        if (place.kind == ModulePlace::Kind::plain && routes(calls)) {
+        if (place.kind == ModulePlace::Kind::plain && routes(calls) &&
+            !stands_apart(over(list), calls)) {
             for (const TSNode around : std::span(above_).first(above_.size() - list - 2)) {
-                if (type_of(around) == "call" && called(around) == "scope") {
+                if (type_of(around) == "call" && holds_routes(called(around))) {
                     add_scope(place, around);
                 }
             }
@@ -164,26 +172,63 @@ private:
         return true;
     }
 
-    /// `Shop` of `scope "/", Shop do` and of `scope path: "/", alias: Shop do`.
+    /// Whether a route says that no scope goes before its module: `get "/", Till, :open, alias:
+    /// false`. What stands there before the options is given to the module, a list too.
+    bool stands_apart(TSNode arguments, std::string_view calls) const {
+        if (calls == "live" || holds_routes(calls)) {
+            return false; // which have no such option for their own
+        }
+        const int behind = calls == "match" ? 4 : 3;
+        int at = 0;
+        for (const TSNode given : named_children(arguments)) {
+            if (type_of(given) == "comment") {
+                continue;
+            }
+            if (at++ == behind) {
+                return type_of(given) == "keywords" && node_text(alias_of(given), text_) == "false";
+            }
+        }
+        return false;
+    }
+
+    /// What `alias:` has among `keywords`; null where that is not there.
+    TSNode alias_of(TSNode keywords) const {
+        for (const TSNode pair : named_children(keywords)) {
+            if (node_text(field(pair, "key"), text_).starts_with("alias:")) {
+                return field(pair, "value");
+            }
+        }
+        return {};
+    }
+
+    /// `Shop` of `scope "/", Shop do`, of `scope path: "/", alias: Shop do` and of `resources "/",
+    /// Till, alias: Shop do`. With `false` in its place none of those around counts either.
     void add_scope(ModulePlace& place, TSNode scope) const {
+        TSNode said{};
         for (const TSNode list : named_children(scope)) {
             if (type_of(list) != "arguments") {
                 continue;
             }
+            int at = 0;
             for (const TSNode given : named_children(list)) {
-                if (type_of(given) == "alias") {
-                    place.before.push_back(node_text(given, text_));
-                    place.kind = ModulePlace::Kind::routed;
-                } else if (type_of(given) == "keywords") {
-                    for (const TSNode pair : named_children(given)) {
-                        if (node_text(field(pair, "key"), text_).starts_with("alias:") &&
-                            type_of(field(pair, "value")) == "alias") {
-                            place.before.push_back(node_text(field(pair, "value"), text_));
-                            place.kind = ModulePlace::Kind::routed;
-                        }
-                    }
+                if (type_of(given) == "comment") {
+                    continue;
                 }
+                if (type_of(given) == "keywords") {
+                    said = ts_node_is_null(said) ? alias_of(given) : said;
+                } else if (at == 1 && called(scope) == "scope") {
+                    said = given; // before any that the options say
+                }
+                ++at;
             }
+        }
+        const auto written = ts_node_is_null(said) ? "nil" : node_text(said, text_);
+        if (written == "false") {
+            place.before.clear();
+            place.kind = ModulePlace::Kind::plain;
+        } else if (written != "nil") {
+            place.before.push_back(written);
+            place.kind = ModulePlace::Kind::routed;
         }
     }
 

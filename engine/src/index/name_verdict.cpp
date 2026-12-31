@@ -329,7 +329,7 @@ std::optional<NameVerdict> FileNames::by_facts(const NameSubject& subject, std::
         return verdict;
     }
     const auto ref = reference(subject.name, begin);
-    if (ref && of_another_kind(subject, begin)) {
+    if (ref && of_another_kind(subject, *ref, begin)) {
         return NameVerdict::explained;
     }
     return ref ? by_reference(subject, *ref) : std::nullopt;

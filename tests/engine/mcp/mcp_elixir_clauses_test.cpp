@@ -151,6 +151,10 @@ const std::vector<Renamed>& cases() {
           {"desk.ex", "defmodule Desk do\n  defdelegate @@(n), # not to: Box, as: :go\n"
                       "    to: Till\nend\n"},
           {"box.ex", "defmodule Box do\n  def open(n), do: n\nend\n"}}},
+        {"ADelegateWithAStringLikeAnOption",
+         {{"till.ex", "defmodule Till do\n  def @@(n), do: n\nend\n"},
+          {"desk.ex", "defmodule Desk do\n  defdelegate @@(n \\\\ \" as: fake\"), to: Till\n"
+                      "end\n"}}},
         {"ADelegateWithANameOfItsOwn",
          {{"till.ex", "defmodule Till do\n  defdelegate @@(n), to: Desk, as: :open\nend\n"},
           {"desk.ex", "defmodule Desk do\n  def open(n), do: n\nend\n"}}},

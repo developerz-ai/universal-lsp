@@ -198,11 +198,15 @@ TEST_F(EngineMcpModuleRename, IsRefusedWhereAMacroHasTheAlias) {
                    "      alias Shop.Desk.Till\n      def low, do: Till.open(2)\n    end\n  end\n"
                    "end\n"},
         {"use.ex", "defmodule Use do\n  use Web\n  def go, do: Till.open(1)\nend\n"},
-        {"far.ex", "defmodule Far do\n  use GenServer\n  def go, do: Till.open(1)\nend\n"}};
+        {"kit.ex", "defmodule EmptyKit do\n  defmacro __using__(_), do: nil\nend\n"},
+        {"far.ex", "defmodule Till do\n  def open(x), do: x\nend\n"
+                   "defmodule Far do\n  use EmptyKit\n  def go, do: Till.open(1)\nend\n"},
+        {"near.ex", "defmodule Near do\n  use GenServer\n  def go, do: Till.open(1)\nend\n"}};
     const auto done = expect_refused(
         "Shop.Desk.One", files,
         {"use.ex:3  def go, do: Till.open(1)", "web.ex:5  def low, do: Till.open(2)"});
     EXPECT_EQ(done.find("far.ex"), std::string::npos) << done;
+    EXPECT_EQ(done.find("near.ex"), std::string::npos) << done;
     const auto all = rename("Shop.Desk.One", R"(,"allow_heuristic":true)");
     EXPECT_TRUE(all.starts_with("status: applied\n")) << all;
     EXPECT_EQ(slurp(repo() / "use.ex"),
@@ -210,17 +214,22 @@ TEST_F(EngineMcpModuleRename, IsRefusedWhereAMacroHasTheAlias) {
     EXPECT_EQ(slurp(repo() / "far.ex"), files.at("far.ex"));
 }
 
-TEST_F(EngineMcpModuleRename, IsRefusedWhereTheNameIsBoundTwice) {
-    const std::string use = "defmodule Use do\n  alias Shop.Desk.Till\n  def go, do: Till.open(1)\n"
-                            "  alias Shop.Other.Till\n  def far, do: Till.open(2)\nend\n";
+TEST_F(EngineMcpModuleRename, IsRefusedWhereTheNameMayBeBoundToAnother) {
+    const std::string use = "defmodule Use do\n  alias Shop.Desk.Till\n  def go(x) do\n"
+                            "    if x do\n      alias Shop.Other.Till\n      Till.open(1)\n"
+                            "    else\n      Till.open(2)\n    end\n  end\nend\n";
     const auto done =
-        expect_refused("Shop.Desk.One", {{"use.ex", use}}, {"use.ex:5  def far, do: Till.open(2)"});
-    EXPECT_EQ(done.find("use.ex:3"), std::string::npos) << done;
-    const auto kept = rename("Shop.Desk.One", R"(,"keep":["use.ex:5"])");
-    EXPECT_TRUE(kept.starts_with("status: applied\n")) << kept;
-    EXPECT_EQ(slurp(repo() / "use.ex"),
-              "defmodule Use do\n  alias Shop.Desk.One\n  def go, do: One.open(1)\n"
-              "  alias Shop.Other.Till\n  def far, do: Till.open(2)\nend\n");
+        expect_refused("Shop.Desk.One", {{"use.ex", use}}, {"use.ex:8  Till.open(2)"});
+    EXPECT_EQ(done.find("use.ex:6"), std::string::npos) << done;
+}
+
+/// Of two that one block has the last is meant from there on.
+TEST_F(EngineMcpModuleRename, LeavesWhatALaterAliasBinds) {
+    expect_written("Shop.Desk.One",
+                   "defmodule Use do\n  alias Shop.Desk.Till\n  def go, do: Till.open(1)\n"
+                   "  alias Shop.Other.Till\n  def far, do: Till.open(2)\nend\n",
+                   "defmodule Use do\n  alias Shop.Desk.One\n  def go, do: One.open(1)\n"
+                   "  alias Shop.Other.Till\n  def far, do: Till.open(2)\nend\n");
 }
 
 /// `scope "/", Shop do` says what goes before a name where it is Phoenix's.

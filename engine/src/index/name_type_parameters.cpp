@@ -19,15 +19,24 @@ using analysis::parse::type_of;
 
 namespace {
 
-/// What has the type parameters of a declaration; the last is Python's.
-bool is_list(std::string_view type) {
+/// Whether `node` has the type parameters of the declaration `of`; the last is Python's, whose
+/// grammar calls what `list[T]` is given the same.
+bool is_list(TSNode node, TSNode of) {
     constexpr std::array<std::string_view, 4> lists{"type_parameters", "type_parameter_list",
                                                     "template_parameter_list", "type_parameter"};
-    return std::ranges::find(lists, type) != lists.end();
+    return std::ranges::find(lists, type_of(node)) != lists.end() && type_of(of) != "generic_type";
+}
+
+/// Whether a parameter of C++ is a value, `Till N`: a variable (NameSyntax::in_sight), whose type
+/// stands first.
+bool is_value(std::string_view type) {
+    return type == "parameter_declaration" || type == "optional_parameter_declaration" ||
+           type == "variadic_parameter_declaration";
 }
 
 /// Where a parameter of `list` is that is called `name`: what stands first in one, `T` of
-/// `T extends Till`, `class T` and `in T : Till`, and `K` and `V` of Go's `K, V any`.
+/// `T extends Till`, `class T` and `in T : Till`, and `K` and `V` of Go's `K, V any`. The list in
+/// `template <class U> class T` is that of `T`, and nobody else sees `U`.
 std::optional<std::uint32_t> declared_in(TSNode list, std::string_view name,
                                          std::string_view text) {
     std::vector<TSNode> open{list};
@@ -39,6 +48,8 @@ std::optional<std::uint32_t> declared_in(TSNode list, std::string_view name,
             const auto type = type_of(child);
             if (type == ",") {
                 first = true;
+            } else if (type == "template_parameter_list" || is_value(type)) {
+                continue;
             } else if (first && ts_node_is_named(child) && type.ends_with("identifier")) {
                 if (node_text(child, text) == name) {
                     return ts_node_start_byte(child);
@@ -89,8 +100,8 @@ std::optional<InSight> NameSyntax::type_parameter(std::string_view name, std::ui
     for (TSNode up = parent_of(node); !ts_node_is_null(up); node = up, up = parent_of(up)) {
         const Span whole{ts_node_start_byte(node), ts_node_end_byte(node)};
         for (const TSNode child : analysis::parse::named_children(node)) {
-            const auto found = is_list(type_of(child)) ? declared_in(child, name, text_)
-                                                       : std::optional<std::uint32_t>{};
+            const auto found = is_list(child, node) ? declared_in(child, name, text_)
+                                                    : std::optional<std::uint32_t>{};
             if (found) {
                 return InSight{*found, whole};
             }

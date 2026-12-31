@@ -118,6 +118,17 @@ std::string_view first_value(std::string_view text, std::size_t end) {
     return value == std::string_view::npos ? std::string_view{} : text.substr(value);
 }
 
+/// `Shape.new` and `::Shape` of Ruby's `Shape.new(1)` and `::Shape;`.
+std::string_view constant_path(std::string_view code) {
+    const auto end =
+        std::ranges::find_if(code, [](char c) { return !name_byte(c) && c != '.' && c != ':'; });
+    return code.substr(0, static_cast<std::size_t>(end - code.begin()));
+}
+
+bool begins_a_constant(std::string_view name) {
+    return !name.empty() && name.front() >= 'A' && name.front() <= 'Z';
+}
+
 /// Where `name` stands as what the file itself declares: the locals of a script are not those.
 std::optional<std::uint32_t> at_top(const FileFacts& facts, std::string_view name) {
     for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
@@ -222,17 +233,22 @@ bool GivenMethods::may_have(const NameSubject& subject, const GivenTo& given, st
     const auto language = in_.language_->id();
     const auto root = first_part(given.object);
     const auto last = last_part(given.object);
+    const bool constant = language == "ruby" && begins_a_constant(last);
+    if (constant && constant_may_be(subject, last)) {
+        return true;
+    }
+    const bool variable = root.size() == given.object.size() && is_a_variable(root, at);
     const bool a_type =
-        last == subject.owner || std::ranges::any_of(snap.exact(last), [&](Row row) {
-            return t.name(row) == last && names_type(t.kind[row]) &&
-                   speech(t.language(row)) == speech(language);
-        });
+        !variable && (last == subject.owner || std::ranges::any_of(snap.exact(last), [&](Row row) {
+                          return t.name(row) == last && names_type(t.kind[row]) &&
+                                 speech(t.language(row)) == speech(language);
+                      }));
     if (a_type) { // a table of Lua is the type and an object at once
         return in_.related(last, subject) &&
                (given.itself == of_the_type(snap, subject) || speech(language) == speech("lua"));
     }
-    if (language == "ruby" && !last.empty() && last.front() >= 'A' && last.front() <= 'Z') {
-        return false; // a library's, or a value
+    if (constant) {
+        return false; // a library's, or a value that is none
     }
     if (given.object == analysis::extract::kUndecided) {
         return true; // `make().open = ..`
@@ -248,6 +264,63 @@ bool GivenMethods::may_have(const NameSubject& subject, const GivenTo& given, st
     return root.size() == given.object.size()
                ? made_one(subject, root, scope, at)
                : in_.declares(root) || (!holds_globals(root) && !in_.outside(root));
+}
+
+bool GivenMethods::is_a_variable(std::string_view name, std::uint32_t at) const {
+    const auto local = in_.syntax().in_sight(name, at);
+    const auto end = local ? local->at + static_cast<std::uint32_t>(name.size()) : 0U;
+    if (!local || in_.import_at(local->at, end)) {
+        return false;
+    }
+    if (speech(in_.language_->id()) == speech("lua")) { // `local Door = {}` may be a type
+        return first_value(in_.text_, end).empty();
+    }
+    return std::ranges::none_of(in_.named_at(local->at), [&](std::uint32_t def) {
+        return analysis::extract::names_type(in_.facts_->defs.kind[def]);
+    });
+}
+
+bool GivenMethods::constant_may_be(const NameSubject& subject, std::string_view name) const {
+    const auto& t = in_.snap_.symbols();
+    const auto& defs = in_.facts_->defs;
+    bool here = false;
+    for (std::uint32_t d = 0; d < defs.size(); ++d) {
+        if (defs.kind[d] == analysis::extract::DefKind::constant &&
+            in_.facts_->str(defs.name[d]) == name) {
+            here = true;
+            if (value_may_be(subject, first_value(in_.text_, defs.name_range[d].bytes.end))) {
+                return true;
+            }
+        }
+    }
+    // The value that another file gives it is not at hand.
+    return !here && std::ranges::any_of(in_.snap_.exact(name), [&](Row row) {
+        return t.name(row) == name && t.kind[row] == analysis::graph::NodeKind::constant &&
+               t.language(row) == "ruby";
+    });
+}
+
+bool GivenMethods::value_may_be(const NameSubject& subject, std::string_view value) const {
+    constexpr std::string_view making = ".new";
+    constexpr std::string_view literals = "\"'[{%-0123456789";
+    if (!value.empty() && (literals.find(value.front()) != std::string_view::npos ||
+                           (value.starts_with(':') && !value.starts_with("::")))) {
+        return false;
+    }
+    const auto path = constant_path(value);
+    const bool made = path.ends_with(making);
+    const auto of = last_part(path.substr(0, path.size() - (made ? making.size() : 0)));
+    const auto& t = in_.snap_.symbols();
+    bool known = false;
+    for (const Row row : in_.snap_.exact(of)) {
+        if (t.name(row) == of && t.language(row) == "ruby") {
+            known = true;
+            if (names_type(t.kind[row])) { // `S = Shape.new`, else the type by another name
+                return in_.related(of, subject) && made != of_the_type(in_.snap_, subject);
+            }
+        }
+    }
+    return known || !made || !begins_a_constant(of); // else a library makes it
 }
 
 bool GivenMethods::made_one(const NameSubject& subject, std::string_view name, std::uint32_t scope,

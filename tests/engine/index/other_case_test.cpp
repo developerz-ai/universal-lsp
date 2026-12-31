@@ -101,6 +101,28 @@ TEST_F(OtherCase, IsOfItsOwnNamespaceWhereTheCodeSaysSo) {
     EXPECT_EQ(unexplained("Shop\\Till"), Places{"in.php:5"});
 }
 
+// What a name is of its syntax says, whatever stands between the two words.
+TEST_F(OtherCase, IsAClassWhereItIsMadeOrAnAttribute) {
+    load({{"shop.php", "<?php\nnamespace Shop;\nclass Till {}\nfunction area() {}\n"},
+          {"in.php", "<?php\nnamespace Shop;\n"
+                     "$a = new /* one */ namespace\\TILL();\n"   // 3
+                     "#[namespace\\TILL(1)]\nfunction by() {}\n" // 4
+                     "$b = namespace\\AREA /* it */ ();\n"}});   // 6
+    EXPECT_EQ(unexplained("Shop\\Till"), (Places{"in.php:3", "in.php:4"}));
+    EXPECT_EQ(unexplained("Shop\\area"), Places{"in.php:6"});
+}
+
+// A file may have several namespaces, and each imports for itself.
+TEST_F(OtherCase, IsWhatItsOwnNamespaceImports) {
+    load({{"shop.php", "<?php\nnamespace Shop\\Sub;\nclass Till {}\n"},
+          {"use.php", "<?php\nnamespace X {\n    use Bank\\Till;\n    use Bank as S;\n"
+                      "    new TILL();\n}\nnamespace Y {\n    use Shop\\Sub\\Till;\n"
+                      "    use Shop\\Sub as S;\n    new TILL();\n    new S\\TILL();\n}\n"},
+          {"flat.php", "<?php\nnamespace X;\nuse Bank\\Till;\nnew TILL();\nnamespace Y;\n"
+                       "use Shop\\Sub\\Till;\nnew TILL();\n"}});
+    EXPECT_EQ(unexplained("Shop\\Sub\\Till"), (Places{"use.php:10", "use.php:11", "flat.php:7"}));
+}
+
 TEST_F(OtherCase, OfAClassIsAsked) {
     EXPECT_EQ(unexplained("Shop\\Till"),
               (Places{"shop.php:11", "use.php:4", "use.php:9", "same.php:4"}));

@@ -109,10 +109,13 @@ bool is_fixed(const Symbol& symbol, const std::stop_token& stop) {
     const auto modifiers = defs.modifiers[symbol.def];
     const auto& language = *symbol.view->language();
     const auto& constructors = language.constructors();
+    const auto type = defs.parent[symbol.def];
     return (modifiers & analysis::extract::modifier::implicit) != 0 ||
            !indexer::contract_of(language, facts, symbol.def, symbol.name).empty() ||
            (defs.kind[symbol.def] == analysis::extract::DefKind::method &&
             (modifiers & analysis::extract::modifier::static_) == 0 &&
+            (type == kNone || !analysis::extract::names_type(defs.kind[type]) ||
+             indexer::has_constructors(facts.language, defs.kind[type])) &&
             std::ranges::find(constructors, symbol.name) != constructors.end());
 }
 

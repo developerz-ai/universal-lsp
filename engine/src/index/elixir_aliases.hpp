@@ -35,14 +35,18 @@ public:
         std::uint32_t statement = analysis::extract::kNone;
         /// The statement gives the name itself, by `as:`.
         bool given = false;
-        /// Else some name in the statement is bound twice.
+        /// Else some name in the statement may be bound to two.
         bool sure = true;
+        /// Code from there on may be in another part of the block, the `else` of a `do`, and not
+        /// see it.
+        std::uint32_t sure_to = analysis::extract::kNone;
     };
 
     /// `text` is what `facts` were read of. Both outlive this.
     ElixirAliases(const analysis::extract::FileFacts& facts, std::string_view text);
 
     /// What code at `at` may mean by the bare `name`: the last one bound first, each module once.
+    /// More than one where it may not see the last (Bound::sure_to).
     std::vector<const Bound*> of(std::string_view name, std::uint32_t at) const;
 
     /// The whole name of what is written `module` at `at`. `sure`, where given, is made false when

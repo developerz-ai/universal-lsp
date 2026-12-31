@@ -159,10 +159,14 @@ bool FileNames::alone_in_its_type(const NameSubject& subject) {
     return it->second;
 }
 
-bool FileNames::of_another_kind(const NameSubject& subject, std::uint32_t begin) const {
+bool FileNames::of_another_kind(const NameSubject& subject, std::uint32_t ref,
+                                std::uint32_t begin) const {
     const auto kind = php_kind(snap_, subject);
     if (kind != PhpKind::constant && kind != PhpKind::property) {
         return false;
+    }
+    if (facts_->refs.context[ref] == analysis::extract::RefContext::call) {
+        return true; // of a method; `new $this->kind()` reads the property
     }
     const auto last = text_.substr(0, begin).find_last_not_of(" \t\r\n");
     const auto before = text_.substr(0, last == std::string_view::npos ? 0 : last + 1);

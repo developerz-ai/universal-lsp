@@ -14,12 +14,13 @@
 #include "index/parse_budget.hpp"
 #include "index/reserved_words.hpp"
 #include "index/short_names.hpp"
-#include "index/taken_names.hpp"
+#include "index/text_lines.hpp"
 #include "index/type_scopes.hpp"
 
 #include <algorithm>
 #include <map>
 #include <memory_resource>
+#include <set>
 #include <utility>
 
 namespace ulsp::indexer {
@@ -43,16 +44,12 @@ bool is_mangled(std::string_view name) {
            name.find_first_not_of('_') != std::string_view::npos;
 }
 
-/// Whether class `type` gives `__load` a name of its own: one that is called by underscores alone
-/// does not.
-bool mangles(std::string_view type) {
-    return type.find_first_not_of('_') != std::string_view::npos;
-}
-
-/// How code outside of class `type` writes what that calls `name`.
+/// How code outside of class `type` writes what that calls `name`. That itself of a name that is
+/// not mangled, and of a class that is called by underscores alone, which mangles none.
 std::string mangled(std::string_view type, std::string_view name) {
     type.remove_prefix(std::min(type.find_first_not_of('_'), type.size()));
-    return "_" + std::string(type) + std::string(name);
+    return is_mangled(name) && !type.empty() ? "_" + std::string(type) + std::string(name)
+                                             : std::string(name);
 }
 
 /// Those of `places` that `is_one` says it of, for a reader.
@@ -161,55 +158,81 @@ std::optional<NewName> shut_in_a_class(const IndexSnapshot& snap, Row row, std::
     }
     const Row type = type_of_member(snap, row);
     const TypeScopes scopes(snap);
-    const auto own =
-        type == SymbolTable::kNoRow || !mangles(t.name(type)) ? std::string() : scopes.key(type);
+    const auto own = mangled(type == SymbolTable::kNoRow ? "" : t.name(type), name);
     auto uses = uses_where(snap, places, t.name(row).size(), scan, [&](const SitePlace& place) {
         const auto around = scopes.around(place.file, facts_of(snap, place.file), place.begin);
         const auto in = std::ranges::find_if(around, &TypeScopes::Around::type);
-        return (in == around.end() || !mangles(t.name(in->row)) ? std::string() : in->key) != own;
+        return mangled(in == around.end() ? "" : t.name(in->row), name) != own;
     });
     if (uses.empty()) {
         return std::nullopt;
     }
-    return NewName{.why = own.empty()
-                              ? "is another name in every class, `_Till" + std::string(name) +
-                                    "`, and one uses it"
-                              : "is `" + mangled(t.name(type), name) + "` to all but the code of " +
-                                    std::string(t.name(type)) + ", and it is used outside",
+    return NewName{.why = own == name ? "is another name in every class, `_Till" +
+                                            std::string(name) + "`, and one uses it"
+                                      : "is `" + own + "` to all but the code of " +
+                                            std::string(t.name(type)) + ", and it is used outside",
                    .fix = "choose a name that they see",
                    .uses = std::move(uses)};
 }
 
-/// Python: who calls the old name `_Till__load`, which is no use of it that a rename writes.
-std::optional<NewName> left_by_long_name(const IndexSnapshot& snap, Row row, const NameScan& scan) {
+/// Python: the names that `row` changes for all but the code of its class, `_Till__load`: its own,
+/// or where it is the class those of all that this has. None that stays what it is.
+std::set<std::string> long_names(const IndexSnapshot& snap, Row row, std::string_view name) {
     const auto& t = snap.symbols();
-    const auto old = t.name(row);
-    const Row type = type_of_member(snap, row);
-    if (t.language(row) != "python" || type == SymbolTable::kNoRow || !is_mangled(old) ||
-        !mangles(t.name(type))) {
-        return std::nullopt;
+    std::set<std::string> out;
+    const auto add = [&](std::string_view type, Row member) {
+        const auto written = mangled(type, t.name(member));
+        const auto now = member == row ? mangled(type, name) : mangled(name, t.name(member));
+        if (written != t.name(member) && written != now) {
+            out.insert(written);
+        }
+    };
+    if (const Row type = type_of_member(snap, row); type != SymbolTable::kNoRow) {
+        add(t.name(type), row);
     }
-    const auto written = mangled(t.name(type), old);
+    if (analysis::graph::names_type(t.kind[row])) {
+        for (const Row member : snap.rows_of_file(snap.row_file(row))) {
+            if (t.parent[member] == row) {
+                add(t.name(row), member);
+            }
+        }
+    }
+    return out;
+}
+
+/// Who writes one of those, which is no use that a rename writes.
+std::optional<NewName> left_by_long_name(const IndexSnapshot& snap, Row row, std::string_view name,
+                                         const NameScan& scan) {
+    const auto& t = snap.symbols();
+    const auto written =
+        t.language(row) == "python" ? long_names(snap, row, name) : std::set<std::string>{};
     std::vector<NameUse> uses;
-    for (std::uint32_t file = 0; file < snap.files().size(); ++file) {
+    std::string first; // that is used
+    for (std::uint32_t file = 0; !written.empty() && file < snap.files().size(); ++file) {
         const auto& record = *snap.files()[file];
-        if (record.is_config() || record.language() != "python" ||
-            !analysis::extract::may_have(record.extracted->beside().words, written)) {
+        if (record.is_config() || record.language() != "python") {
             continue;
         }
-        const FileText held(scan, record.path);
-        const auto text = held.view();
-        for (auto at = text.find(written); at != std::string_view::npos;
-             at = text.find(written, at + 1)) {
-            if (whole_word(text, at, at + written.size())) {
-                uses.push_back(use_at(file, text, static_cast<std::uint32_t>(at), written.size()));
+        const auto& words = record.extracted->beside().words;
+        std::optional<FileText> held;
+        for (const auto& each : written) {
+            if (!analysis::extract::may_have(words, each)) {
+                continue;
+            }
+            const auto text = (held ? *held : held.emplace(scan, record.path)).view();
+            for (auto at = text.find(each); at != std::string_view::npos;
+                 at = text.find(each, at + 1)) {
+                if (whole_word(text, at, at + each.size())) {
+                    first = first.empty() ? each : first;
+                    uses.push_back(use_at(file, text, static_cast<std::uint32_t>(at), each.size()));
+                }
             }
         }
     }
     if (uses.empty()) {
         return std::nullopt;
     }
-    return NewName{.why = "is not what `" + written +
+    return NewName{.why = "is not what `" + first +
                           "` means, by which the old name is used from "
                           "outside of its class, and which no rename writes",
                    .fix = "edit those lines in the same change",
@@ -308,7 +331,9 @@ std::vector<NewName> new_name(const IndexSnapshot& snap, Row row, std::string_vi
     }
     const Row type = type_of_member(snap, row);
     if (type != SymbolTable::kNoRow && analysis::extract::callable(kind) &&
-        (modifiers & modifier::static_) == 0 && language->constructs(name, t.name(type))) {
+        (modifiers & modifier::static_) == 0 && language->constructs(name, t.name(type)) &&
+        has_constructors(t.language(type),
+                         facts_of(snap, snap.row_file(type)).defs.kind[snap.row_def(type)])) {
         out.push_back({.why = "is the language's name for the constructor of " +
                               std::string(t.name(type)) + ", which no call of a method runs",
                        .fix = std::string(kAnother)});
@@ -340,7 +365,7 @@ std::vector<NewName> new_name(const IndexSnapshot& snap, Row row, std::string_vi
                        .fix = std::string(kAnother),
                        .may_be_meant = true});
     }
-    if (auto left = left_by_long_name(snap, row, scan)) {
+    if (auto left = left_by_long_name(snap, row, name, scan)) {
         out.push_back(std::move(*left));
     }
     if (auto either = either_attribute(snap, row, name, language->rules(), places, scan)) {

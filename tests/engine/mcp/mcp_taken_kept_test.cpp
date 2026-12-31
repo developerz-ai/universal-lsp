@@ -91,6 +91,24 @@ TEST_F(EngineMcpTakenKept, IsNotWrittenPastALaterFileThatNobodyWasToldOf) {
     EXPECT_NE(done.find("more places than an answer lists"), std::string::npos) << done;
 }
 
+// `require Shop` takes no function of it, so `abs(1)` most likely stays what it is, however many of
+// those there are.
+TEST_F(EngineMcpTakenKept, IsWrittenPastAnyNumberThatMayStandBesideIt) {
+    std::string use = "defmodule Use do\n  require Shop\n\n  def go do\n";
+    for (int i = 0; i < 61; ++i) {
+        use += "    abs(" + std::to_string(i) + ")\n";
+    }
+    spit(repo() / "shop.ex", "defmodule Shop do\n  def load(x), do: x\nend\n");
+    spit(repo() / "use.ex", use + "  end\nend\n");
+    start();
+    const auto done =
+        call("rename", R"({"handle":"Shop.load","new_name":"abs","apply":true})").text;
+    EXPECT_TRUE(done.starts_with("status: applied\n")) << done;
+    EXPECT_NE(done.find("and may stand beside it at more places than an answer lists"),
+              std::string::npos)
+        << done;
+}
+
 // One place is one, however often it is meant.
 TEST_F(EngineMcpTakenKept, IsWrittenPastOnePlaceThatIsUsedOften) {
     std::string own = "export function fetch(x: number) { return x; }\n"

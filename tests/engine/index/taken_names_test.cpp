@@ -19,14 +19,15 @@ using Lines = std::set<std::string>;
 
 class TakenNames : public NameUses {
 protected:
-    /// `load` of a.py, which is to be called `fetch` in every file that has it.
-    indexer::TakenNames taken(const indexer::NameScan& scan) const {
-        const auto asked = node("a.py:load");
+    /// `load` of a.py, or `of`, which is to be called `fetch`, or `now`, in every file that has it.
+    indexer::TakenNames taken(const indexer::NameScan& scan, const std::string& of = "a.py:load",
+                              const std::string& now = "fetch") const {
+        const auto asked = node(of);
         std::vector<indexer::SitePlace> places;
         for (const auto& s : indexer::settled_sites(*snap_, asked, {.root = repo()})) {
             places.push_back({s.file, s.begin});
         }
-        return indexer::taken_names(*snap_, asked, places, "fetch", scan);
+        return indexer::taken_names(*snap_, asked, places, now, scan);
     }
 
     Lines declared(const indexer::TakenNames& found) const {
@@ -98,6 +99,23 @@ TEST_F(TakenNames, AFileThatTakesTooLongIsNamed) {
     });
     const auto found = taken({.root = repo()});
     EXPECT_EQ(unread(found), (Lines{"b.py", "c.py"}));
+}
+
+// The list in `template <class U> class TT` is that of `TT`: the function sees `TT`, and no `U`.
+TEST_F(TakenNames, ATypeParameterThatIsATemplateHasItsOwnSeenByNobodyElse) {
+    load({{"a.cpp", "struct Till {};\ntemplate <template <class U> class TT>\n"
+                    "void put(TT<int> t, Till i) {}\n"}});
+    EXPECT_EQ(declared(taken({.root = repo()}, "a.cpp:Till", "TT")), Lines{"a.cpp:2"});
+    EXPECT_EQ(declared(taken({.root = repo()}, "a.cpp:Till", "U")), Lines{});
+}
+
+// The grammar has one name for the two lists.
+TEST_F(TakenNames, WhatATypeOfPythonIsGivenDeclaresNothing) {
+    load({{"a.py", "class Till:\n    pass\n\n\nclass T:\n    pass\n\n\n"
+                   "def put(x: dict[Till, T]):\n    pass\n\n\n"
+                   "def low[N](x: N, i: Till):\n    pass\n"}});
+    EXPECT_EQ(declared(taken({.root = repo()}, "a.py:Till", "T")), Lines{"a.py:5"});
+    EXPECT_EQ(declared(taken({.root = repo()}, "a.py:Till", "N")), Lines{"a.py:13"});
 }
 
 // What the base has that is past those looked for nobody can say, as of one that is not here.

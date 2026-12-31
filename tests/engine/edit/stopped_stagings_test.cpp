@@ -137,19 +137,39 @@ TEST_F(EngineStoppedStagings, ADirectoryOfSomebodysWithOurPrefix) {
     EXPECT_TRUE(fs::exists(at(".ulsp-tmp-empty/.keep")));
 }
 
-// The disk was full, or the process gone, while they were written.
-TEST_F(EngineStoppedStagings, TheBeginningOfATextThatIsWrittenAgainGoes) {
+// The disk was full, or the process gone, while they were written: nobody but that process ever had
+// what is called so, whatever it says and whoever else writes now.
+TEST_F(EngineStoppedStagings, ATextThatWasNotWholeYetGoes) {
     const FileMove move = util().front();
     const auto first = "lib/" + staging_name('n', *move.before, *move.after, "util.ts");
     const auto second = staging_name('w', kOld, kNew, "main.ts");
     const auto other = staging_name('w', kOld, "import './desk/util'\n", "main.ts");
-    dir_.write(first + "/util.ts", move.after->substr(0, 5));
-    dir_.write(second + "/main.ts", "");
-    dir_.write(other + "/main.ts", "import './"); // of a call that nobody repeats
+    const std::string unfinished = std::string("/") + ulsp::test::unfinished_name;
+    dir_.write(first + unfinished, move.after->substr(0, 5));
+    dir_.write(second + unfinished, "");
+    dir_.write(other + unfinished, "import './"); // of a call that nobody repeats
+    EXPECT_TRUE(ulsp::edit::left_by_stopped(dir_.path(), std::vector<fs::path>{at(other)}).empty());
     EXPECT_TRUE(move_files(dir_.path(), util(), main()).moved);
-    EXPECT_FALSE(fs::exists(at(first)));
-    EXPECT_FALSE(fs::exists(at(second)));
-    EXPECT_EQ(slurp(at(other + "/main.ts")), "import './");
+    EXPECT_TRUE(ulsp::test::stagings_below(dir_.path()).empty());
+}
+
+// What has the name of the file came out of its place, or may have: a save that has less in it than
+// the text of the plan, or the old text itself, which that begins with. With the new file gone it
+// is the only copy, also for a call that writes the same text beside it.
+TEST_F(EngineStoppedStagings, WhatOnlyBeginsAsTheNewTextIsNoPartOfIt) {
+    const std::string longer = kOld + "import './more'\n";
+    const auto old_text = staging_name('w', kOld, longer, "gone.ts");
+    const auto save = staging_name('w', kOld, longer, "main.ts");
+    dir_.write(old_text + "/gone.ts", kOld);
+    dir_.write(save + "/main.ts", "import");
+    dir_.write("also.ts", kOld);
+    const std::vector<Replacement> same{{at("main.ts"), kOld, longer},
+                                        {at("also.ts"), kOld, longer}};
+    EXPECT_TRUE(move_files(dir_.path(), util(), same).moved);
+    EXPECT_EQ(slurp(at(old_text + "/gone.ts")), kOld);
+    EXPECT_EQ(slurp(at(save + "/main.ts")), "import");
+    EXPECT_TRUE(stays(old_text));
+    EXPECT_TRUE(stays(save));
 }
 
 // Its directory says that a call has put the new file there; for another text it says nothing.

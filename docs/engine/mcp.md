@@ -1137,7 +1137,7 @@ same call goes on from there.
   could not follow it is an error that names them, not `applied`.
 - **What a killed call had staged** is removed by the record in the name of its directory
   ([ADR 0036](../architecture/decisions/0036-a-move-is-a-rename-of-a-path.md#what-is-on-the-disk-when-a-call-is-killed)),
-  where the file that it is of is there with one of its two texts. Every other `.ulsp-tmp-*` stays, for what is in it may
+  where the file that it is of is there with one of its two texts, and where a text was not written to its end. Every other `.ulsp-tmp-*` stays, for what is in it may
   be the one copy of a save, and each answer names it, a preview and a refusal too, under `left by a call
   that was stopped`. No index sees such a directory. Where the new file of such a call is in the way, for
   the old one was edited since, the refusal says that it is that, and whether somebody has written to it.

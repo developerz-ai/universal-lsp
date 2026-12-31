@@ -26,6 +26,13 @@ inline std::string staging_name(char what, std::string_view before, std::string_
                        static_cast<std::uint32_t>(core::hash64(file) & 0xffffffffU), process);
 }
 
+/// What a text is called in one while it is written (engine/src/edit/staged_swap.hpp).
+#if defined(_WIN32)
+inline constexpr const char* unfinished_name = "tmp";
+#else
+inline constexpr const char* unfinished_name = ".ulsp-tmp-unfinished";
+#endif
+
 /// Each staging directory below `root`.
 inline std::vector<std::filesystem::path> stagings_below(const std::filesystem::path& root) {
     std::vector<std::filesystem::path> out;

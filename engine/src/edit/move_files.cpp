@@ -123,21 +123,18 @@ private:
     /// What a call that was killed had staged where this one does, as far as its records and the
     /// disk say that nobody needs it.
     void clear() const {
-        std::map<fs::path, std::vector<std::string_view>> known;
+        std::set<fs::path> dirs;
         for (const auto& each : old_directories_) {
-            known[each.from];
+            dirs.insert(each.from);
         }
         for (const auto& move : moves_) {
-            known[move.from.parent_path()];
-            auto& there = known[move.to.parent_path()];
-            if (move.text()) {
-                there.push_back(*move.text());
-            }
+            dirs.insert(move.from.parent_path());
+            dirs.insert(move.to.parent_path());
         }
         for (const auto& edit : edits_) {
-            known[edit.path.parent_path()].push_back(edit.after);
+            dirs.insert(edit.path.parent_path());
         }
-        detail::clear_staged(root_, known);
+        detail::clear_staged(root_, dirs);
     }
 
     void stage(std::size_t i) {

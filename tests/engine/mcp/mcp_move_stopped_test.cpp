@@ -131,7 +131,7 @@ TEST_F(EngineMcpMoveStopped, WhatItHadStaged) {
     const auto part = staging_name('w', files.at("src/m.ts"), "import '../lib/a/x'\n", "m.ts");
     write_only(files);
     write_all({{"lib/a/" + whole + "/x.ts", new_x},
-               {"src/" + part + "/m.ts", "import '../lib/"},      // the disk was full
+               {"src/" + part + "/" + ulsp::test::unfinished_name, "import '../lib/"}, // no space
                {"src/.ulsp-tmp-4/n.ts", "somebody's\n"},          // of another edit: not known here
                {"src/.ulsp-tmp-5/m.ts", files.at("src/m.ts")},    // perhaps the one copy of a save
                {"src/.ulsp-tmp-notes/draft", "import '../lib"}}); // no directory of ours

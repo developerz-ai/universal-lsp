@@ -123,7 +123,7 @@ file it leads to. Editors ask the same before they move a file (`workspace/willR
 
 | Killed while                 | On the disk                                                               | The next same call                                                                     |
 | ---------------------------- | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| it stages                    | `F`, `I`; in `n` the text of `T` and in `w` the new one of `I`, or a part | removes them, for it writes the same texts by the same records; begins anew            |
+| it stages                    | `F`, `I`; in `n` the text of `T` and in `w` the new one of `I`, or a part | removes them, for nobody else ever had them; begins anew                               |
 | the new names come           | `F`, `I`; some `T`: a second name of `F`, or a file of its own, `n` empty | takes such a `T` for done, by its identity or by `n`; makes the others                 |
 | the importers are written    | `F`, `T`; some `I` new, the old one in `w`, some old, the new text in `w` | writes those that are old; lets an old text go where its file has the new one          |
 | the old names go             | `T`; some `F` in `o`, and `n` until `T` is proven                         | removes `F` if `T` is the same file or both texts are those of `o`; else puts `F` back |
@@ -134,12 +134,15 @@ file it leads to. Editors ask the same before they move a file (`workspace/willR
 So at each step every import finds a file, and each text that a user wrote has a name in the
 workspace or in a directory that the next call puts back.
 
-A directory is removed by the next call only where its record says that it is ours, its process is
-gone, it holds one file of the recorded name with one of the two recorded texts or none yet, and **the
-file that it is of is there with one of them too**; or where it holds the beginning of the very text that
-is written there now. All else stays, and the answer names it: one without a record (from before 1.7), one
-whose file was deleted or saved since, one with something else in it, one whose text was half written when the
-machine stopped and that nobody writes again. What a later step needs as a proof is kept: `n` while `T` is
+**Nothing is removed unless a call of ours made it and nobody else can have written to it, or its text
+stands in a file that stays.** For a directory that a later call finds: its record says that it is ours, its
+process is gone, and it holds nothing, or one file. That is a text which was not whole yet; the whole
+text of `T`, in `n`; or by the recorded name one of the two recorded texts, while the file that it is
+of is there with one of them too. A text has a name of its own there while it is written (`unfinished_name`),
+and gets that of the file once it is whole. A version knew it by its bytes, as what the text of a plan begins
+with, and so an old file that a longer text was to replace went as a part of that. All else
+stays, and the answer names it: one without a record (from before 1.7), one whose file was deleted or
+saved since, one with something else in it. What a later step needs as a proof is kept: `n` while `T` is
 there, `o` until it is put back or proven. A move that could not take an old name away (Windows, a file that
 somebody has open), or stopped with importers that could not go back or a new file that could not be taken
 back, leaves `n` on purpose, for the same call to go on by. That an old name cannot go is asked before

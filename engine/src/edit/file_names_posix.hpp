@@ -149,6 +149,24 @@ inline std::error_code rename_new(int from, const char* old_name, int to, const 
     return {none ? ENOTSUP : errno, std::system_category()};
 }
 
+/// The same in a directory that no other account can enter: a look is enough where there is no such
+/// step.
+inline std::error_code rename_private(int dir, const char* old_name, const char* new_name) {
+    const auto refused = rename_new(dir, old_name, dir, new_name);
+    if (refused != std::errc::not_supported) {
+        return refused;
+    }
+
+    struct stat there {};
+
+    if (::fstatat(dir, new_name, &there, AT_SYMLINK_NOFOLLOW) == 0) {
+        return std::make_error_code(std::errc::file_exists);
+    }
+    return ::renameat(dir, old_name, dir, new_name) == 0
+               ? std::error_code{}
+               : std::error_code{errno, std::system_category()};
+}
+
 /// The same for a file that is held in a staging directory. Where the disk has no such step it gets
 /// its new name by a link, and then loses the old one. Of a name that everybody sees that would
 /// take away what somebody saved there in between, by a rename as editors do: never for one.

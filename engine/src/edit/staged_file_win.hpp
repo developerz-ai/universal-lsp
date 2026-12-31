@@ -285,12 +285,16 @@ public:
           held_(dir_.path() / staged_name), free_(dir_.path() / replaced_name) {
         in_hand_.emplace(core::path_to_utf8(dir_.path().filename()));
         require_beneath(root, target); // and stays there: its directory is held open
-        core::NewFile out(held_);
+        const auto unfinished = dir_.path() / unfinished_name;
+        core::NewFile out(unfinished);
         out.write(text);
         out.sync(); // before the swap takes the old text away
         out.close();
         if (original) {
-            core::copy_file_access(held_, *original);
+            core::copy_file_access(unfinished, *original);
+        }
+        if (const auto refused = move_new(unfinished, held_)) {
+            cannot("create", held_, refused.value(), space_fix);
         }
     }
 

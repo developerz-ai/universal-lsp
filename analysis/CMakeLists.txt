@@ -119,6 +119,7 @@ add_library(ulsp_analysis
     src/index/interval_index.cpp
     src/index/doc_heads.cpp
     src/index/symbol_table.cpp
+    src/parse/c_auto.cpp
     src/parse/enum_macros.cpp
     src/parse/go_new.cpp
     src/parse/extraction_query.cpp
@@ -436,6 +437,7 @@ add_executable(ulsp_analyze_queries
     "${PROJECT_SOURCE_DIR}/engine/src/core/hash.cpp"
     src/grammars/analyze_queries_main.cpp
     src/grammars/registry.cpp
+    src/parse/c_auto.cpp
     src/parse/enum_macros.cpp
     src/parse/go_new.cpp
     src/parse/extraction_text.cpp

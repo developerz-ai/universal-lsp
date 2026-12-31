@@ -2,6 +2,7 @@
 // a string of one long path, brackets nobody shuts, one name in every function of a file.
 #include "analysis/extract/code_words.hpp"
 #include "analysis/extract/python_arms.hpp"
+#include "analysis/parse/c_auto.hpp"
 #include "analysis/parse/go_new.hpp"
 #include "steps.hpp"
 #include "support.hpp"
@@ -31,6 +32,16 @@ TEST(TextSteps, AGoNewLooksForItsBracketOnce) {
         const auto cost = [&](int n) {
             const auto text = repeated(n, one);
             return ulsp::test::steps_of([&] { (void)parse::go_new_of_values(text); });
+        };
+        EXPECT_LE(ulsp::test::growth(cost, 500), ulsp::test::linear) << one;
+    }
+}
+
+TEST(TextSteps, ACAutoIsReadOnTheWay) {
+    for (const std::string one : {"auto ", "auto a[", "auto a[1] = {\n", "auto it = 1;\n"}) {
+        const auto cost = [&](int n) {
+            const auto text = repeated(n, one);
+            return ulsp::test::steps_of([&] { (void)parse::c_autos(text); });
         };
         EXPECT_LE(ulsp::test::growth(cost, 500), ulsp::test::linear) << one;
     }

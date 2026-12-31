@@ -1,8 +1,9 @@
 // C declarators: the name a declaration declares sits inside `*`, `[]`, `()`
 // and parentheses, each changing the type the declaration gives it. Read from
 // the outside in, as C means them: `int *a[3]` is an array of pointers to int.
-#include "analysis/parse/node_parts.hpp"
 #include "generator.hpp"
+
+#include <algorithm>
 
 namespace ulsp::analysis::types::detail {
 
@@ -64,19 +65,11 @@ void Generator::declarations(TSNode n, const NodeRule& r, int depth) {
         klass(note, *type, depth + 1);
     }
     const auto base = ts_node_is_null(note) ? store_.unknown() : annotation(note, depth + 1);
+    // C23's `auto`: no annotation, the value's type is the name's.
+    const bool opaque = std::ranges::find(rules_.opaque, text(note)) != rules_.opaque.end();
     for (const auto d : fields(n, r.name)) {
         const auto got = declared(d, base);
         const auto* nr = ts_node_is_null(got.name) ? nullptr : rule(got.name);
-        if (nr != nullptr && text(got.name).empty() && scopes_.size() > 1 &&
-            parse::type_of(note) == "type_identifier") {
-            // C23's `auto it = get();`, which the grammar reads as one of a type `it`.
-            const auto held = ts_node_is_null(got.value) ? kNoId : expr(got.value, depth + 1);
-            declare(text(note), {.type = held == kNoId ? store_.unknown() : held,
-                                 .annotated = false,
-                                 .scheme = std::nullopt,
-                                 .arity = kNoId});
-            continue;
-        }
         if (nr == nullptr || nr->role != Role::identifier) {
             (void)expr(got.value, depth + 1);
             continue; // `int (*)(void)`: no name
@@ -91,7 +84,8 @@ void Generator::declarations(TSNode n, const NodeRule& r, int depth) {
             continue;
         }
         const auto value = ts_node_is_null(got.value) ? kNoId : expr(got.value, depth + 1);
-        (void)bind_target(got.name, value, got.type, true, false, depth + 1);
+        const auto annotated = opaque && value != kNoId ? kNoId : got.type;
+        (void)bind_target(got.name, value, annotated, true, false, depth + 1);
     }
 }
 

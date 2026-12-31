@@ -1,5 +1,6 @@
 // What the parser is not shown of a text, and the text as it is given it.
 #include "analysis/grammars.hpp"
+#include "analysis/parse/c_auto.hpp"
 #include "analysis/parse/enum_macros.hpp"
 #include "analysis/parse/go_new.hpp"
 #include "analysis/parse/prefix_macros.hpp"
@@ -21,29 +22,34 @@ std::vector<MacroSpan> unseen_macros(const TSLanguage* language, std::string_vie
     if (is("typescript") || is("tsx") || is("javascript")) {
         return ts_unread(source);
     }
-    const bool c = is("c") || is("cpp");
-    if (!c && !is("objc")) {
+    const bool c = is("c");
+    if (!c && !is("cpp") && !is("objc")) {
         return {};
     }
-    auto enums = enum_macros(source);
-    if (!c) {
-        return enums;
+    const auto merged = [](const std::vector<MacroSpan>& a, const std::vector<MacroSpan>& b) {
+        std::vector<MacroSpan> out;
+        out.reserve(a.size() + b.size());
+        std::ranges::merge(a, b, std::back_inserter(out), {}, &MacroSpan::begin, &MacroSpan::begin);
+        return out;
+    };
+    auto words = enum_macros(source);
+    if (is("objc")) {
+        return words;
     }
-    if (enums.empty()) {
-        return prefix_macros(source, is("c"));
+    if (c) {
+        words = merged(words, c_autos(source));
     }
-    // Read with the enums in place: the names in a body that no `enum` opens are statements.
-    const auto prefixes = prefix_macros(without_macros(source, enums), is("c"));
-    std::vector<MacroSpan> out;
-    out.reserve(enums.size() + prefixes.size());
-    std::ranges::merge(enums, prefixes, std::back_inserter(out), {}, &MacroSpan::begin,
-                       &MacroSpan::begin);
-    return out;
+    if (words.empty()) {
+        return prefix_macros(source, c);
+    }
+    // Read with those in place: the names in a body that no `enum` opens are statements.
+    return merged(words, prefix_macros(without_macros(source, words), c));
 }
 
 std::string without_macros(std::string_view source, std::span<const MacroSpan> macros) {
     const auto word = [](MacroSpan::Kind kind) -> std::string_view {
         return kind == MacroSpan::Kind::enum_       ? "enum"
+               : kind == MacroSpan::Kind::char_     ? "char"
                : kind == MacroSpan::Kind::const_    ? "const"
                : kind == MacroSpan::Kind::semicolon ? ";"
                                                     : "";

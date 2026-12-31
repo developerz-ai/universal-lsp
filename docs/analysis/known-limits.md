@@ -704,8 +704,10 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   grammar reads `class API Box;` as such a variable, which means the class. Pinned:
   `AVariableDeclaredWithItsClassIsOfIt`, `resolve_cpp_value_names_test.cpp`.
 - **C: a variable that only a macro declares is not known.** In `EACH(it, all) { it->port; }` `it` is
-  taken for the variable that the file or a header calls so, wrongly, where there is one. Pinned:
-  `ANameThatTheFunctionBindsIsNoVariableOfTheFile`, `resolve_c_receivers_test.cpp`.
+  taken for the variable that the file or a header calls so, wrongly, where there is one. So is the
+  `it` of `auto it UNUSED = get();`, where the grammar reads a variable `UNUSED` of a type `it`, and of
+  K&R's `static it = get();`, with no type. C23's `auto it = get();` is read (`parse/c_auto.hpp`).
+  Pinned: `ANameThatTheFunctionBindsIsNoVariableOfTheFile`, `resolve_c_receivers_test.cpp`.
 - **C: a type of a header that no include finds is the one type of the workspace that is called so**,
   for certain, where one header of the name has it: `struct tnfa` of `lib/internal.h` for `#include
   "internal.h"` in `tests/main.c`, with the `-I` in a Makefile. Another library's header of that name,

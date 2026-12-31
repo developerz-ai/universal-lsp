@@ -161,6 +161,7 @@ TEST(EngineStaging, TheEditsFileChangedWhileASaveIsPutBackIsNotRemoved) {
     for (const bool written : {false, true}) {
         const TempDir dir;
         const std::vector<ulsp::edit::Replacement> files{{dir.write("a.ts", "old"), "old", "new"}};
+        fs::permissions(files[0].path, fs::perms{0644}); // whatever the umask
         int calls = 0;
         const auto out = ulsp::edit::replace_files(files, [&](const fs::path& path) {
             if (++calls == 1) {

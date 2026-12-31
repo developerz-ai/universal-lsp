@@ -12,11 +12,13 @@ ulsp_add_test(engine_move_files_test
     LINK    ulsp::index)
 
 # The plan of a move, of an index alone.
-ulsp_add_test(engine_move_plan_test
-    SOURCES move_plan_test.cpp
-    LINK    ulsp::index)
-target_compile_definitions(engine_move_plan_test PRIVATE
-    ULSP_POLYGLOT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot")
+if(NOT WIN32) # symbolic links
+    ulsp_add_test(engine_move_plan_test
+        SOURCES move_plan_test.cpp
+        LINK    ulsp::index)
+    target_compile_definitions(engine_move_plan_test PRIVATE
+        ULSP_POLYGLOT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot")
+endif()
 
 # What an edit does to the definitions it is not about (edit::harm): texts alone.
 ulsp_add_test(engine_definition_guard_test

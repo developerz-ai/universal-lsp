@@ -80,7 +80,6 @@ set(_suites
     type_rename
     unfinished
     unread_file
-    unreadable
     unsaid_owner
     unseen_write
     verdicts
@@ -91,6 +90,9 @@ set(_suites
     write_turns
     zero
 )
+if(NOT WIN32) # the modes of a directory
+    list(APPEND _suites unreadable)
+endif()
 foreach(suite IN LISTS _suites)
     ulsp_add_test(engine_mcp_${suite}_test
         SOURCES mcp_${suite}_test.cpp

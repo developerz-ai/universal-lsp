@@ -138,6 +138,9 @@ private:
                        const std::vector<SymRef>& beside = {}) const;
     /// Whether `own` is `member` over again, as far as that is told.
     bool overrides(SymRef own, SymRef member, const std::vector<SymRef>& beside) const;
+    /// Java: whether the parameters that both spell alike may be of the same types: not where a
+    /// name that is not here is of `java.util.*` in one file and of `java.sql.*` in the other.
+    bool java_spells_one(SymRef own, SymRef member) const;
     /// What call `ref` can name where its place tells: true, what a class has without an instance,
     /// `Big.of(1)` and `of(1)` in a static method; false, what an instance has.
     std::optional<bool> of_class(std::uint32_t ref) const;

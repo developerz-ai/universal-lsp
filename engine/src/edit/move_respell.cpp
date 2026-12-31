@@ -89,7 +89,7 @@ bool is_named(std::string_view behind) {
 /// The include directory that finds an import of C and moves itself: the build says it.
 std::string Respelling::moved_include_directory(const StaleImport& import) const {
     const auto now = [&](std::string_view path) { return path_after(layouts_.moves, path); };
-    const auto& dirs = layouts_.project.include_dirs_for(import.was.importer);
+    const auto& dirs = layouts_.project.include_dirs_for(import.was.importer, import.was.angled);
     const auto dir = std::ranges::find_if(dirs, [&](const std::string& each) {
         return joined(each, import.was.spec) == import.target;
     });

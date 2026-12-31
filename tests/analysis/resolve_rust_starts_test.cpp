@@ -67,6 +67,12 @@ INSTANTIATE_TEST_SUITE_P(
         block("or at the module's then", "#[cfg(unix)] use crate::a; use a::f; f();", kModules,
               "candidate"),
         block("at the module, where the block has none", "use a::f; f();", kModules, "certain"),
+        block("at a function of the block", "fn local() {} use local as z; z();",
+              "src/user.rs:run::local", "certain"),
+        block("at a constant of it", "const LIMIT: u8 = 1; use LIMIT as MOST; g(MOST);",
+              "src/user.rs:run::LIMIT", "certain"),
+        block("not at one of a block beside", "{ mod a { pub fn f() {} } } use a::f; f();",
+              kModules, "certain"),
         block("round in a ring", "use a::b; use b::a; b::f();", kModules, "none"),
         block("at the root in 2015", "use c::a; use a::f; f();", kCrates, "certain",
               "[package]\nname = \"app\"\nedition = \"2015\"\n"),
@@ -156,6 +162,29 @@ INSTANTIATE_TEST_SUITE_P(
               "kit", "certain"),
         crate("the crate itself", "extern crate self as kit;\npub fn far() {}\n", "kit::far();",
               "kit", "none")));
+
+// The library and the program of a package share a module, and each calls another crate `kit`.
+TEST(RustCratesName, IsEitherWhereTwoCratesOfAPackageDiffer) {
+    const auto far = [](const std::string& in_main) {
+        auto files = crates("extern crate kit;\n", "fn run() { kit::far(); }\n");
+        files["Cargo.toml"] += "remote = \"1\"\n";
+        files["src/main.rs"] = in_main + "mod user;\nfn main() {}\n";
+        return test::edge({"", files, "src/user.rs:run", "kit/src/lib.rs:far", ""});
+    };
+    EXPECT_EQ(far("extern crate kit;\n"), "certain");
+    EXPECT_EQ(far("extern crate remote as kit;\n"), "candidate") << "one that is not here";
+    EXPECT_EQ(far("extern crate unsaid as kit;\n"), "candidate") << "nor in the manifest";
+    EXPECT_EQ(far(kAsKit), "candidate");
+}
+
+// A block beside the `use` has a module of the crate's name, which nothing outside of it sees.
+TEST(RustCratesName, IsNotHiddenByABlockBeside) {
+    auto asked = crate("", "", "{ mod kit {} } use kit::far; far();", "kit", "certain");
+    EXPECT_EQ(test::edge(asked), "certain");
+    asked.from = "src/user.rs";
+    asked.to = "kit/src/lib.rs";
+    EXPECT_EQ(test::edge(asked), "certain");
+}
 
 TEST(RustCratesName, FollowsASaveOfTheRoot) {
     const std::string body = "fn run() { kit::far(); }\n";

@@ -2,6 +2,7 @@
 
 #include "cargo_manifest.hpp"
 #include "records.hpp"
+#include "rust_kinds.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -24,7 +25,7 @@ bool rooted(std::string_view first) {
 
 } // namespace
 
-RustBlocks::From RustBlocks::from(const RustUse& use) const {
+RustBlocks::From RustBlocks::from(const RustUse& use, RustNeed need) const {
     constexpr std::size_t longest = 32; // nobody chains `use`s like this
     // Before 2018 the path of a `use` starts at the crate's root.
     if (!use.in_block || use.of_crate || use.path.empty() || rooted(use.path.front()) ||
@@ -55,9 +56,13 @@ RustBlocks::From RustBlocks::from(const RustUse& use) const {
         const auto& defs = in_.facts_.defs;
         item = std::ranges::any_of(in_.self_.by_name.find(*first), [&](std::uint32_t row) {
             const auto parent = defs.parent[row];
+            const auto kind = defs.kind[row];
+            const auto its = in_.facts_.block_of(row); // no other block sees it
             return parent != kNone && extract::callable(defs.kind[parent]) &&
                    defs.range[parent].bytes.begin <= at && at < defs.range[parent].bytes.end &&
-                   accepts(RefContext::type, defs.kind[row]);
+                   (its.empty() || (its.begin <= at && at < its.end)) &&
+                   kind != extract::DefKind::macro &&
+                   (need ? rust_accepts(*need, kind) : accepts(RefContext::type, kind));
         });
     }
     // One `use` leads to one other: a name costs no more than the chain is long. A glob that is
@@ -120,9 +125,9 @@ RustFound RustBlocks::used(const RustUse& use, std::string_view text, RustNeed n
         return use.glob ? rust.through(in_.file_, use, text, need, trace)
                         : rust.used(here, use, need, trace);
     };
-    const auto where = from(use);
     const bool whole = use.path.size() == 1 && !use.glob; // `use a as b;`
     const auto of_first = whole ? need : std::nullopt;
+    const auto where = from(use, of_first);
     auto first = where == From::block   ? start(use, of_first)
                  : where == From::globs ? shown(use, of_first, trace)
                                         : RustFound{};
@@ -157,10 +162,12 @@ RustFound RustBlocks::used(const RustUse& use, std::string_view text, RustNeed n
 
 RustFound RustBlocks::files(const RustUse& use, RustTrace& trace) {
     auto& rust = in_.ws_.rust;
-    const auto where = from(use);
+    const auto where = from(use, std::nullopt);
     std::optional<RustFound> first;
     if (where == From::block) {
-        first = start(use, std::nullopt);
+        if (auto found = start(use, std::nullopt); !found.refs.empty() || found.external) {
+            first = std::move(found); // else the block does not have it after all
+        }
     } else if (where == From::globs) {
         if (auto found = shown(use, std::nullopt, trace); !found.refs.empty()) {
             first = std::move(found);

@@ -91,6 +91,7 @@ RustFound RustPaths::Query::crate_named(const RustSpace& from, std::string_view 
     const auto roots = paths_.layout_.roots_of(from.file);
     bool everywhere = !roots.empty(); // in each crate and build of the file
     bool said = false;                // in some, also of a crate that is not here
+    bool apart = false;               // and of another one in another crate or build
     for (const auto root : roots) {
         trace_->names.insert(ws_.strings.intern(rust_crates_of(ws_.files.path(root))));
         const auto& uses = paths_.uses(root); // read: a name that it alone binds has an id then
@@ -99,7 +100,9 @@ RustFound RustPaths::Query::crate_named(const RustSpace& from, std::string_view 
             uses.named.around(*wanted, ScopedRows<Sid>::kOpen, [&](const auto& entry) {
                 const auto& use = uses.all[entry.row];
                 if (use.of_crate && use.space.empty() && !use.in_block) {
-                    out.add(extern_crate({root, {}}, use));
+                    const auto one = extern_crate({root, {}}, use);
+                    apart = apart || (said && one.refs != out.refs);
+                    out.add(one);
                     said = true;
                     stands = stands || built(root, use) == RustHands::on;
                 }
@@ -108,6 +111,7 @@ RustFound RustPaths::Query::crate_named(const RustSpace& from, std::string_view 
         }
         everywhere = everywhere && stands;
     }
+    out.doubt = out.doubt || apart;
     if (everywhere) {
         return out;
     }

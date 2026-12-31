@@ -314,8 +314,8 @@ count as changed.
   `require_relative` (beside the file and nowhere else, as Ruby has it), `require` over `lib/`, `app/`, root (a constant that no file requires:
   _Ruby constants by their place_ below); C/C++
   includer directory (of `<till.h>` last, and not where the system has a header of that name), then
-  compile_commands.json `-I`/`-iquote`/`-isystem`, and for a file that has a command there nothing
-  else: what those directories have not is not indexed. For any other,
+  compile_commands.json's `-iquote` (not of `<till.h>`), `-I` and `-isystem`, in that order, and for a
+  file that has a command there nothing else: what those directories have not is not indexed. For any other,
   then `include/`, then the one workspace header whose path ends in a spec that
   names a directory (`engine/core/error.hpp`), or for a bare quoted `"lib.h"` the one in a
   directory named `include`, unless the system has a header of that name, or it is of a library
@@ -535,7 +535,8 @@ count as changed.
   another folder is not found (`backend/app` from `jobs/run.py`).
   - Where the root and `src/` both have the module the import may lead to either: `python -m app.use`
     takes the one of the folder that it is started in. It is the root's for a file at the root, and
-    for one of the package there that the import speaks of.
+    for one of the package there that the import speaks of. Where the root has a `shop` for such a
+    file and no `till` in it, the `shop.till` of `src/` is a guess: Python looks no further.
   - `shop.py` comes before a folder `shop/` without an `__init__.py`, and has no modules: beside it
     `from shop import till` is a name of that file, and `shop.till` is nothing.
   - **The importer's own folder is a start where the file is run as a script**, or as a test beside

@@ -5,11 +5,13 @@
 #ifndef ULSP_ANALYSIS_SRC_RESOLVE_TYPE_GUARDS_HPP
 #define ULSP_ANALYSIS_SRC_RESOLVE_TYPE_GUARDS_HPP
 
+#include "analysis/extract/file_facts.hpp"
 #include "analysis/support/strings.hpp"
 #include "asked.hpp"
 #include "outcome.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -26,9 +28,19 @@ public:
     Outcome narrowed(std::uint32_t ref, Outcome o);
 
 private:
+    /// The variable that a receiver begins with: of two of one name in a function the block says
+    /// which it is.
+    struct Variable {
+        std::uint32_t scope = extract::kNone;
+        extract::Span region;
+
+        friend bool operator==(const Variable&, const Variable&) = default;
+    };
+
     struct Guard {
         SymRef type;
         std::string_view object; // what it is told of; empty: not known, the argument of a call
+        std::optional<Variable> variable; // of `object`, where a binding tells it
 
         friend bool operator==(const Guard&, const Guard&) = default;
     };
@@ -36,8 +48,11 @@ private:
     /// Takes in what `ref` tells, if it is a check.
     void note(std::uint32_t ref, const Outcome& o);
     void add(std::uint32_t scope, const Guard& guard);
-    /// Whether `guard` may be about the object of `receiver`, one that has the members of `owner`.
-    bool concerns(const Guard& guard, std::string_view receiver, SymRef owner);
+    /// The variable that `receiver`, that of `ref`, begins with; nullopt: no binding is seen there.
+    std::optional<Variable> variable(std::uint32_t ref, std::string_view receiver) const;
+    /// Whether `guard` may be about the object of `receiver`, that of `ref`, one that has the
+    /// members of `owner`.
+    bool concerns(const Guard& guard, std::uint32_t ref, std::string_view receiver, SymRef owner);
     /// `type` is `owner`, or is built on it by bases that are proven. `asked`: the types that were
     /// asked for this owner.
     bool built_on(SymRef type, SymRef owner, Asked<bool>& asked);

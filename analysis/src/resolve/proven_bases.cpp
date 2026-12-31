@@ -144,6 +144,41 @@ std::optional<Outcome> Lookup::namesake(std::string_view of, std::string_view ba
     return o;
 }
 
+// `Till`, `Till<T>` and `Till<K, V>` are all called Till, and no fact says which of them a value
+// is: where one declares the member, another may have it from the class it is built on, which is
+// the first that is named behind its `:`.
+bool Lookup::namesake_inherits(SymRef member, std::string_view name, extract::RefContext context) {
+    if (member.def == extract::kNone) {
+        return false;
+    }
+    const auto& declaring = rec(member.file);
+    const SymRef owner{member.file, declaring.surface().defs.parent[member.def]};
+    if (owner.def == extract::kNone) {
+        return false;
+    }
+    const auto called = declaring.def_name[owner.def];
+    for (const auto& e : ws_.names.by_qname(declaring.def_qname[owner.def])) {
+        ++ws_.candidates_examined;
+        if (e.ref == owner || e.family != self_.family || !reachable(e) ||
+            !extract::names_type(e.kind) || detail::parts_of_one(ws_, owner, e.ref) ||
+            detail::csharp_kin(ws_, file_, e.ref.file) == CSharpProjects::Kin::none) {
+            continue;
+        }
+        const auto& there = rec(e.ref.file);
+        const auto bases = there.bases.find(e.ref.def);
+        if (bases.empty() || consult(there.base(bases.front()).name) == called) {
+            continue; // `Till<T> : Till`: one of these
+        }
+        Lookup at(ws_, e.ref.file, there.surface(), consulted_, stems_);
+        const auto base = at.proven_base(bases.front());
+        const auto inherited = base ? find_member(*base, name, context, 1) : std::nullopt;
+        if (!inherited || !inherited->empty()) {
+            return true;
+        }
+    }
+    return false;
+}
+
 std::optional<SymRef> Lookup::named_base(const BaseRef& ref) {
     const auto& facts = self_.surface();
     const auto name = ref.name;

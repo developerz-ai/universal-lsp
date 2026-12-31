@@ -148,6 +148,29 @@ TEST(ProjectConfig, AProjectTakesTheFilesItSays) {
         << "of itself";
 }
 
+// Without an `exclude` what a build writes is left out, as TypeScript 6.0.3 has it of each of
+// these.
+TEST(ProjectConfig, AProjectLeavesOutWhatItsBuildMakes) {
+    const auto takes = [](std::string_view base, std::string_view config) {
+        return one_project(base, config, "app/src/a.ts", "app/dist/old.d.ts");
+    };
+    EXPECT_TRUE(takes("", "{}"));
+    EXPECT_FALSE(takes("", R"({"compilerOptions": {"outDir": "dist"}})"));
+    EXPECT_FALSE(takes("", R"({"include": ["**/*"], "compilerOptions": {"outDir": "./dist/"}})"));
+    EXPECT_FALSE(takes("", R"({"compilerOptions": {"outDir": "out", "declarationDir": "dist"}})"));
+    EXPECT_TRUE(takes("", R"({"exclude": ["lib"], "compilerOptions": {"outDir": "dist"}})"));
+    EXPECT_TRUE(takes("", R"({"exclude": [], "compilerOptions": {"outDir": "dist"}})"));
+    EXPECT_TRUE(takes("", R"({"files": ["src/a.ts", "dist/old.d.ts"],
+                              "compilerOptions": {"outDir": "dist"}})"));
+    // Of the one it extends as well, where it says no other, and `null` is one.
+    constexpr std::string_view base = R"({"compilerOptions": {"outDir": "app/dist"}})";
+    EXPECT_FALSE(takes(base, R"({"extends": "../tsconfig.json"})"));
+    EXPECT_TRUE(takes(base, R"({"extends": "../tsconfig.json",
+                                "compilerOptions": {"outDir": null}})"));
+    EXPECT_TRUE(takes(base, R"({"extends": "../tsconfig.json",
+                                "compilerOptions": {"outDir": "../../out"}})"));
+}
+
 // `../tsconfig.base.json` is not read, and what the `tsconfig.json` beside it says is of others.
 TEST(ProjectConfig, ATsconfigByAnotherNameIsNotTheOneBesideIt) {
     const auto app = [](std::string_view extends) {
@@ -166,6 +189,48 @@ TEST(ProjectConfig, ATsconfigByAnotherNameIsNotTheOneBesideIt) {
     const std::tuple its_own{true, std::size_t{0}, std::size_t{0}, false};
     EXPECT_EQ(app("../tsconfig.base.json"), its_own);
     EXPECT_EQ(app("../tsconfig.base"), its_own);
+}
+
+// A directory may have both. `extends` says which of them, and is not of the other one.
+TEST(ProjectConfig, ATsconfigIsNotTheJsconfigBesideIt) {
+    const auto config = [](std::string_view alias) {
+        return R"({"files": [], "compilerOptions": {"module": "nodenext", "paths": {")" +
+               std::string(alias) + R"(": ["./a"]}}})";
+    };
+    using Files = std::vector<std::pair<std::string, std::string>>;
+    /// The alias that app/a.ts has, whether app/b.ts is of its project, and how paths are written.
+    const auto app = [](const Files& files, std::string_view extends) {
+        ProjectConfig project("/ws");
+        for (const auto& [path, text] : files) {
+            EXPECT_TRUE(project.set(path, text));
+        }
+        EXPECT_TRUE(
+            project.set("app/tsconfig.json", R"({"extends": ")" + std::string(extends) + "\"}"));
+        const auto rules = project.import_rules_for("app/a.ts");
+        return std::tuple{rules.paths.empty() ? std::string() : rules.paths.front().first,
+                          project.one_project("app/a.ts", "app/b.ts"),
+                          project.takes_whole_paths("app/a.ts")};
+    };
+    const std::tuple its_own{std::string(), true, false};
+    const std::pair js{std::string("base/jsconfig.json"), config("js")};
+    const std::pair ts{std::string("base/tsconfig.json"), config("ts")};
+    EXPECT_EQ(app({js}, "../base/tsconfig.json"), its_own);
+    EXPECT_EQ(app({ts}, "../base/jsconfig.json"), its_own);
+    for (const auto& both : {Files{js, ts}, Files{ts, js}}) {
+        EXPECT_EQ(app(both, "../base/tsconfig.json"), (std::tuple{std::string("ts"), false, true}));
+        EXPECT_EQ(app(both, "../base/jsconfig.json"), (std::tuple{std::string("js"), false, true}));
+        // In their own directory the tsconfig.json counts, and without it the other one.
+        ProjectConfig project("/ws");
+        for (const auto& [path, text] : both) {
+            EXPECT_TRUE(project.set(path, text));
+        }
+        EXPECT_EQ(project.import_rules_for("base/a.js").paths.front().first, "ts");
+        project.remove("base/tsconfig.json");
+        EXPECT_EQ(project.import_rules_for("base/a.js").paths.front().first, "js");
+        project.remove("base/jsconfig.json");
+        EXPECT_TRUE(project.import_rules_for("base/a.js").paths.empty());
+        EXPECT_TRUE(project.one_project("base/a.js", "lib/b.js")) << "no config is left";
+    }
 }
 
 TEST(ProjectConfig, WithoutATsconfigAPackageIsAProject) {
@@ -233,6 +298,23 @@ TEST(ProjectConfig, AFileThatMovesKeepsItsIncludeDirectories) {
     };
     EXPECT_EQ(moved("src/a.c", "lib/a.c"), std::vector<std::string>{"inc"});
     EXPECT_EQ(moved("lib/a.c", "src/a.c"), std::vector<std::string>{"inc"});
+}
+
+// The same where another database has the entry of the file that is gone, whichever is read first.
+TEST(ProjectConfig, AFileThatMovesTakesThePlaceOfOneInAnotherDatabase) {
+    for (const auto& [has, stale] : {std::pair{"build/", ""}, std::pair{"", "build/"}}) {
+        ProjectConfig config("/ws");
+        ASSERT_TRUE(config.set(std::string(has) + "compile_commands.json", R"([
+            {"directory": "/ws", "file": "src/a.c", "command": "cc -Iinc"}])"));
+        ASSERT_TRUE(config.set(std::string(stale) + "compile_commands.json", R"([
+            {"directory": "/ws", "file": "lib/a.c", "command": "cc -Ialt"},
+            {"directory": "/ws", "file": "lib/b.c", "command": "cc -Ialt"}])"));
+        config.move_compiled([](std::string_view path) {
+            return path == "src/a.c" ? std::string("lib/a.c") : std::string(path);
+        });
+        EXPECT_EQ(config.include_dirs_for("lib/a.c"), std::vector<std::string>{"inc"}) << has;
+        EXPECT_EQ(config.include_dirs_for("lib/b.c"), std::vector<std::string>{"alt"}) << has;
+    }
 }
 
 TEST(ProjectConfig, AnIncludeDirectoryMayBeTheWorkspaceItself) {

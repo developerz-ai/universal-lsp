@@ -1,11 +1,14 @@
 // Whether two Java methods of one name take the same, so that one of them overrides the other
 // (JLS 8.4.2): each type is what its own file means by the name.
 #include "lookup.hpp"
+#include "overloads.hpp"
+#include "package_paths.hpp"
 
 #include <algorithm>
 #include <array>
 #include <string_view>
 #include <variant>
+#include <vector>
 
 namespace ulsp::analysis::resolve {
 namespace {
@@ -39,7 +42,75 @@ std::string_view take_parameter(std::string_view& parameters) {
     return first;
 }
 
+/// The package that an import of `r` says `type` is of; empty: none names it.
+std::string_view imported_from(const FileRecord& r, Sid type) {
+    const auto rows = r.imports_by_name.find(type);
+    if (rows.empty()) {
+        return {};
+    }
+    const auto spec = r.surface().str(r.surface().imports.spec[rows.front()]);
+    return spec.substr(0, spec.rfind('.'));
+}
+
+/// The packages that `r` opens, `java.util` of `import java.util.*;`.
+std::vector<std::string_view> opened(const FileRecord& r) {
+    std::vector<std::string_view> out;
+    for (const auto row : r.wildcard_imports) {
+        const auto spec = r.surface().str(r.surface().imports.spec[row]);
+        if (!spec.starts_with("static ") && spec.ends_with(".*")) {
+            out.push_back(spec.substr(0, spec.size() - 2));
+        }
+    }
+    return out;
+}
+
+/// Whether `type`, which both files spell so and neither has here, may be one of one package.
+bool may_be_one(StringPool& strings, const FileRecord& a, const FileRecord& b,
+                std::string_view type) {
+    const auto name = strings.find(type);
+    const auto from = name ? imported_from(a, *name) : std::string_view{};
+    const auto other = name ? imported_from(b, *name) : std::string_view{};
+    if (!from.empty() && !other.empty()) {
+        return from == other;
+    }
+    const auto packages = opened(a);
+    const auto others = opened(b);
+    if (from.empty() && other.empty()) {
+        return packages.empty() || others.empty() ||
+               std::ranges::find_first_of(packages, others) != packages.end();
+    }
+    const auto said = from.empty() ? other : from;
+    const auto& open = from.empty() ? packages : others;
+    const auto& untold = from.empty() ? a : b;
+    return said == "java.lang" || said == strings.str(untold.package) ||
+           std::ranges::find(open, said) != open.end();
+}
+
 } // namespace
+
+bool Overloads::java_spells_one(SymRef own, SymRef member) const {
+    const auto finds = [&](SymRef from, std::string_view type) {
+        Lookup there(in_.ws_, from.file, in_.rec(from.file).surface(), in_.consulted_, in_.stems_);
+        return there.by_name(type, RefContext::type, from.def).found();
+    };
+    auto list = in_.rec(own.file).surface().parameters_of(own.def);
+    if (list.size() < 2) {
+        return false;
+    }
+    list = list.substr(1, list.size() - 2);
+    while (!list.empty()) {
+        const auto each = take_parameter(list);
+        const auto type = each.substr(0, each.find('['));
+        const bool plain = primitive(type) || type.size() == 1 || // `T`, of the class
+                           type.find('.') != std::string_view::npos ||
+                           !java_lang_type(type).empty();
+        if (!plain && !may_be_one(in_.ws_.strings, in_.rec(own.file), in_.rec(member.file), type) &&
+            !finds(own, type) && !finds(member, type)) {
+            return false;
+        }
+    }
+    return true;
+}
 
 Tri Lookup::same_java_parameters(SymRef derived, SymRef inherited) {
     ws_.candidates_examined.step(); // asked of every two
@@ -77,7 +148,15 @@ Tri Lookup::same_java_parameters(SymRef derived, SymRef inherited) {
         }
         const auto platform = java_lang_type(name);
         if (platform.empty()) {
-            return {};
+            if (name.find('.') == std::string_view::npos) {
+                return {};
+            }
+            const auto whole = PackagePaths(there).type(name, from.def);
+            if (whole.certain() && whole.provenance == graph::Provenance::resolved) {
+                return whole.targets.front();
+            }
+            // Of a package that is not here, as `import java.util.List;` says it too.
+            return whole.kind == Outcome::Kind::parked ? TypeIdentity(name) : TypeIdentity{};
         }
         if (platform == name) {
             return platform;

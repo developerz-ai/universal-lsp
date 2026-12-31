@@ -89,18 +89,43 @@ bool names_directory(std::string_view pattern) {
 
 } // namespace
 
+const TsConfig* ProjectConfig::config_in(std::string_view dir) const {
+    const auto at = tsconfigs_.find(dir);
+    if (at == tsconfigs_.end()) {
+        return nullptr;
+    }
+    const auto& here = at->second.ts ? at->second.ts : at->second.js;
+    return here ? &*here : nullptr;
+}
+
+const TsConfig* ProjectConfig::config_above(std::string_view file) const {
+    for (auto dir = paths::dirname(file);; dir = paths::dirname(dir)) {
+        if (const auto* config = config_in(dir); config != nullptr || dir.empty()) {
+            return config;
+        }
+    }
+}
+
+const TsConfig* ProjectConfig::extended_by(const TsConfig& config) const {
+    const auto at =
+        config.extends.empty() ? tsconfigs_.end() : tsconfigs_.find(paths::dirname(config.extends));
+    if (at == tsconfigs_.end()) {
+        return nullptr;
+    }
+    const bool js = paths::basename(config.extends) == kJsConfig;
+    const auto& named = js ? at->second.js : at->second.ts;
+    return named ? &*named : nullptr;
+}
+
 bool ProjectConfig::takes(std::string_view dir, std::string_view file) const {
     using Paths = std::optional<std::vector<std::string>>;
     const auto said = [&](Paths TsConfig::*list) -> const std::vector<std::string>* {
-        auto at = tsconfigs_.find(dir);
-        for (int depth = 0; depth < kDeepestExtends && at != tsconfigs_.end(); ++depth) {
-            if (const auto& own = at->second.*list) {
+        const auto* config = config_in(dir);
+        for (int depth = 0; depth < kDeepestExtends && config != nullptr; ++depth) {
+            if (const auto& own = config->*list) {
                 return &*own;
             }
-            if (at->second.extends.empty()) {
-                break;
-            }
-            at = tsconfigs_.find(paths::dirname(at->second.extends));
+            config = extended_by(*config);
         }
         return nullptr;
     };
@@ -114,10 +139,15 @@ bool ProjectConfig::takes(std::string_view dir, std::string_view file) const {
                         : std::ranges::any_of(*include, [&](std::string_view pattern) {
                               return says(pattern, file, names_directory(pattern));
                           });
-    const auto* exclude = said(&TsConfig::exclude);
-    return in && (exclude == nullptr || std::ranges::none_of(*exclude, [&](std::string_view each) {
-                      return says(each, file, true);
-                  }));
+    const auto left_out = [&](const std::vector<std::string>* list) {
+        return list != nullptr && std::ranges::any_of(*list, [&](std::string_view each) {
+                   return says(each, file, true);
+               });
+    };
+    if (const auto* exclude = said(&TsConfig::exclude)) {
+        return in && !left_out(exclude);
+    }
+    return in && !left_out(said(&TsConfig::out_dir)) && !left_out(said(&TsConfig::declaration_dir));
 }
 
 std::optional<std::string_view> ProjectConfig::project_of(std::string_view file) const {
@@ -143,23 +173,14 @@ bool ProjectConfig::one_project(std::string_view file, std::string_view other) c
 }
 
 bool ProjectConfig::takes_whole_paths(std::string_view file) const {
-    std::string_view dir = paths::dirname(file);
-    auto at = tsconfigs_.find(dir);
-    while (at == tsconfigs_.end() && !dir.empty()) {
-        dir = paths::dirname(dir);
-        at = tsconfigs_.find(dir);
-    }
     std::optional<bool> by_module;
-    for (int depth = 0; depth < kDeepestExtends && at != tsconfigs_.end(); ++depth) {
-        const auto& said = at->second;
-        if (said.whole_paths) {
-            return *said.whole_paths;
+    const auto* config = config_above(file);
+    for (int depth = 0; depth < kDeepestExtends && config != nullptr; ++depth) {
+        if (config->whole_paths) {
+            return *config->whole_paths;
         }
-        by_module = by_module ? by_module : said.whole_by_module;
-        if (said.extends.empty()) {
-            break;
-        }
-        at = tsconfigs_.find(paths::dirname(said.extends));
+        by_module = by_module ? by_module : config->whole_by_module;
+        config = extended_by(*config);
     }
     return by_module.value_or(false);
 }

@@ -225,11 +225,13 @@ JsModule js_module(std::string_view importer, std::string_view spec, const Modul
                    const ProjectConfig* config) {
     const auto ext = paths::extension(importer);
     const bool typed = ext == ".ts" || ext == ".tsx" || ext == ".mts" || ext == ".cts";
-    const bool directory = detail::says_directory(spec);
-    const auto js_file = [&](std::string_view base) {
+    const auto file_at = [&](std::string_view base, bool directory) {
         return directory
                    ? detail::index_file(base.substr(0, base.find_last_not_of('/') + 1), lookup)
                    : detail::first_js_file(base, lookup, typed);
+    };
+    const auto js_file = [&](std::string_view base) {
+        return file_at(base, detail::says_directory(spec));
     };
     if (spec.starts_with('.')) {
         if (const auto base = paths::join(paths::dirname(importer), spec)) {
@@ -256,7 +258,9 @@ JsModule js_module(std::string_view importer, std::string_view spec, const Modul
     }
     if (best != ts.paths.end()) {
         for (const auto& target : best->second) {
-            if (const auto file = js_file(detail::replace_star(target, captured))) {
+            // `"kit/": ["src/kit.ts"]`: what stands there says it, not the alias.
+            const auto path = detail::replace_star(target, captured);
+            if (const auto file = file_at(path, detail::says_directory(path))) {
                 return {.file = file};
             }
         }
@@ -454,7 +458,8 @@ ImportResolution resolve_c(const ImportRequest& r, const FileSet& files,
     if (!r.angled) {
         look_in(paths::dirname(r.importer));
     }
-    const auto& dirs = config.include_dirs_for(r.importer);
+    const auto& dirs = config.include_dirs_for(r.importer, r.angled);
+    const bool untold = config.include_dirs_for(r.importer).empty();
     for (auto dir = dirs.begin(); dir != dirs.end() && out.targets.empty(); ++dir) {
         look_in(*dir);
     }
@@ -466,7 +471,7 @@ ImportResolution resolve_c(const ImportRequest& r, const FileSet& files,
             // No compiler looks beside the file for `<till.h>`, but a build we do not read may name
             // that directory. It does not where the system has the header, `<math.h>` in neovim's
             // directory with a math.h, nor does a file mean itself.
-            if (out.targets.empty() && dirs.empty()) {
+            if (out.targets.empty() && untold) {
                 look_in(paths::dirname(r.importer));
             }
             const bool systems = !out.targets.empty() && system_header(r.spec);
@@ -475,7 +480,7 @@ ImportResolution resolve_c(const ImportRequest& r, const FileSet& files,
                 return path == r.importer || (systems && !path.starts_with("include/"));
             });
         }
-        if (out.targets.empty() && dirs.empty() && !system_header(r.spec)) {
+        if (out.targets.empty() && untold && !system_header(r.spec)) {
             const auto only = only_header_ending_in(r.spec, r.angled, r.importer, files);
             if (only && !(r.angled && files.path(*only) == r.importer)) {
                 out.targets.push_back(*only);

@@ -249,8 +249,8 @@ private:
 std::size_t thread_count(unsigned hardware, std::optional<unsigned> cgroup_cpus,
                          const char* max_threads_env);
 
-/// `thread_count` for this machine: hardware_concurrency and this process's cgroup v2
-/// CPU limit, under `max_threads_env`.
+/// `thread_count` for this machine: hardware_concurrency and the CPU limit of this
+/// process's cgroup, under `max_threads_env`.
 std::size_t available_threads(const char* max_threads_env);
 
 /// `available_threads` under the `ULSP_MAX_THREADS` environment variable.

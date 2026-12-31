@@ -74,6 +74,18 @@ bool has_value(std::string_view text, std::string_view name,
 
 } // namespace
 
+bool WorkspaceWords::handed_on_by(std::uint32_t importer, std::uint32_t file) const {
+    const auto names = bound_whole(snap_, importer, file, root_);
+    if (names.empty()) {
+        return false;
+    }
+    const NameScan disk{.root = root_};
+    const FileText held(disk, snap_.files()[importer]->path);
+    const auto& statements = snap_.files()[importer]->extracted->surface().imports.range;
+    return std::ranges::any_of(
+        names, [&](std::string_view name) { return has_value(held.view(), name, statements); });
+}
+
 bool WorkspaceWords::hands_on(std::uint32_t file) {
     {
         const std::scoped_lock lock(handed_mutex_);
@@ -81,22 +93,11 @@ bool WorkspaceWords::hands_on(std::uint32_t file) {
             return known->second;
         }
     }
-    const NameScan disk{.root = root_};
     const auto& g = snap_.graph();
     const bool handed = std::ranges::any_of(g.in(snap_.file_node(file)), [&](const QueryEdge& e) {
         const auto& from = g.ref(e.node);
-        if (analysis::graph::certain_of(e.kind) != EdgeKind::imports || from.row != kNoIndex ||
-            snap_.files()[from.file]->is_config()) {
-            return false;
-        }
-        const auto names = bound_whole(snap_, from.file, file, root_);
-        if (names.empty()) {
-            return false;
-        }
-        const FileText held(disk, snap_.files()[from.file]->path);
-        const auto& statements = snap_.files()[from.file]->extracted->surface().imports.range;
-        return std::ranges::any_of(
-            names, [&](std::string_view name) { return has_value(held.view(), name, statements); });
+        return analysis::graph::certain_of(e.kind) == EdgeKind::imports && from.row == kNoIndex &&
+               !snap_.files()[from.file]->is_config() && handed_on_by(from.file, file);
     });
     const std::scoped_lock lock(handed_mutex_);
     return handed_on_.emplace(file, handed).first->second;

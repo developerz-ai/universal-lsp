@@ -726,11 +726,14 @@ took too long, is named under ``not read for a `fetch` of its own``, and stops n
 A place that is not written, not listed as a question and not proven to be another's is still
 named, under `left as they are, for what the name is read of there is taken to be something else`:
 the lines of each file, which stop nothing (`indexer::NameUses::presumed`). It is a member of a value
-whose type is of this workspace, not related, and has no such member itself, nor a base from outside:
-`if (door is Till) door.open()` with a `door: Named`, where so many types have an `open` that no edge
-guesses at it. Where one does, the line is a question. And it is `api.open` for a function `open`
-whose module some file hands on as a value (`{ ...till }`, `[till]`). A type that says nothing of the
-value (`Any`, `object`, `dynamic`, `mixed`) leaves it a question. A base by another name, `Base =
+whose type is of this workspace, not related, and has no such member itself, nor a base from outside,
+where so many types have an `open` that no edge guesses at it; or `api.open` for a function `open` whose
+module another file hands on as a value (`{ ...till }`, `[till]`). Of 1,480 renames that could be applied
+in five projects 8 leave such a line, and each is another's: to refuse those would say nothing. It is a
+question, as a guessed edge is, where the code around says more than the type does
+(`engine/src/index/name_checked.hpp`): the function names the type that has the symbol, or one related to
+it, `if (door is Till) door.open()` with a `door: Named`, or that very file hands the module on. A type
+that says nothing of the value (`Any`, `object`, `dynamic`, `mixed`) asks too. A base by another name, `Base =
 Till`, `typealias Base = Till`, `const Kind = mixin(Till)`, relates the two types
 (`engine/src/index/base_names.hpp`): their methods of the name are listed.
 

@@ -2,10 +2,12 @@
 
 #include "engine/core/hash.hpp"
 #include "index/file_text.hpp"
+#include "index/name_checked.hpp"
 #include "index/text_lines.hpp"
 
 #include <algorithm>
 #include <iterator>
+#include <map>
 #include <set>
 #include <utility>
 
@@ -86,7 +88,7 @@ private:
             return; // its other name is found there too
         }
         const auto end = begin + static_cast<std::uint32_t>(name.size());
-        const auto told = names.in_time(std::optional(NameVerdict::open), [&] {
+        auto told = names.in_time(std::optional(NameVerdict::open), [&] {
             if (run) {
                 return names.by_run(subject, begin, j_.budget_);
             }
@@ -106,6 +108,10 @@ private:
             out_.left.push_back(symbol);
             return;
         }
+        if (*told == NameVerdict::presumed && j_.scan_.again &&
+            may_be_after_all(symbol, subject, begin)) {
+            told = NameVerdict::open;
+        }
         if (const auto list = list_of(symbol, *told); list != nullptr) {
             use = use ? use : lines_.use(out_.file, begin, name.size());
             out_.found.push_back({symbol, list, *use});
@@ -116,6 +122,33 @@ private:
                 }
             }
         }
+    }
+
+    /// Whether what stands around a place that is presumed to be another's says that the value may
+    /// have the subject: the function names its type, or the file hands on the module that has it.
+    bool may_be_after_all(std::size_t symbol, const NameSubject& subject, std::uint32_t begin) {
+        const auto& record = *j_.snap_.files()[out_.file];
+        if (!as_indexed_) {
+            as_indexed_ = core::hash128(text_) == record.content;
+        }
+        if (!*as_indexed_) {
+            return true; // nobody knows where its functions are
+        }
+        const auto size = static_cast<std::uint32_t>(text_.size());
+        const auto around = subject.member
+                                ? function_around(record.extracted->surface(), begin, size)
+                                : analysis::extract::Span{0, size};
+        const auto [known, fresh] = asks_.try_emplace({symbol, around.begin}, false);
+        if (fresh) {
+            known->second =
+                subject.member
+                    ? names_its_type(j_.snap_,
+                                     text_.substr(around.begin, around.end - around.begin), subject)
+                    : std::ranges::any_of(subject.files, [&](std::uint32_t file) {
+                          return j_.workspace_.handed_on_by(out_.file, file);
+                      });
+        }
+        return known->second;
     }
 
     /// Where `told` belongs; null for what no answer tells of.
@@ -148,6 +181,9 @@ private:
     std::optional<FileNames> names_;
     analysis::FlatMap<std::size_t, std::size_t> counted_; // by symbol: those of FileJudge::counted
     analysis::FlatMap<const AskedName*, std::vector<std::size_t>> open_;
+    std::optional<bool> as_indexed_;
+    /// may_be_after_all(), by symbol and by where the function begins.
+    std::map<std::pair<std::size_t, std::uint32_t>, bool> asks_;
 };
 
 FileJudge::FileJudge(const IndexSnapshot& snap, const NameScan& scan, const Pass& pass,

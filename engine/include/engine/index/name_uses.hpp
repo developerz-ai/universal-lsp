@@ -90,8 +90,8 @@ struct NameUses {
     std::vector<NameUse> taken;
     /// Members of a value that is taken not to have the symbol, for its type is another one's or
     /// for a function is no member, where nothing proves it: `door.open()` of a `Door` that has no
-    /// `open`, behind `if (door is Till)`. By path, then offset; only where NameScan::again asks,
-    /// which leaves them and has to say so.
+    /// `open`. One behind `if (door is Till)` is unexplained instead (index/name_checked.hpp). By
+    /// path, then offset; only where NameScan::again asks, which leaves them and has to say so.
     std::vector<NameUse> presumed;
     /// Strings that spell the name (`"app.tasks.run"`), which a framework may
     /// look it up by. No use by themselves; at most NameScan::limit.
@@ -186,9 +186,9 @@ struct NameScan {
     /// costs nothing of it, so the same question asked again reads what was left: a share of a
     /// deadline would make that a matter of the machine.
     std::size_t most_parsed = std::numeric_limits<std::size_t>::max();
-    /// NameUses::again and `presumed` are wanted, and all of both whatever `limit`: a rename writes
-    /// it, and half of it breaks the code. A module opened in thousands of files has as many for
-    /// each of its definitions asked about, so who does not read it does not ask.
+    /// NameUses::again and `presumed` are wanted, and all of both whatever `limit`: a write leaves
+    /// or changes them, and half of it breaks the code. A module opened in thousands of files has
+    /// as many for each of its definitions asked about, so who does not read it does not ask.
     bool again = false;
     /// True for a place that whoever asks learns nothing from: it is not judged, for any of the
     /// symbols of its name. Null: each is.

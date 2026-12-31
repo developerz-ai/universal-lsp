@@ -18,6 +18,7 @@
 #include "engine/session/workspace_host.hpp"
 #include "index/trusted_sites.hpp"
 #include "mcp/tools/common.hpp"
+#include "mcp/tools/rename_sites.hpp"
 #include "mcp/tools/symbol_edit.hpp"
 #include "mcp/tools/write_plan.hpp"
 
@@ -67,7 +68,8 @@ struct LeftBehind {
     std::size_t count = 0;
     std::string lines; // `- path:line  code` each
     bool all = true;   // every use there is was looked at
-    /// The strings that spell the name (NameUses::quoted), for a reader: they stop nothing.
+    /// For a reader, and they stop nothing: the strings that spell the name (NameUses::quoted), and
+    /// what is presumed to be another's.
     std::string strings;
 };
 
@@ -135,7 +137,9 @@ LeftBehind left_behind(const ToolEnv& env, indexer::Row row, const std::vector<e
     for (const auto& s : indexer::accessor_sites(snap, node)) {
         add(s.file, s.begin, s.line + 1, "  (an accessor of it, in another language)");
     }
-    auto uses = indexer::unexplained_uses(snap, node, detail::name_scan_to_write(env, scan_limit));
+    auto scan = detail::name_scan_to_write(env, scan_limit);
+    scan.again = true; // what is presumed to be another's, too
+    auto uses = indexer::unexplained_uses(snap, node, scan);
     for (const auto& use : uses.along) {
         add(use.file, use.begin, use.line + 1, "  (has its name)");
     }
@@ -153,16 +157,19 @@ LeftBehind left_behind(const ToolEnv& env, indexer::Row row, const std::vector<e
             add(use.file, use.begin, use.line + 1, "  (imports it under another name)");
         }
     }
-    std::erase_if(uses.quoted, [&](const indexer::NameUse& use) {
-        const bool kept = keep.covers(snap.files()[use.file]->path, use.line + 1);
-        return kept || goes(use.file, use.begin);
-    });
+    for (auto* told : {&uses.quoted, &uses.presumed}) {
+        std::erase_if(*told, [&](const indexer::NameUse& use) {
+            const bool kept = keep.covers(snap.files()[use.file]->path, use.line + 1);
+            return kept || goes(use.file, use.begin);
+        });
+    }
     if (!uses.quoted.empty()) {
         constexpr std::size_t strings = 5;
         out.strings = "strings that spell the name, which may look it up (" +
                       std::to_string(uses.quoted.size()) + "):\n" +
                       render::use_lines(snap, uses.quoted, strings);
     }
+    out.strings += detail::presumed_lines(snap, uses.presumed, {}, {});
     if (out.count > listed) {
         out.lines += "- +" + std::to_string(out.count - listed) + " more\n";
     }

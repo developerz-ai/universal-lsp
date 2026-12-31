@@ -196,7 +196,8 @@ std::optional<std::uint32_t> frame_byte(const render::SourceFile& source, const 
                   : std::nullopt;
 }
 
-/// `#go` is the private `go` of a class, which V8 calls either.
+/// `#go` is the private `go` of a class, which V8 calls either. Where a frame has the mark no other
+/// is meant.
 bool is_called(const IndexSnapshot& snap, Row row, std::string_view name) {
     const auto own = snap.symbols().name(row);
     return own == name || (own.starts_with('#') && own.substr(1) == name);
@@ -259,6 +260,22 @@ void hold_to_name(const IndexSnapshot& snap, std::uint32_t file, ResolvedFrame& 
     }
 }
 
+/// The innermost of the definitions at the line of `frame` that is called what it says: of several
+/// methods on one line, `def b; raise; end; def a; b; end`, the one that is meant.
+std::optional<Row> called_there(const IndexSnapshot& snap, std::uint32_t file,
+                                const TraceFrame& frame) {
+    const auto& t = snap.symbols();
+    std::optional<Row> best;
+    for (const Row row : snap.rows_of_file(file)) {
+        if (t.live(row) && t.start_line[row] < frame.line && frame.line <= t.end_line[row] + 1 &&
+            is_called(snap, row, frame.function) &&
+            (!best || t.start_byte[row] >= t.start_byte[*best])) {
+            best = row;
+        }
+    }
+    return best;
+}
+
 } // namespace
 
 std::vector<ResolvedFrame> resolve_trace(const IndexSnapshot& snap,
@@ -314,12 +331,16 @@ std::vector<ResolvedFrame> resolve_trace(const IndexSnapshot& snap,
                 frame.line > source().line_count()) {
                 r.lines = source().line_count();
             }
-            // Ruby gives a method of its own (`each`) the place that calls it, the next frame's. In
-            // any other language two frames of one line are two functions of the file.
+            // Ruby gives a method of its own (`each`) the place that calls it, the next frame's:
+            // one of that name elsewhere in the file is another. In any other language two frames
+            // of one line are two functions of the file.
             const bool runtime = i + 1 < frames.size() && frames[i + 1].path == frame.path &&
                                  frames[i + 1].line == frame.line &&
                                  speech(snap.files()[file]->language()) == speech("ruby");
-            if (!frame.function.empty() && !runtime) {
+            if (!frame.function.empty() && runtime) {
+                const auto own = called_there(snap, file, frame);
+                r.symbol = own ? own : r.symbol;
+            } else if (!frame.function.empty()) {
                 hold_to_name(snap, file, r);
             }
         }

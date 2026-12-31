@@ -82,9 +82,19 @@ std::string_view of_dotnet(std::string_view name) {
     return name == "ctor" || name == "cctor" ? std::string_view{} : name;
 }
 
+/// Whether `holder`, which stands before a name, is a class that a compiler makes for a lambda:
+/// `shop.TillKt$open$1.`.
+bool of_a_lambda(std::string_view holder) {
+    if (holder.ends_with('.')) {
+        holder.remove_suffix(1);
+    }
+    const auto number = holder.substr(holder.rfind('$') + 1); // npos + 1 is 0
+    return !number.empty() && number.size() < holder.size() && std::ranges::all_of(number, digit);
+}
+
 /// The same of the JVM's languages: `lambda$open$0`; "" for what no source has, as Kotlin's
-/// `getTotal` of a `total`.
-std::string_view of_jvm(std::string_view name, std::string_view path) {
+/// `getTotal` of a `total`. `holder`: what stands before the name.
+std::string_view of_jvm(std::string_view name, std::string_view holder, std::string_view path) {
     constexpr std::string_view lambda = "lambda$";
     if (name.starts_with(lambda)) {
         const auto of = name.substr(lambda.size());
@@ -94,9 +104,10 @@ std::string_view of_jvm(std::string_view name, std::string_view path) {
         return name.starts_with(word) && name.size() > word.size() &&
                std::isupper(static_cast<unsigned char>(name[word.size()])) != 0;
     };
-    const bool made =
-        name.find('$') != npos || name == "invoke" || name == "invokeSuspend" ||
-        (!path.ends_with(".java") && (property("get") || property("set") || property("is")));
+    const bool made = name.find('$') != npos ||
+                      (!path.ends_with(".java") &&
+                       (property("get") || property("set") || property("is") ||
+                        ((name == "invoke" || name == "invokeSuspend") && of_a_lambda(holder))));
     return made ? std::string_view{} : name;
 }
 
@@ -111,9 +122,16 @@ std::string_view behind_at(std::string_view said, std::string_view path) {
     }
     const auto name = last_name(said);
     if (of_the_jvm(path)) { // `open-impl`
-        return said.find('-') == npos ? of_jvm(name, path) : std::string_view{};
+        return said.find('-') == npos
+                   ? of_jvm(name, said.substr(0, said.size() - name.size()), path)
+                   : std::string_view{};
     }
-    return name == "default" ? std::string_view{} : name; // of `export default function () {}`
+    if (name == "default") {
+        return {}; // of `export default function () {}`
+    }
+    const auto before = said.substr(0, said.size() - name.size());
+    // `Desk.#open`, which is another one than `Desk.open`.
+    return !name.empty() && before.ends_with('#') ? said.substr(before.size() - 1) : name;
 }
 
 /// `at Shop.Till.get_Total() in ..`: the property, and what the compiler calls its accessor.
@@ -125,7 +143,23 @@ FrameFunction dotnet_function(std::string_view said, std::string_view path) {
             before_name(said, compiled)};
 }
 
-/// ASan's `#1 0x55 in shop::open(int) /src/till.cc:4`, gdb's `#1  open (n=1) at till.c:4`.
+/// Whether `operator` is a word of `name`: `shop::Till::operator()`, and not `operator_count`.
+bool names_an_operator(std::string_view name) {
+    constexpr std::string_view word = "operator";
+    const auto part = [](char c) {
+        return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
+    };
+    for (auto at = name.find(word); at != npos; at = name.find(word, at + 1)) {
+        const auto end = at + word.size();
+        if ((at == 0 || !part(name[at - 1])) && (end == name.size() || !part(name[end]))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// ASan's `#1 0x55 in shop::open(int) /src/till.cc:4`, gdb's `#1  open (n=1) at till.c:4`: `said`
+/// is what they have before the path, whose folders may be called anything.
 std::string_view numbered(std::string_view said) {
     const auto in = said.find(" in ");
     const bool address = said.starts_with("0x");
@@ -133,16 +167,11 @@ std::string_view numbered(std::string_view said) {
         return {}; // PHP's `#1 till.php(4): open()` says what is called there
     }
     said = address ? said.substr(in + 4) : said;
-    if (said.find('<') != npos || said.find("operator") != npos) {
-        return {};
-    }
-    const auto open = said.find('(');
-    const auto head = trimmed(said.substr(0, open));
-    const auto space = head.find(' ');
-    if (space != npos && open != npos) {
+    const auto name = trimmed(said.substr(0, said.find('('))); // C's has none: `open /src/till.c:4`
+    if (name.find_first_of(" <") != npos || names_an_operator(name)) {
         return {}; // `void shop::open(int)`: a type, and what else
     }
-    return last_name(head.substr(0, space)); // C's `open /src/till.c:4`
+    return last_name(name);
 }
 
 /// `shop/till.(*Till).open(0xc0, 0x1)`, `created by shop/till.open in goroutine 1`; what a function
@@ -223,9 +252,9 @@ FrameFunction function_of(std::string_view line, std::string_view before, std::s
         return of_the_jvm(path) ? said_in(said, name) : FrameFunction{std::string(name), {}, {}};
     }
     if (text.starts_with('#')) {
-        const auto space = text.find(' ');
-        return said_in(text,
-                       space == npos ? std::string_view{} : numbered(trimmed(text.substr(space))));
+        const auto said = text.substr(0, text.rfind(path));
+        const auto begin = said.find_first_not_of(' ', said.find(' '));
+        return said_in(text, begin == npos ? std::string_view{} : numbered(said.substr(begin)));
     }
     const auto at = text.find(path);
     if (at == npos) {

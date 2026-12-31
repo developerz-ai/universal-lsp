@@ -68,13 +68,18 @@ TEST(EngineTraceParse, AFrameNamesItsFunction) {
                    "    at async Desk.open (/a/till.ts:3:1)\n    at new Till (/a/till.ts:3:1)\n"
                    "    at Object.<anonymous> (/a/till.ts:3:1)\n    at /a/till.ts:3:1\n"
                    "    at eval (eval at open (/a/till.js:3:1), <anonymous>:1:1)\n"),
-              "open open open open Till - - -");
+              "open open #open open Till - - -");
     EXPECT_EQ(
         said("\tat shop.Till.open(Till.java:12)\n\tat shop.Till$Desk.open(Till.java:12)\n"
              "\tat shop.Till.<init>(Till.java:12)\n\tat shop.Till.lambda$open$0(Till.java:12)\n"
              "\tat shop.Till.access$000(Till.java:12)\n\tat shop.TillKt.open(Till.kt:12)\n"
              "\tat shop.Till.getTotal(Till.kt:12)\n\tat shop.TillKt$open$1.invoke(Till.kt:12)\n"),
         "open open - open - open - -");
+    // A source may have an `invoke` too: only a class that is made for a lambda has no name for it.
+    EXPECT_EQ(said("\tat shop.Till.invoke(Till.java:12)\n\tat shop.Till$1.invoke(Till.java:12)\n"
+                   "\tat shop.Till.invoke(Till.kt:12)\n"
+                   "\tat shop.TillKt$open$1.invokeSuspend(Till.kt:12)\n"),
+              "invoke invoke invoke -");
     EXPECT_EQ(said("   at Shop.Till.Open(Int32 n) in /a/Till.cs:line 12\n"
                    "   at Shop.Till.get_Total() in /a/Till.cs:line 12\n"
                    "   at Shop.Till..ctor() in /a/Till.cs:line 12\n"
@@ -99,6 +104,15 @@ TEST(EngineTraceParse, AFrameNamesItsFunction) {
                    "    #6 0x55d4 in shop::Till::~Till() /a/till.cc:41:7\n"),
               "open till_open - till_open - ~Till")
         << "PHP says what is called there";
+    // The folders are called as they like, and so is a function.
+    EXPECT_EQ(said("    #1 0x55 in shop::open(int) /src/operator/till.cc:4\n"
+                   "    #2 0x55 in till_open /src/operator/till.c:4\n"
+                   "    #3 0x55 in shop::operator_count(int) /a/till.cc:4\n"
+                   "    #4 0x55 in shop::Till::operator()(int) /a/till.cc:4\n"
+                   "    #5 0x55 in operator new(unsigned long) /a/till.cc:4\n"
+                   "#6  0x55 in till_open (n=1) at operator/till.c:4\n"
+                   "#7  till_open (n=1) at operator/till.c:4\n"),
+              "open till_open operator_count - - till_open till_open");
     EXPECT_EQ(said("app/till.rb:3:in 'Shop::Till#open'\n\tfrom app/till.rb:3:in `block in open'\n"
                    "app/till.rb:3:in `<main>'\nlib/till.lua:3: in function 'open'\n"
                    "lib/till.lua:3: in upvalue 'cb'\nlib/till.lua:3: in main chunk\n"

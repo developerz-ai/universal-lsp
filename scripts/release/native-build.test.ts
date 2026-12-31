@@ -67,11 +67,14 @@ describe('native release build', () => {
   it('says at once when a compiler makes no program that counts, and where to leave it out', async () => {
     using scratch = scratchDir('ulsp-no-counts-');
     const compiler = join(scratch.dir, 'clang++');
-    await Bun.write(compiler, '#!/bin/sh\necho "cannot find clang_rt.profile" >&2\nexit 1\n');
+    await Bun.write(
+      compiler,
+      '#!/bin/sh\necho fake clang 1\necho "cannot find clang_rt.profile" >&2\nexit 1\n',
+    );
     chmodSync(compiler, 0o755);
     const asked = expectCounts({ ...process.env, CXX: compiler });
     await expect(asked).rejects.toThrow(
-      /clang_rt\.profile\nFix: take this system out of ULSP_PROFILED/,
+      /^CXX \(fake clang 1\) makes no program that counts.*\n.*clang_rt\.profile\nFix: take this system out of ULSP_PROFILED/,
     );
     expect(await profiledSystems()).toContain('linux');
   });

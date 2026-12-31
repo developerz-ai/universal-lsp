@@ -272,8 +272,9 @@ export async function expectCounts(env: Record<string, string | undefined>): Pro
   const tool = await run([compiler, '-print-prog-name=llvm-profdata'], scratch.dir, env);
   const merge = done.code === 0 && (await run([tool.stdout.trim(), '--version'], scratch.dir, env));
   if (merge !== false && merge.code === 0) return;
+  const version = (await run([compiler, '--version'], scratch.dir, env)).stdout.split('\n')[0];
   throw new Error(
-    `${compiler} makes no program that counts: its profile runtime or its llvm-profdata is missing.\n` +
+    `CXX (${version || 'it tells no version'}) makes no program that counts: its profile runtime or its llvm-profdata is missing.\n` +
       `${done.stderr}${merge === false ? '' : merge.stderr}` +
       'Fix: take this system out of ULSP_PROFILED_SYSTEMS in cmake/ReleaseStatic.cmake',
   );

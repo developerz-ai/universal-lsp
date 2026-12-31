@@ -8,8 +8,6 @@
 #include "index/file_refs.hpp"
 
 #include <cstdint>
-#include <map>
-#include <set>
 
 namespace ulsp::indexer {
 
@@ -26,12 +24,8 @@ public:
     bool only_beside(std::uint32_t node, const QueryEdge& use);
 
 private:
-    /// Whether a block's head stands in definition `scope` of the file, of whatever type.
-    bool has_heads(std::uint32_t file, std::uint32_t scope);
-
     const IndexSnapshot& snap_;
     FileRefs read_;
-    std::map<std::uint32_t, std::set<std::uint32_t>> heads_; // by file, the scopes that have one
 };
 
 } // namespace ulsp::indexer

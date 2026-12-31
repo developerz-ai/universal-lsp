@@ -26,30 +26,14 @@ bool OwnBlocks::only(std::uint32_t node, const QueryEdge& use) {
     if (!analysis::extract::has_own_blocks(record.language())) {
         return false; // before its facts are asked for
     }
-    const auto scope = from.row == kNoIndex ? analysis::extract::kNone : snap_.row_def(from.row);
-    if (!has_heads(from.file, scope)) {
-        return false; // as nearly every function, before anybody asks what its names are of
-    }
     const auto& refs = record.extracted->facts().refs;
     const auto heads = [&](std::uint32_t ref) {
         return analysis::extract::heads_own_block(refs, ref);
     };
+    const auto scope = from.row == kNoIndex ? analysis::extract::kNone : snap_.row_def(from.row);
     // By whatever name: `impl From<Low> for u8` below `use Till as Low` uses it.
     const auto all = read_.of_symbol(from.file, scope, type.row);
     return !all.empty() && std::ranges::all_of(all, heads);
-}
-
-bool OwnBlocks::has_heads(std::uint32_t file, std::uint32_t scope) {
-    const auto [known, fresh] = heads_.try_emplace(file);
-    if (fresh) {
-        const auto& refs = snap_.files()[file]->extracted->facts().refs;
-        for (std::uint32_t i = 0; i < refs.size(); ++i) {
-            if (analysis::extract::heads_own_block(refs, i)) {
-                known->second.insert(refs.enclosing[i]);
-            }
-        }
-    }
-    return known->second.contains(scope);
 }
 
 bool OwnBlocks::only_beside(std::uint32_t node, const QueryEdge& use) {

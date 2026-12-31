@@ -69,7 +69,8 @@ std::vector<std::uint32_t> FileRefs::of_symbol(std::uint32_t file, std::uint32_t
             out.push_back(each.ref);
         }
     };
-    const auto add_of = [&](const ByName& names, std::string_view name) {
+    const auto add_named = [&](std::string_view name) {
+        const auto& names = named(file).in;
         if (const auto places = names.find(name); places != names.end()) {
             add(places->second);
         }
@@ -80,12 +81,15 @@ std::vector<std::uint32_t> FileRefs::of_symbol(std::uint32_t file, std::uint32_t
         return out;
     }
     const auto name = snap_.symbols().name(target);
-    add_of(named(file).in, name);
-    add_of(refs.aliased, name);
+    add_named(name);
     if (const auto brief = short_name(snap_, target); !brief.empty()) {
-        add_of(named(file).in, brief);
+        add_named(brief);
     }
     add(refs.running);
+    const Aliased& others = aliased(file, scope);
+    if (const auto rows = others.find(name); rows != others.end()) {
+        out.insert(out.end(), rows->second.begin(), rows->second.end());
+    }
     std::ranges::sort(out);
     const auto again = std::ranges::unique(out);
     out.erase(again.begin(), again.end());
@@ -127,7 +131,7 @@ const FileRefs::Named& FileRefs::named(std::uint32_t file) {
     return out;
 }
 
-const FileRefs::Otherwise& FileRefs::otherwise(std::uint32_t file) {
+FileRefs::Otherwise& FileRefs::otherwise(std::uint32_t file) {
     const auto [known, fresh] = otherwise_.try_emplace(file);
     Otherwise& out = known->second;
     if (!fresh) {
@@ -144,16 +148,24 @@ const FileRefs::Otherwise& FileRefs::otherwise(std::uint32_t file) {
         if (analysis::extract::runs_constructor(facts.str(facts.refs.receiver[i]))) {
             out.running.push_back(place);
         }
-        for (const auto name : aliases_.of(file, facts, i)) {
-            out.aliased[name].push_back(place);
-        }
     }
     std::ranges::stable_sort(out.all, {}, &Place::scope);
     std::ranges::stable_sort(out.running, {}, &Place::scope);
-    for (auto& [name, places] : out.aliased) {
-        std::ranges::stable_sort(places, {}, &Place::scope);
-    }
     return out;
+}
+
+const FileRefs::Aliased& FileRefs::aliased(std::uint32_t file, std::uint32_t scope) {
+    Otherwise& refs = otherwise(file);
+    const auto [known, fresh] = refs.aliased.try_emplace(scope);
+    if (fresh) {
+        const auto& facts = snap_.files()[file]->extracted->facts();
+        for (const Place& each : std::ranges::equal_range(refs.all, scope, {}, &Place::scope)) {
+            for (const auto name : aliases_.of(file, facts, each.ref)) {
+                known->second[name].push_back(each.ref);
+            }
+        }
+    }
+    return known->second;
 }
 
 } // namespace ulsp::indexer

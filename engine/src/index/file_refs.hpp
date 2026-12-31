@@ -66,14 +66,19 @@ private:
         analysis::FlatMap<std::string_view, Rows> imports;
     };
 
+    using Aliased = analysis::FlatMap<std::string_view, Rows>;
+
     struct Otherwise {
-        ByName aliased; // by the names that the reference may have where it is declared
         Places running; // `super(1)`
         Places all;
+        /// Of the definitions asked about, by the names that a reference may have where it is
+        /// declared. What the whole file's have reads the imports of many another file.
+        analysis::FlatMap<std::uint32_t, Aliased> aliased;
     };
 
     const Named& named(std::uint32_t file);
-    const Otherwise& otherwise(std::uint32_t file);
+    Otherwise& otherwise(std::uint32_t file);
+    const Aliased& aliased(std::uint32_t file, std::uint32_t scope);
     /// Before an answer is made, and never while it is: what it goes by has to stay.
     void forget_if_full();
 

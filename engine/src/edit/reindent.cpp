@@ -1,5 +1,6 @@
 #include "edit/reindent.hpp"
 
+#include "analysis/parse/children.hpp"
 #include "analysis/parse/parser_pool.hpp"
 #include "analysis/parse/ts_handles.hpp"
 
@@ -20,6 +21,18 @@ struct String {
     bool doc = false;
 };
 
+/// Whether the string `node`, or one of those that are written behind each other as one, has code
+/// in it: `f"{total()}"` is run where it stands by itself too, and is nobody's doc.
+bool is_formatted(TSNode node) {
+    for (const TSNode part : analysis::parse::named_children(node)) {
+        const std::string_view type = ts_node_type(part);
+        if (type == "interpolation" || (type == "string" && is_formatted(part))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// By where they begin.
 std::vector<String> strings_of(const TSTree* tree) {
     std::vector<String> out;
@@ -30,7 +43,8 @@ std::vector<String> strings_of(const TSTree* tree) {
         const std::string_view type = ts_node_type(node);
         const bool string = type.find("string") != std::string_view::npos;
         if (string) {
-            out.push_back({ts_node_start_byte(node), ts_node_end_byte(node), statements.back()});
+            out.push_back({ts_node_start_byte(node), ts_node_end_byte(node),
+                           statements.back() && !is_formatted(node)});
         } else if (ts_tree_cursor_goto_first_child(cursor.get())) {
             statements.push_back(type == "expression_statement");
             continue;

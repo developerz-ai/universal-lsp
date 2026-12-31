@@ -44,6 +44,14 @@ const Doubt kStops[] = {
      .told = {"- src/main.js:1  import { till } from \"@/till\";\n  nothing that is read here says "
               "where `@/till` leads, and src/till.js fits\n",
               "- src/App.vue:2  import { till } from \"@/till.js\";\n"}},
+    // `ui` is a script there, and no package that anybody asks for.
+    {.test = "AnAliasCalledLikeAnotherFieldOfAPackageJson",
+     .from = "src/till.js",
+     .to = "src/lib/till.js",
+     .files = {{"package.json", R"({"name":"x","scripts":{"ui":"vite"}})"},
+               {"src/till.js", kTill},
+               {"src/main.js", "import { till } from \"ui/till\";\n"}},
+     .told = {"- src/main.js:1  import { till } from \"ui/till\";\n"}},
     {.test = "PathsOfATsconfigThatIsExtended",
      .from = "src/till.ts",
      .to = "src/lib/till.ts",
@@ -201,6 +209,23 @@ TEST_F(EngineMcpMoveTold, APathThatLeadsNowhereAndHasTheName) {
           "made/a/till.ts", "made/a/desk.ts",
           {"imports that nothing here can place, and that may be of it (1):\n"
            "- src/a/main.ts:1  import { till } from \"./till\";\n"});
+}
+
+// A directory is what `./till` means where something in it is a module, indexed or not.
+TEST_F(EngineMcpMoveTold, ADirectoryOfTheNameThatIsNoModule) {
+    moves({{"made/a/till.ts", kTill},
+           {"src/a/main.ts", "import { till } from \"./till\";\n"},
+           {"src/a/till/note.txt", "n\n"}},
+          "made/a/till.ts", "made/a/desk.ts",
+          {"- src/a/main.ts:1  import { till } from \"./till\";\n"});
+}
+
+TEST_F(EngineMcpMoveTold, NotADirectoryOfTheNameWithAModuleThatIsIgnored) {
+    moves({{".gitignore", "src/a/till/\n"},
+           {"made/a/till.ts", kTill},
+           {"src/a/main.ts", "import { till } from \"./till\";\n"},
+           {"src/a/till/index.mjs", kTill}},
+          "made/a/till.ts", "made/a/desk.ts", {"1 file moved"}, {"- src/a/main.ts:1"});
 }
 
 TEST_F(EngineMcpMoveTold, WhatTheMovedFileNamesByItsPlace) {

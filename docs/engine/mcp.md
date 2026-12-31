@@ -1032,7 +1032,8 @@ rename to src/desk/till.ts
 - **Python finds a module where it did**: `import config` of a `config.py` in the root is written as
   `import app.config as config` once that is in `app/`, beside the file that imports it too, for Python
   looks there only for a file that is run as a script. A package that goes with the directory it is
-  found from (`backend/app` to `services/app`) keeps its own name. Into `src/` a name stays where
+  found from (`backend/app` to `services/app`) keeps its own name. Out of `src/` a name stays, but not in a
+  file that stands in `src/` itself: `python src/main.py` looks there alone. Into `src/` one stays where
   pyproject.toml, setup.cfg, setup.py, pytest.ini or tox.ini in the root says `src`, and stops the move
   elsewhere, as one that two files answer to does (`util.py` and `u/util.py` for `import util` in `u/`).
 - **`x.ts` that comes beside an `x.mts` or `x.cts`** is imported as `./x`, which it is to TypeScript. Bun, and
@@ -1188,8 +1189,11 @@ Not seen, and so to be looked at:
   with its directory, paths to what stays are not listed either;
 - a path with an escape of the language in it in a style, PHP, Ruby or Lua (`"./t\x69ll.rb"`): nothing
   says what it names;
-- that a new ending is of another language: `till.ts` with types in it is no `till.js`. The ending is asked
-  for by who calls, who takes the types out first;
+- that a new ending is of another language, or of another kind of module: `till.ts` with types in it is no
+  `till.js`, and `till.mjs` with an `export` in it no `till.cjs`. The ending is asked for by who calls, who
+  changes the text first;
+- a file of Python with a letter in its name that Python writes another way (NFKC): `import ﬁ`, with the one
+  sign for `fi`, looks for `fi.py`;
 - that a `core.py` which comes beside a `core/` without an `__init__.py` hides what is in that from Python;
 - that git ignores the new place, where the index does not look, and that a script finds a module only
   because both stand in the workspace's root;

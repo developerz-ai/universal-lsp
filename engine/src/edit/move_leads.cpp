@@ -195,7 +195,11 @@ bool Leads::python_reads(const ImportText& text, const Lead& was, const Lead& is
         return true;
     }
     if (from[0] == "src" && to[0].empty()) {
-        return true;
+        if (directory_of(text.importer) != "src" || directory_of(now(text.importer)).empty()) {
+            return true;
+        }
+        why = "it was found beside the file it is in, and `python " + std::string(text.importer) +
+              "` looks in no directory above that";
     }
     if (from[0].empty() && to[0] == "src") {
         if (!searches_src_) {

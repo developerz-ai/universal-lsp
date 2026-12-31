@@ -356,6 +356,17 @@ TEST_F(EngineMcpMovePythonOpen, AModuleThatNoImportCanSay) {
         "app/till.py", "app/my-till.py", "is no name that Python can import");
 }
 
+// The parser knows which letters a name has, and the new text is read before it is written.
+TEST_F(EngineMcpMovePythonOpen, AModuleCalledWithASignThatIsNoLetter) {
+    refuses({{"app/__init__.py", ""},
+             {"app/till.py", kTill},
+             {"app/a.py", "from .till import open\n"},
+             {"main.py", "from app import till\n"}},
+            "app/till.py", "app/\xF0\x9F\x8D\x8E.py",
+            "- app/a.py:1  from .till import open\n  with the new text of this file's imports it "
+            "would not parse\n- main.py:1  from app import till\n  with the new text");
+}
+
 // Said as a name of its package it is no more than that.
 TEST_F(EngineMcpMovePythonOpen, AFileThatNoImportCanTake) {
     const std::map<std::string, std::string> files{{"app/__init__.py", ""},
@@ -402,6 +413,13 @@ TEST_F(EngineMcpMovePythonOpen, ASourceDirectoryThatNobodyNames) {
     refuses({{"config.py", "K = 3\n"}, {"main.py", "import config\n"}}, "config.py",
             "src/config.py",
             "- main.py:1  import config\n  it would be found in src/ if Python searches that");
+}
+
+// `python src/main.py` looks in src/, and not in the directory it is started in.
+TEST_F(EngineMcpMovePythonOpen, AModuleThatLeavesTheScriptBesideIt) {
+    refuses({{"src/till.py", kTill}, {"src/main.py", "import till\n\ntill.open()\n"}},
+            "src/till.py", "./till.py",
+            "- src/main.py:1  import till\n  it was found beside the file it is in");
 }
 
 // Python takes a package before a module of its name, and a module before a directory that is none.

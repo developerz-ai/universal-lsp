@@ -102,8 +102,9 @@ const Mentions kCases[] = {
      .files = {{"src/till.py", kPython},
                {"main.py", "import importlib\na = importlib.import_module('till')\n"
                            "b = __import__( \"till.open\" )\nc = 'till'\n"
-                           "with patch(\"till.open\"):\n    d = {'till': 1}\n"}},
-     .told = {"- main.py:2  a =", "- main.py:3  b =", "- main.py:5  with"},
+                           "with patch(\"till.open\"):\n    d = {'till': 1}\n"
+                           "e = importlib.import_module ('till')\n"}},
+     .told = {"- main.py:2  a =", "- main.py:3  b =", "- main.py:5  with", "- main.py:7  e ="},
      .untold = {"- main.py:4", "- main.py:6"}},
     {.test = "PythonMadeWhenItRuns",
      .from = "app/till.py",

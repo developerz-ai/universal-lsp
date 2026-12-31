@@ -74,21 +74,27 @@ std::string_view to_escape(std::string_view spelling, std::string_view before,
     return {};
 }
 
-/// Whether what follows the module of a `@use` gives it a name: `"colors" /* ours */ as c`.
-bool is_named(std::string_view behind) {
-    while (!behind.empty()) {
-        const bool block = behind.starts_with("/*");
-        if (block || behind.starts_with("//")) {
+/// `text` from its first word or sign on: without the blanks, the comments and the ends of lines
+/// before it, those that a backslash joins to the next too.
+std::string_view from_token(std::string_view text) {
+    while (!text.empty()) {
+        const bool block = text.starts_with("/*");
+        if (block || text.starts_with("//")) {
             const std::string_view close = block ? "*/" : "\n";
-            const auto end = behind.find(close, 2);
-            behind.remove_prefix(end == std::string_view::npos ? behind.size()
-                                                               : end + close.size());
-        } else if (std::string_view(" \t\r\n").find(behind.front()) != std::string_view::npos) {
-            behind.remove_prefix(1);
+            const auto end = text.find(close, 2);
+            text.remove_prefix(end == std::string_view::npos ? text.size() : end + close.size());
+        } else if (std::string_view(" \t\r\n\\").find(text.front()) != std::string_view::npos) {
+            text.remove_prefix(1);
         } else {
             break;
         }
     }
+    return text;
+}
+
+/// Whether what follows the module of a `@use` gives it a name: `"colors" /* ours */ as c`.
+bool is_named(std::string_view behind) {
+    behind = from_token(behind);
     return behind.starts_with("as") && (behind.size() == 2 || !word_char(behind[2]));
 }
 
@@ -123,10 +129,8 @@ std::vector<std::uint32_t> asked_for(std::string_view text, const ImportText& in
         (include.angled ? "<" : "\"") + std::string(include.spec) + (include.angled ? ">" : "\"");
     std::vector<std::pair<std::uint32_t, std::uint32_t>> asked; // the word, and what it asks for
     for (auto at = text.find(word); at != std::string_view::npos; at = text.find(word, at + 1)) {
-        auto rest = text.substr(at + word.size());
-        for (const std::string_view signs : {" \t", "(", " \t"}) {
-            rest.remove_prefix(std::min(rest.find_first_not_of(signs), rest.size()));
-        }
+        auto rest = from_token(text.substr(at + word.size()));
+        rest = from_token(rest.substr(rest.starts_with('(') ? 1 : 0));
         if (rest.starts_with(spec) && is_in_directive(text, at)) {
             asked.emplace_back(static_cast<std::uint32_t>(at),
                                static_cast<std::uint32_t>(text.size() - rest.size() + 1));

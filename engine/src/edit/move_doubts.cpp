@@ -2,7 +2,10 @@
 // place where a name for a path is made: a bundler's aliases, a tsconfig.json by another name, the
 // directory a tool is started in. So the path is compared, and what fits is told, not followed.
 #include "edit/move_leads.hpp"
+#include "engine/core/handles.hpp"
 #include "engine/core/path_encoding.hpp"
+
+#include <yyjson.h>
 
 #include <algorithm>
 #include <array>
@@ -42,6 +45,21 @@ bool ends_path(std::string_view whole, std::string_view path) {
 std::string_view behind_first(std::string_view path) {
     const auto slash = path.find('/');
     return slash == std::string_view::npos ? std::string_view{} : path.substr(slash + 1);
+}
+
+/// Adds the packages that the package.json `text` asks for to `names`; of one that does not parse
+/// none. A script or an option may be called like the first word of an import.
+void add_asked_for(const std::string& text, std::set<std::string>& names) {
+    const core::YyjsonDoc doc(yyjson_read(text.data(), text.size(), YYJSON_READ_NOFLAG));
+    auto* const root = yyjson_doc_get_root(doc.get());
+    for (const char* field :
+         {"dependencies", "devDependencies", "peerDependencies", "optionalDependencies"}) {
+        auto each = yyjson_obj_iter_with(yyjson_obj_get(root, field));
+        for (auto* name = yyjson_obj_iter_next(&each); name != nullptr;
+             name = yyjson_obj_iter_next(&each)) {
+            names.emplace(yyjson_get_str(name), yyjson_get_len(name));
+        }
+    }
 }
 
 } // namespace
@@ -108,21 +126,13 @@ const MovedNames::Named* MovedNames::ending_in(std::string_view path) const {
 /// `name` is a package that somebody else publishes: a package.json asks for it, or it is there for
 /// `importer`, which it may not be for another file.
 bool MovedNames::known_package(const std::string& name, std::string_view importer) const {
-    const auto [asked, first] = asked_for_.try_emplace(name, false);
-    if (first) {
-        const auto quoted = "\"" + name + "\"";
-        asked->second = std::ranges::any_of(packages_, [&](const std::string* text) {
-            for (auto at = text->find(quoted); at != std::string::npos;
-                 at = text->find(quoted, at + 1)) {
-                const auto next = text->find_first_not_of(" \t", at + quoted.size());
-                if (next != std::string::npos && (*text)[next] == ':') {
-                    return true;
-                }
-            }
-            return false;
-        });
+    if (!asked_for_) {
+        asked_for_.emplace();
+        for (const auto* text : packages_) {
+            add_asked_for(*text, *asked_for_);
+        }
     }
-    return asked->second || installed(name, directory_of(importer));
+    return asked_for_->contains(name) || installed(name, directory_of(importer));
 }
 
 bool MovedNames::installed(const std::string& name, std::string_view directory) const {
@@ -169,10 +179,12 @@ MovedNames::Fit MovedNames::script(std::string_view spec, std::string_view impor
             return Fit::none;
         }
         for (const std::string_view ending :
-             {"", ".ts", ".tsx", ".js", ".jsx", ".d.ts", ".json", "/index.ts", "/index.js"}) {
-            std::error_code ec;
+             {"", ".ts", ".tsx", ".js", ".jsx", ".d.ts", ".json", "/index.ts", "/index.tsx",
+              "/index.js", "/index.jsx", "/index.mjs", "/index.cjs", "/index.d.ts", "/index.json",
+              "/package.json"}) {
+            std::error_code ec; // a directory by itself is no module
             const auto file = std::string(place).append(ending);
-            if (std::filesystem::exists(root_ / core::path_from_utf8(file), ec)) {
+            if (std::filesystem::is_regular_file(root_ / core::path_from_utf8(file), ec)) {
                 return Fit::none; // it is there, and not indexed
             }
         }
@@ -194,7 +206,7 @@ MovedNames::Fit MovedNames::script(std::string_view spec, std::string_view impor
     } else if (bare.starts_with('@') && fits(behind_first(rest))) {
         out = Fit::may; // `@acme/shop/till` of a workspace's packages: the last word alone
     }
-    // Asked last: every package.json is searched for it.
+    // Asked last: the first time every package.json is read.
     return out != Fit::none && known_package(std::string(package), importer) ? Fit::none : out;
 }
 

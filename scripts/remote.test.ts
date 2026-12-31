@@ -35,8 +35,8 @@ const stepOf = async (wanted: string) => {
  */
 const github = async ({ over = true, lost = false } = {}) => {
   await Bun.write(`${base}/step.sh`, await stepOf('Run the command'));
-  const answer = (status: string, conclusion: string) =>
-    `echo '[{"databaseId":7,"status":"${status}","conclusion":"'${conclusion}'","url":"https://run/7"}]'`;
+  const run7 = (status: string, conclusion: string) =>
+    `{"databaseId":7,"status":"${status}","conclusion":"'${conclusion}'","url":"https://run/7"}`;
   await Bun.write(
     `${base}/bin/gh`,
     `#!/bin/sh
@@ -48,12 +48,16 @@ case "$2" in
       git -C ${base}/origin.git for-each-ref --points-at "$4" --format='%(refname)' refs/heads/remote > ${base}/pushed
       git -C ${base}/origin.git archive "$4" | tar -x -C ${base}/there
       cp -r ${base}/there/.remote ${base}/remote
-      ${answer('in_progress', '')}
-    elif ${over}; then
+      echo '[${run7('in_progress', '')}]'
+    else # CI that somebody started on that commit meanwhile: it says nothing of ours
+      echo '[{"databaseId":9,"status":"completed","conclusion":"success","url":"https://run/9"}]'
+    fi ;;
+  view)
+    if [ "$3" = 7 ] && ${over}; then
       cd ${base}/there
       RUNNER_TEMP=${base} OUT=${base}/remote/out bash -e ${base}/step.sh > /dev/null 2>&1 && end=success || end=failure
-      ${answer('completed', '$end')}
-    else ${answer('queued', '')}
+      echo '${run7('completed', '$end')}'
+    else echo '${run7('queued', '')}'
     fi ;;
   download)
     ${lost ? 'echo "no route to host" >&2; exit 1' : ''}

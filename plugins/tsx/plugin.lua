@@ -281,6 +281,7 @@ return {
         parameters = "parameters",
         result = "return_type",
         type_parameters = "type_parameters",
+        modifier = "static",
       },
       {
         node = "abstract_method_signature",

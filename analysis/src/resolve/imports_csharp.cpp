@@ -184,10 +184,13 @@ bool parts_of_one(Workspace& ws, SymRef a, SymRef b) {
     const auto& one = ws.records[a.file];
     const auto& two = ws.records[b.file];
     const auto words = one.surface().defs.modifiers[a.def] & two.surface().defs.modifiers[b.def];
-    return (words & extract::modifier::partial) != 0 && one.language == two.language &&
-           one.def_qname[a.def] == two.def_qname[b.def] &&
-           one.surface().parameters_of(a.def) == two.surface().parameters_of(b.def) &&
-           csharp_kin(ws, a.file, b.file) != CSharpProjects::Kin::none;
+    if ((words & extract::modifier::partial) == 0 || one.language != two.language ||
+        one.def_qname[a.def] != two.def_qname[b.def] ||
+        one.surface().parameters_of(a.def) != two.surface().parameters_of(b.def)) {
+        return false;
+    }
+    const auto kin = csharp_kin(ws, a.file, b.file);
+    return kin != CSharpProjects::Kin::none && kin != CSharpProjects::Kin::linked;
 }
 
 bool of_another_class(Workspace& ws, SymRef cls, SymRef member, FlatSet<Sid>& consulted) {

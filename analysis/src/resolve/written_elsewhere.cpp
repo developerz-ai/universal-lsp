@@ -83,7 +83,7 @@ public:
                 return true;
             }
         }
-        return (type || !here) && share(thing);
+        return (type || !here) && (any_fits(thing) || share(thing));
     }
 
     bool in_doubt() const { return unclear_; }
@@ -92,6 +92,14 @@ public:
     bool below(Sid other) const { return above_.contains(other); }
 
 private:
+    /// `class Has(Protocol)`: an object of any class with such members is one.
+    bool any_fits(Sid cls) const {
+        const auto protocol = ws_.strings.find("Protocol");
+        return protocol && std::ranges::any_of(ws_.member_writes.bases(cls), [&](const auto& kin) {
+                   return kin.name == *protocol;
+               });
+    }
+
     /// `type` as `there` says it (Defs::type): `Box`, `Box()`, `shop . Box . __new__()~.`.
     bool shares_type(const FileRecord& there, std::string_view type, int depth) {
         type = extract::untagged(extract::held(type).type);

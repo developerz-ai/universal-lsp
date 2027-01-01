@@ -93,6 +93,12 @@ INSTANTIATE_TEST_SUITE_P(
              {"kat.lua", kKit},
              {"more.lua", "local Kit = require('kat')\nfunction Kit.far() end\nreturn Kit\n"}},
             kTake + "\nrequire('more')", "Kit.far()", "more.lua:Kit.far", "candidate"),
+        lua("or to one that it gives the name later",
+            {{"kit.lua", kKit},
+             {"kat.lua", kKit},
+             {"more.lua", kTake + "\nKit.near()\nlocal Kit = require('kat')\n"
+                                  "function Kit.far() end\nreturn Kit\n"}},
+            kTake + "\nrequire('more')", "Kit.far()", "more.lua:Kit.far", "candidate"),
         lua("and who does not take the module", {{"kit.lua", kKit}, {"more.lua", kMore}},
             "local x = 1", "Kit.far()", "more.lua:Kit.far", "candidate"),
         lua("a function more of a global table, which nothing says has run",

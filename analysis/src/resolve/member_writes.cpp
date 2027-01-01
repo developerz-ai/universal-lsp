@@ -49,8 +49,9 @@ std::uint32_t own_class(const extract::FileFacts& facts, std::string_view receiv
 /// Python: whose members a file may write by a name that it imports, `till.api = other`.
 class Imported {
 public:
-    Imported(StringPool& strings, const extract::FileFacts& facts)
-        : strings_(strings), facts_(facts) {
+    Imported(StringPool& strings, const FileRecord& record)
+        : strings_(strings), record_(record), facts_(record.surface()) {
+        const auto& facts = facts_;
         const auto& im = facts.imports;
         for (std::uint32_t i = 0; i < im.size(); ++i) {
             for (auto k = im.first_bound[i]; k < im.first_bound[i] + im.bound_count[i]; ++k) {
@@ -99,7 +100,8 @@ public:
         const auto on = facts_.str(facts_.refs.receiver[r]);
         const auto name = named_thing(r, on);
         std::vector<Sid> out;
-        if (facts_.refs.receiver_via[r] != extract::TypeVia::type || name.empty()) {
+        if (facts_.refs.receiver_via[r] != extract::TypeVia::type || name.empty() ||
+            names_no_class(name)) {
             out.push_back(MemberWrite::object);
         }
         // A decorator's `cls`, or what `__set_name__` is given; `type(x)`, `x.__class__`.
@@ -157,6 +159,19 @@ private:
         return ours && on != extract::kCls ? on : std::string_view{};
     }
 
+    /// Whether an annotation leaves open what the object is: `typing.Any`, or a name that the file
+    /// gives a value, `T = TypeVar("T")`, `Some = Union[Box, Till]`, `type Some = Box | Till`.
+    bool names_no_class(std::string_view name) const {
+        const auto own = last_name(name);
+        const auto& defs = facts_.defs;
+        return own == "Any" || own == "object" ||
+               std::ranges::any_of(record_.by_name.find(strings_.intern(name)), [&](auto d) {
+                   const auto kind = defs.kind[d];
+                   return defs.parent[d] == kNone &&
+                          (extract::holds_value(kind) || kind == extract::DefKind::type);
+               });
+    }
+
     static std::string_view last_name(std::string_view path) {
         return path.substr(path.find_last_of(" .") + 1); // npos + 1 is 0
     }
@@ -171,6 +186,7 @@ private:
     }
 
     StringPool& strings_;
+    const FileRecord& record_;
     const extract::FileFacts& facts_;
     /// By the first name an import binds.
     FlatMap<std::string_view, std::vector<Bound>> named_;
@@ -199,8 +215,10 @@ std::optional<Sid> whose(StringPool& strings, const FileRecord& record, std::uin
     const auto whole = extract::wrapped(extract::untagged(extract::held(type).type)).type;
     const auto name = strings.intern(whole.substr(whole.find_last_of(".:") + 1)); // npos + 1 is 0
     const auto rows = record.by_name.find(name);
-    const bool here = std::ranges::any_of(
-        rows, [&](std::uint32_t d) { return extract::names_type(facts.defs.kind[d]); });
+    const bool here = std::ranges::any_of(rows, [&](std::uint32_t d) {
+        const auto kind = facts.defs.kind[d];
+        return extract::names_type(kind) && !(python && kind == extract::DefKind::type);
+    });
     return here ? std::optional(name) : unknown;
 }
 
@@ -265,7 +283,7 @@ std::vector<MemberWrite> member_writes(StringPool& strings, const FileRecord& re
             continue;
         }
         if (!imported) {
-            imported.emplace(strings, facts);
+            imported.emplace(strings, record);
         }
         for (const auto& all : {imported->modules(r), imported->things(r)}) {
             for (const auto on : all) {

@@ -536,7 +536,9 @@ count as changed.
   - Where the root and `src/` both have the module the import may lead to either: `python -m app.use`
     takes the one of the folder that it is started in. It is the root's for a file at the root, and
     for one of the package there that the import speaks of. Where the root has a `shop` for such a
-    file and no `till` in it, the `shop.till` of `src/` is a guess: Python looks no further.
+    file and no `till` in it, the `shop.till` of `src/` is a guess: Python looks no further. So are
+    both where the root's `shop` has no `__init__.py` and the one of `src/` has: on the path, it is
+    the package, and the other a folder.
   - `shop.py` comes before a folder `shop/` without an `__init__.py`, and has no modules: beside it
     `from shop import till` is a name of that file, and `shop.till` is nothing.
   - **The importer's own folder is a start where the file is run as a script**, or as a test beside
@@ -644,8 +646,9 @@ count as changed.
   that says whose it is agrees. Such a write names a class, an object of one or what gives it: `self`
   of a class that shares an object with this one, `x: Box`, `x = Box()`, `x = make()`, an imported
   `box`, `Box.client`. A `cls` that somebody hands on and `type(x)` may be any class. What is written
-  on an object that nobody knows the class of (`response.client = self` of a parameter) says nothing,
-  as in a type checker; [known-limits.md](known-limits.md#types-of-a-value) has what that costs. The
+  on an object that nobody knows the class of (`response.client = self` of a parameter, one that is
+  `x: typing.Any`, or of a `T` or an alias of the file) says nothing, as in a type checker, and by a `Protocol` it
+  may be of any class; [known-limits.md](known-limits.md#types-of-a-value) has what that costs. The
   question is asked for the class it is read of (`PythonUses::read_of`): of two classes below one, what
   the first gives itself says nothing of the second. Where more than 64 classes write the name, the
   older rule holds, that of the other languages: any write on an unknown object makes a guess. A

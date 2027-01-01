@@ -1042,7 +1042,8 @@ just read by index. Then:
   and count. In the file of the class they all count, as they do for what its body has (`till =
   Till()`), where a framework may put another thing into each object, and for a name that more than 64
   classes write (`few_have`). A write by the class of an object (`type(box).api = x`) in the file of
-  the class is not seen.
+  the class is not seen. Nor is one on a parameter whose annotation is a type variable or an alias of
+  another module (`from kinds import T`): the name is taken for a class of its own.
 - **Python: an annotation in a class is read once the class is whole, where it names a type.** `def
   row(self) -> Row` above a `class Row` of the same body means that one, as from Python 3.14 on and
   with `from __future__ import annotations`; an older Python without it finds the module's `Row`. An

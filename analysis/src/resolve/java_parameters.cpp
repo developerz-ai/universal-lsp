@@ -179,6 +179,9 @@ Tri Lookup::same_java_parameters(SymRef derived, SymRef inherited) {
     while (!left.empty()) {
         const auto a = take_parameter(left);
         const auto b = take_parameter(right);
+        if (primitive(a) != primitive(b)) {
+            return Tri::no; // no class, array or type parameter is an `int`, whatever it names
+        }
         const auto a_type = a.substr(0, a.find('['));
         const auto b_type = b.substr(0, b.find('['));
         const bool dimensions = a.substr(a_type.size()) == b.substr(b_type.size());

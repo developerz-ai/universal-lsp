@@ -308,7 +308,14 @@ PythonLead lead(const ImportRequest& r, const ModuleFileLookup& files) {
     auto root = in(asked, "");
     const bool at_root = own.empty() || (r.importer.starts_with(first) &&
                                          r.importer.substr(first.size()).starts_with('/'));
-    auto src = own == "src" || (at_root && !root.empty()) ? Files{} : in(asked, "src");
+    auto src = own == "src" ? Files{} : in(asked, "src");
+    if (at_root && !root.empty() && !src.empty()) {
+        // A folder with no `__init__.py` is taken where no root has a package of the name.
+        watch_packages(r);
+        if (holds(files, "", first) || !is_package(files, "src/" + std::string(first))) {
+            src.clear();
+        }
+    }
     const bool library = of_the_library(first);
     if (here != Own::yes && root.empty() && src.empty() && !library && !alone) {
         // `import json` in far/json/read.py is the library's, run as a script or from the root.

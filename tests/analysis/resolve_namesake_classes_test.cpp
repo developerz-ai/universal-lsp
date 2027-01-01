@@ -269,6 +269,28 @@ TEST(NamesakeBases, OneOfItsOwnFileIsMeantWhereNoOtherCanBe) {
               "certain");
 }
 
+// The parts of a class are of one assembly: one that references another has a `Till` of its own.
+TEST(NamesakeBases, NoPartOfAClassIsInAReferencedProject) {
+    for (const std::string call : {"Open()", "this.Open()"}) {
+        const auto said = [&](const std::string& lib, const std::string& to) {
+            return test::edge(
+                {"",
+                 {{"App/App.csproj", lib == "Lib" ? kSeesLib : kSdk},
+                  {"App/Base.cs", "public class Base " + kOpen},
+                  {"App/Till.cs",
+                   "public partial class Till : Base { int Go() { return " + call + "; } }\n"},
+                  {"Lib/Lib.csproj", kSdk},
+                  {lib + "/More.cs", "public partial class Till " + kOpen}},
+                 "App/Till.cs:Till.Go",
+                 to,
+                 ""});
+        };
+        EXPECT_EQ(said("Lib", "App/Base.cs:Base.Open"), "certain") << call;
+        EXPECT_EQ(said("Lib", "Lib/More.cs:Till.Open"), "none") << call;
+        EXPECT_EQ(said("App", "App/More.cs:Till.Open"), "certain") << call;
+    }
+}
+
 // `using A = B;` stands for the name alone: it says nothing of `C.A`, and something of `A.C`.
 TEST(NamesakeBases, AnAliasOfTheFirstNameMayBeNearer) {
     const auto said = [](const std::string& usings, const std::string& head,

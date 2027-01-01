@@ -376,6 +376,7 @@ NameSubject::NameSubject(const IndexSnapshot& snap, std::uint32_t node, Namesake
     inherited = member || (nested && (language == "python" || language == "php" ||
                                       (language == "ruby" && !names_type(kind))));
     type = names_type(kind);
+    embedded = type && language == "go" && is_embedded(snap, nodes);
     if (member && language == "ruby" && name.size() > 1 && name.ends_with('=') &&
         analysis::extract::name_byte(name[name.size() - 2])) {
         attribute = name.substr(0, name.size() - 1);

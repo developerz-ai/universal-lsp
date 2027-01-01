@@ -80,5 +80,34 @@ TEST_F(EngineMcpRenameRounds, WithTimeForARoundEachCallGetsFurther) {
     EXPECT_NE(last_.find("Port6.add"), std::string::npos) << last_;
 }
 
+// How many milliseconds each look at the clock takes, of the 1,000 an answer has.
+class EngineMcpRenameInTime : public EngineMcpRenameRounds,
+                              public testing::WithParamInterface<int> {};
+
+// What the search found is judged to its end, whatever time that left: `json.load()` beside
+// `load()` is listed with it, and the text says that it is another's. Each place that nobody came
+// to counted as one that may be meant, and allow_heuristic wrote it.
+TEST_P(EngineMcpRenameInTime, WhatIsWrittenIsNoMatterOfTime) {
+    spit(repo() / "store.py", "def load(name):\n    return name\n");
+    for (int i = 0; i < 12; ++i) {
+        spit(repo() / ("use" + std::to_string(i) + ".py"),
+             "import json\n\nfrom store import load\n\n\ndef run(path):\n"
+             "    return load(path), json.load(path)\n");
+    }
+    tool_clock_ = &looked_at_;
+    start(true, std::chrono::milliseconds{1000});
+    looked_at_.step = GetParam();
+    for (int calls = 0; calls == 0 || !is_whole(last_); ++calls) {
+        ASSERT_LT(calls, 20) << last_;
+        last_ = call("rename",
+                     R"({"handle":"store.py:load","new_name":"fetch","allow_heuristic":true})")
+                    .text;
+    }
+    EXPECT_NE(last_.find("return fetch(path)"), std::string::npos) << last_;
+    EXPECT_EQ(last_.find("json.fetch"), std::string::npos) << last_;
+}
+
+INSTANTIATE_TEST_SUITE_P(Steps, EngineMcpRenameInTime, testing::Range(1, 20));
+
 } // namespace
 } // namespace ulsp::test

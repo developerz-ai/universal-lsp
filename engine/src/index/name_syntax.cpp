@@ -94,6 +94,61 @@ bool runs_name(TSNode string, std::string_view text, std::uint32_t at, std::size
     return type_of(above) != "expression_statement";
 }
 
+/// Whether the `struct{ Spec int }` of Go that `type` is names a field so itself.
+bool names_field(std::string_view text, TSNode type, std::string_view name) {
+    const TSNode fields = ts_node_named_child(type, 0);
+    for (std::uint32_t i = 0; i < ts_node_named_child_count(fields); ++i) {
+        const TSNode field = ts_node_named_child(fields, i);
+        for (std::uint32_t k = 0; k < ts_node_named_child_count(field); ++k) {
+            const TSNode part = ts_node_named_child(field, k);
+            if (analysis::parse::type_of(part) == "field_identifier" &&
+                node_text(part, text) == name) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/// Go: the name of the type whose literal `node` is a key of, as it is written: `api.Pod` for the
+/// `Spec` of `[]api.Pod{{Spec: 1}}`; kOwnField where the literal says the field itself. "" for
+/// none.
+std::string_view literal_type(std::string_view text, TSNode node) {
+    using analysis::parse::type_of;
+    std::size_t depth = 0;
+    auto above = analysis::parse::parent_of(node);
+    for (auto below = node; type_of(above) != "composite_literal";
+         below = above, above = analysis::parse::parent_of(above)) {
+        const auto kind = type_of(above);
+        const bool of_a_key = depth != 0 &&
+                              kind == "keyed_element" && // `map[Pod]int{{Spec: 1}: 2}`
+                              ts_node_eq(ts_node_named_child(above, 0), below);
+        depth += kind == "literal_value" ? 1U : 0U;
+        if (of_a_key ||
+            (kind != "literal_value" && kind != "literal_element" && kind != "keyed_element")) {
+            return {};
+        }
+    }
+    auto type = analysis::parse::field(above, "type");
+    for (auto kind = type_of(type); !ts_node_is_null(type); kind = type_of(type)) {
+        if (kind == "pointer_type") {
+            type = ts_node_named_child(type, 0);
+        } else if (kind == "generic_type") {
+            type = analysis::parse::field(type, "type");
+        } else if (depth > 1) {
+            type = analysis::parse::field(type, kind == "map_type" ? "value" : "element");
+            --depth;
+        } else if (kind == "struct_type") {
+            return names_field(text, type, node_text(node, text)) ? NameSyntax::kOwnField
+                                                                  : std::string_view{};
+        } else {
+            return kind == "type_identifier" || kind == "qualified_type" ? node_text(type, text)
+                                                                         : std::string_view{};
+        }
+    }
+    return {};
+}
+
 } // namespace
 
 const NameSyntax::Tree* NameSyntax::covering(std::uint32_t offset) {
@@ -136,6 +191,9 @@ NamePlace NameSyntax::read_place(std::uint32_t begin, std::uint32_t end) {
             ts_node_descendant_for_byte_range(ts_tree_root_node(tree->tree.get()), begin, end);
         const auto spoken = tree->language->id();
         place.projected = spoken == "csharp" ? projected(node) : std::nullopt;
+        if (spoken == "go" && place.kind == NamePlace::Kind::key) {
+            place.receiver = literal_type(text_, node);
+        }
         const bool bare = place.kind == NamePlace::Kind::plain && place.receiver.empty();
         if (const auto called = bare ? given_bare(text_, node, spoken) : std::nullopt) {
             place.given = true;

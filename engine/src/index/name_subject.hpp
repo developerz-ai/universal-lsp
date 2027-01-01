@@ -196,6 +196,7 @@ struct NameSubject {
     /// and where a class's constants and types are attributes like any other those too.
     bool inherited = false;
     bool type = false;      // analysis::graph::names_type
+    bool embedded = false;  // Go: a struct or an interface is built on it (is_embedded)
     bool file_only = false; // no other file can name it (C++ anonymous namespace)
     bool provider = false;  // a framework hands its result to who takes its name (pytest)
     /// Code of any other language may use it by its bare name (named_abroad).
@@ -251,6 +252,9 @@ std::string_view module_part(const IndexSnapshot& snap, analysis::index::Row row
 /// The other words that may mean `subject`: module_part(), and those that a framework runs it for
 /// (plugin.lua `runs`), `perform_later` of `perform`.
 std::vector<std::string_view> run_words(const IndexSnapshot& snap, const NameSubject& subject);
+
+/// Whether an edge says that a type is built on one of `types`, dense nodes (name_embedded.cpp).
+bool is_embedded(const IndexSnapshot& snap, std::span<const std::uint32_t> types);
 
 /// What Ruby's setter `total=` is to the getter `total` of the same class: true where one word
 /// declares both, `attr_accessor :total`; false for a `def total=(v)`, which may be renamed with

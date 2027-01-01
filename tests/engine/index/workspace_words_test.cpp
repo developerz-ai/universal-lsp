@@ -250,6 +250,18 @@ TEST_F(WorkspaceWords, ManyTypesOfOneNameAreNotBuiltOnWhateverThereIs) {
     }
 }
 
+// What a macro writes of its own crate, in any: no tree says more of it than its words.
+TEST_F(WorkspaceWords, TheCrateOfAMacroIsOfTheWorkspace) {
+    load({{"Cargo.toml", "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"},
+          {"src/lib.rs", "pub mod kind;\n#[macro_export]\nmacro_rules! kind {\n"
+                         "    [open] => { $crate::kind::Kind::Open };\n"
+                         "    [shut] => { $crate::Kind::Shut };\n}\npub use kind::Kind;\n"},
+          {"src/kind.rs", "pub enum Kind {\n    Open,\n    Shut,\n}\n"}});
+    const auto uses = told("src/kind.rs:Kind");
+    EXPECT_TRUE(uses.contains("src/lib.rs:4"));
+    EXPECT_TRUE(uses.contains("src/lib.rs:5"));
+}
+
 // A framework hands files out under names that no code declares: `till` of till.ts, `tillBox` of
 // till-box.ts, and `Desk` of the component desk.vue. Ruby loads `JSON` from json.rb.
 TEST_F(WorkspaceWords, AFileThatANameMayStandForIsOfTheWorkspace) {
@@ -268,7 +280,8 @@ TEST_F(WorkspaceWords, AFileThatANameMayStandForIsOfTheWorkspace) {
         EXPECT_TRUE(scripts.outside_name(name, "typescript")) << name;
     }
     indexer::WorkspaceWords rust(*snap_, repo(), "rust");
-    for (const auto* name : {"Mutex", "shop_kit", "crate", "self", "super", ""}) {
+    for (const auto* name :
+         {"Mutex", "r#Mutex", "shop_kit", "crate", "self", "super", "", "$crate", "$given"}) {
         EXPECT_FALSE(rust.outside_name(name, "rust")) << name;
     }
     for (const auto* name : {"mutex", "ShopKit", "std", "Vec"}) {

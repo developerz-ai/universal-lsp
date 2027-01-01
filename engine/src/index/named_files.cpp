@@ -5,6 +5,7 @@
 #include "analysis/resolve/python_modules.hpp"
 #include "engine/index/queries.hpp"
 #include "index/index_layout.hpp"
+#include "index/type_scopes.hpp"
 
 #include <algorithm>
 #include <array>
@@ -148,6 +149,32 @@ std::vector<std::uint32_t> NamedFiles::of(std::string_view spec,
     auto out = called_like(spec);
     for (const auto member : members) {
         add_called(std::string(spec) + "." + std::string(member), out);
+    }
+    return out;
+}
+
+std::set<std::string_view> NamedFiles::packages(std::string_view spec) {
+    std::set<std::string_view> imported;
+    for (const auto file : all()) {
+        imported.insert(directory_of(snap_.files()[file]->path));
+    }
+    const auto& facts = snap_.files()[importer_]->extracted->surface();
+    std::size_t most = 1;
+    std::set<std::string_view> out;
+    for (const auto directory : imported) {
+        const auto words = alike(spec, directory);
+        const bool others = std::ranges::any_of(facts.imports.spec, [&](const auto& each) {
+            const auto said = facts.str(each);
+            return said != spec && alike(said, directory) >= words;
+        });
+        if (words < most || others) {
+            continue;
+        }
+        if (words > most) {
+            out.clear();
+            most = words;
+        }
+        out.insert(directory);
     }
     return out;
 }

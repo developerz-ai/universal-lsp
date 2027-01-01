@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -46,6 +47,10 @@ public:
     /// What of() says where the language has no rule here, of a file of any: for who has no root to
     /// ask the paths of a project of.
     std::vector<std::uint32_t> called_like(std::string_view spec);
+
+    /// Go: the directories that `spec` may say, of those that the file is proven to import. None
+    /// where another statement says as much of one: nobody tells which of the two is not here.
+    std::set<std::string_view> packages(std::string_view spec);
 
     /// All that the file imports.
     const std::vector<std::uint32_t>& all();

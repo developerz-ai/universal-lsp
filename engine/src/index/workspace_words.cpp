@@ -50,6 +50,12 @@ bool WorkspaceWords::scope_named(std::string_view word) const {
 }
 
 bool WorkspaceWords::outside_name(std::string_view name, std::string_view language) {
+    if (language == "rust") {
+        if (name.starts_with('$')) {
+            return false; // `$crate`, and what a macro is given may be anything
+        }
+        name.remove_prefix(name.starts_with("r#") ? 2 : 0); // `r#type` is called `type`
+    }
     if (outside(name, language)) {
         return true;
     }
@@ -62,12 +68,13 @@ bool WorkspaceWords::outside_name(std::string_view name, std::string_view langua
         return false;
     }
     const auto& t = snap_.symbols();
+    const auto called = PathWords::letters(name);
     const auto called_so = [&](analysis::index::Row row) {
         const auto kind = t.kind[row];
-        return t.name(row) == name && speech(t.language(row)) == speech_ &&
+        return PathWords::letters(t.name(row)) == called && speech(t.language(row)) == speech_ &&
                (kind == analysis::graph::NodeKind::module || analysis::graph::names_type(kind));
     };
-    return !paths().spelled.contains(PathWords::key(PathWords::letters(name))) &&
+    return !paths().spelled.contains(PathWords::key(called)) &&
            std::ranges::none_of(snap_.exact(analysis::search::normalize(name)), called_so);
 }
 

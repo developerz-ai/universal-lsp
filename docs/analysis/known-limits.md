@@ -632,6 +632,14 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   decides (`map()`, `collect()`, `zip()`); Kotlin's `it` and Swift's `$0`; in TypeScript
   `find()` and `filter()`, which a type guard may make a list of another type.
   Pinned: `LoopElements`, `HandedOn`, `NotHandedOn`.
+- **Go: a rename of a type takes the field along that a struct has by embedding it**, `Meta:` in
+  `api.Pod{..}` and `pod.Meta`, by Go's own rule: what is the fewest structs down is meant
+  (`indexer::FileNames::embedded`). It asks where the type before it is not told (`pods[0].Meta`, `tc.Meta`
+  of a `tc` from a list of structs without a name), where an import leads to no indexed package, and
+  where a struct on the way embeds one that is not here. In an unsaved document the structs are those
+  of the last save. Renamed in Kubernetes with `allow_heuristic`, `ObjectMeta` has 27,434 edits: 867
+  are such questions, and of all of them the compiler rejects one, a `tc.ObjectMeta`. Generated files are
+  not indexed, so they are to be generated anew.
 - **Rust: `rows[span]` is taken for one row where `span` is a variable.** Only a range written
   there (`rows[1..]`) is seen to give a part of the list. It matters for a type that has a method
   a slice has too.

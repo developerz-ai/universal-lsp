@@ -458,6 +458,7 @@ add_library(ulsp_index
     src/index/name_bindings.cpp
     src/index/name_clauses.cpp
     src/index/name_definition.cpp
+    src/index/name_embedded.cpp
     src/index/name_members.cpp
     src/index/name_checked.cpp
     src/index/name_places.cpp

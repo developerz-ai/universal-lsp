@@ -1,0 +1,140 @@
+// A struct of Go that embeds a type has a field of its name: a rename of the type writes the keys
+// and the members that name the field too, or nothing compiles. The field that another struct calls
+// so stays. It was told of none of them.
+#include "mcp_fixture.hpp"
+
+#include <gtest/gtest.h>
+
+#include <string>
+
+namespace ulsp::test {
+namespace {
+
+class EngineMcpGoEmbedded : public McpFixture {
+protected:
+    void write_types() {
+        spit(repo() / "go.mod", "module shop\n");
+        spit(repo() / "meta/meta.go", "package meta\n\ntype Meta struct {\n\tName string\n}\n");
+        spit(repo() / "api/types.go", "package api\n\nimport \"shop/meta\"\n\n"
+                                      "type Pod struct {\n\tmeta.Meta\n\tSpec string\n}\n\n"
+                                      "type Node struct {\n\t*meta.Meta\n}\n\n"
+                                      "type Outer struct {\n\tPod\n}\n\n"
+                                      "type Plain struct {\n\tMeta string\n}\n");
+    }
+
+    std::string rename(const std::string& more) {
+        return call("rename", R"({"handle":"meta/meta.go:Meta","new_name":"Info")" + more + "}")
+            .text;
+    }
+};
+
+TEST_F(EngineMcpGoEmbedded, TheFieldIsRenamedWithTheType) {
+    write_types();
+    const auto use = [](const std::string& name) {
+        return "package use\n\nimport (\n\t\"shop/api\"\n\t\"shop/meta\"\n)\n\n"
+               "func Run() string {\n"
+               "\tpod := api.Pod{\n\t\t" +
+               name + ": meta." + name + "{Name: \"a\"},\n\t\tSpec: \"b\",\n\t}\n" +
+               "\tnode := &api.Node{" + name + ": &meta." + name + "{Name: \"a\"}}\n" +
+               "\tpods := []api.Pod{{" + name + ": meta." + name + "{Name: \"c\"}}}\n" +
+               "\tby := map[string][]*api.Pod{\"a\": {{" + name + ": meta." + name + "{}}}}\n" +
+               "\tplain := api.Plain{Meta: \"x\"}\n"
+               "\tpod." +
+               name + ".Name = \"d\"\n" + "\tpods = append(pods, pod)\n\t_ = by\n" +
+               "\treturn pod." + name + ".Name + node." + name + ".Name + plain.Meta\n}\n\n" +
+               "func Of(o api.Outer, p *api.Plain) string {\n\treturn o." + name +
+               ".Name + p.Meta\n}\n";
+    };
+    spit(repo() / "use/use.go", use("Meta"));
+    start();
+    const auto done = rename(R"(,"apply":true)");
+    EXPECT_TRUE(done.starts_with("status: applied\n")) << done;
+    EXPECT_EQ(slurp(repo() / "use/use.go"), use("Info")) << done;
+    EXPECT_EQ(slurp(repo() / "api/types.go"), "package api\n\nimport \"shop/meta\"\n\n"
+                                              "type Pod struct {\n\tmeta.Info\n\tSpec string\n}\n\n"
+                                              "type Node struct {\n\t*meta.Info\n}\n\n"
+                                              "type Outer struct {\n\tPod\n}\n\n"
+                                              "type Plain struct {\n\tMeta string\n}\n");
+}
+
+// Since Go 1.27 a literal names a field that it has from further down. One of a package that is not
+// here may have whatever there is.
+TEST_F(EngineMcpGoEmbedded, TheKeyOfAFieldFromFurtherDown) {
+    write_types();
+    spit(repo() / "use/use.go", "package use\n\nimport \"shop/api\"\n\n"
+                                "var A = api.Outer{Meta: make()}\n");
+    start();
+    const auto done = rename(R"(,"apply":true)");
+    EXPECT_TRUE(done.starts_with("status: applied\n")) << done;
+    EXPECT_NE(slurp(repo() / "use/use.go").find("api.Outer{Info: make()}"), std::string::npos)
+        << done;
+}
+
+TEST_F(EngineMcpGoEmbedded, WhatIsNotHereMayHaveTheField) {
+    write_types();
+    spit(repo() / "use/use.go", "package use\n\nimport \"gone.dev/kit\"\n\n"
+                                "type Shelf struct {\n\tkit.Box\n}\n\n"
+                                "var A = Shelf{Meta: 1}\n");
+    start();
+    const auto said = rename(R"(,"apply":true)");
+    EXPECT_TRUE(said.starts_with("status: refused\n")) << said;
+    EXPECT_NE(said.find("use/use.go:9"), std::string::npos) << said;
+}
+
+// Another package calls a struct of its own the same, and this one has one too.
+TEST_F(EngineMcpGoEmbedded, WhichStructIsMeantSaysTheImport) {
+    write_types();
+    spit(repo() / "graph/graph.go", "package graph\n\ntype Node struct {\n\tMeta string\n}\n");
+    const auto use = [](const std::string& name) {
+        return "package use\n\nimport (\n\t\"shop/api\"\n\tg \"shop/graph\"\n)\n\n"
+               "type Pod struct {\n\tMeta int\n}\n\n"
+               "func Run(a *api.Node, b *g.Node, c *Pod) {\n"
+               "\t_, _, _ = a." +
+               name + ", b.Meta, c.Meta\n\t_, _, _ = api.Pod{" + name + ": a." + name +
+               "}, g.Node{Meta: b.Meta}, Pod{Meta: 1}\n}\n";
+    };
+    spit(repo() / "use/use.go", use("Meta"));
+    start();
+    const auto done = rename(R"(,"apply":true)");
+    EXPECT_TRUE(done.starts_with("status: applied\n")) << done;
+    EXPECT_EQ(slurp(repo() / "use/use.go"), use("Info")) << done;
+}
+
+// Of a package that is not here nobody knows what its struct has, whatever one here is called.
+TEST_F(EngineMcpGoEmbedded, APackageThatIsNotHereIsNotTheOneThatIs) {
+    write_types();
+    spit(repo() / "use/use.go", "package use\n\nimport (\n\t\"shop/api\"\n\tgone \"gone.dev/api\"\n"
+                                ")\n\nvar A = gone.Pod{Meta: 1}\n\nvar _ api.Plain\n");
+    start();
+    const auto said = rename(R"(,"apply":true)");
+    EXPECT_TRUE(said.starts_with("status: refused\n")) << said;
+    EXPECT_NE(said.find("use/use.go:8"), std::string::npos) << said;
+}
+
+TEST_F(EngineMcpGoEmbedded, AStructWithoutANameSaysItsFieldsItself) {
+    write_types();
+    const auto use = [](const std::string& type) {
+        return "package use\n\nimport \"shop/meta\"\n\nvar All = []struct {\n\tName, Meta string\n"
+               "\tOf         meta." +
+               type + "\n}{{Meta: \"a\", Of: meta." + type + "{}}}\n";
+    };
+    spit(repo() / "use/use.go", use("Meta"));
+    start();
+    const auto done = rename(R"(,"apply":true)");
+    EXPECT_TRUE(done.starts_with("status: applied\n")) << done;
+    EXPECT_EQ(slurp(repo() / "use/use.go"), use("Info")) << done;
+}
+
+// Of whom nobody knows the type the rename asks.
+TEST_F(EngineMcpGoEmbedded, AMemberOfWhoKnowsWhatIsAskedAbout) {
+    write_types();
+    spit(repo() / "use/use.go", "package use\n\nimport \"gone.dev/kit\"\n\n"
+                                "func Run() string {\n\treturn kit.Make().Meta.Name\n}\n");
+    start();
+    const auto said = rename(R"(,"apply":true)");
+    EXPECT_TRUE(said.starts_with("status: refused\n")) << said;
+    EXPECT_NE(said.find("use/use.go:6"), std::string::npos) << said;
+}
+
+} // namespace
+} // namespace ulsp::test

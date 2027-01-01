@@ -159,11 +159,10 @@ TakenName taken_name(const ToolEnv& env, const RenameParams& params,
                      std::span<const indexer::SitePlace> places) {
     const auto& snap = *env.snap;
     const auto nodes = heads_of(snap, family);
-    auto scan = name_scan(env, listed);
     // To the end, as the edits: it reads no other files than they do. With what the search left of
     // the time, which is nothing for a name in thousands of files, each call would leave the same
     // ones and say to ask again.
-    scan.expired = [&env] { return env.deadline.stop().stop_requested(); };
+    const auto scan = name_scan_to_the_end(env, listed);
     const auto row = snap.graph().ref(family.nodes.front()).row;
     const auto name = bare(snap, row, params);
     const auto kind =

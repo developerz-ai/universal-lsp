@@ -77,6 +77,7 @@ set(_suites
     rank_lower
     reopened
     rename_rounds
+    go_embedded
     rival_members
     rival_outside
     rival_scopes

@@ -10,11 +10,13 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <ranges>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -173,6 +175,16 @@ struct NameSubject {
     /// of a different one.
     std::optional<bool> part(analysis::index::Row row) const;
 
+    /// Go: the structs that have a field of the type's name, for they embed it or what does, and
+    /// those where that is another's: by their names, each with the directories of its packages.
+    struct FieldOwners {
+        std::map<std::string, std::set<std::string>, std::less<>> ours;
+        std::map<std::string, std::set<std::string>, std::less<>> others;
+    };
+
+    /// From any thread (name_embedded.cpp).
+    const FieldOwners& field_owners(const IndexSnapshot& snap) const;
+
     /// The definitions of its whole name, itself too: `open/1` and `open/2` of one module.
     std::span<const analysis::index::Row> of_whole_name(const IndexSnapshot& snap) const;
 
@@ -233,6 +245,8 @@ private:
     }
 
     std::vector<analysis::index::Row> rows_; // of `nodes`, sorted
+    mutable core::Once field_owners_asked_;
+    mutable FieldOwners field_owners_;
     SymbolParts::Family family_;
     /// The files of used_in(), sorted: read when it is first asked, for a name can be imported
     /// by as many files as use it.

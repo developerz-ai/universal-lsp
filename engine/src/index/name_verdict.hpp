@@ -323,8 +323,7 @@ private:
     /// neither, or takes a value that has no name there.
     std::optional<Has> linked(const NameSubject& subject, std::uint32_t import);
     /// What the place at bytes [begin, end), of an import statement or `__all__`, takes.
-    Has takes(const NameSubject& subject, const Place& place, std::uint32_t begin,
-              std::uint32_t end);
+    Has takes(const NameSubject&, const Place&, std::uint32_t begin, std::uint32_t end);
     /// Whether the name at bytes [begin, end) of a Rust `use`, also on the way of a path, is the
     /// subject; nothing for any other place, and where nobody says.
     std::optional<bool> by_use(const NameSubject& subject, const Place& place, std::uint32_t begin,
@@ -339,8 +338,7 @@ private:
     /// another too, which no code may use then.
     bool used_through(const NameSubject& subject, std::uint32_t import, bool either);
     /// The same where the language says it by its files (name_handed_on.cpp).
-    Has handed(const NameSubject& subject, const Place& place, std::uint32_t begin,
-               std::uint32_t end);
+    Has handed(const NameSubject&, const Place&, std::uint32_t begin, std::uint32_t end);
     /// Whether import statement `import` may bring `subject` in.
     bool brings(const NameSubject& subject, std::uint32_t import);
     /// The files import statement `import` may name; `sure`: only those its spelling names.
@@ -348,6 +346,8 @@ private:
     bool outside(std::string_view spec);
     bool outside_name(std::string_view name); // WorkspaceWords'
     std::optional<NameVerdict> embedded(const NameSubject&, const Place&, std::uint32_t begin);
+    bool names_others_alone(const NameSubject& subject);
+    std::set<std::string_view> packages(std::string_view qualifier, std::uint32_t begin);
     // name_bodies.cpp
     /// The types around `offset`, innermost first: a C++ out-of-line method's too, and the
     /// fixture of a test, whose members its body has.

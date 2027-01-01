@@ -38,9 +38,10 @@ TEST_F(EngineMcpGoEmbedded, TheFieldIsRenamedWithTheType) {
                "\tnode := &api.Node{" + name + ": &meta." + name + "{Name: \"a\"}}\n" +
                "\tpods := []api.Pod{{" + name + ": meta." + name + "{Name: \"c\"}}}\n" +
                "\tby := map[string][]*api.Pod{\"a\": {{" + name + ": meta." + name + "{}}}}\n" +
+               "\tat := map[api.Pod]int{{" + name + ": meta." + name + "{}}: 1}\n" +
                "\tplain := api.Plain{Meta: \"x\"}\n"
                "\tpod." +
-               name + ".Name = \"d\"\n" + "\tpods = append(pods, pod)\n\t_ = by\n" +
+               name + ".Name = \"d\"\n" + "\tpods = append(pods, pod)\n\t_, _ = by, at\n" +
                "\treturn pod." + name + ".Name + node." + name + ".Name + plain.Meta\n}\n\n" +
                "func Of(o api.Outer, p *api.Plain) string {\n\treturn o." + name +
                ".Name + p.Meta\n}\n";
@@ -100,6 +101,39 @@ TEST_F(EngineMcpGoEmbedded, WhichStructIsMeantSaysTheImport) {
     EXPECT_EQ(slurp(repo() / "use/use.go"), use("Info")) << done;
 }
 
+// Nobody says what a channel gives. A file that names a struct with a field of its own that is
+// called so, and none that embeds the type, means that one: it is left as it is, and told. 1.6.0
+// left it too.
+TEST_F(EngineMcpGoEmbedded, WhoNamesAnotherStructAloneMeansItsField) {
+    write_types();
+    spit(repo() / "watch/watch.go", "package watch\n\ntype Event struct {\n\tMeta string\n}\n");
+    spit(repo() / "api/t.go",
+         "package api\n\nimport \"shop/meta\"\n\ntype T struct {\n\tmeta.Meta\n}\n");
+    const std::string loop = "\tfor e := range all {\n\t\t_ = e.Meta\n\t}\n}\n";
+    const auto plain = "package use\n\nimport (\n\t\"shop/watch\"\n\t\"testing\"\n)\n\n"
+                       "func Run(t *testing.T, all chan watch.Event) {\n" +
+                       loop; // and no api.T
+    spit(repo() / "use/use.go", plain);
+    start();
+    const auto done = rename(R"(,"allow_heuristic":true,"apply":true)");
+    EXPECT_TRUE(done.starts_with("status: applied\n")) << done;
+    EXPECT_EQ(slurp(repo() / "use/use.go"), plain) << done;
+    EXPECT_NE(done.find("left as they are"), std::string::npos) << done;
+    EXPECT_NE(done.find("use/use.go"), std::string::npos) << done;
+}
+
+TEST_F(EngineMcpGoEmbedded, WhoNamesBothIsAskedAbout) {
+    write_types();
+    spit(repo() / "watch/watch.go", "package watch\n\ntype Event struct {\n\tMeta string\n}\n");
+    spit(repo() / "use/use.go", "package use\n\nimport (\n\t\"shop/api\"\n\t\"shop/watch\"\n)\n\n"
+                                "func Run(all chan watch.Event, pods chan api.Pod) {\n"
+                                "\tfor e := range all {\n\t\t_ = e.Meta\n\t}\n}\n");
+    start();
+    const auto said = rename(R"(,"apply":true)");
+    EXPECT_TRUE(said.starts_with("status: refused\n")) << said;
+    EXPECT_NE(said.find("use/use.go:10"), std::string::npos) << said;
+}
+
 // Of a package that is not here nobody knows what its struct has, whatever one here is called.
 TEST_F(EngineMcpGoEmbedded, APackageThatIsNotHereIsNotTheOneThatIs) {
     write_types();
@@ -123,6 +157,18 @@ TEST_F(EngineMcpGoEmbedded, AStructWithoutANameSaysItsFieldsItself) {
     const auto done = rename(R"(,"apply":true)");
     EXPECT_TRUE(done.starts_with("status: applied\n")) << done;
     EXPECT_EQ(slurp(repo() / "use/use.go"), use("Info")) << done;
+}
+
+// A field that is a struct is not called: what is called so is a method, of whomever.
+TEST_F(EngineMcpGoEmbedded, WhatIsCalledIsNoFieldOfAStruct) {
+    write_types();
+    const std::string text = "package use\n\nimport \"gone.dev/kit\"\n\n"
+                             "func Run() string {\n\treturn kit.Make().Meta()\n}\n";
+    spit(repo() / "use/use.go", text);
+    start();
+    const auto done = rename(R"(,"apply":true)");
+    EXPECT_TRUE(done.starts_with("status: applied\n")) << done;
+    EXPECT_EQ(slurp(repo() / "use/use.go"), text) << done;
 }
 
 // Of whom nobody knows the type the rename asks.

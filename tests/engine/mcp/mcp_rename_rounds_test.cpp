@@ -103,7 +103,9 @@ TEST_P(EngineMcpRenameInTime, WhatIsWrittenIsNoMatterOfTime) {
                      R"({"handle":"store.py:load","new_name":"fetch","allow_heuristic":true})")
                     .text;
     }
-    EXPECT_NE(last_.find("return fetch(path)"), std::string::npos) << last_;
+    // The definition, and the import and the call in each of the twelve.
+    EXPECT_NE(last_.find(": 25 edits in 13 files planned"), std::string::npos) << last_;
+    EXPECT_NE(last_.find("return fetch(path), json.load(path)"), std::string::npos) << last_;
     EXPECT_EQ(last_.find("json.fetch"), std::string::npos) << last_;
 }
 

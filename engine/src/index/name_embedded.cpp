@@ -10,21 +10,18 @@
 
 namespace ulsp::indexer {
 
+using analysis::extract::RefContext;
 using analysis::graph::EdgeKind;
 using analysis::graph::names_type;
 using analysis::graph::NodeKind;
 using analysis::index::Row;
 
-bool is_embedded(const IndexSnapshot& snap, std::span<const std::uint32_t> types) {
-    return std::ranges::any_of(types, [&](std::uint32_t type) {
-        return std::ranges::any_of(snap.graph().in(type), [](const QueryEdge& e) {
-            return e.kind == EdgeKind::extends || e.kind == EdgeKind::extends_candidate ||
-                   e.kind == EdgeKind::implements;
-        });
-    });
-}
-
 namespace {
+
+bool embeds(const QueryEdge& e) {
+    return e.kind == EdgeKind::extends || e.kind == EdgeKind::extends_candidate ||
+           e.kind == EdgeKind::implements;
+}
 
 /// What some structs have, all as deep, under the subject's name.
 struct Level {
@@ -38,17 +35,17 @@ struct Level {
 void look_into(const IndexSnapshot& snap, const NameSubject& subject, std::uint32_t type,
                Level& level) {
     const auto& t = snap.symbols();
+    auto& bases = snap.base_names();
     const auto row = snap.graph().ref(type).row;
     const bool fields = row != kNoIndex && t.kind[row] == NodeKind::struct_;
     if (!fields && (row == kNoIndex || t.kind[row] != NodeKind::interface)) { // that has no fields
-        level.untold = true; // `type Mine api.Pod` has what that has
+        level.untold = true;
         return;
     }
     level.another =
         level.another || std::ranges::any_of(subject.namesakes_in(t.name(row)), [&](Row namesake) {
             return type_of_member(snap, namesake) == row;
         });
-    auto& bases = snap.base_names();
     bool called_so = false;
     for (const auto base : bases.of(snap, type)) {
         const auto its = snap.graph().ref(base).row;
@@ -112,9 +109,99 @@ Has field_of(const IndexSnapshot& snap, const NameSubject& subject, std::string_
 
 } // namespace
 
+bool is_embedded(const IndexSnapshot& snap, std::span<const std::uint32_t> types) {
+    return std::ranges::any_of(types, [&](std::uint32_t type) {
+        return std::ranges::any_of(snap.graph().in(type), embeds);
+    });
+}
+
+const NameSubject::FieldOwners& NameSubject::field_owners(const IndexSnapshot& snap) const {
+    field_owners_asked_.call([&] {
+        const auto& t = snap.symbols();
+        std::vector<std::uint32_t> queue(nodes.begin(), nodes.end());
+        std::set<std::uint32_t> seen(nodes.begin(), nodes.end());
+        const auto add = [&](std::uint32_t one) {
+            if (seen.insert(one).second) {
+                queue.push_back(one);
+            }
+        };
+        for (const Namesake& other : namesakes()) {
+            const Row of =
+                names_type(t.kind[other.first]) ? other.first : type_of_member(snap, other.first);
+            if (of != kNoIndex && t.language(of) == "go") {
+                add(snap.row_node(of));
+            }
+        }
+        for (std::size_t i = 0; i < queue.size(); ++i) {
+            const auto one = queue[i];
+            for (const QueryEdge& e : snap.graph().in(one)) {
+                if (embeds(e)) {
+                    add(e.node);
+                }
+            }
+            const Row row = snap.graph().ref(one).row;
+            if (has_node(one) || row == kNoIndex || t.kind[row] != NodeKind::struct_) {
+                continue; // who has a value of an interface asks for no field
+            }
+            const auto whose = field_of(snap, *this, one);
+            const auto directory = directory_of(snap.files()[snap.row_file(row)]->path);
+            if (whose != Has::another) {
+                field_owners_.ours[std::string(t.name(row))].emplace(directory);
+            }
+            if (whose != Has::subject) {
+                field_owners_.others[std::string(t.name(row))].emplace(directory);
+            }
+        }
+    });
+    return field_owners_;
+}
+
+/// The directories of the packages that `qualifier` is here, `api` of `api.Pod`; "": its own.
+std::set<std::string_view> FileNames::packages(std::string_view qualifier, std::uint32_t begin) {
+    if (qualifier.empty()) {
+        return {directory_of(snap_.files()[file_]->path)};
+    }
+    std::set<std::string_view> out;
+    for (const auto import : binding(qualifier, begin)) {
+        out.merge(files_.packages(facts_->str(facts_->imports.spec[import])));
+    }
+    return out;
+}
+
+/// Whether the file names a struct where the field is another's, and none that has it of the
+/// subject.
+bool FileNames::names_others_alone(const NameSubject& subject) {
+    const auto& owners = subject.field_owners(snap_);
+    const auto& refs = facts_->refs;
+    std::map<std::string_view, std::set<std::string_view>> known; // packages(), by the qualifier
+    const auto has = [&](const auto& structs, std::uint32_t ref) {
+        const auto named = structs.find(facts_->str(refs.name[ref]));
+        if (named == structs.end()) {
+            return false;
+        }
+        const auto qualifier = facts_->str(refs.receiver[ref]);
+        const auto [at, fresh] = known.try_emplace(qualifier);
+        if (fresh) {
+            at->second = packages(qualifier, refs.range[ref].bytes.begin);
+        }
+        return std::ranges::any_of(at->second, [&](std::string_view directory) {
+            return named->second.contains(std::string(directory));
+        });
+    };
+    bool others = false;
+    for (std::uint32_t ref = 0; ref < refs.size(); ++ref) {
+        if (has(owners.ours, ref)) {
+            return false;
+        }
+        others = others || has(owners.others, ref);
+    }
+    return others;
+}
+
 /// What the key of a literal or the member at `begin` is to a type that is embedded: `taken` where
-/// the struct it is of has that as a field, `explained` where it has another or none. Nothing for
-/// any other place, and for a type that none embeds.
+/// the struct it is of has that as a field, `explained` where it has another or none. Where nobody
+/// says which struct that is, `presumed` in a file that names one with another and none with that.
+/// Nothing for any other place, and for a type that none embeds.
 std::optional<NameVerdict> FileNames::embedded(const NameSubject& subject, const Place& place,
                                                std::uint32_t begin) {
     const bool key = place.kind == Place::Kind::key;
@@ -128,11 +215,18 @@ std::optional<NameVerdict> FileNames::embedded(const NameSubject& subject, const
     }
     std::string_view type = key ? receiver : std::string_view{};
     if (const auto ref = key ? std::nullopt : reference(subject.name, begin)) {
+        if (facts_->refs.context[*ref] == RefContext::call) {
+            return NameVerdict::explained; // `x.Meta()`: a struct is not called, nor an interface
+        }
         type = proven_type(subject, *ref);
     }
     type.remove_prefix(std::min(type.find_first_not_of("*&"), type.size()));
     if (type.empty() || type.find_first_of(" []{}()") != std::string_view::npos) {
-        return NameVerdict::open;
+        const auto [named, unasked] = fields_.try_emplace({&subject, std::string{}}, Has::either);
+        if (unasked && names_others_alone(subject)) {
+            named->second = Has::another;
+        }
+        return named->second == Has::another ? NameVerdict::presumed : NameVerdict::open;
     }
     if (type == NameSyntax::kOwnField) {
         return NameVerdict::explained;
@@ -140,15 +234,9 @@ std::optional<NameVerdict> FileNames::embedded(const NameSubject& subject, const
     const auto [known, fresh] = fields_.try_emplace({&subject, std::string(type)});
     if (fresh) {
         const auto name = last_part(type);
-        std::set<std::string_view> packages; // its own, or what it imports as `api` of `api.Pod`
-        if (name == type) {
-            packages.insert(directory_of(snap_.files()[file_]->path));
-        } else {
-            for (const auto import : binding(first_part(type), begin)) {
-                packages.merge(files_.packages(facts_->str(facts_->imports.spec[import])));
-            }
-        }
-        known->second = field_of(snap_, subject, name, packages);
+        known->second =
+            field_of(snap_, subject, name,
+                     packages(name == type ? std::string_view{} : first_part(type), begin));
     }
     return known->second == Has::subject   ? NameVerdict::taken
            : known->second == Has::another ? NameVerdict::explained

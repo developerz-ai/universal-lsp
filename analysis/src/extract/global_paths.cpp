@@ -123,7 +123,9 @@ bool starts_global(std::string_view s, std::uint32_t at, GlobalPath how) {
     }
     const std::span<const std::string_view> reserved =
         how == GlobalPath::rust ? std::span<const std::string_view>(kRust) : kCpp;
-    return before < at && std::ranges::binary_search(reserved, word);
+    const auto front = s.substr(0, before - word.size());
+    const bool raw = how == GlobalPath::rust && front.ends_with("r#"); // `r#dyn` is a name
+    return before < at && !raw && std::ranges::binary_search(reserved, word);
 }
 
 } // namespace ulsp::analysis::extract::detail

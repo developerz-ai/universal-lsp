@@ -362,7 +362,8 @@ TEST_F(MutationSafety, CsharpTypeIsParsedForWhereItCanBeAnAttribute) {
     for (const auto* written :
          {"[Shop.Audit]\n", "[assembly: Shop.Audit]\n", "[Other, Shop.Audit]\n",
           "[Other /* and */ ,\nShop.Audit(1)]\n", "[Shop . Audit]\n", "[Shop\n    .Audit]\n",
-          "[Shop. /* ours */ Audit]\n", "[Shop/**/.Audit]\n", "[Shop. // a/b\n Audit]\n"}) {
+          "[Shop. /* ours */ Audit]\n", "[Shop/**/.Audit]\n",
+          "/* a */ [Shop. /* of: /* */ Audit]\n", "[Shop. // a/b\n Audit]\n"}) {
         now = written + use;
         const auto blocked = indexer::mutation_uses(*snap, family, scan);
         ASSERT_TRUE(blocked) << written;

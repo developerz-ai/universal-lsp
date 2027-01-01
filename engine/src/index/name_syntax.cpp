@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <utility>
+#include <vector>
 
 namespace ulsp::indexer {
 
@@ -114,17 +115,18 @@ bool names_field(std::string_view text, TSNode type, std::string_view name) {
 /// none.
 std::string_view literal_type(std::string_view text, TSNode node) {
     using analysis::parse::type_of;
-    std::size_t depth = 0;
+    std::vector<bool> is_key; // by the literals around the key, the innermost first: in the next
     auto above = analysis::parse::parent_of(node);
     for (auto below = node; type_of(above) != "composite_literal";
          below = above, above = analysis::parse::parent_of(above)) {
         const auto kind = type_of(above);
-        const bool of_a_key = depth != 0 &&
-                              kind == "keyed_element" && // `map[Pod]int{{Spec: 1}: 2}`
-                              ts_node_eq(ts_node_named_child(above, 0), below);
-        depth += kind == "literal_value" ? 1U : 0U;
-        if (of_a_key ||
-            (kind != "literal_value" && kind != "literal_element" && kind != "keyed_element")) {
+        if (kind == "literal_value") {
+            is_key.push_back(false);
+        } else if (kind == "keyed_element") {
+            if (!is_key.empty()) { // `map[Pod]int{{Spec: 1}: 2}`
+                is_key.back() = ts_node_eq(ts_node_named_child(above, 0), below);
+            }
+        } else if (kind != "literal_element") {
             return {};
         }
     }
@@ -134,9 +136,11 @@ std::string_view literal_type(std::string_view text, TSNode node) {
             type = ts_node_named_child(type, 0);
         } else if (kind == "generic_type") {
             type = analysis::parse::field(type, "type");
-        } else if (depth > 1) {
-            type = analysis::parse::field(type, kind == "map_type" ? "value" : "element");
-            --depth;
+        } else if (is_key.size() > 1) {
+            is_key.pop_back();
+            type = analysis::parse::field(type, kind != "map_type" ? "element"
+                                                : is_key.back()    ? "key"
+                                                                   : "value");
         } else if (kind == "struct_type") {
             return names_field(text, type, node_text(node, text)) ? NameSyntax::kOwnField
                                                                   : std::string_view{};

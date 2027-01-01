@@ -337,9 +337,9 @@ std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::u
         return *ours ? SiteMeaning::subject : SiteMeaning::other;
     }
     if (const auto field = embedded(subject, place, begin)) {
-        return *field == NameVerdict::taken       ? SiteMeaning::subject
-               : *field == NameVerdict::explained ? SiteMeaning::other
-                                                  : SiteMeaning::open;
+        return *field == NameVerdict::taken  ? SiteMeaning::subject
+               : *field == NameVerdict::open ? SiteMeaning::open
+                                             : SiteMeaning::other;
     }
     const auto verdict = by_place(subject, place, begin, end);
     if (verdict == NameVerdict::explained || verdict == NameVerdict::quoted) {

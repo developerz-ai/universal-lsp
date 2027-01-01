@@ -162,15 +162,26 @@ std::string not_looked_for(std::size_t names, bool other) {
 }
 
 std::string cut_short(const indexer::NameUses& uses) {
-    if (uses.complete) {
-        return "the search for the name ended at its limit, with files left";
+    std::string reason;
+    if (uses.relationship_limited) {
+        reason = "the override relationship search did not finish";
     }
-    if (uses.left) {
-        return core::counted(uses.unread, "file") + " that may use the name " +
-               core::plural(uses.unread, "was", "were") + " not read: `relations` reads all";
+    const auto add = [&](std::string_view text) {
+        if (!reason.empty()) {
+            reason += "; ";
+        }
+        reason += text;
+    };
+    if (uses.unread != 0 && uses.left) {
+        add(core::counted(uses.unread, "file") + " that may use the name " +
+            core::plural(uses.unread, "was", "were") + " not read: `relations` reads all");
+    } else if (uses.unread != 0) {
+        add("the deadline stopped the search for the name: " + core::counted(uses.unread, "file") +
+            " " + core::plural(uses.unread, "was", "were") + " not read");
+    } else if (uses.more) {
+        add("the search for the name ended at its limit, with files left");
     }
-    return "the deadline stopped the search for the name: " + core::counted(uses.unread, "file") +
-           " " + core::plural(uses.unread, "was", "were") + " not read";
+    return reason.empty() ? "the search for the name did not finish" : reason;
 }
 
 std::string use_lines(const IndexSnapshot& snap, const std::vector<NameUse>& uses,

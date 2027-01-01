@@ -5,8 +5,12 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cstdint>
 #include <map>
 #include <string>
+#include <tuple>
+#include <vector>
 
 namespace {
 
@@ -201,6 +205,116 @@ TEST(KotlinExpect, WithNoExpectOfItsParametersThereIsNoEdge) {
                                                "actual fun plain() {}\n"}};
     EXPECT_EQ(uses(files, in_ktor("jvm", "P.kt") + ":proxy"), "");
     EXPECT_EQ(uses(files, in_ktor("jvm", "P.kt") + ":plain"), "");
+}
+
+TEST(SaveEquivalence, KotlinExpectOrderAndSave) {
+    const std::string actual = "src/jvmMain/kotlin/Actual.kt";
+    const std::string common = "src/commonMain/kotlin/";
+    const std::string match = "package shop\nexpect fun greet(i: Int): Int\n";
+    const std::string possible = "package shop\nexpect fun greet(i: Int?): Int\n";
+    using Site = std::tuple<std::string, std::string, std::uint32_t, std::uint32_t>;
+    using Answer = std::vector<std::tuple<Site, Site, graph::Provenance, unsigned>>;
+    const auto answer = [&](const CodeGraph& g) {
+        Answer out;
+        const auto& r = g.resolver();
+        const auto file = r.find(actual);
+        if (!file) {
+            ADD_FAILURE() << "missing " << actual;
+            return out;
+        }
+        const auto site = [&](resolve::SymRef ref) -> Site {
+            const auto& facts = r.surface(ref.file);
+            const auto& at = facts.defs.name_range.at(ref.def);
+            return {std::string(r.path(ref.file)), std::string(facts.str(facts.defs.name[ref.def])),
+                    at.start_line, at.start_col};
+        };
+        for (const auto& edge : r.edges(*file)) {
+            if (edge.kind == graph::EdgeKind::overrides) {
+                out.emplace_back(site({*file, edge.from_def}), site(edge.to), edge.provenance,
+                                 edge.candidates);
+            }
+        }
+        std::ranges::sort(out);
+        return out;
+    };
+    test::ExtractedFiles extracted;
+    for (const bool rank : {false, true}) {
+        const auto changed = common + (rank ? "A.kt" : "Z.kt");
+        const auto keeper = common + (rank ? "Z.kt" : "A.kt");
+        Files files{{actual, "package shop\nactual fun greet(i: Int): Int = i\n"},
+                    {changed, match},
+                    {keeper, "\n" + match}};
+        const auto clean = [&](const std::string& text) {
+            files[changed] = text;
+            CodeGraph fresh{parse::LanguageRegistry::builtin()};
+            test::load(fresh, files, extracted);
+            return answer(fresh);
+        };
+        const auto unique = clean(possible);
+        const auto tied = clean(match);
+        const Site source{actual, "greet", 1, 11};
+        const Site kept{keeper, "greet", 2, 11};
+        const Answer expected_unique{{source, kept, graph::Provenance::resolved, 0}};
+        Answer expected_tied{{source, kept, graph::Provenance::heuristic, 2},
+                             {source, {changed, "greet", 1, 11}, graph::Provenance::heuristic, 2}};
+        std::ranges::sort(expected_tied);
+        for (const bool reverse : {false, true}) {
+            CodeGraph saved{parse::LanguageRegistry::builtin()};
+            for (const auto& path :
+                 {actual, reverse ? changed : keeper, reverse ? keeper : changed}) {
+                test::feed(saved, path, files.at(path), extracted);
+            }
+            for (int stage = 0; stage < 3; ++stage) {
+                SCOPED_TRACE(::testing::Message() << rank << '/' << reverse << '/' << stage);
+                if (stage != 0) {
+                    test::feed(saved, changed, stage == 1 ? possible : match, extracted);
+                }
+                saved.settle();
+                const auto got = answer(saved);
+                EXPECT_EQ(got, stage == 1 ? unique : tied);
+                EXPECT_EQ(got, stage == 1 ? expected_unique : expected_tied);
+            }
+        }
+    }
+}
+
+TEST(KotlinExpect, OversizedBestTierDoesNotEmitAPrefix) {
+    const auto actual = in_gradle("jvm", "Actual.kt");
+    CodeGraph g{parse::LanguageRegistry::builtin()};
+    test::ExtractedFiles extracted;
+    test::feed(g, actual, "package shop\nactual fun greet(i: Int): Int = i\n", extracted);
+    const auto expect = [&](std::uint32_t i) {
+        test::feed(g, in_gradle("common", "Expect" + std::to_string(i) + ".kt"),
+                   "package shop\nexpect fun greet(i: Int): Int\n", extracted);
+    };
+    for (std::uint32_t i = 0; i < resolve::kCandidateCap; ++i) {
+        expect(i);
+    }
+    g.settle();
+    const auto& r = g.resolver();
+    const auto file = r.find(actual);
+    ASSERT_TRUE(file);
+    const auto overrides = [](const auto& edge) { return edge.kind == graph::EdgeKind::overrides; };
+    EXPECT_EQ(std::ranges::count_if(r.edges(*file), overrides), resolve::kCandidateCap);
+    for (const auto& edge : r.edges(*file)) {
+        if (overrides(edge)) {
+            EXPECT_EQ(edge.candidates, resolve::kCandidateCap);
+            EXPECT_EQ(edge.provenance, graph::Provenance::heuristic);
+        }
+    }
+    expect(resolve::kCandidateCap);
+    g.settle();
+    EXPECT_EQ(std::ranges::count_if(r.edges(*file), overrides), 0);
+    EXPECT_EQ(r.resolution(*file).over_cap, 1U);
+}
+
+TEST(KotlinExpect, ALonePossibleMatchIsNotCertain) {
+    const auto actual = in_gradle("jvm", "Actual.kt");
+    const auto common = in_gradle("common", "Common.kt");
+    const Files files{{actual, "package shop\nactual fun greet(i: Int): Int = i\n"},
+                      {common, "package shop\nexpect fun greet(i: Int?): Int\n"}};
+    EXPECT_EQ(uses(files, actual + ":greet"),
+              "-overrides[heuristic of 1]-> " + common + ":greet\n");
 }
 
 // ---- another module ---------------------------------------------------------

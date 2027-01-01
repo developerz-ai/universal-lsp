@@ -132,6 +132,58 @@ TEST_F(EngineMcpMixins, AMethodOfAMixinNamesTheCallersOfTheOneItRunsInsteadOf) {
     EXPECT_TRUE(has(unused, "Loud.rest")) << unused.text;
 }
 
+TEST_F(EngineMcpMixins, APhpTraitWithTooManyUsersReportsTheRelationshipLimit) {
+    ulsp::test::fs::remove_all(repo());
+    spit(repo() / "php/Soft.php", "<?php\ntrait Soft { function perform() {} }\n");
+    spit(repo() / "php/Model.php", "<?php\nclass Model {\n  function perform() {}\n"
+                                   "  function run() { $this->perform(); }\n}\n");
+    std::string users = "<?php\n";
+    for (int i = 0; i < 257; ++i) {
+        users += "class User" + std::to_string(i) + " extends Model { use Soft; }\n";
+    }
+    spit(repo() / "php/Users.php", users);
+    start();
+
+    const auto r = call("relations", R"({"handle":"Soft::perform"})");
+    ASSERT_FALSE(r.is_error) << r.text;
+    EXPECT_TRUE(has(r, "unexplained: unknown,")) << r.text;
+    EXPECT_TRUE(has(r, "the override relationship search did not finish")) << r.text;
+    EXPECT_FALSE(has(r, "the deadline stopped the search")) << r.text;
+    EXPECT_FALSE(has(r, "was not read")) << r.text;
+    EXPECT_FALSE(has(r, "were not read")) << r.text;
+    EXPECT_FALSE(has(r, "user of ")) << r.text;
+    EXPECT_FALSE(has(r, "which it overrides, may call it")) << r.text;
+    EXPECT_FALSE(has(r, "none found in the indexed files")) << r.text;
+}
+
+TEST_F(EngineMcpMixins, CompetingKotlinExpectsStayHeuristic) {
+    const std::string a = "src/commonMain/kotlin/A.kt";
+    const std::string b = "src/commonMain/kotlin/B.kt";
+    const std::string actual = "src/jvmMain/kotlin/Actual.kt";
+    ulsp::test::fs::remove_all(repo());
+    for (const auto& expect : {a, b}) {
+        spit(repo() / expect, "package shop\nexpect class Clock { fun now(): Int }\n");
+    }
+    spit(repo() / actual, "package shop\nactual class Clock { actual fun now(): Int = 0 }\n");
+    start();
+
+    const auto subject = actual + ":Clock.now";
+    const auto strict =
+        call("relations", R"({"handle":")" + subject + R"(","direction":"overrides"})");
+    ASSERT_FALSE(strict.is_error) << strict.text;
+    EXPECT_TRUE(has(strict, "within 1 hop (0 certain, 2 uncertain)")) << strict.text;
+    const auto wide = call("relations", R"({"handle":")" + subject +
+                                            R"(","direction":"overrides","allow_heuristic":true})");
+    ASSERT_FALSE(wide.is_error) << wide.text;
+    EXPECT_TRUE(has(wide, "within 1 hop (0 certain, 2 uncertain)")) << wide.text;
+    EXPECT_TRUE(has(wide, a + "\n  1 overrides  ")) << wide.text;
+    EXPECT_TRUE(has(wide, b + "\n  1 overrides  ")) << wide.text;
+    EXPECT_TRUE(has(wide, "(any of its 2)")) << wide.text;
+    const auto impact = call("impact", R"({"handles":[")" + subject + R"("]})");
+    ASSERT_FALSE(impact.is_error) << impact.text;
+    EXPECT_FALSE(has(impact, "  overrides ")) << impact.text;
+}
+
 // Nobody calls `halt` on either: that zero is one, whatever overrides what.
 TEST_F(EngineMcpOverrides, ABaseNobodyCallsAddsNobody) {
     const auto r = call("relations", R"({"handle":"Fake.halt"})");

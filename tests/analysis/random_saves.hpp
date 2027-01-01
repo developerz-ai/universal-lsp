@@ -1,13 +1,11 @@
-// Random edits to a project, one save at a time. After each, the graph updated
-// in place must say what a graph built afresh from the same files says: every
-// edge with the lines it joins. And each file must wait for all it would wait for
-// there, or a later save is missed; for more is only work.
-// That is the whole contract of invalidation; a counter cannot check it.
+// After each save, the changed graph must answer like a fresh one and wait for every
+// dependency the fresh graph waits for. Waiting for more is only work.
 #ifndef ULSP_TESTS_ANALYSIS_RANDOM_SAVES_HPP
 #define ULSP_TESTS_ANALYSIS_RANDOM_SAVES_HPP
 
 #include "fresh_graph.hpp"
 #include "restored.hpp"
+#include "save_replay.hpp"
 
 #include <algorithm>
 #include <array>
@@ -29,9 +27,11 @@ namespace ulsp::analysis::test {
 
 class RandomSaves {
 public:
-    /// `start`: how the graph comes to be, before the first save and again and again.
-    RandomSaves(Project files, std::uint32_t seed, Start start)
-        : files_(std::move(files)), random_(seed), start_(start) {
+    enum class Version { v1, v2 };
+
+    RandomSaves(Project files, std::uint32_t seed, Start start, Version version = Version::v1)
+        : files_(std::move(files)), random_(seed), start_(start), version_(version), seed_(seed),
+          initial_(version == Version::v2 ? files_ : Project{}) {
         load(*graph_, files_, extracted_);
         for (const auto& [path, text] : files_) {
             if (graph_->resolver().find(path)) {
@@ -43,43 +43,136 @@ public:
 
     bool any() const { return !paths_.empty(); }
 
-    /// `edits` of them, each saved, and settled once. What differs from a fresh graph: empty
-    /// when right.
+    /// Make one save batch and settle once. Return what differs from a fresh graph.
     std::string step(int edits = 1) {
+        if (version_ == Version::v2) {
+            return head_step(edits);
+        }
         const auto before = files_;
         auto what = edit();
         for (int more = 1; more < edits; ++more) {
             what += ", " + edit();
         }
+        const auto wrong = settle(edits > 1);
+        return wrong.empty() ? wrong : heading() + ": " + what + "\n" + wrong + texts(before);
+    }
+
+    /// A concrete save, without drawing from the RNG. Discard the run on an invalid batch.
+    std::optional<std::string> replay_save(const SaveReplay::value_type& batch) {
+        for (const auto& edit : batch) {
+            if (!apply(edit)) {
+                return std::nullopt;
+            }
+        }
+        return batch.empty() ? std::nullopt : std::optional{settle(batch.size() > 1)};
+    }
+
+    static bool reproduces(const Project& initial, Start start, const SaveReplay& sequence,
+                           const std::function<std::string(const Project&)>& mismatch,
+                           std::string_view wanted) {
+        RandomSaves run(initial, 0, start);
+        for (const auto& batch : sequence) {
+            const auto wrong = run.replay_save(batch);
+            if (!wrong) {
+                return false;
+            }
+            const auto why = mismatch ? mismatch(run.files_) : *wrong;
+            if (!why.empty()) {
+                return &batch == &sequence.back() && why.substr(0, why.find('\n')) == wanted;
+            }
+        }
+        return false;
+    }
+
+    const std::string& text(const std::string& path) const { return files_.at(path); }
+
+    const SaveReplay& replay() const { return replay_; }
+
+    std::vector<std::string> edges() const { return graph_->dump_edges(); }
+
+    std::size_t files_resolved() const { return resolved_; }
+
+    bool only_shifted() const { return only_shifted_; }
+
+private:
+    using Lines = std::vector<std::string>;
+
+    std::string heading() const {
+        return std::string(version_ == Version::v1 ? "v1 seed " : "v2 seed ") +
+               std::to_string(seed_) + (start_ == Start::restored ? " restored" : " extracted");
+    }
+
+    std::string settle(bool batch) {
         const auto resolved = graph_->settle();
         for (const auto file : resolved) {
             unlabelled_.erase(std::string(graph_->resolver().path(file)));
         }
         resolved_ = resolved.size();
         const auto wrong = differs(*graph_, files_, unlabelled_, extracted_);
-        // Every command of the CLI starts so; a daemon goes on for some saves. To compare reads
-        // all of a graph: only the first save after a start meets one that is not read yet.
-        if (++steps_ % 3 != 0 || edits > 1) {
+        // The clean comparison reads the graph; periodically restore it to exercise cold saves.
+        if (++steps_ % 3 != 0 || batch) {
             start_again();
         }
-        return wrong.empty() ? wrong : what + "\n" + wrong + texts(before);
+        return wrong;
     }
 
-    const std::string& text(const std::string& path) const { return files_.at(path); }
+    bool apply(const HeadEdit& edit) {
+        const auto at = files_.find(edit.path);
+        if (at == files_.end() || !apply_head_edit(at->second, edit)) {
+            return false;
+        }
+        feed(*graph_, edit.path, at->second, extracted_);
+        return true;
+    }
 
-    std::vector<std::string> edges() const { return graph_->dump_edges(); }
+    std::string head_step(int edits) {
+        std::vector<HeadEdit> choices;
+        for (const auto& path : paths_) {
+            const auto& f = graph_->resolver().surface(*graph_->resolver().find(path));
+            if (f.language != "typescript") {
+                continue;
+            }
+            for (std::uint32_t d = 0; d < f.defs.size(); ++d) {
+                const auto name = f.str(f.defs.name[d]);
+                const auto bytes = f.defs.name_range[d].bytes;
+                if (f.defs.kind[d] == extract::DefKind::function && !name.empty() &&
+                    std::ranges::all_of(name, [](char c) { return c >= 'a' && c <= 'z'; }) &&
+                    files_.at(path).substr(bytes.begin, bytes.end - bytes.begin) == name) {
+                    choices.push_back(
+                        {path, bytes.begin, std::string(name), std::string(name) + "z"});
+                }
+            }
+        }
+        if (edits <= 0 || choices.empty()) {
+            return heading() + ": no declaration head edits available\n" + describe_replay(replay_);
+        }
+        auto& batch = replay_.emplace_back();
+        for (int i = 0; i < edits && !choices.empty(); ++i) {
+            const auto edit = choices[below(choices.size())];
+            batch.push_back(edit);
+            std::erase_if(choices, [&](const HeadEdit& other) { return other.path == edit.path; });
+        }
+        const auto wrong = replay_save(batch);
+        if (!wrong) {
+            return heading() + ": invalid extracted head edit\n" + describe_replay(replay_);
+        }
+        if (wrong->empty()) {
+            return {};
+        }
+        const auto first = wrong->substr(0, wrong->find('\n'));
+        const auto reproduces_first = [&](const SaveReplay& trial) {
+            return reproduces(initial_, start_, trial, {}, first);
+        };
+        const auto report = heading() + ", failing save " + std::to_string(steps_) + "\n" + *wrong;
+        if (!reproduces_first(replay_)) {
+            return report + "full trace did not reproduce the first disagreement\n" +
+                   describe_replay(replay_);
+        }
+        return report + "deletion-minimal replay:\n" +
+               describe_replay(minimize_saves(replay_, reproduces_first));
+    }
 
-    /// By the last step.
-    std::size_t files_resolved() const { return resolved_; }
-
-    /// The last edit put in a comment or a blank line and nothing else.
-    bool only_shifted() const { return only_shifted_; }
-
-private:
-    using Lines = std::vector<std::string>;
-
-    /// The files as they are, and those that this step changed as they were: what a test of the
-    /// fault starts from.
+    /// Print the before and after texts for a V1 failure.
     std::string texts(const Project& before) const {
         std::string out;
         for (const auto& [path, text] : before) {
@@ -117,7 +210,6 @@ private:
         }
     }
 
-    /// What surrounds a name to declare a function of it.
     static std::pair<std::string, std::string> function_syntax(std::string_view language) {
         static const std::map<std::string, std::pair<std::string, std::string>, std::less<>>
             kSyntax{{"c", {"int ", "();"}},
@@ -386,6 +478,10 @@ private:
     ExtractedFiles extracted_;
     std::mt19937 random_;
     Start start_;
+    Version version_;
+    std::uint32_t seed_;
+    Project initial_;
+    SaveReplay replay_;
     std::unique_ptr<graph::CodeGraph> graph_ =
         std::make_unique<graph::CodeGraph>(parse::LanguageRegistry::builtin());
     std::set<std::string> unlabelled_;

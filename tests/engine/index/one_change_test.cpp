@@ -3,13 +3,16 @@
 // answers, and what it saves, has to be what an index of the same files made from nothing says.
 // tests/analysis/random_saves_test.cpp holds the graph to that for more languages and edits;
 // this has the cache between two edits.
+#include "engine/core/hash.hpp"
 #include "engine/watch/watcher.hpp"
 #include "index_fixture.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <random>
 #include <string>
 #include <tuple>
@@ -339,6 +342,117 @@ TEST_P(OneChangeTest, APullIsTakenInFromWhatWasSaved) {
 }
 
 INSTANTIATE_TEST_SUITE_P(Seeds, OneChangeTest, testing::Values(1U, 2U, 3U, 4U, 5U));
+
+using SaveEquivalence = IndexFixture;
+
+class QueuedSaveWatcher final : public watch::Watcher {
+public:
+    explicit QueuedSaveWatcher(std::vector<std::string>& written) : written_(written) {}
+
+    watch::AddResult add_directory(std::string_view /*dir*/) override {
+        return watch::AddResult::ok;
+    }
+
+    void poll(std::chrono::milliseconds /*timeout*/, std::vector<watch::WatchEvent>& out) override {
+        for (auto& path : written_) {
+            out.push_back({watch::WatchEvent::Kind::path, std::move(path)});
+        }
+        written_.clear();
+    }
+
+private:
+    std::vector<std::string>& written_;
+};
+
+TEST_F(SaveEquivalence, CrossFileDefinitionHead) {
+    using analysis::graph::EdgeKind;
+    using analysis::graph::Provenance;
+    fs::remove_all(repo());
+    spit(repo() / "reader.ts",
+         "import { pay } from './provider';\nexport function run() { pay(); }\n");
+    const auto write = [&](const std::string& text) {
+        spit(repo() / "provider.ts", text);
+        clock_.pass(std::chrono::minutes{1});
+    };
+    write("export function pay() {}\n");
+    std::vector<std::string> written;
+    auto watched = options();
+    watched.watcher = [&](const fs::path&) { return std::make_unique<QueuedSaveWatcher>(written); };
+    auto live = open(std::move(watched));
+    using Range = std::array<std::uint32_t, 6>;
+    using Place = std::tuple<std::string, std::string, Range, Range>;
+    using Call = std::tuple<Place, EdgeKind, Provenance, unsigned>;
+    const auto place = [](const indexer::IndexSnapshot& snap, auto node) {
+        const auto v = indexer::view(snap, node);
+        const auto& ref = snap.graph().ref(node);
+        const auto& defs = snap.files()[ref.file]->extracted->surface().defs;
+        const auto d = snap.row_def(ref.row);
+        const auto range = [](const analysis::extract::Range& r) -> Range {
+            return {r.bytes.begin, r.bytes.end, r.start_line, r.start_col, r.end_line, r.end_col};
+        };
+        return Place{v.path, v.name, range(defs.name_range[d]), range(defs.range[d])};
+    };
+    const auto answer = [&](const indexer::IndexSnapshot& snap) {
+        std::vector<Place> provider;
+        for (const auto row : snap.rows_of_file(snap.file_index("provider.ts").value())) {
+            provider.push_back(place(snap, snap.row_node(row)));
+        }
+        std::vector<Call> calls;
+        const auto& graph = snap.graph();
+        const auto rows = indexer::resolve_symbol(snap, "reader.ts:run");
+        EXPECT_EQ(rows.size(), 1U);
+        for (const auto row : rows) {
+            for (const auto& edge : graph.out(snap.row_node(row))) {
+                if (edge.kind != EdgeKind::calls && edge.kind != EdgeKind::calls_candidate) {
+                    continue;
+                }
+                const auto target = place(snap, edge.node);
+                calls.emplace_back(target, edge.kind, edge.provenance, edge.candidates);
+            }
+        }
+        std::ranges::sort(provider);
+        std::ranges::sort(calls);
+        return std::pair(std::move(provider), std::move(calls));
+    };
+    const auto expected = [](unsigned line, unsigned col, bool renamed = false) {
+        const unsigned name_end = col + (renamed ? 4 : 3);
+        const unsigned tail = name_end + 5; // () {}
+        const Place at{"provider.ts", renamed ? "paid" : "pay",
+                       Range{line + col, line + name_end, line, col, line, name_end},
+                       Range{line + col - 9, line + tail, line, col - 9, line, tail}};
+        std::vector<Call> calls;
+        if (!renamed) {
+            calls.emplace_back(at, EdgeKind::calls, Provenance::resolved, 0);
+        }
+        return std::pair(std::vector{at}, std::move(calls));
+    };
+    ASSERT_EQ(answer(*live->settle().snapshot), expected(0, 16));
+    for (const auto& [text, want] :
+         {std::pair{"export  function pay() {}\n", expected(0, 17)},
+          std::pair{"\nexport  function pay() {}\n", expected(1, 17)},
+          std::pair{"\nexport  function paid() {}\n", expected(1, 17, true)}}) {
+        SCOPED_TRACE(text);
+        write(text);
+        written.emplace_back("provider.ts");
+        live->catch_up();
+        ASSERT_TRUE(written.empty());
+        const auto saved = live->settle();
+        const auto provider = saved.snapshot->file_index("provider.ts");
+        ASSERT_TRUE(provider.has_value());
+        ASSERT_EQ(saved.snapshot->files()[*provider]->content, core::hash128(text));
+        auto fresh = options();
+        fresh.cache_dir.reset();
+        const auto rebuilt = open(std::move(fresh))->settle().snapshot;
+        const auto got = answer(*saved.snapshot);
+        EXPECT_EQ(got, want);
+        EXPECT_EQ(got, answer(*rebuilt));
+        ASSERT_TRUE(live->checkpoint().has_value());
+        auto reopened = open();
+        reopened->load_answers();
+        ASSERT_EQ(reopened->load_report().source, indexer::LoadReport::Source::own);
+        EXPECT_EQ(answer(*reopened->snapshot()), want);
+    }
+}
 
 } // namespace
 } // namespace ulsp::test

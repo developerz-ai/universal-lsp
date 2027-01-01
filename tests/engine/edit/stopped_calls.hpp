@@ -72,7 +72,8 @@ inline constexpr const char* unfinished_name = "tmp";
 inline constexpr const char* unfinished_name = ".ulsp-tmp-unfinished";
 #endif
 
-/// Each staging directory below `root`.
+/// Each staging directory below `root`, and a text in one that is called as they are
+/// (swap_by_link).
 inline std::vector<std::filesystem::path> stagings_below(const std::filesystem::path& root) {
     std::vector<std::filesystem::path> out;
     for (const auto& each : std::filesystem::recursive_directory_iterator(root)) {

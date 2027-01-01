@@ -337,6 +337,7 @@ TEST_F(EngineMcpMoveStopped, AWriteGivesAFileBackThatHasNoNameFirst) {
         EXPECT_EQ(names("src"), (std::vector<std::string>{"rates.ts", "user.ts"}));
     }
     settle_disk();
+    static_cast<void>(call("rename", "{" + writes[2].second + "}")); // the last one lacked user.ts
     const auto r = call("rename", "{" + writes[2].second + R"(,"apply":true})");
     EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
     EXPECT_EQ(slurp(repo() / "src/user.ts"),

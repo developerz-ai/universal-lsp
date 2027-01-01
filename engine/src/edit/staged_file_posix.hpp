@@ -336,10 +336,14 @@ public:
             settle(here.parent.get());
             return swapped;
         } catch (const core::Error&) {
-            struct stat staged {};
+            struct stat there {};
 
-            if (::fstatat(here.dir.get(), staged_name, &staged, AT_SYMLINK_NOFOLLOW) != 0) {
+            if (::fstatat(here.dir.get(), staged_name, &there, AT_SYMLINK_NOFOLLOW) != 0) {
                 dir_.holds(name_); // which is the staged one again
+            } else if (::fstatat(here.parent.get(), name_.c_str(), &there, AT_SYMLINK_NOFOLLOW) ==
+                       0) {
+                // A later save has the place. The two together say that nothing has it (taken_out).
+                ::unlinkat(here.dir.get(), staged_name, 0);
             }
             throw;
         }

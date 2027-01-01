@@ -8,8 +8,10 @@
 #include "workspace/read_text.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
@@ -74,19 +76,23 @@ bool is_done_with(const fs::path& staging, const StagingRecord& of,
     if (held.empty()) {
         return of.what == Staged::written || !there || !of.becomes(*there);
     }
-    const auto text = held.size() == 1 && is_held_name(of, held.front()) ? known_text(held.front())
-                                                                         : std::nullopt;
-    if (!text) {
-        return false; // somebody else's too
-    }
-    if (of.what == Staged::made) {
-        return of.becomes(*text); // the text of a plan, and what it was made from is still there
-    }
     // An old text is let go only once the new one is seen in its place, or the old one itself. And
     // only for a file that lets in the same: whoever changed that right before the swap changed it
     // of the one that is held here, and has not seen it go.
     const auto is_of_it = [&](std::string_view each) { return of.becomes(each) || of.was(each); };
-    return there && is_of_it(*text) && is_of_it(*there) && has_access_of(held.front(), place);
+    const auto is_known = [&](const fs::path& file) {
+        const auto text = is_held_name(of, file) ? known_text(file) : std::nullopt;
+        if (!text) {
+            return false; // somebody else's too
+        }
+        if (of.what == Staged::made) {
+            return of.becomes(*text); // that of a plan, and what it was made from is still there
+        }
+        return there && is_of_it(*text) && is_of_it(*there) && has_access_of(file, place);
+    };
+    // Both texts are there where the kill came inside of swap_by_link().
+    const std::size_t most = of.what == Staged::written ? 2 : 1;
+    return held.size() <= most && std::ranges::all_of(held, is_known);
 }
 
 /// The same as owner_of(); without a record it is nobody who is known to be at work.

@@ -159,11 +159,11 @@ StoppedWrites put_back_stopped(const fs::path& root, const std::function<bool()>
             const auto place = staging.parent_path() / file->filename();
             if (owner == Owner::gone && !move_new(root, *file, place)) {
                 out.back.push_back(place);
+                clear_staging(staging); // of the text that was to come instead
             } else if (!is_there(place)) {
                 out.stuck.push_back(staging);
             }
         }
-        clear_staging(staging); // now, while the file in its place says what in it is of no use
     }
     return out;
 }

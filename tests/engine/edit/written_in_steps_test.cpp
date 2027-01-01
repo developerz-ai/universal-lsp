@@ -219,7 +219,7 @@ TEST_F(EngineEachStep, ASaveThatCannotGoBackForALaterOneIsKeptAndNamed) {
                 return;
             }
             ++kept;
-            ASSERT_EQ(stagings.size(), 1U);
+            ASSERT_EQ(stagings.size(), 1U) << "and the new text, which nobody needs, is not in it";
             EXPECT_EQ(slurp(stagings[0] / "main.ts"), kSaved);
             EXPECT_EQ(ulsp::edit::left_by_stopped(dir_->path(), stagings), stagings);
         }));

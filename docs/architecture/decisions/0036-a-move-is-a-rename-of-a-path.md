@@ -170,15 +170,16 @@ file it leads to. Editors ask the same before they move a file (`workspace/willR
 So at each step every import finds a file, and each text that a user wrote has a name in the
 workspace or in a directory that the next call puts back. That is any call that writes, and not the same one
 alone, for what has no name is in no plan: `rename` with `apply` and `sg --rewrite` look for such a `w` first,
-in each directory that the index enters (`put_back_stopped`), and clear the others whose record lets them.
+in each directory that the index enters (`put_back_stopped`). Every other one stays as it is: the call may
+still be refused, and then it has changed nothing.
 `edit_symbol` writes one file, and looks only where its symbol or its file is not there, or where it takes a
 name away whose uses count. A reader does not write, so till then the file is missing for it. One case is
 taken for another: killed right behind the link, and then the user deletes the file. That comes back.
 
 **Nothing is removed unless a call of ours made it and nobody else can have written to it, or its text
 stands in a file that stays.** For a directory that a later call finds: its record says that it is ours, its
-process is gone, and it holds nothing, or one file. That is a text which was not whole yet; the whole
-text of `T`, in `n`; or by the recorded name one of the two recorded texts, while the file that it is
+process is gone, and it holds nothing, or one file, or in `w` the two of a write without a swap. That is a
+text which was not whole yet; the whole text of `T`, in `n`; or by the recorded name one of the two recorded texts, while the file that it is
 of is there with one of them too, and with the same owner, group, mode and access list. A text has a name of its own there while it is written (`unfinished_name`),
 and gets that of the file once it is whole. A version knew it by its bytes, as what the text of a plan begins
 with, and so an old file that a longer text was to replace went as a part of that. All else

@@ -15,6 +15,11 @@ using analysis::extract::RefContext;
 
 namespace {
 
+bool calls(RefContext context) {
+    const auto kind = analysis::graph::edge_kind(context);
+    return kind && analysis::graph::is_call(*kind);
+}
+
 /// How often definition `def` of `facts` writes what, by what stands before it and its name.
 std::map<std::pair<std::string_view, std::string_view>, std::size_t>
 written_in(const FileFacts& facts, std::uint32_t def) {
@@ -42,9 +47,10 @@ std::set<RefContext> ways_of(const FileFacts& facts, std::uint32_t def,
 
 } // namespace
 
-bool calls(RefContext context) {
-    const auto kind = analysis::graph::edge_kind(context);
-    return kind && analysis::graph::is_call(*kind);
+bool calls(const FileFacts& facts, std::uint32_t ref) {
+    const auto context = facts.refs.context[ref];
+    // C's `#ifdef DEBUG` names a macro, and does not run it.
+    return calls(context) || (context == RefContext::macro && facts.language == "rust");
 }
 
 std::set<std::string> otherwise(const indexer::IndexSnapshot& snap, std::uint32_t source,
@@ -68,7 +74,7 @@ bool still_calls(const indexer::IndexSnapshot& snap, std::uint32_t source, const
     const auto from = ref.row == indexer::kNoIndex ? kNone : snap.row_def(ref.row);
     if (!words.empty()) {
         const auto before = ways_of(indexed, from, words);
-        const bool called = std::ranges::any_of(before, calls);
+        const bool called = std::ranges::any_of(before, [](RefContext way) { return calls(way); });
         return std::ranges::any_of(ways_of(facts, def, words), [&](RefContext way) {
             return calls(way) || (before.contains(way) && !(called && way == RefContext::read));
         });

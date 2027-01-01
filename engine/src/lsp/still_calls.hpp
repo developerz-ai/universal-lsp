@@ -12,8 +12,9 @@
 
 namespace ulsp::lsp::detail {
 
-/// Whether a reference that stands so is a call.
-bool calls(analysis::extract::RefContext context);
+/// Whether reference `ref` is a call by how it stands there: `open()`, `moored!()`. What else is
+/// one its edge alone says: C++'s `: Till(1)`.
+bool calls(const FileFacts& facts, std::uint32_t ref);
 
 /// The words by which `source` uses `target` and that are no name of it: `start` of
 /// `import { open as start }`, `Till` for its constructor.

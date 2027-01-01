@@ -246,5 +246,85 @@ TEST_F(LspCommentAtTheEnd, AConstructorIsUsedByTheOneThatCallsItByAnotherWord) {
     EXPECT_EQ(references(taking), uses);
 }
 
+/// The same of what is called in another way than `open()`.
+class LspCommentBelowACall : public LspBuffers {
+protected:
+    /// What is called in `caller` is there before the edit and after it, and is `callee`.
+    void calls(const Loc& caller, const Loc& callee, const std::string& mark) {
+        const auto& [path, line, character] = caller;
+        ASSERT_EQ(hierarchy_ends("outgoingCalls", path, line, character), Places{callee});
+        edit(path, files_.at(path), files_.at(path) + mark + " said\n");
+        EXPECT_EQ(hierarchy_ends("outgoingCalls", path, line, character), Places{callee});
+    }
+
+    const std::string cargo_ = "[package]\nname = \"quay\"\nversion = \"0.1.0\"\n";
+};
+
+TEST_F(LspCommentBelowACall, AMacroOfRustIsCalledThere) {
+    show({{"Cargo.toml", cargo_},
+          {"src/lib.rs", "macro_rules! moored {\n    ($e:expr) => { $e };\n}\npub mod wake;\n"},
+          {"src/wake.rs", "pub fn dock() -> u8 {\n    moored!(1)\n}\n"}});
+    calls(spot("src/wake.rs", "dock"), spot("src/lib.rs", "moored"), "//");
+    edit("src/wake.rs", "    moored!(1)", "    1");
+    const auto [path, line, character] = spot("src/wake.rs", "dock");
+    EXPECT_EQ(hierarchy_ends("outgoingCalls", path, line, character), Places{});
+}
+
+// A base stands behind the `:` as a field does, and is called.
+TEST_F(LspCommentBelowACall, ABaseOfCppIsMadeThere) {
+    show({{"dock/shop.cpp", "struct Till {\n  int level;\n  Till(int n) : level(n) {}\n};\n"
+                            "struct Shop : Till {\n  Shop() : Till(1) {}\n};\n"}});
+    calls(spot("dock/shop.cpp", "Shop", 1), spot("dock/shop.cpp", "Till"), "//");
+}
+
+// The value in front says to the text that it is none of these, and did so to the index, which
+// guesses all the same.
+TEST_F(LspCommentBelowACall, AGuessOfAMethodOfALiteralStaysOne) {
+    show({{"dock/grammar.lua", "local function rep(x)\n  return x\nend\nlocal g = rep(1)\n"
+                               "return g\n"},
+          {"dock/pad.lua", "local function pad(n)\n  return (' '):rep(n)\nend\nreturn pad\n"}});
+    const auto rep = spot("dock/grammar.lua", "rep");
+    const auto& [path, line, character] = rep;
+    const auto uses = references(rep);
+    const auto callers = hierarchy_ends("incomingCalls", path, line, character);
+    ASSERT_NE(std::ranges::find(uses, spot("dock/pad.lua", "rep")), uses.end());
+    ASSERT_NE(std::ranges::find(callers, spot("dock/pad.lua", "pad")), callers.end());
+    calls(spot("dock/pad.lua", "pad"), rep, "--");
+    EXPECT_EQ(references(rep), uses);
+    EXPECT_EQ(hierarchy_ends("incomingCalls", path, line, character), callers);
+}
+
+// A module of the project is called as the other type's crate is, so that type is not proven to be
+// from outside.
+TEST_F(LspCommentBelowACall, AProvenCallIsNotToldWithOneOfATypeFromOutside) {
+    show({{"Cargo.toml", cargo_},
+          {"src/lib.rs", "pub mod lock;\npub mod wake;\n"},
+          {"src/lock.rs", "pub struct Lock;\nimpl Lock {\n    pub fn new() -> Lock { Lock }\n}\n"
+                          "pub mod futures {\n    pub struct Held;\n}\n"},
+          {"src/wake.rs", "use crate::lock::Lock;\nuse futures::stream::FuturesUnordered;\n"
+                          "pub fn go() {\n    let _lock = Lock::new();\n"
+                          "    let _set = FuturesUnordered::new();\n}\n"}});
+    const auto [path, line, character] = spot("src/lock.rs", "new");
+    const std::vector<std::uint32_t> lines{3};
+    ASSERT_EQ(called_on(path, line, character), lines);
+    edit("src/wake.rs", "_set = FuturesUnordered::new();\n}\n",
+         "_set = FuturesUnordered::new();\n}\n// said\n");
+    EXPECT_EQ(called_on(path, line, character), lines);
+}
+
+// The first `verb` is a variable from there on.
+TEST_F(LspCommentBelowACall, AVariableOfRubyIsNoUseOfTheMethodItIsNamedFor) {
+    const std::string path = "app/route.rb";
+    show({{path, "class Route\n  def verb\n    1\n  end\nend\nclass Desk\n"
+                 "  def single(route)\n    verb = route.verb\n  end\nend\n"}});
+    const auto method = spot(path, "verb");
+    const Places uses{method, spot(path, "verb", 2)};
+    for (const char* text : {"as it was saved", "edited"}) {
+        EXPECT_EQ(references(method), uses) << text;
+        EXPECT_EQ(called_on(path, 1, 6), std::vector<std::uint32_t>{7}) << text;
+        edit(path, files_.at(path), files_.at(path) + "# said\n");
+    }
+}
+
 } // namespace
 } // namespace ulsp::test

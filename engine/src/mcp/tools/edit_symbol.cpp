@@ -8,6 +8,7 @@
 // some are left that `keep` does not list, as `rename` does.
 #include "engine/core/count.hpp"
 #include "engine/core/one_line.hpp"
+#include "engine/core/path_encoding.hpp"
 #include "engine/core/utf8.hpp"
 #include "engine/index/callers.hpp"
 #include "engine/index/fixed_names.hpp"
@@ -17,6 +18,7 @@
 #include "engine/render/uses.hpp"
 #include "engine/session/workspace_host.hpp"
 #include "index/trusted_sites.hpp"
+#include "mcp/tools/carried_files.hpp"
 #include "mcp/tools/common.hpp"
 #include "mcp/tools/refuse_unseen.hpp"
 #include "mcp/tools/rename_sites.hpp"
@@ -26,6 +28,8 @@
 #include "mcp/tools/write_plan.hpp"
 
 #include <algorithm>
+#include <filesystem>
+#include <optional>
 #include <set>
 
 namespace ulsp::mcp {
@@ -229,21 +233,25 @@ render::Frame not_there(const std::string& target, const std::string& why) {
 }
 
 render::Frame edit_symbol(const ToolEnv& env, const EditParams& p) {
-    if (p.apply) {
-        if (auto ended = detail::end_stopped_writes(env, "edit_symbol", p.spec)) {
-            return *std::move(ended);
-        }
-    }
     const auto& snap = *env.snap;
     render::Frame f;
+    // Another file that a call which was killed has out of its place is nothing to an edit of this
+    // one. So it is looked for where this one may be it, or where its uses count.
+    const auto given_back = [&] {
+        return p.apply ? detail::end_stopped_writes(env, "edit_symbol", p.spec) : std::nullopt;
+    };
     const auto row = detail::one_to_write(env, p.spec, f);
     if (!row) {
-        return f;
+        auto ended = f.status == "not_found" ? given_back() : std::nullopt;
+        return ended ? *std::move(ended) : f;
     }
     const auto file = snap.row_file(*row);
     const auto before = detail::fresh_text(env, file, f);
     if (!before) {
-        return f;
+        const auto path = env.root / core::path_from_utf8(snap.files()[file]->path);
+        const bool gone = detail::kind_on_disk(path) == std::filesystem::file_type::not_found;
+        auto ended = gone ? given_back() : std::nullopt;
+        return ended ? *std::move(ended) : f;
     }
     const auto def = snap.row_def(*row);
     const auto& language = detail::language_of(snap, file);
@@ -297,6 +305,11 @@ render::Frame edit_symbol(const ToolEnv& env, const EditParams& p) {
                                         .facts,
                                     name);
     const bool removes = has == 0;
+    if (removes) {
+        if (auto ended = given_back()) {
+            return *std::move(ended);
+        }
+    }
     const LeftBehind left =
         removes ? left_behind(env, *row, plan.edits, p.op == "delete", p.keep) : LeftBehind{};
     request.again = env.call.with("handle", render::quote(indexer::symbol_handle(snap, *row)));

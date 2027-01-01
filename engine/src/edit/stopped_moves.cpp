@@ -4,18 +4,19 @@
 // has both texts, so neither the plan nor the process is needed.
 #include "edit/move_entries.hpp"
 #include "edit/stagings.hpp"
-#include "edit/workspace_links.hpp"
 #include "engine/core/beneath.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/edit/move_files.hpp"
 #include "staged_file_posix.hpp"
 #include "staged_file_win.hpp"
+#include "workspace/find_directories.hpp"
 #include "workspace/read_text.hpp"
 
 #include <cstddef>
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <string_view>
 #include <system_error>
 #include <vector>
 
@@ -146,7 +147,8 @@ Resumed finish_move(const fs::path& root, const fs::path& from, const fs::path& 
 
 StoppedWrites put_back_stopped(const fs::path& root, const std::function<bool()>& expired) {
     StoppedWrites out;
-    for (const auto& each : read_links(root, expired).stagings) {
+    const auto is_one = [](std::string_view name) { return name.starts_with(staging_prefix); };
+    for (const auto& each : workspace::find_directories(root, is_one, expired)) {
         const auto staging = root / core::path_from_utf8(each);
         const auto of = record_of(staging);
         const auto owner = of ? owner_of(staging, *of) : Owner::unknown;

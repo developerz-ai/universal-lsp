@@ -20,8 +20,8 @@ std::optional<render::Frame> end_stopped_call(const ToolEnv& env, const std::str
 
 /// Puts back what any call that writes had out of its place when it was killed in the middle of
 /// that (edit::put_back_stopped). The answer of the write `target` of `tool`, if there was
-/// something: no plan that was made without these files is whole. First of all, and only where it
-/// is applied.
+/// something: no plan that was made without these files is whole. It looks into each directory of
+/// the index, so it is for a write that is applied and would miss something without them.
 std::optional<render::Frame> end_stopped_writes(const ToolEnv& env, const std::string& tool,
                                                 const std::string& target);
 

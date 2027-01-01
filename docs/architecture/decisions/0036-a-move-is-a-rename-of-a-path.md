@@ -169,10 +169,11 @@ file it leads to. Editors ask the same before they move a file (`workspace/willR
 
 So at each step every import finds a file, and each text that a user wrote has a name in the
 workspace or in a directory that the next call puts back. That is any call that writes, and not the same one
-alone, for what has no name is in no plan: `edit_symbol` and `rename` with `apply`, and `sg --rewrite`, look
-through all directories for such a `w` first (`put_back_stopped`), and clear the others whose record lets
-them. A reader does not write, so till then the file is missing for it. One case is taken for another: killed
-right behind the link, and then the user deletes the file. That comes back.
+alone, for what has no name is in no plan: `rename` with `apply` and `sg --rewrite` look for such a `w` first,
+in each directory that the index enters (`put_back_stopped`), and clear the others whose record lets them.
+`edit_symbol` writes one file, and looks only where its symbol or its file is not there, or where it takes a
+name away whose uses count. A reader does not write, so till then the file is missing for it. One case is
+taken for another: killed right behind the link, and then the user deletes the file. That comes back.
 
 **Nothing is removed unless a call of ours made it and nobody else can have written to it, or its text
 stands in a file that stays.** For a directory that a later call finds: its record says that it is ours, its

@@ -58,6 +58,12 @@ if(WIN32)
     target_link_libraries(engine_walker_test PRIVATE advapi32)
 endif()
 
+ulsp_add_test(engine_find_directories_test
+    SOURCES find_directories_test.cpp
+    LINK    ulsp::engine
+    LABELS  concurrency)
+target_include_directories(engine_find_directories_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+
 ulsp_add_test(engine_walker_links_test
     SOURCES walker_links_test.cpp
     LINK    ulsp::engine

@@ -353,12 +353,16 @@ UnifiedDiff parse_unified_diff(std::string_view diff) {
             before = read_path(line.substr(4));
         } else if (line.starts_with("+++ ")) {
             end_hunk();
-            headless.clear();
+            const std::string of_both = std::exchange(headless, {});
             current = read_path(line.substr(4));
             strip_prefixes(before, current);
             const bool deleted = current == nowhere;
+            const bool one_side = deleted || before == nowhere;
             if (deleted) {
                 current = before == nowhere ? "" : before;
+            }
+            if (one_side && !of_both.empty()) { // `b/new.py` alone may have a prefix, or none
+                current = of_both;
             }
             if (!current.empty()) { // a file with no hunks still counts
                 out[current].whole = out[current].whole || deleted;

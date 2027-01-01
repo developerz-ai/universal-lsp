@@ -1,4 +1,4 @@
-# Writes `query.c` and the amalgamation that includes it into ${TREE_SITTER_PATCHED}: upstream's
+# Writes `query.c` into ${TREE_SITTER_PATCHED}, beside the amalgamation that includes it: upstream's
 # file from ${TREE_SITTER_SRC}, with three changes. Compiling a query was most of what a first
 # parse costs, in the product as in every test, and 99% of that is its analysis; running them
 # is a third of a cold index.
@@ -433,7 +433,6 @@ _ulsp_replace_query([=[
 ]=])
 
 file(MAKE_DIRECTORY "${TREE_SITTER_PATCHED}")
-configure_file("${TREE_SITTER_SRC}/lib.c" "${TREE_SITTER_PATCHED}/lib.c" COPYONLY)
 configure_file("${CMAKE_CURRENT_LIST_DIR}/query_successors.inc" "${TREE_SITTER_PATCHED}/query_successors.inc" COPYONLY)
 configure_file("${CMAKE_CURRENT_LIST_DIR}/query_analysis.inc" "${TREE_SITTER_PATCHED}/query_analysis.inc" COPYONLY)
 configure_file("${CMAKE_CURRENT_LIST_DIR}/query_walk.inc" "${TREE_SITTER_PATCHED}/query_walk.inc" COPYONLY)

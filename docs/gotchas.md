@@ -239,6 +239,18 @@ _(2026-12)_
 
 ---
 
+### A patch of a vendored file is in the tree, and the binary does what it did before
+
+**Cause:** The patched copy only stands in front of the original, under the same name: `lib.c` and its
+command are the same, and it finds another `./subtree.c` than before. ninja and ccache know the files
+that were read, and not those that were looked for and missing, so both keep the old object. A build
+of CI with a warm cache does too, and every suite is green. The fix of a race in tree-sitter was in no
+binary that way, until ThreadSanitizer named the line of the original.
+**Fix:** Give the copy a name of its own, and have the file that includes it say that
+(`cmake/patches/tree-sitter-ref-count.cmake`). What an object was made of:
+`readelf --debug-dump=decodedline <object> | grep -oE '[^ ]*/subtree\.c' | sort -u`.
+_(2026-12)_
+
 ### `init` of one repository ends in a segmentation fault in `ts_node_named_child`
 
 **Cause:** Tree-sitter reads through a null node: `ts_node_named_child`, `ts_node_child_by_field_name`,

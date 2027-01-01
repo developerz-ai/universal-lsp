@@ -414,19 +414,6 @@ std::vector<ReferenceSite> family_sites(const IndexSnapshot& snap, const NameFam
     return out;
 }
 
-std::vector<ReferenceSite> family_accessors(const IndexSnapshot& snap, const NameFamily& family) {
-    std::map<std::pair<std::uint32_t, std::uint32_t>, ReferenceSite> found;
-    for (const auto node : family.nodes) {
-        for (auto& site : accessor_sites(snap, node)) {
-            const std::pair place{site.file, site.begin};
-            found.try_emplace(place, std::move(site));
-        }
-    }
-    std::vector<ReferenceSite> out;
-    std::ranges::move(found | std::views::values, std::back_inserter(out));
-    return out;
-}
-
 bool says_otherwise(const IndexSnapshot& snap, const NameFamily& family, const ReferenceSite& site,
                     std::string_view text) {
     const auto name = snap.symbols().name(snap.graph().ref(family.nodes.front()).row);

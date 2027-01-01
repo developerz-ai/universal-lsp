@@ -223,6 +223,10 @@ struct NameScan {
     /// or changes them, and half of it breaks the code. A module opened in thousands of files has
     /// as many for each of its definitions asked about, so who does not read it does not ask.
     bool again = false;
+    /// The symbols are renamed together, and with them whatever may mean one of them. A place that
+    /// is unexplained for one is not judged for those after it, and no list has it for two: of the
+    /// 2,600 `new` of a repository each line would be kept as often for every one of its places.
+    bool as_one = false;
     /// True for a place that whoever asks learns nothing from: it is not judged, for any of the
     /// symbols of its name. Null: each is.
     std::function<bool(std::uint32_t file, std::uint32_t begin)> settled{};

@@ -300,7 +300,7 @@ bool GivenMethods::may_have(const NameSubject& subject, const GivenTo& given, st
     }
     return root.size() == given.object.size()
                ? made_one(subject, root, scope, at)
-               : in_.declares(root) || (!holds_globals(root) && !in_.outside(root));
+               : in_.declares(root) || (!holds_globals(root) && !in_.outside_name(root));
 }
 
 bool GivenMethods::is_a_variable(std::string_view name, std::uint32_t at) const {
@@ -368,7 +368,7 @@ bool GivenMethods::made_one(const NameSubject& subject, std::string_view name, s
     const auto local = in_.syntax().in_sight(name, at);
     const auto declared = local ? std::optional(local->at) : at_top(facts, name);
     if (!declared) {
-        return in_.declares(name) || (!holds_globals(name) && !in_.outside(name));
+        return in_.declares(name) || (!holds_globals(name) && !in_.outside_name(name));
     }
     const auto named = in_.named_at(*declared);
     if (std::ranges::any_of(named, [&](std::uint32_t def) {

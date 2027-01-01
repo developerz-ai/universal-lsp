@@ -341,7 +341,7 @@ std::optional<std::string_view> FileNames::written_on(const NameSubject& subject
 
 /// Whether one of the types is a base of the other, or they are one.
 bool FileNames::related(std::string_view type, const NameSubject& subject) const {
-    return related_types(snap_, type, subject.owner);
+    return words_.related(type, subject.owner);
 }
 
 bool FileNames::overloads(const NameSubject& subject) const {
@@ -436,7 +436,7 @@ ByType FileNames::by_type(std::string_view written, const NameSubject& subject) 
     const bool foreign =
         on && !stands_alone(*on, subject.language) && !of_ours(snap_, *on, subject);
     const auto may_be = [&](std::string_view word) {
-        return related_types(snap_, word, on ? *on : std::string_view(subject.owner)) ||
+        return words_.related(word, on ? *on : std::string_view(subject.owner)) ||
                tables().may_be_parameter(word);
     };
     if (any_word(written, may_be)) {

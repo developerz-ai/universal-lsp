@@ -212,11 +212,12 @@ std::string owner_of(const analysis::index::SymbolTable& t, Row row) {
 }
 
 namespace {
-constexpr std::size_t kMostBases = 256;
-} // namespace
 
-std::vector<std::string_view> built_on(const IndexSnapshot& snap, std::string_view type,
-                                       std::string_view until) {
+/// The names of the types `type` and of what they are built on, up to `until`, and whether those
+/// are all. Of a name that hundreds have each is asked: the bound is for what is above them.
+std::pair<std::vector<std::string_view>, bool>
+walk_up(const IndexSnapshot& snap, std::string_view type, std::string_view until) {
+    constexpr std::size_t most_bases = 256;
     const auto& t = snap.symbols();
     const auto& g = snap.graph();
     std::deque<std::uint32_t> queue;
@@ -225,9 +226,10 @@ std::vector<std::string_view> built_on(const IndexSnapshot& snap, std::string_vi
             queue.push_back(snap.row_node(row));
         }
     }
+    const auto most = queue.size() + most_bases;
     std::set<std::uint32_t> seen;
     std::vector<std::string_view> out;
-    while (!queue.empty() && out.size() < kMostBases) {
+    while (!queue.empty() && out.size() < most) {
         const auto node = queue.front();
         queue.pop_front();
         if (!seen.insert(node).second) {
@@ -240,15 +242,21 @@ std::vector<std::string_view> built_on(const IndexSnapshot& snap, std::string_vi
         }
         std::ranges::copy(snap.base_names().of(snap, node), std::back_inserter(queue));
     }
-    return out;
+    return {std::move(out), queue.empty()};
+}
+
+} // namespace
+
+std::vector<std::string_view> built_on(const IndexSnapshot& snap, std::string_view type) {
+    return walk_up(snap, type, {}).first;
 }
 
 bool is_built_on(const IndexSnapshot& snap, std::string_view type, std::string_view base) {
     if (type == base) {
         return true;
     }
-    const auto all = built_on(snap, type, base);
-    return all.size() >= kMostBases || std::ranges::find(all, base) != all.end();
+    const auto [names, all] = walk_up(snap, type, base);
+    return !all || std::ranges::find(names, base) != names.end();
 }
 
 bool related_types(const IndexSnapshot& snap, std::string_view a, std::string_view b) {

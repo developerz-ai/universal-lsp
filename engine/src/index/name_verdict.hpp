@@ -347,6 +347,7 @@ private:
     /// spelling names.
     const std::vector<std::uint32_t>& targets(std::uint32_t import, bool sure = false);
     bool outside(std::string_view spec);
+    bool outside_name(std::string_view name); // WorkspaceWords'
     // name_bodies.cpp
     /// The types around `offset`, innermost first: a C++ out-of-line method's too, and the
     /// fixture of a test, whose members its body has.
@@ -435,7 +436,7 @@ private:
     bool in_own_body(const NameSubject& subject, std::uint32_t begin) const;
     /// Whether `name`, which nothing in this file declares or imports by that name, may
     /// come from elsewhere in the workspace all the same.
-    bool brought_unseen(std::string_view name, const NameSubject& subject);
+    bool brought_unseen(std::string_view name, const NameSubject& subject, bool path);
     /// Whether `qualified`, another symbol's, is a case of the subject's template.
     bool same_template(std::string_view qualified, const NameSubject& subject) const;
 
@@ -464,7 +465,7 @@ private:
     std::optional<std::map<std::uint32_t, std::uint32_t>> handed_on_; // by where the name stands
     std::optional<std::set<std::string_view>> written_;               // the names assigned to, bare
     std::map<std::uint32_t, std::vector<std::uint32_t>> named_files_; // targets(), by import
-    std::map<std::string, bool> outside_;
+    std::map<std::pair<bool, std::string>, bool> outside_;            // true: a name, else a spec
     NamedFiles files_;
     std::unique_ptr<PythonFiles> python_;
     std::shared_ptr<IndexedRust> rust_;         // rust(), where the file is not what was indexed

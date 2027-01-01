@@ -175,7 +175,8 @@ std::vector<ReferenceSite> short_sites(const IndexSnapshot& snap, std::uint32_t 
 
 /// Those of alias_sites, and the accessors in another language that override `node` or that
 /// it overrides: each is wrong once `node` alone has another name.
-std::vector<ReferenceSite> accessor_sites(const IndexSnapshot& snap, std::uint32_t node);
+std::vector<ReferenceSite> accessor_sites(const IndexSnapshot& snap, std::uint32_t node,
+                                          FileRefs* read = nullptr);
 
 } // namespace ulsp::indexer
 

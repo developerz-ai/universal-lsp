@@ -104,6 +104,7 @@ ResumedScan::ResumedScan(const IndexSnapshot& snap, std::span<const std::uint32_
                 .nodes = core::hash128(bytes_of(nodes)),
                 .limit = scan.limit,
                 .again = scan.again,
+                .as_one = scan.as_one,
                 .imports_told = scan.imports_told,
                 .modules_told = scan.modules_told,
                 .strings_count = scan.strings_count} {

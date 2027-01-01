@@ -50,6 +50,7 @@ public:
         core::Hash128 nodes; // of the symbols asked about, in their order
         std::size_t limit = 0;
         bool again = false;
+        bool as_one = false;
         bool imports_told = false;
         bool modules_told = false;
         bool strings_count = false;

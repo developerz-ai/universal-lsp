@@ -156,6 +156,7 @@ private:
         auto scan =
             name_scan_to_write(env_, all ? std::numeric_limits<std::size_t>::max() : rename_limit);
         scan.again = scan.modules_told = true; // spell_modules()
+        scan.as_one = p_.allow_heuristic;
         uses_ = p_.allow_heuristic ? uses_in_rounds(env_, p_, node_, family_, scan)
                                    : indexer::family_uses(snap_, family_, scan);
     }

@@ -174,7 +174,7 @@ NameVerdict FileNames::through(const NameSubject& subject, const Place& place,
     }
     const bool value = self_word(root, spoken.id()) ||
                        syntax().at(at, end).kind == Place::Kind::local || declares(root);
-    if (!value && (brought_unseen(root, subject) || companion(root))) {
+    if (!value && (brought_unseen(root, subject, path) || companion(root))) {
         return NameVerdict::open;
     }
     if (!value) {
@@ -190,7 +190,7 @@ NameVerdict FileNames::through(const NameSubject& subject, const Place& place,
         // does not tell the variables (Julia's) it may be one.
         const bool own_values = !spoken.rules().receivers.implicit_self && spoken.id() != "rust" &&
                                 speech(spoken.id()) != "c" && !spoken.rules().locals_query.empty();
-        if ((path || type_like || own_values) && outside(root)) {
+        if ((path || type_like || own_values) && outside_name(root)) {
             return NameVerdict::explained; // `console`, `Math`, `std`: the language's own
         }
         if (type_like && spoken.id() == "ocaml") {

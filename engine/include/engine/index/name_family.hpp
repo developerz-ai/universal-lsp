@@ -63,7 +63,7 @@ std::vector<ReferenceSite> family_sites(const IndexSnapshot& snap, const NameFam
                                         const NameScan& scan);
 
 /// Where another language uses any of the family by a name made from its own (accessor_sites), one
-/// a place: each is wrong once they have another name.
+/// a place: each is wrong once they have another name (accessor_uses.cpp).
 std::vector<ReferenceSite> family_accessors(const IndexSnapshot& snap, const NameFamily& family);
 
 /// short_sites() of them all, one a place (short_names.cpp).

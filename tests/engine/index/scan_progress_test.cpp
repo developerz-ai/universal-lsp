@@ -7,7 +7,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace ulsp::test {
@@ -133,6 +135,60 @@ TEST(ScanProgress, CountsPlacesAndQuestions) {
         progress.ask(all[i]);
     }
     EXPECT_EQ(progress.files(), 0U); // asked longest ago of as many as may be
+}
+
+// 2,600 `new` of one repository took each other in, and each place that might be of any was kept
+// for every one of them, with its line: to copy that took all the time of an answer, and the next
+// call began no further. One of them is enough, for all are renamed there.
+TEST_F(NameUses, OfWhatIsRenamedTogetherAPlaceIsKeptOnce) {
+    constexpr std::size_t types = 40; // more than a use has candidates
+    constexpr std::size_t users = 10;
+    Files files;
+    for (std::size_t i = 0; i < types; ++i) {
+        const auto n = std::to_string(i);
+        files.emplace_back("app/box" + n + ".py",
+                           "class Box" + n + ":\n    def open(self):\n        return 1\n");
+    }
+    for (std::size_t i = 0; i < users; ++i) {
+        files.emplace_back("app/use" + std::to_string(i) + ".py",
+                           "def g(x):\n    call(\"app.open\")\n    return x.open\n");
+    }
+    load(files);
+    std::vector<std::uint32_t> nodes;
+    for (std::size_t i = 0; i < types; ++i) {
+        nodes.push_back(node("Box" + std::to_string(i) + ".open"));
+    }
+    using Lists = std::vector<std::vector<indexer::NameUse> indexer::NameUses::*>;
+    const auto places = [&](const std::vector<indexer::NameUses>& each, const Lists& lists) {
+        std::pair<std::size_t, std::set<std::pair<std::uint32_t, std::uint32_t>>> out;
+        for (const auto& uses : each) {
+            EXPECT_TRUE(uses.complete);
+            for (const auto list : lists) {
+                out.first += (uses.*list).size();
+                for (const auto& use : uses.*list) {
+                    out.second.emplace(use.file, use.begin);
+                }
+            }
+        }
+        return out;
+    };
+    indexer::NameScan scan{.root = repo(), .limit = 1000, .again = true};
+    const auto apart = indexer::unexplained_uses(*snap_, nodes, scan);
+    const auto [for_each, all] = places(apart, {&indexer::NameUses::unexplained});
+    EXPECT_EQ(for_each, types * users);
+    EXPECT_EQ(all.size(), users);
+    indexer::ScanProgress progress;
+    scan.as_one = true;
+    scan.progress = &progress;
+    for (const auto* asked : {"first", "again, of what is kept"}) {
+        SCOPED_TRACE(asked);
+        const auto as_one = indexer::unexplained_uses(*snap_, nodes, scan);
+        const auto [once, same] = places(as_one, {&indexer::NameUses::unexplained});
+        EXPECT_EQ(once, users);
+        EXPECT_EQ(same, all);
+        EXPECT_EQ(places(as_one, {&indexer::NameUses::quoted}).first, users);
+    }
+    EXPECT_GT(progress.files(), 0U);
 }
 
 } // namespace

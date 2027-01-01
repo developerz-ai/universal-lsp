@@ -56,8 +56,12 @@ public:
                 std::max(out_.found.size() + open.size(), out_.found.capacity() * 2));
         }
         std::optional<NameUse> use; // the same for each of them
+        told_.clear();
         for (const auto symbol : open) {
             judge(names, symbol, name.text(), begin, proven.has_value(), use);
+            if (j_.scan_.as_one && is_told(&NameUses::unexplained)) {
+                break;
+            }
         }
     }
 
@@ -69,6 +73,11 @@ private:
             known->second.assign(name.symbols().begin(), name.symbols().end());
         }
         return known->second;
+    }
+
+    /// Whether `list` has the place that is judged, for a symbol before this one.
+    bool is_told(std::vector<NameUse> NameUses::*list) const {
+        return std::ranges::find(told_, list) != told_.end();
     }
 
     bool done_with(std::size_t symbol) const {
@@ -133,7 +142,9 @@ private:
             names.in_time(true, [&] { return GivenMethods(names).may_be(subject, begin); })) {
             told = NameVerdict::open;
         }
-        if (const auto list = list_of(symbol, *told); list != nullptr) {
+        if (const auto list = list_of(symbol, *told);
+            list != nullptr && !(j_.scan_.as_one && is_told(list))) {
+            told_.push_back(list);
             if (!use) {
                 use = lines_.use(out_.file, begin, name.size());
             }
@@ -217,6 +228,7 @@ private:
     std::optional<FileNames> names_;
     analysis::FlatMap<std::size_t, std::size_t> counted_; // by symbol: those of FileJudge::counted
     analysis::FlatMap<const AskedName*, std::vector<std::size_t>> open_;
+    std::vector<std::vector<NameUse> NameUses::*> told_;        // the lists that have the place
     std::shared_ptr<const analysis::extract::FileFacts> shown_; // what holds those of a buffer
     std::optional<const analysis::extract::FileFacts*> facts_;  // facts_of_text(), once asked
     /// may_be_after_all(), by symbol and by where the function begins.

@@ -1,15 +1,26 @@
 #include "index/index_layout.hpp"
 
+#include "analysis/extract/code_words.hpp"
 #include "analysis/search/query_parse.hpp"
 #include "index/workspace_words.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <utility>
 
 namespace ulsp::indexer {
 namespace {
 
 using analysis::search::normalize;
+
+/// What PathWords::letters() keeps.
+bool in_a_word(char c) {
+    return analysis::extract::name_byte(c) && c != '_';
+}
+
+char upper(char c) {
+    return c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c;
+}
 
 /// Every quoted string that follows `key` in a config document.
 template <class Fn>
@@ -40,6 +51,7 @@ void read_config(const FileRecord& record, PathWords& out) {
     const auto declare = [&](std::string_view name) {
         if (const auto parts = spec_components(name); !parts.empty()) {
             out.declared.insert(PathWords::key(normalize(parts.front())));
+            out.spelled.insert(PathWords::key(PathWords::letters(parts.front())));
         }
     };
     if (record.path.ends_with("package.json") || record.path.ends_with("composer.json")) {
@@ -55,6 +67,29 @@ void read_config(const FileRecord& record, PathWords& out) {
             }
         }
     }
+}
+
+/// Adds what a framework calls a file of scripts where nothing in the code imports it: `tillBox`
+/// and `TillBox` for till-box.ts, and `Till` for the component till.vue.
+void add_handed_names(std::string_view stem, bool component, PathWords& out) {
+    std::string name;
+    bool begins = false;
+    bool parted = false;
+    for (const char c : stem) {
+        if (!in_a_word(c)) {
+            begins = !name.empty();
+            parted = parted || begins;
+            continue;
+        }
+        name += begins ? upper(c) : c;
+        begins = false;
+    }
+    if (name.empty() || (!parted && !component)) {
+        return;
+    }
+    out.spelled.insert(PathWords::key(name));
+    name.front() = upper(name.front());
+    out.spelled.insert(PathWords::key(name));
 }
 
 /// IndexLayout::words().
@@ -77,7 +112,14 @@ PathWords words_of(std::span<const RecordPtr> files, std::string_view group) {
             }
             const auto segment = path.substr(begin, slash - begin);
             const bool last = slash == path.size();
-            std::string word = normalize(last ? segment.substr(0, segment.find('.')) : segment);
+            const auto called = last ? segment.substr(0, segment.find('.')) : segment;
+            std::string word = normalize(called);
+            out.spelled.insert(PathWords::key(PathWords::letters(called)));
+            if (last && group == "typescript") {
+                const auto language = record->language();
+                add_handed_names(
+                    called, language == "vue" || language == "svelte" || language == "astro", out);
+            }
             if (!above.empty()) {
                 out.pairs.insert(PathWords::key(above.append("/").append(word)));
             }
@@ -90,6 +132,12 @@ PathWords words_of(std::span<const RecordPtr> files, std::string_view group) {
 }
 
 } // namespace
+
+std::string PathWords::letters(std::string_view word) {
+    std::string out;
+    std::ranges::copy_if(word, std::back_inserter(out), in_a_word);
+    return out;
+}
 
 std::vector<std::string_view> spec_components(std::string_view spec) {
     std::vector<std::string_view> out;

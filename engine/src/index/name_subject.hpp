@@ -262,9 +262,8 @@ std::optional<bool> setter_of(const IndexSnapshot& snap, analysis::index::Row ge
 analysis::index::Row type_of_member(const IndexSnapshot& snap, analysis::index::Row row);
 
 /// The names of the types that one called `type` is built on, itself first and the nearest before
-/// the others: up to one called `until`, and no more than some hundreds.
-std::vector<std::string_view> built_on(const IndexSnapshot& snap, std::string_view type,
-                                       std::string_view until = {});
+/// the others, and no more than some hundreds of those above them.
+std::vector<std::string_view> built_on(const IndexSnapshot& snap, std::string_view type);
 /// Whether `type` is `base`, or may be built on it: too many are in between to tell.
 bool is_built_on(const IndexSnapshot& snap, std::string_view type, std::string_view base);
 /// Whether they are one, or one is built on the other.

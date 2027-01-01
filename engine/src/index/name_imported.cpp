@@ -5,6 +5,7 @@
 #include "index/name_verdict.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 
 namespace ulsp::indexer {
@@ -31,6 +32,23 @@ bool module_global(const IndexSnapshot& snap, const NameSubject& subject, std::s
         return module != kNone &&
                std::ranges::equal(facts.str(facts.defs.name[module]), name, {}, small, small);
     });
+}
+
+/// Whether a symbol of `kind`, of another file, may be what a name begins with that nothing stands
+/// before, in a language that speech() calls `spoken`; `path`: before a `::`.
+bool stands_bare(NodeKind kind, std::string_view spoken, bool path) {
+    const bool value =
+        kind == NodeKind::function || kind == NodeKind::constant || kind == NodeKind::variable;
+    if (path && (spoken == "rust" || spoken == "c") && (value || kind == NodeKind::enum_member)) {
+        return false; // `Vec::new()` is of no `Value::Vec`
+    }
+    // Where a member of an enum has the enum before it whoever uses it.
+    constexpr std::array<std::string_view, 5> behind{"dart", "php", "python", "swift",
+                                                     "typescript"};
+    const bool never =
+        kind == NodeKind::method || kind == NodeKind::field ||
+        (kind == NodeKind::enum_member && std::ranges::find(behind, spoken) != behind.end());
+    return !never;
 }
 
 } // namespace
@@ -175,16 +193,16 @@ NameVerdict FileNames::by_import(const NameSubject& subject, std::uint32_t impor
     return NameVerdict::explained;
 }
 
-bool FileNames::brought_unseen(std::string_view name, const NameSubject& subject) {
+bool FileNames::brought_unseen(std::string_view name, const NameSubject& subject, bool path) {
     if (module_global(snap_, subject, name)) {
         return true;
     }
     const auto& t = snap_.symbols();
+    const auto spoken = speech(language_->id());
     // A variable of the package's other files, or one a star import brings.
     if (std::ranges::any_of(snap_.exact(name), [&](Row row) {
-            const auto kind = t.kind[row];
-            return t.name(row) == name && kind != NodeKind::method && kind != NodeKind::field &&
-                   speech(t.language(row)) == speech(language_->id());
+            return t.name(row) == name && stands_bare(t.kind[row], spoken, path) &&
+                   speech(t.language(row)) == spoken;
         })) {
         return true;
     }

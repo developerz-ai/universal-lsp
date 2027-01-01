@@ -85,9 +85,10 @@ export const commitsToJudge = (sha: string, root = REPO_ROOT): Promise<string[]>
 /**
  * `sha` and the commits under it that the deep checks cannot tell from it: between them there is what
  * release-please writes for a release and nothing else, read from the content and never from the
- * author or the title. A tag is always such a commit, one on top of the code that was checked. No
- * other change is let through, a page of docs included: the soak indexes this repository, prose and
- * all, and what the deep checks read is asked nowhere else.
+ * author or the title. A tag is always such a commit, one on top of the code that was checked. Its
+ * changelog is the one text the soak indexes that no deep run has read: asking for it would cost every
+ * release that hour. No other change is let through, a page of docs included: what the deep checks read
+ * is asked nowhere else.
  */
 export const sameToDeepChecks = (sha: string, root = REPO_ROOT): Promise<string[]> =>
   downFrom(sha, root, async (_, parent, at) => !(await releaseOnly(parent, at, root)));

@@ -580,7 +580,7 @@ reads the counts has to be of the version that wrote them, or later. It writes o
 does not have as it is: `git add` yours first.
 
 A system fails when a command of ulsp exits with an error or a tool answers with one, also when the counts
-were written, or when one does not end in five minutes. It then keeps the file it has, and `bin/dev
+were written, when one does not end in five minutes, or all of them in fifteen. It then keeps the file it has, and `bin/dev
 profile-release` is red. The run holds what was counted all the same, and the binary, which is most of the
 time: `gh run download <id> -n unfinished-linux`, and on a machine of that system `bun run
 scripts/release/profile.ts <the binary>` does the work again, in any checkout of that commit: what merges

@@ -44,11 +44,14 @@ const answer = ({ id, method, params }) => {
   const error = { code: -32803, message: 'the index is still being loaded' };
   return { jsonrpc: '2.0', id, ...(result === undefined ? { error } : { result }) };
 };
-const note = (said) => { if (said.method) appendFileSync(process.cwd() + '.asked', '  ' + said.method + '\\n'); };
+const note = (said) => {
+  if (said.method) appendFileSync(process.cwd() + '.asked', '  ' + said.method + '\\n');
+  if (said.method === 'textDocument/didOpen') writeFileSync(process.cwd() + '.opened', said.params.textDocument.uri);
+};
 if (args[0] === '${hangs}') await new Promise(() => setInterval(() => {}, 1e6));
 if (args[0] === '${fails}') process.exitCode = 1;
 if (args[0] === 'search' && !process.cwd().endsWith('empty')) console.log('{"handles":["#abc123","#abc124"]}');
-if (args[0] === 'symbol') console.log('f  #abc123  src/a.py:1');
+if (args[0] === 'symbol') console.log(args.includes('--json') ? '{"data":{"symbols":[{"path":"src/a.py"}]}}' : 'f  #abc123  src/a.py:1');
 if (args[1] === '--mcp')
   for await (const line of console) {
     if (line === '') continue;
@@ -65,7 +68,7 @@ if (args[1] === '--lsp') {
       text = text.slice(m[0].length + +m[1]);
       note(said);
       if (said.method === 'exit') break read;
-      if (said.id === undefined) continue;
+      if (said.id === undefined || said.method === '${hangs}') continue;
       const body = JSON.stringify(answer(said));
       process.stdout.write('Content-Length: ' + body.length + '\\r\\n\\r\\n' + body);
     }
@@ -74,7 +77,7 @@ if (args[1] === '--lsp') {
 if (args[0] !== '${silent}') writeFileSync(process.env.LLVM_PROFILE_FILE.replace('%p', process.pid), 'counts');
 `;
 
-/** Counts it at work in projects of fifty files, of which nothing is found in an `empty` one. */
+/** Counts it at work in projects of some fifty files, of which nothing is found in an `empty` one. */
 async function counted(
   fault: Fault = {},
   names = ['project'],
@@ -89,16 +92,19 @@ async function counted(
   for (const project of projects) {
     for (let i = 10; i < 60; i++) await Bun.write(join(project, `src/${i}.py`), 'x = 1');
     await Bun.write(join(project, 'src/a.py'), 'def f(): pass\n');
+    await Bun.write(join(project, 'a.py'), 'x = 1\n');
   }
   mkdirSync(join(dir, 'work'));
   const failed = await count(binary, projects, join(dir, 'work'), limits);
   const last = projects.at(-1);
   const asked = Bun.file(`${last}.asked`);
+  const opened = Bun.file(`${last}.opened`);
   return {
     failed,
     asked: (await asked.exists()) ? (await asked.text()).trimEnd().split('\n') : [],
     counts: readdirSync(join(dir, 'work/counts')).length,
-    edited: await Bun.file(`${last}/src/49.py`).text(),
+    edited: await Bun.file(`${last}/src/48.py`).text(),
+    opened: (await opened.exists()) && (await opened.text()).replace(/^.*\/project\//, ''),
   };
 }
 
@@ -116,6 +122,10 @@ describe('the work that a profile is taken from', () => {
     expect(edited).toBe('x = 1\n');
     expect(asked.slice(-2)).toEqual(['  shutdown', '  exit']);
     expect(asked).toContain('serve --mcp --no-daemon');
+  });
+
+  it('opens the file that the symbol is in, and no other whose path ends its own', async () => {
+    expect((await counted()).opened).toBe('src/a.py');
   });
 
   it('asks a served session once its index is whole: before that much is refused', async () => {
@@ -164,14 +174,24 @@ describe('the work that a profile is taken from', () => {
   });
 
   it('ends by itself where the binary hangs: what was counted is lost with a step that is ended', async () => {
-    const limits = { patienceMs: 4000, workMs: 3000 };
-    const { failed, asked, counts } = await counted({ hangs: 'map' }, ['hung', 'late'], limits);
-    expect(failed).toEqual([
-      'hung: ulsp map did not end in 4 s',
-      'late: not begun, 0.05 minutes after the first one',
-    ]);
-    expect(asked).toEqual([]);
+    const limits = { patienceMs: 4000, workMs: 60_000 };
+    const { failed, counts } = await counted({ hangs: 'map' }, ['hung'], limits);
+    expect(failed).toEqual(['hung: ulsp map did not end in 4 s']);
     expect(counts).toBeGreaterThan(5);
+  });
+
+  // The step of profile.yml ends with nothing packed: no project may outlast the time for all of them.
+  it('is over in time in the middle of a project, whatever it waits for', async () => {
+    const late = ', when the 0.025 minutes for all the work were over';
+    const limits = { patienceMs: 5000, workMs: 1500 };
+    for (const hangs of ['init', 'ulsp/settle']) {
+      const { failed, asked } = await counted({ hangs }, ['hung', 'late'], limits);
+      expect(failed).toEqual([
+        expect.stringMatching(new RegExp(`^hung: .*${late}$`)),
+        `late: not begun${late}`,
+      ]);
+      expect(asked).toEqual([]);
+    }
   });
 });
 
@@ -295,8 +315,8 @@ describe('profile.yml', async () => {
     const work = steps.find(({ run }) => run === 'bun run scripts/release/profile.ts');
     // A step that hangs ends by its own limit: the job's would cancel what comes after it too.
     expect(work?.['timeout-minutes']).toBeLessThan(take?.['timeout-minutes'] ?? 0);
-    // And before that the work gives up by itself and packs what it has, the longest project included.
-    expect(work?.['timeout-minutes']).toBeGreaterThan(WORK_MS / 60_000 + 21 + 5);
+    // And before that the work is over by itself, with time to fetch what it needs and to pack what it has.
+    expect(work?.['timeout-minutes']).toBeGreaterThan(WORK_MS / 60_000 + 20);
     const kept = steps.find((step) => step.with?.name === `unfinished-$\{{ matrix.system }}`);
     expect(kept?.if).toBe(`$\{{ !cancelled() && steps.${work?.id}.outcome == 'failure' }}`);
     const paths = kept?.with?.path?.trim().split('\n').sort();

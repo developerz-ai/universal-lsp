@@ -224,6 +224,14 @@ protected:
         publisher_.emplace(clock_, delay_,
                            [this](const lsp::detail::DocView& view, const Publisher::Told* before,
                                   const std::stop_token&) -> std::optional<Publisher::Told> {
+                               std::function<void()> meanwhile;
+                               {
+                                   const std::scoped_lock lock(mutex_);
+                                   meanwhile = std::exchange(meanwhile_, {});
+                               }
+                               if (meanwhile) {
+                                   meanwhile();
+                               }
                                {
                                    const std::scoped_lock lock(mutex_);
                                    looked_.insert(view.uri());
@@ -244,6 +252,7 @@ protected:
     std::mutex mutex_;
     std::condition_variable changed_;
     std::set<std::string> looked_;
+    std::function<void()> meanwhile_;    // runs once, on its thread, while it looks at one
     std::optional<Publisher> publisher_; // last: its thread uses the others
 };
 
@@ -272,6 +281,32 @@ TEST_F(LspToldDocuments, AreLookedAtAtEachEventAfterTheirAnswer) {
         EXPECT_TRUE(looked_at("untitled:a"));
         const std::scoped_lock lock(mutex_);
         looked_.clear();
+    }
+}
+
+// Closed, or asked for again, while it is looked at: nobody waits for what that finds.
+TEST_F(LspToldDocuments, AreForgottenWhileTheyAreLookedAt) {
+    const std::vector<std::pair<std::string, std::function<void()>>> ways{
+        {"one", [this] { publisher_->forget("untitled:one"); }},
+        {"all", [this] { publisher_->forget_all(); }}};
+    for (const auto& [name, forget] : ways) {
+        {
+            const std::scoped_lock lock(mutex_);
+            meanwhile_ = forget;
+        }
+        publisher_->told(document("untitled:" + name), {}, publisher_->events());
+        publisher_->index_completed()();
+        ASSERT_TRUE(looked_at("untitled:" + name));
+        // The thread is past that one when it comes to what was scheduled after it, and past the
+        // next event when it comes to the second.
+        for (const std::string& next : {name + "-next", name + "-last"}) {
+            publisher_->schedule(document("untitled:" + next));
+            clock_.advance(delay_);
+            ASSERT_TRUE(looked_at("untitled:" + next));
+            const std::scoped_lock lock(mutex_);
+            EXPECT_EQ(looked_.erase("untitled:" + name), next == name + "-next" ? 1U : 0U);
+            publisher_->index_completed()();
+        }
     }
 }
 

@@ -245,6 +245,9 @@ void DiagnosticsPublisher::forget(const std::string& uri) {
     const std::scoped_lock lock(wake_->mutex);
     pending_.erase(uri);
     owed_.erase(uri);
+    if (publishing_ == uri) {
+        publishing_.reset();
+    }
 }
 
 std::uint64_t DiagnosticsPublisher::events() const {
@@ -280,6 +283,7 @@ void DiagnosticsPublisher::forget_all() {
     const std::scoped_lock lock(wake_->mutex);
     pending_.clear();
     owed_.clear();
+    publishing_.reset();
 }
 
 std::function<void()> DiagnosticsPublisher::index_completed() const {
@@ -326,10 +330,12 @@ void DiagnosticsPublisher::run(const std::stop_token& stop) {
             }
             ready = std::move(earliest->second);
             pending_.erase(earliest);
+            publishing_ = ready.view->uri();
         }
         ready.before = publish_(*ready.view, ready.before ? &*ready.before : nullptr, stop);
-        if (ready.before) {
-            const std::scoped_lock lock(wake_->mutex);
+        const std::scoped_lock lock(wake_->mutex);
+        const bool wanted = std::exchange(publishing_, std::nullopt).has_value();
+        if (ready.before && wanted) {
             const auto& uri = ready.view->uri();
             if (!pending_.contains(uri) && !owed_.contains(uri)) { // else a newer version comes
                 owed_.insert_or_assign(ready.view->uri(), std::move(ready));

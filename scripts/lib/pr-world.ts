@@ -19,6 +19,9 @@ export const GREEN = [run('Build'), run('developerz.ai review'), run('Aggregate 
 
 export interface World {
   head?: string;
+  branch?: string;
+  /** How many commits its base has that it has not. */
+  behind?: number;
   mergeState?: string;
   checks?: unknown[];
   threads?: Array<{ id: string; resolved?: boolean }>;
@@ -40,10 +43,12 @@ export function github(world: World | (() => World)) {
       return {
         state: 'OPEN',
         headRefOid: w.head ?? HEAD,
+        headRefName: w.branch ?? 'fix/a',
         baseRefName: 'main',
         mergeStateStatus: w.mergeState ?? 'CLEAN',
         statusCheckRollup: w.checks ?? GREEN,
       };
+    if (joined.includes(`/compare/${w.head ?? HEAD}...main`)) return { ahead_by: w.behind ?? 0 };
     if (joined.startsWith('pr view')) return { headRefOid: w.head ?? HEAD };
     if (graphqlWith(args, 'reviewThreads'))
       return {

@@ -17,6 +17,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
     "@conventional-commits/parser": "0.4.1",
+    "release-please": "17.6.1",
     "typescript": "6.0.3"
   }
 }

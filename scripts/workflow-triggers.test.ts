@@ -82,17 +82,13 @@ describe('workflow triggers', () => {
     expect(main?.['cancel-in-progress']).toContain("github.ref != 'refs/heads/main'");
   });
 
-  // GITHUB_TOKEN opens a release PR, so GitHub holds each of its runs until one is approved, and
-  // release-please.yml approves those it expects. Micro was no such one: its `paths` named the
-  // CMakeLists.txt that a release bumped, and every release PR kept a red run with no job in it.
-  it('a release PR starts only the runs that release-please.yml approves', async () => {
-    const release = await Bun.file(`${dir}/release-please.yml`).text();
-    const expected = /^ +expected='([^']+)'$/m.exec(release)?.[1]?.split(' ') ?? [];
-    expect(expected).toContain('ci.yml');
+  // A version and a changelog are nothing to measure or to build. Micro did: its `paths` named the
+  // CMakeLists.txt that a release bumped.
+  it('a release PR starts CI and the check of its title, and no other workflow', async () => {
     const bumped = await releaseFiles();
     expect(bumped).toContain('engine/include/engine/version.h');
     const started = workflows.filter(({ on }) => startedBy(on, bumped)).map(({ file }) => file);
-    expect(started.sort()).toEqual(expected.sort());
+    expect(started.sort()).toEqual(['ci.yml', 'pr-title.yml']);
 
     expect(startedBy({ pull_request: { paths: ['engine/**'] } }, bumped)).toBe(true);
     expect(startedBy({ pull_request: { paths: ['cmake/**'] } }, bumped)).toBe(false);

@@ -1,14 +1,15 @@
 # Releasing
 
 How a version of `ulsp` or of graph-lite gets versioned, built, signed and
-published, and how a consumer checks what they downloaded. Workflows do the
-work; nobody bumps a version, pushes a tag or builds a release by hand. The
+published, and how a consumer checks what they downloaded. `bin/release` and the
+workflows do the work; nobody bumps a version, pushes a tag or builds a release by hand. The
 channels users install from (install script, npm, Homebrew, Scoop, winget,
 deb/rpm) and `ulsp update` are in [distribution.md](distribution.md).
 
 | Workflow                                                           | Runs on                                                        | Does                                                                              |
 | ------------------------------------------------------------------ | -------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| [`release-please.yml`](../../.github/workflows/release-please.yml) | push to `main`                                                 | keeps one release PR per product; tags a merged one, opens a draft                |
+| `bin/release pr`, `bin/release tag`                                | whoever cuts the release                                       | opens the release PR of each product; tags a merged one, opens a draft            |
+| [`release-please.yml`](../../.github/workflows/release-please.yml) | push to `main`                                                 | refuses a [pin](#pinning-a-version) that is used up                               |
 | [`release.yml`](../../.github/workflows/release.yml)               | dispatched at a `v*` / `graph-lite-v*` tag                     | fills the draft (tarballs, checksums, SBOM, signature), publishes; then the image |
 | [`release-build.yml`](../../.github/workflows/release-build.yml)   | called by `release.yml`; a PR that changes its recipe; by hand | every file of an engine release, unsigned; alone, [the rehearsal](#the-rehearsal) |
 | [`profile.yml`](../../.github/workflows/profile.yml)               | `bin/dev profile-release`                                      | [the profile](#the-profile) that the compiler gets, for each system               |
@@ -58,12 +59,14 @@ touches `tests/graph-lite/` or `docs/graph-lite/` appears in neither.
    The title then goes without a `!`, which would be one breaking change more.
    No line of the changelog names a user of GitHub: release-please makes a link of every `@name` in one, in
    backticks too, so `pr-title.yml` refuses it. Write the `property` decorator, without its `@`.
-2. **Read the release PR.** After every push to `main`, `release-please.yml`
-   opens or refreshes `chore(main): release X.Y.Z` (the engine) and
-   `chore(main): release graph-lite X.Y.Z`. Each bumps its version files and
-   the manifest and adds the new section to its changelog. Edit nothing in it:
-   the next push to `main` regenerates it. To change what it says, fix the
-   commit subject's source, a PR title, before merging that PR.
+2. **Open the release PR: `bin/release pr`**, and read it. It opens `chore(main): release X.Y.Z` (the
+   engine) and `chore(main): release graph-lite X.Y.Z`, each where there is something to release, as
+   [the account that runs it](#who-makes-a-release). Each bumps its version files and the manifest and
+   adds the new section to its changelog. Edit nothing in it: run again, the command writes it anew. To
+   change what it says, fix the commit subject's source, a PR title, before merging that PR. **After
+   any other merge to `main` run it again:** the next release begins behind this one's merge, so what
+   came in between would be in no changelog, and `bin/pr merge` refuses such a release PR. `--dry-run`
+   prints the version and the changelog and writes nothing.
 3. **Run the deep checks on `main`**: `gh workflow run deep.yml --ref main`, about an hour, and merge the
    release PR once they are green and before anything else is merged ([the deep checks](#the-deep-checks):
    what they are, and what the release does when nobody ran them). Rust's ground truth runs at the tag by
@@ -79,51 +82,52 @@ touches `tests/graph-lite/` or `docs/graph-lite/` appears in neither.
    ([real projects](real-projects.md)): the last run before 1.3 ended on two crashes, in ktor and in
    Rails, and found 14 functions of a Redis header gone, with every suite green. The one before 1.4
    found swift-nio slower to index, which no bench times.
-4. **Its CI starts by itself.** GitHub holds the `pull_request` runs of a PR
-   `GITHUB_TOKEN` opened as `action_required`, with no jobs, and a dispatched run's
-   check never joins the PR's own (seen on #235, which became mergeable only once
-   the held run passed). So `release-please.yml` approves the held runs at the
-   PR's head instead of starting CI anywhere else. **If the release PR shows no
-   checks**, or none running: read the failed `approve` job of the latest
-   `Release PR` run on `main`, it names the fix. A held run: read the diff
-   (version files, manifest, changelog, nothing else), then press "Approve
-   workflows to run" on the PR, or
-   `gh api -X POST repos/{owner}/{repo}/actions/runs/<id>/approve`. No run at
-   all: close and reopen the PR, which starts one. Never `gh workflow run
-   ci.yml`: that run's `Aggregate CI` does not count for the PR.
-   **A grey or waiting CodeQL there means nothing**: it is GitHub's own workflow, which the `approve`
-   job does not know, and no check of it is required. The diff is versions and prose. Do not wait for
-   it: `Aggregate CI` and `Title is a conventional commit` are what to read.
-5. **Merge it when `main` is what you want to ship**, with its CI green. Squash,
-   title untouched: `gh pr merge <N> --squash --match-head-commit <sha>`, once you have read its
-   diff. `bin/pr merge` refuses it, and `--wait` would wait for good: it takes a review that
-   passed, and nobody reviews what a bot opens. With both release PRs open, merge one and wait for
-   `release-please.yml` to refresh the other: they edit neighbouring lines of the
-   manifest, so the second conflicts until it is regenerated
-   (`always-update` in `release-please-config.json` is what makes that happen).
-6. **Nothing else.** `release-please.yml` runs on that merge, tags the merge
-   commit, opens the tag's GitHub release as a **draft**, and dispatches
-   `release.yml` (and, for the engine, `rust-truth.yml` and `deep.yml`, which `release.yml` waits for, `micro.yml` and `perf.yml`) at the tag. `release.yml`
-   builds, signs, attaches every asset to the draft, writes its body and
-   publishes it as the last step.
+4. **Merge it when `main` is what you want to ship**: `bin/pr merge <N> --wait`, once you have read its
+   diff. It is a pull request as any other: its CI starts by itself, and it is reviewed. With both
+   release PRs open, merge one, then `bin/release pr` again: they edit neighbouring lines of the manifest,
+   so the second conflicts until it is written anew (`always-update` in `release-please-config.json`).
+5. **`bin/release tag`**, after a `git pull`: it refuses while `main` here is not the one on GitHub. It
+   tags the merge commit, opens the tag's GitHub release as a **draft**, and starts `release.yml` (and,
+   for the engine, `rust-truth.yml` and `deep.yml`, which `release.yml` waits for, `micro.yml` and
+   `perf.yml`) at the tag. `release.yml` builds, signs, attaches every asset to the draft, writes its
+   body and publishes it as the last step. **When it fails half way, run it again**: it reads what GitHub
+   has, and does the rest.
 
-**No stored credential runs a release.** `release-please.yml` acts with the
-run's own `GITHUB_TOKEN`, which expires with the job. GitHub starts no workflow
-for a tag that token creates, so the workflow starts `release.yml` at each new
-tag itself with `gh workflow run`, GitHub's documented exception, and approves
-the release PR's held `pull_request` runs (step 4). `release.yml` refuses to run
-from any ref that is not a `v*` or `graph-lite-v*` tag, and its `tag` input must
-name the same tag. npm publishes through trusted publishing (OIDC), not a token.
-A personal access token or an App key would expire or go stale and stop
-releases with nobody noticing until a release is due; nothing here can.
+   | It ended with                      | The next run                                                                      |
+   | ---------------------------------- | --------------------------------------------------------------------------------- |
+   | the PR merged, and no tag          | does all of it                                                                    |
+   | the tag, and no draft              | opens the draft; a tag at another commit it refuses                               |
+   | the draft, and the PR not labelled | labels it, and opens no second draft, which GitHub would take                     |
+   | a run that GitHub did not start    | starts the ones that are missing. One that was red is re-run, not started (below) |
+
+### Who makes a release
+
+The account whose token opens a pull request or a draft release stays its author on GitHub, whoever
+merges or publishes it. Until 1.6.0 that was the token of a workflow, so each release was one of
+`github-actions[bot]`. Now it is the account of whoever runs `bin/release`: the one `gh` is signed in
+with, or the one of `GH_TOKEN`, an app's too. It refuses the bot, and a release PR that the bot opened.
+`scripts/release-automation.test.ts` holds every workflow to making none of them.
+
+What is released is still decided by release-please: `bin/release` calls its library
+(`scripts/release/cut.ts`), pinned in `bun.lock`, with the same two configuration files.
+
+**No stored credential runs a release.** The repository holds none for it: `bin/release` takes the login of
+the machine it runs on, hands it to GitHub alone and prints it nowhere. From the tag on the runs have their
+own `GITHUB_TOKEN`, which expires with the job: with it `release.yml` fills and publishes the draft, whose
+author stays who opened it. Its files are uploaded by the bot, which GitHub's API shows and its page does
+not. `release.yml` refuses to run from any ref that is not a `v*` or `graph-lite-v*` tag, and its `tag`
+input must name the same tag. npm publishes through trusted publishing (OIDC), not a token. A personal
+access token or an App key in the repository's secrets would expire or go stale and stop releases with
+nobody noticing until a release is due; nothing here can.
+
+### When a release fails
 
 A draft is invisible to `releases/latest/download/…`, to `install.sh` and to
 `ulsp update`, so nobody sees a release without its binaries and signature.
 If `release.yml` fails, the draft stays a draft and nothing is public. A
 transient failure (a runner, a registry): re-run the failed jobs; the tag and the
-draft are still there. A release run that never started (the dispatch failed):
-`gh workflow run release.yml --ref <tag> -f tag=<tag>`. A failure in the tree: delete the draft, leave the tag,
-fix it on `main` with a `fix:` PR and merge the next release PR, which is the
+draft are still there. A release run that never started: `bin/release tag`. A failure
+in the tree: delete the draft, leave the tag, fix it on `main` with a `fix:` PR and merge the next release PR, which is the
 next patch version. A tag is immutable and a published release is never
 overwritten: `publish` refuses a release that is no longer a draft, and refuses a
 tag pushed by hand, because no draft exists for it. One public release it accepts: its own,
@@ -182,7 +186,7 @@ The commits decide the version. To override that once, set `"release-as":
 "X.Y.Z"` on the package in `release-please-config.json` (a `chore:` PR). The pin
 is not consumed: after that version is tagged, delete the line in another
 `chore:` PR. Until then `release-please.yml` fails on every push to `main` and
-names the line, rather than open a second release PR for the same version.
+names the line, and `bin/release pr` refuses, rather than open a second release PR for the same version.
 
 ### Prereleases
 
@@ -245,7 +249,7 @@ until the library is proven outside the engine ([spec.md](../spec.md) non-goals)
    `release-please-config.json`, and nothing to `graph-lite`.
 5. **The release PR** then says `chore(main): release 1.0.0`. Read it as for any release: the
    breaking changes are at the top of its section. All of them: these two print one number, or a
-   footer was lost on the way. Then merge it.
+   footer was lost on the way. Then merge it, and `bin/release tag`.
 
    ```bash
    git log v0.7.0..main --format=%B | grep -c '^BREAKING CHANGE: '
@@ -424,7 +428,7 @@ each job a tag of its kind asks for (`verify`, `build` and `macos`; for graph-li
 `CI passed on what is tagged` the one red job, and says "Nothing is released" with the check, the commit
 and the next command. The builds show green, and
 everything from `Checksums, signature, provenance` on is grey, `skipped`. The release is still a draft:
-`gh release view <tag> --json isDraft` says `true`. Nobody gets a mail, because a bot started the run, so
+`gh release view <tag> --json isDraft` says `true`. GitHub mails at most the account that started it, so
 look: `gh run watch <id> --exit-status` ends with the run and fails with it. Then:
 
 1. Open the run that is red: `Aggregate CI` of the commit that is named, or `Rust ground truth`.
@@ -762,11 +766,6 @@ docker buildx imagetools inspect alpine:3.23 --format '{{.Manifest.Digest}}'
 
 ## One-time repository setup
 
-- **Actions may open pull requests.** Settings → Actions → General → "Allow
-  GitHub Actions to create and approve pull requests", or
-  `gh api -X PUT repos/developerz-ai/universal-lsp/actions/permissions/workflow -F can_approve_pull_request_reviews=true`.
-  `release-please.yml` opens the release PRs with `GITHUB_TOKEN`; no secret is
-  involved.
 - **`ULSP_MINISIGN_KEY` (required).** The unencrypted secret key matching
   `packaging/minisign.pub` (`minisign -G -W`), as a repository secret. `sign`
   fails without it and checks the signature against the committed public key, so

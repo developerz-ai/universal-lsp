@@ -1,8 +1,8 @@
 name: Perf
 
 # The macro perf gate (docs/engine/performance.md §Gates): the indexer bench on the pinned
-# corpora, compared with bench/baselines/<corpus>.json. Once per engine release: merging a
-# release PR makes release-please.yml dispatch it at the tag. Not on every push to main (two
+# corpora, compared with bench/baselines/<corpus>.json. Once per engine release:
+# `bin/release tag` dispatches it at the tag. Not on every push to main (two
 # cold optimised builds per merge, on numbers a shared runner moves by 10%), and not on an
 # ordinary PR: a PR gate on noisy numbers teaches agents to re-run until green. What gates
 # every PR is deterministic: micro.yml's instruction counts and ci.yml's query cost.

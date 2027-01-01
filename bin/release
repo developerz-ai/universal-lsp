@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Cut a release as whoever runs this: `bin/release pr` opens or refreshes the release PRs, and after
+# the merge `bin/release tag` makes the tag, its draft and the runs there. docs/engine/releasing.md.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+exec bun run scripts/release/main.ts "$@"

@@ -1,4 +1,5 @@
 import { expect, it } from 'bun:test';
+import { parseConventionalCommits } from 'release-please/build/src/commit';
 
 import {
   breakingCommits,
@@ -44,6 +45,38 @@ it('splits where a paragraph opens with a type, and keeps nested commits apart',
   expect(
     releaseMessages('feat: a', 'x\nBEGIN_NESTED_COMMIT\nfix: n\nEND_NESTED_COMMIT\ny'),
   ).toEqual(['feat: a\n\nx\n\ny', '\nfix: n\n']);
+});
+
+// The port against the real one, which is what writes the changelog: what it drops is refused here, and
+// what it keeps is as many commits.
+it('takes and refuses what the release-please in the lockfile does', () => {
+  const quiet = () => {};
+  const logger = { error: quiet, warn: quiet, info: quiet, debug: quiet, trace: quiet };
+  for (const [title, body] of [
+    ['feat: batch 2', `Batch 2.\n\n${DROPPED}`],
+    ['feat: x', 'Closes #12.\n\nA paragraph (closed) here.'],
+    [
+      'feat: batch',
+      `${DROPPED}\n\nBEGIN_COMMIT_OVERRIDE\nfeat: a\n\nfix(b): c\nEND_COMMIT_OVERRIDE\n`,
+    ],
+    ['feat: a', 'Body.\n\nfix: b\n\nMore.\n\nfix(c: d'],
+    ['feat: a', 'x\nBEGIN_NESTED_COMMIT\nfix: n\nEND_NESTED_COMMIT\ny'],
+  ] as const) {
+    // It reads an override from the body of the pull request, and all else from the commit.
+    const message = `${title}\n\n${body}`;
+    const pullRequest = {
+      number: 1,
+      title,
+      body,
+      baseBranchName: '',
+      headBranchName: '',
+      labels: [],
+      files: [],
+    };
+    const kept = parseConventionalCommits([{ sha: 'a', message, files: [], pullRequest }], logger);
+    const here = releaseMessages(title, body).length - unparsed(title, body).length;
+    expect({ title, body, kept: kept.length }).toEqual({ title, body, kept: here });
+  }
 });
 
 // release-please 17.6.0's splitMessages splits on `type(scope)?: ` only: a paragraph opening

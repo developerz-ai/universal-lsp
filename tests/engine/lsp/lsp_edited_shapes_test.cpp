@@ -155,6 +155,15 @@ INSTANTIATE_TEST_SUITE_P(
               "open",
               "start",
               false},
+        Shape{"TypeScriptMethodOfAShapeWithAnotherThatMayBeMissing",
+              {{"a.ts", "export interface Till { open(): number; shut?(): void }\n"
+                        "export function run(t: Till) { return t.open() }\n"},
+               {"b.ts", "import { run } from './a'\nexport class Box {\n  open() { return 1 }\n}\n"
+                        "run(new Box())\n"}},
+              "a.ts",
+              "open",
+              "start",
+              false},
         Shape{"CppMemberOfAHeader",
               {{"till.hpp", "struct Till {\n    int open();\n};\n"},
                {"till.cpp", "#include \"till.hpp\"\nint Till::open() { return 1; }\n"}},

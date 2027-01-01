@@ -139,7 +139,7 @@ std::string of_itself(const std::filesystem::path& root, const std::string& path
     if (stat.size > max_index_bytes) {
         return skip_reason({.stat = stat, .kind = SkipKind::too_large});
     }
-    const auto file = core::MappedFile::open_beneath(root, core::path_from_utf8(path));
+    const auto file = open_within_limit(root, core::path_from_utf8(path));
     if (!file) {
         return "it cannot be read: " + core::one_line(file.error().problem());
     }

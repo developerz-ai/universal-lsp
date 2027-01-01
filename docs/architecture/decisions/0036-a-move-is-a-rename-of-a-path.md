@@ -83,7 +83,8 @@ file it leads to. Editors ask the same before they move a file (`workspace/willR
 - **Who has the old file open for writing keeps it.** A save in place is a handle that is open till its last
   byte, and with another file under the new name that byte would be lost. With the old file out of its
   place nobody gets a new handle, and Linux (a lease) and Windows (the sharing mode) say whether there is
-  one: then it goes back, and is told. macOS does not say it, nor does every network disk: there such a
+  one: then it goes back, and is told. macOS does not say it, nor does every network disk, nor Linux to
+  an account of a file that another one owns: there such a
   write is lost that comes once the old text was read for the last time. NFS and SMB answer to a lease
   whether the server has made a promise, and not whether there is a writer: of them nothing is asked. The
   same is asked of the new file before an edit is taken back: who has that open keeps it, and the old one is

@@ -333,39 +333,41 @@ TEST_F(EngineEachStep, AFileThatCannotGoBackIsNamedAndTheNextCallGivesItBack) {
         GTEST_SKIP() << "root writes to a read-only directory";
     }
     const auto let_in = [&](fs::perms mode) { fs::permissions(main().parent_path(), mode); };
-    int closed = 0;
-    SKIP_IF_NOT_WATCHED(at_each(
-        [&] {
-            if (!no_swap()) {
-                return Went::nowhere;
-            }
-            const std::vector<Replacement> one{{main(), kOld, kNew}};
-            const auto out = replace_files(one);
-            // It is no answer then that nothing was written: nothing has the name.
-            const bool told = out.failed
-                                  ? out.left.size() == 1 &&
-                                        slurp(ulsp::test::kept_copy(out.failed->problem)) == kOld
-                                  : out.blocked.empty();
-            return told && out.written == 1 ? Went::well : Went::wrong;
-        },
-        [&] {
-            if (!fs::exists(main())) {
-                let_in(fs::perms::owner_read | fs::perms::owner_exec);
-            }
-            return true;
-        },
-        [&](bool /*stopped*/) {
-            let_in(fs::perms::owner_all);
-            if (fs::exists(main())) {
-                EXPECT_EQ(slurp(main()), kNew);
-            } else {
-                ++closed;
-                EXPECT_EQ(put_back_stopped(dir_->path()).back, std::vector<fs::path>{main()});
-                EXPECT_EQ(slurp(main()), kOld);
-            }
-            expect_nothing_left();
-        }));
-    EXPECT_GT(closed, 0);
+    for (const std::string& after : {kNew, kOld}) { // one that is to hold what it holds too
+        int closed = 0;
+        SKIP_IF_NOT_WATCHED(at_each(
+            [&] {
+                if (!no_swap()) {
+                    return Went::nowhere;
+                }
+                const std::vector<Replacement> one{{main(), kOld, after}};
+                const auto out = replace_files(one);
+                // It is no answer then that nothing was written: nothing has the name.
+                const bool told =
+                    out.failed ? out.left.size() == 1 &&
+                                     slurp(ulsp::test::kept_copy(out.failed->problem)) == kOld
+                               : out.blocked.empty();
+                return told && out.written == 1 ? Went::well : Went::wrong;
+            },
+            [&] {
+                if (!fs::exists(main())) {
+                    let_in(fs::perms::owner_read | fs::perms::owner_exec);
+                }
+                return true;
+            },
+            [&](bool /*stopped*/) {
+                let_in(fs::perms::owner_all);
+                if (fs::exists(main())) {
+                    EXPECT_EQ(slurp(main()), after);
+                } else {
+                    ++closed;
+                    EXPECT_EQ(put_back_stopped(dir_->path()).back, std::vector<fs::path>{main()});
+                    EXPECT_EQ(slurp(main()), kOld);
+                }
+                expect_nothing_left();
+            }));
+        EXPECT_GT(closed, 0);
+    }
 }
 
 // The second file cannot be written, and somebody has the first one open by then: the new one, that

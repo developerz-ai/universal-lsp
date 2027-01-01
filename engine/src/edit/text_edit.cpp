@@ -239,12 +239,12 @@ std::vector<ReplaceOutcome::Problem> take_back(std::span<const Replacement> file
                                                const ReplaceFault& fault) {
     std::vector<ReplaceOutcome::Problem> left;
     const Replacement& last = files[stopped.file];
-    // One that was to hold what it held is as it was, whatever stopped it. Else the new text is in
-    // place, or may be what somebody made the text there from, or nothing is, and what it took the
-    // place of could not go back.
+    // The new text is in place, or may be what somebody made the text there from, or nothing is,
+    // and what it took the place of could not go back. One that was to hold what it held is as it
+    // was where it has that.
     const bool in_doubt = staged[stopped.file]->in_doubt() && !holds(last.path, last.before);
-    if (!stopped.drifted && last.before != last.after &&
-        (in_doubt || holds(last.path, last.after))) {
+    if (!stopped.drifted &&
+        (in_doubt || (last.before != last.after && holds(last.path, last.after)))) {
         left.push_back(stopped);
     }
     for (std::size_t i = stopped.file; i-- > 0;) {

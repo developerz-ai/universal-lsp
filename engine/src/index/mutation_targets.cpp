@@ -94,7 +94,8 @@ bool js_binding(TSNode node) {
     for (auto parent = parse::parent_of(node); !ts_node_is_null(parent);
          node = parent, parent = parse::parent_of(parent)) {
         const auto kind = parse::type_of(parent);
-        if (kind == "formal_parameters") {
+        if (kind == "formal_parameters" ||
+            (kind == "for_in_statement" && ts_node_eq(parse::field(parent, "left"), node))) {
             return true;
         }
         if ((kind == "assignment_pattern" && !ts_node_eq(parse::field(parent, "left"), node)) ||

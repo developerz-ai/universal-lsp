@@ -244,7 +244,11 @@ TEST_F(MutationSafety, WriteTargetTypescriptStrictBindings) {
     for (const auto* source :
          {"export const total = 1;", "export function f(total: number) {}",
           "export const { total } = obj;", "export class total {}",
-          "export {}; try {} catch (total) {}", "import { value as total } from './b';"}) {
+          "export function f(xs) { for (const total of xs) {} }",
+          "export {}; for (const total of [1]) {}", "export {}; for (const total in obj) {}",
+          "export {}; for (const [total] of xs) {}",
+          "export {}; for (const { value: total } of xs) {}", "export {}; try {} catch (total) {}",
+          "import { value as total } from './b';"}) {
         const std::string text = source;
         SCOPED_TRACE(text);
         const auto begin = static_cast<std::uint32_t>(text.find("total"));
@@ -256,7 +260,9 @@ TEST_F(MutationSafety, WriteTargetTypescriptStrictBindings) {
         }
     }
     for (const auto* source :
-         {"export {}; total();", "export { total };", "export function f(x = total) {}"}) {
+         {"export {}; total();", "export { total };", "export function f(x = total) {}",
+          "export {}; for (const x of total) {}", "export {}; for (const x in total) {}",
+          "export {}; for (const x of obj.total) {}"}) {
         const std::string text = source;
         SCOPED_TRACE(text);
         const auto begin = static_cast<std::uint32_t>(text.find("total"));

@@ -116,6 +116,7 @@ foreach(suite IN LISTS _suites)
         ULSP_POLYGLOT_FIXTURE="${_polyglot}" ULSP_CLI_GOLDEN="${_goldens}")
 endforeach()
 # Require both named regressions to run, not just a successful GTest process.
+# Keep the binary's suite prefix so shards build it before running this wrapper.
 target_sources(engine_mcp_agent_test PRIVATE mcp_change_coverage_test.cpp)
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/change-coverage-$<CONFIG>.cmake" CONTENT [=[
 set(cases OversizedTestsAreSelectedOrNamed ExportTransitionsAreSignatureChanges)
@@ -134,10 +135,10 @@ foreach(case IN LISTS cases)
     endif()
 endforeach()
 ]=])
-add_test(NAME ulsp_18_change_coverage COMMAND ${CMAKE_COMMAND}
+add_test(NAME engine_mcp_agent_test.ulsp_18_change_coverage COMMAND ${CMAKE_COMMAND}
     -Dtest_binary=$<TARGET_FILE:engine_mcp_agent_test>
     -P "${CMAKE_CURRENT_BINARY_DIR}/change-coverage-$<CONFIG>.cmake")
-set_tests_properties(ulsp_18_change_coverage PROPERTIES LABELS concurrency)
+set_tests_properties(engine_mcp_agent_test.ulsp_18_change_coverage PROPERTIES LABELS concurrency)
 target_include_directories(engine_mcp_write_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_include_directories(engine_mcp_wide_rename_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_include_directories(engine_mcp_budget_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)

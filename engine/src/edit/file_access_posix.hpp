@@ -59,8 +59,12 @@ struct FileAccess {
             ::fstat(file, &now) == 0 &&
             ((now.st_uid == owner && now.st_gid == group) || ::fchown(file, owner, group) == 0) &&
             give_acl(file, acl) && ::fchmod(file, mode & 07777U) == 0;
-        errno = given ? EPERM : errno;
-        return given && read(file) == *this;
+        const int error = given ? EPERM : errno;
+        if (given && read(file) == *this) {
+            return true;
+        }
+        errno = error;
+        return false;
     }
 
     /// Takes the list away that a new file got from its directory.
@@ -143,8 +147,9 @@ inline bool has_access_of(const fs::path& file, const fs::path& other) {
 /// Lets into the new directory `to` whom the old one, `from`, lets in, and its owner for all: its
 /// owner, its group, its lists and its mode. What a directory has from the one it is made in would
 /// let in others: the group, where that one has the set-group-id bit and on macOS always, and a
-/// default list, which is also what each file gets that is made in it later. An error: this account
-/// cannot, and somebody would get more than before, or its owner less.
+/// default list, which is also what each file gets that is made in it later. So is the group, by
+/// the set-group-id bit. An error: this account cannot, and somebody would get more than before, or
+/// its owner less.
 inline std::error_code give_access(const fs::path& root, const fs::path& from, const fs::path& to) {
     const auto old_dir = open_dir(root, from);
     const auto new_dir = old_dir.valid() ? open_dir(root, to) : core::UniqueFd();
@@ -154,10 +159,16 @@ inline std::error_code give_access(const fs::path& root, const fs::path& from, c
         return {errno, std::system_category()};
     }
     const auto others = access->mode & S_IRWXO;
-    const bool group_as_others = access->acl.empty() && (access->mode & S_IRWXG) >> 3U == others;
+    const bool as_others = access->acl.empty() && (access->mode & S_IRWXG) >> 3U == others;
+#if defined(__APPLE__)
+    constexpr bool hands_on_its_group = false; // each does there, with the bit and without
+#else
+    const bool hands_on_its_group = (access->mode & S_ISGID) != 0;
+#endif
+    const bool group_as_others = as_others && !hands_on_its_group;
     // Where everybody takes out only their own, as in /tmp, its owner may take out all.
-    const bool owner_as_others = group_as_others && (access->mode & S_ISVTX) == 0 &&
-                                 (access->mode & S_IRWXU) >> 6U == others;
+    const bool owner_as_others =
+        as_others && (access->mode & S_ISVTX) == 0 && (access->mode & S_IRWXU) >> 6U == others;
     access->mode = static_cast<mode_t>(access->mode | S_IRWXU);
     // To be the one or the other, or in one of the two groups, says nothing then.
     if (owner_as_others && ::fchown(new_dir.get(), access->owner, access->group) != 0) {
@@ -169,10 +180,15 @@ inline std::error_code give_access(const fs::path& root, const fs::path& from, c
     if (access->give(new_dir.get())) {
         return {};
     }
-    // The system leaves the set-group-id bit out for who is not in the group. It lets nobody in.
+#if defined(__APPLE__)
+    // The system leaves the set-group-id bit out for who is not in the group. It says nothing
+    // there.
     access->mode = static_cast<mode_t>(access->mode & ~static_cast<mode_t>(S_ISGID));
-    return access->give(new_dir.get()) ? std::error_code{}
-                                       : std::error_code{errno, std::system_category()};
+    if (access->give(new_dir.get())) {
+        return {};
+    }
+#endif
+    return {errno, std::system_category()};
 }
 
 } // namespace ulsp::edit::detail

@@ -123,6 +123,26 @@ bool no_swap() {
     return refuse(SYS_renameat2, EINVAL);
 }
 
+// The kill came right behind the swap, and who had the old file open has it still.
+TEST_F(EngineWrittenInSteps, AnOldFileThatAProgramIsWritingToStaysWhereACallLeftIt) {
+    const auto aside = main().parent_path() / ulsp::test::staging_name('w', kOld, kNew, "main.ts");
+    fs::create_directory(aside);
+    fs::rename(main(), aside / "main.ts");
+    dir_->write("app/main.ts", kNew);
+    std::ofstream program(aside / "main.ts", std::ios::app | std::ios::binary);
+    if (!ulsp::edit::detail::is_open_for_writing(aside / "main.ts")) {
+        GTEST_SKIP() << "this disk does not tell who has a file open";
+    }
+    const std::vector<fs::path> all{aside};
+    EXPECT_EQ(ulsp::edit::left_by_stopped(dir_->path(), all), all);
+    EXPECT_EQ(ulsp::edit::clear_stopped(dir_->path(), all), all);
+    program << kSaved << std::flush;
+    EXPECT_EQ(slurp(aside / "main.ts"), kOld + kSaved);
+    program.close();
+    fs::resize_file(aside / "main.ts", kOld.size());
+    EXPECT_TRUE(ulsp::edit::clear_stopped(dir_->path(), all).empty());
+}
+
 class EngineEachStep : public EngineWrittenInSteps {
 protected:
     /// Runs `body` anew for each of its changes of the disk, with `then` right before that one, and
@@ -321,11 +341,12 @@ TEST_F(EngineEachStep, AFileThatCannotGoBackIsNamedAndTheNextCallGivesItBack) {
             }
             const std::vector<Replacement> one{{main(), kOld, kNew}};
             const auto out = replace_files(one);
-            return out.written == 1 ||
-                           (out.blocked.size() == 1 &&
-                            slurp(ulsp::test::kept_copy(out.blocked[0].problem)) == kOld)
-                       ? Went::well
-                       : Went::wrong;
+            // It is no answer then that nothing was written: nothing has the name.
+            const bool told = out.failed
+                                  ? out.left.size() == 1 &&
+                                        slurp(ulsp::test::kept_copy(out.failed->problem)) == kOld
+                                  : out.blocked.empty();
+            return told && out.written == 1 ? Went::well : Went::wrong;
         },
         [&] {
             if (!fs::exists(main())) {
@@ -345,6 +366,42 @@ TEST_F(EngineEachStep, AFileThatCannotGoBackIsNamedAndTheNextCallGivesItBack) {
             expect_nothing_left();
         }));
     EXPECT_GT(closed, 0);
+}
+
+// The second file cannot be written, and somebody has the first one open by then: the new one, that
+// has the name. It stays for that, and the old one is told, whether the disk can swap or not.
+TEST_F(EngineEachStep, WhoHasTheNewFileOpenForWritingKeepsItToo) {
+    std::ofstream program(main(), std::ios::app | std::ios::binary);
+    if (!ulsp::edit::detail::is_open_for_writing(main())) {
+        GTEST_SKIP() << "this disk does not tell who has a file open";
+    }
+    program.close();
+    constexpr int never = 1000;
+    for (const bool swaps : {true, false}) {
+        SCOPED_TRACE(swaps ? "by a swap" : "in steps");
+        begin();
+        const auto ended = ulsp::test::kill_before_change(never, [&] {
+            if (!swaps && !no_swap()) {
+                return Went::nowhere;
+            }
+            const auto out = replace_files(files(), [&](const fs::path& path) {
+                if (path == other()) {
+                    program.open(main(), std::ios::app | std::ios::binary);
+                    throw ulsp::core::IoError("test", "the disk is full", "make room");
+                }
+            });
+            program << kSaved << std::flush;
+            return out.failed && out.left.size() == 1 && out.left[0].file == 0 &&
+                           out.left[0].problem.find("is open in a program") != std::string::npos &&
+                           slurp(ulsp::test::kept_copy(out.left[0].problem)) == kOld
+                       ? Went::well
+                       : Went::wrong;
+        });
+        SKIP_IF_NOT_WATCHED(ended != Ended::not_traced);
+        EXPECT_EQ(ended, Ended::by_itself);
+        EXPECT_EQ(slurp(main()), kNew + kSaved);
+        EXPECT_EQ(slurp(other()), kOld);
+    }
 }
 
 TEST_F(EngineEachStep, WhoHasItOpenForWritingKeepsIt) {

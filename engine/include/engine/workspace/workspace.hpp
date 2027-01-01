@@ -206,6 +206,9 @@ private:
     void forget_unlisted(std::string_view dir);
     /// The one of `unlisted_` that `path` is in, or is; nullptr: none.
     const std::string* unlisted_above(std::string_view path) const;
+    /// Whether `path` is indexed and below a `.gitignore` that cannot be read, which may be what
+    /// brings it back. By every rule but git's it is to be indexed still.
+    bool stays_by_unread_rules(std::string_view path) const;
     /// The watch limit was reached, or is no longer: what `status` says, and the rescans.
     void follow_coverage();
     void check_path(const std::string& path, Scan& scan);

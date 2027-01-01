@@ -187,5 +187,35 @@ TEST_F(EngineUnlisted, AGitignoreThatCannotBeReadIsOneUntilItCan) {
     EXPECT_TRUE(ws.unread().empty());
 }
 
+// What they had brought back was gone as soon as they could not be read any more.
+TEST_F(EngineUnlisted, WhatItBroughtBackStaysTillItSaysOtherwise) {
+    const std::string kept = "shut/keep.gen.c";
+    dir_.write(".gitignore", "*.gen.c\n");
+    dir_.write("shut/.gitignore", "!*.gen.c\n");
+    dir_.write(kept, "k");
+    dir_.write("shut/gone.gen.c", "g");
+    Workspace ws = open();
+    EXPECT_TRUE(ws.files().find(kept).has_value());
+    fs::permissions(at("shut/.gitignore"), fs::perms::none);
+    kernel_.subtree("");
+    EXPECT_EQ(ws.settle().changed, Paths{});
+    EXPECT_TRUE(ws.files().find(kept).has_value());
+    EXPECT_EQ(ws.unread().size(), 1U);
+
+    dir_.write(kept, "saved meanwhile");
+    kernel_.path(kept);
+    EXPECT_EQ(ws.settle().changed, Paths{kept});
+    EXPECT_TRUE(ws.files().find(kept).has_value());
+    fs::remove(at("shut/gone.gen.c"));
+    kernel_.subtree("shut/");
+    EXPECT_EQ(ws.settle().changed, Paths{"shut/gone.gen.c"});
+
+    fs::permissions(at("shut/.gitignore"), fs::perms::owner_all);
+    dir_.write("shut/.gitignore", "\n");
+    ws.look_at_unwatched();
+    EXPECT_EQ(ws.settle().changed, Paths{kept});
+    EXPECT_FALSE(ws.files().find(kept).has_value());
+}
+
 } // namespace
 #endif

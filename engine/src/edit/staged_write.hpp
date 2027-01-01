@@ -96,26 +96,32 @@ public:
             }
         }
         if (busy) {
-            throw core::IoError("edit::atomic_write",
-                                core::path_to_utf8(path_) +
-                                    " is open in a program that may still write to it",
-                                "let that end, then make the same edit again");
+            refuse_open();
         }
         return false;
     }
 
     /// Undoes a publish_over that returned true. False when the file was saved since: that save
     /// is in place, and what it was made from was the new text. Throws IoError when the old file
-    /// cannot go back, or somebody removed the new one, which is no word on the old: it is kept.
+    /// cannot go back, where a program has the new one open for writing, which stays for that, or
+    /// somebody removed the new one, which is no word on the old: it is kept.
     bool take_back(std::string_view before, std::string_view after, const ReplaceFault& fault) {
         try {
             if (const auto now = text_in_place(); now != after) {
                 return now == before; // somebody took it back already
             }
+            bool busy = false;
+            const auto is_the_new_one = [&] {
+                busy = staged_->is_written_to(); // as in publish_over()
+                return !busy && is_placed(after);
+            };
             const auto old = staged_->held();
             auto swapped = exchange(fault);
             if (swapped == Swap::unsupported) {
-                swapped = staged_->exchange_by_link([&] { return is_placed(after); });
+                swapped = staged_->exchange_by_link(is_the_new_one);
+                if (busy) {
+                    refuse_open();
+                }
                 if (swapped != Swap::unsupported) {
                     staged_.reset(); // the new text, or the old one where somebody has saved since
                     return swapped == Swap::done;
@@ -127,11 +133,14 @@ public:
                                         " is another kind of file since it was written",
                                     replace_fix);
             }
-            if (is_placed(after)) {
+            if (is_the_new_one()) {
                 staged_.reset(); // the new text
                 return true;
             }
             put_back(old, before, fault);
+            if (busy) {
+                refuse_open();
+            }
             staged_.reset();
             return false;
         } catch (const core::Error& e) {
@@ -139,8 +148,8 @@ public:
         }
     }
 
-    /// Whether publish_over() had put the new text in place and threw before that was undone: what
-    /// is there now may have been made from it.
+    /// Whether publish_over() threw with the old file out of its place, and what is there now may
+    /// have been made from the new text, or is nothing.
     bool in_doubt() const noexcept { return in_doubt_; }
 
 private:
@@ -173,8 +182,17 @@ private:
             if (staged_->held() == placed_) {
                 throw; // the new text alone is held
             }
+            std::error_code ignored; // then it is not there either
+            in_doubt_ = !fs::exists(fs::symlink_status(path_, ignored));
             keep_copy(e);
         }
+    }
+
+    [[noreturn]] void refuse_open() const {
+        throw core::IoError("edit::atomic_write",
+                            core::path_to_utf8(path_) +
+                                " is open in a program that may still write to it",
+                            "let that end, then make the same edit again");
     }
 
     void refuse_link() const {
@@ -220,10 +238,11 @@ private:
             if (exchange(fault) != Swap::done) {
                 break;
             }
+            const bool busy = staged_->is_written_to(); // before it is read
             if (staged_->held() == placed && (round > 0 || staged_->has_text(text))) {
                 in_doubt_ =
                     in_doubt_ && round > 0; // else nobody has made anything from the new text
-                if (round == 0 && staged_->has_staged_access()) {
+                if (round == 0 && !busy && staged_->has_staged_access()) {
                     return;
                 }
                 break;

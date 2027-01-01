@@ -90,11 +90,30 @@ TEST_F(EngineMcpMoveClosed, ARepositoryByAnotherName) {
            {"store/shop/HEAD", "ref: refs/heads/main\n"},
            {"store/shop/objects/info/x", ""},
            {"store/shop/refs/heads/main", ""},
+           {"store/at/HEAD", "0123456789abcdef0123456789abcdef01234567\n"}, // of no branch
+           {"store/at/objects/info/x", ""},
+           {"store/at/refs/heads/main", ""},
            {"docs/HEAD", "no repository\n"}});
+    refuses("tools", "store/at/hooks", "store/at is version control's own");
     refuses("tools", "store/shop/hooks", "store/shop is version control's own");
     refuses("store/shop/refs", "./refs", "store/shop is version control's own");
     const auto r = move("tools", "docs/tools", kApply);
     EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
+}
+
+// git takes it for none either: `HEAD` has to say a branch or a commit.
+TEST_F(EngineMcpMoveClosed, ADirectoryThatHasTheNamesOfARepositoryAlone) {
+    begin({{"api/HEAD/x.ts", "export const x = 1\n"},
+           {"api/objects/o.ts", "export const o = 1\n"},
+           {"api/refs/r.ts", "export const r = 1\n"},
+           {"notes/HEAD", "references: none\n"},
+           {"notes/objects/o.ts", "export const o = 2\n"},
+           {"notes/refs/r.ts", "export const r = 2\n"}});
+    for (const std::string name : {"api", "notes"}) {
+        const auto r = move(name, "lib/" + name, kApply);
+        EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
+        settle_disk();
+    }
 }
 
 // The workspace itself is one, and `git worktree add` has put a checkout in it: that is anybody's.

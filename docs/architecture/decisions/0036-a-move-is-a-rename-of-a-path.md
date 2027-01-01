@@ -85,11 +85,13 @@ file it leads to. Editors ask the same before they move a file (`workspace/willR
   place nobody gets a new handle, and Linux (a lease) and Windows (the sharing mode) say whether there is
   one: then it goes back, and is told. macOS does not say it, nor does every network disk: there such a
   write is lost that comes once the old text was read for the last time. NFS and SMB answer to a lease
-  whether the server has made a promise, and not whether there is a writer: of them nothing is asked.
+  whether the server has made a promise, and not whether there is a writer: of them nothing is asked. The
+  same is asked of the new file before an edit is taken back: who has that open keeps it, and the old one is
+  kept beside it and named.
 - **No move and no edit reaches what version control keeps** (`engine/edit/closed_places.hpp`). `tools` to
   `.git/hooks` was a move like any other, and the next commit ran it: whoever lets an agent move files had
-  let it run programs. The name is compared in any case, and a directory with `HEAD`, `objects` and `refs`
-  is a repository whatever it is called, the workspace itself too. A checkout that `git worktree add` has put
+  let it run programs. The name is compared in any case, and a directory with `objects`, `refs` and a
+  `HEAD` that names a branch or a commit is a repository whatever it is called, the workspace itself too. A checkout that `git worktree add` has put
   in such a one has a `.git`, and is moved and edited like any other. `rename` refuses such a path before it plans, `replace_files` blocks
   such a file for each tool that writes. Files that run code and are the project's own (`.husky/`,
   `package.json`, a `.envrc`) are moved and edited like all others: they are what the tools are for.
@@ -140,7 +142,8 @@ file it leads to. Editors ask the same before they move a file (`workspace/willR
   new directory has the group of the one it is in where that has the set-group-id bit, and on macOS always,
   and its default list: with the mode alone, files that everybody may read would be open to that group. Where
   this account cannot give a directory the old group or the old owner, and that may do more or less than everybody, the
-  move is refused. A directory that is there already is used as it is, and one on the way is made like any
+  move is refused. So it is on Linux where the old one hands on its group by the set-group-id bit, and this
+  account cannot set that: what is made there later would have another group. A directory that is there already is used as it is, and one on the way is made like any
   other. On Windows the list is copied as a rename leaves it, with what the old one had from the directory
   around it. Till it has its rules, a new one is open to this account alone: who has a directory open lists
   what comes into it later.

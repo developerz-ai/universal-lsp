@@ -5,6 +5,7 @@
 #include "engine/core/handles.hpp"
 #include "engine/core/private_dir.hpp"
 #include "engine/edit/move_files.hpp"
+#include "linux_process.hpp"
 
 #include <gtest/gtest.h>
 
@@ -187,6 +188,46 @@ TEST_F(EngineMovedDirectoryAccess, OneLikeTmpKeepsItsOwnerOrStays) {
 }
 
 #if defined(__linux__)
+/// Whether give_access() from src to shared is refused where the kernel answers `call` with
+/// `error`, 0: as if it had done it. nullopt: no such process can be had.
+std::optional<bool> is_refused(const ulsp::test::TempDir& dir, long call, int error) {
+    using ulsp::test::Ended;
+    using ulsp::test::Went;
+    constexpr int never = 1000;
+    const auto ended = ulsp::test::kill_before_change(never, [&] {
+        if (!ulsp::test::refuse(call, error)) {
+            return Went::nowhere;
+        }
+        const auto refused =
+            ulsp::edit::detail::give_access({}, dir.path() / "src", dir.path() / "shared");
+        return refused == std::errc::operation_not_permitted ? Went::well : Went::wrong;
+    });
+    return ended == Ended::not_traced ? std::nullopt : std::optional(ended == Ended::by_itself);
+}
+
+// chmod drops that bit for who is not in the group, and says nothing. What is made there later
+// would have the group of whoever makes it.
+TEST_F(EngineMovedDirectoryAccess, OneThatHandsOnItsGroupDoesSoOrStays) {
+    ASSERT_EQ(::chmod(at("shared").c_str(), 0770), 0);
+    ASSERT_EQ(::chmod(at("src").c_str(), 02770), 0);
+    const auto dropped = is_refused(dir_, SYS_fchmod, 0);
+    if (!dropped) {
+        GTEST_SKIP() << "this system refuses no call for a process, or lets none be watched";
+    }
+    EXPECT_TRUE(*dropped);
+    EXPECT_FALSE(ulsp::edit::detail::give_access({}, at("src"), at("shared")));
+    EXPECT_NE(info_of(at("shared")).st_mode & S_ISGID, 0U);
+
+    // Nor is another group the same for it where everybody may do all.
+    const auto other = group_beside(info_of(at("shared")).st_gid);
+    if (!other) {
+        GTEST_SKIP() << "this account is in one group alone";
+    }
+    ASSERT_EQ(::chown(at("src").c_str(), ::geteuid(), *other), 0);
+    ASSERT_EQ(::chmod(at("src").c_str(), 02777), 0);
+    EXPECT_EQ(is_refused(dir_, SYS_fchown, EPERM), true);
+}
+
 constexpr const char* access_list = "system.posix_acl_access";
 constexpr const char* default_list = "system.posix_acl_default"; // of what is made in it
 

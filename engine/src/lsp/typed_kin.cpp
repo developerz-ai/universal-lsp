@@ -8,7 +8,9 @@
 #include "lsp/imported.hpp"
 #include "lsp/included_files.hpp"
 #include "lsp/led_files.hpp"
+#include "lsp/owners.hpp"
 #include "lsp/rust_traits.hpp"
+#include "lsp/type_imports.hpp"
 #include "lsp/unsaved_documents.hpp"
 
 #include <algorithm>
@@ -365,8 +367,8 @@ private:
         if (language != "go" && !script(language)) {
             return Fit::another;
         }
-        const auto [one, its] = shape_of(a);
-        const auto [other, others] = shape_of(b);
+        const auto& [one, its] = shape_of(a);
+        const auto& [other, others] = shape_of(b);
         const bool apart =
             (one == DefKind::interface) != (other == DefKind::interface); // and not two of them
         return apart && (one == DefKind::interface ? std::ranges::includes(others, its)
@@ -375,21 +377,29 @@ private:
                    : Fit::another;
     }
 
-    /// What `type` is, and the names that its file gives it, sorted.
-    std::pair<DefKind, std::set<std::string>> shape_of(const Symbol& type) {
-        std::pair<DefKind, std::set<std::string>> out{DefKind::type, {}};
-        const auto at = place(places_, type, stop_);
+    /// What `type` is, and the names of its members, sorted: in Go any file of its package may have
+    /// some of them.
+    using Shape = std::pair<DefKind, std::set<std::string>>;
+
+    const Shape& shape_of(const Symbol& type) {
+        const auto [known, unread] =
+            shapes_.try_emplace(key_of(type), DefKind::type, std::set<std::string>{});
+        Shape& out = known->second;
+        const auto at = unread ? place(places_, type, stop_) : std::nullopt;
         if (!at || at->facts == nullptr || at->def == kNone) {
             return out;
         }
-        const auto& defs = at->facts->defs;
-        out.first = defs.kind[at->def];
-        const std::string prefix(at->facts->str(defs.qualified_name[at->def]));
-        for (std::uint32_t d = 0; d < defs.size(); ++d) {
-            const auto name = at->facts->str(defs.name[d]);
-            if (at->facts->str(defs.qualified_name[d]) == prefix + "." + std::string(name)) {
-                out.second.emplace(name);
-            }
+        out.first = at->facts->defs.kind[at->def];
+        const auto view = type.view ? type.view
+                                    : source_view(service_, {folder_, {}, snap_, {}},
+                                                  snap_->files()[snap_->row_file(type.row)]->path);
+        if (!view) {
+            return out; // it was deleted since
+        }
+        const Context ctx = context_of(service_, *view, stop_);
+        Owners owners(service_, view, ctx, stop_);
+        for (const Declared& each : owners.members({{at->facts, ctx.file, type.view}, at->def})) {
+            out.second.emplace(each.name());
         }
         return out;
     }
@@ -406,6 +416,7 @@ private:
     std::vector<Def> candidates_;
     bool typed_bases_ = false;
     std::set<EndKey> known_;
+    std::map<EndKey, Shape> shapes_; // none ever goes
     TypedKin out_;
 };
 

@@ -241,7 +241,7 @@ public:
 private:
     struct At {
         std::map<std::uint32_t, std::uint32_t> calls; // by where each begins, its end
-        std::map<std::uint32_t, std::uint32_t> reads;
+        std::map<std::uint32_t, std::uint32_t> reads; // or writes
     };
 
     void add(const Asked& ask, std::uint32_t ref, std::optional<std::uint32_t> itself) {
@@ -251,8 +251,7 @@ private:
         }
         const auto cursor = ask.cursor(ref);
         At& at = found_[refs.enclosing[ref]];
-        (indexer::only_reads(ask.facts, ref) ? at.reads : at.calls)
-            .emplace(cursor.begin, cursor.end);
+        (calls(refs.context[ref]) ? at.calls : at.reads).emplace(cursor.begin, cursor.end);
     }
 
     std::map<std::uint32_t, At> found_; // kNone: outside of any definition

@@ -58,22 +58,25 @@ std::vector<std::uint32_t> types_at_top(const IndexSnapshot& snap, std::uint32_t
     return out;
 }
 
-/// Those of `types` that stand on a line of the file that assigns `name`.
+/// Those of `types` that stand in a statement of the file that assigns `name`: behind it on its
+/// line, and on the lines below that are indented further, as in `_Base = (`.
 std::vector<std::uint32_t> assigned_to(const IndexSnapshot& snap, std::uint32_t file,
                                        std::string_view name,
                                        const std::vector<std::uint32_t>& types) {
     const auto& facts = snap.files()[file]->extracted->facts();
     const auto& refs = facts.refs;
-    std::set<std::uint32_t> lines;
-    for (std::uint32_t r = 0; r < refs.size(); ++r) {
-        if (refs.context[r] == RefContext::write && facts.str(refs.name[r]) == name) {
-            lines.insert(refs.range[r].start_line);
-        }
-    }
     std::set<std::string_view> beside;
     for (std::uint32_t r = 0; r < refs.size(); ++r) {
-        if (lines.contains(refs.range[r].start_line)) {
-            beside.insert(facts.str(refs.name[r]));
+        if (refs.context[r] != RefContext::write || facts.str(refs.name[r]) != name) {
+            continue;
+        }
+        const auto& left = refs.range[r];
+        for (auto i = r + 1; i < refs.size() && refs.enclosing[i] == refs.enclosing[r]; ++i) {
+            const auto& at = refs.range[i];
+            if (at.start_line != left.start_line && at.start_col <= left.start_col) {
+                break;
+            }
+            beside.insert(facts.str(refs.name[i]));
         }
     }
     std::vector<std::uint32_t> out;

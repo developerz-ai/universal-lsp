@@ -30,13 +30,20 @@ bool elixir_module(const SymbolTable& t, Row row) {
 }
 
 /// Whether module `def` may run a macro that is not the language's: what makes a module in it that
-/// no `defmodule` of its text says.
+/// no `defmodule` of its text says. A module around it may have it at hand.
 static bool runs_macros(const FileFacts& facts, std::uint32_t def) {
     const auto whole = facts.defs.range[def].bytes;
+    const auto is_around = [&](std::uint32_t scope) {
+        auto around = facts.defs.parent[def];
+        while (around != scope && around != kNone) {
+            around = facts.defs.parent[around];
+        }
+        return around == scope;
+    };
     for (std::uint32_t i = 0; i < facts.imports.size(); ++i) {
         const auto at = facts.imports.range[i].bytes.begin; // of a `use`, `import` or `require`
         if (facts.imports.bound_count[i] == 0 && at < whole.end &&
-            (at >= whole.begin || analysis::extract::definition_at(facts, at) == kNone)) {
+            (at >= whole.begin || is_around(analysis::extract::definition_at(facts, at)))) {
             return true;
         }
     }

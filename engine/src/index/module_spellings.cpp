@@ -136,8 +136,11 @@ private:
         const auto now = through  ? std::string(last_part(subject_.now))
                          : beside ? std::string(first) + subject_.now.substr(way.whole.size())
                                   : subject_.now;
-        if (!way.rooted && first_part(now) != first &&
-            !aliases_.of(first_part(now), place.at).empty()) {
+        // `alias Old, as: Shop` makes `Shop.One` another's, and it may be what `Shop` means here.
+        const bool bound = first_part(now) == first
+                               ? way.bound && !through && !beside
+                               : !aliases_.of(first_part(now), place.at).empty();
+        if (!way.rooted && bound) {
             return said(begin, as, How::taken, now);
         }
         return now == as

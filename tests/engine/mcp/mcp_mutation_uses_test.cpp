@@ -332,6 +332,30 @@ TEST_F(MutationSafety, SelectedGlobalAugmentationMemberStillRefuses) {
           "launch", "base.ts:2", "global augmentation", "start");
 }
 
+// A file that adds to other global types than this one is not parsed for it: past 16 MiB of them no
+// name could be changed.
+TEST_F(MutationSafety, AnotherGlobalAugmentationIsNotParsedForIt) {
+    fs::remove_all(repo());
+    const std::string text = "interface Till { open(): void; }\n";
+    spit(repo() / "base.ts", text);
+    spit(repo() / "extra.ts",
+         "export {};\ndeclare global { interface Window { open(): void; } }\n");
+    start();
+    const auto snap = session_->workspace("").settle({}, std::chrono::minutes{1}).snapshot;
+    ASSERT_TRUE(snap);
+    std::vector<indexer::MutationDefinition> family;
+    for (const auto& rec : snap->files()) {
+        const auto& facts = rec->extracted->facts();
+        for (std::uint32_t def = 0; rec->path == "base.ts" && def < facts.defs.size(); ++def) {
+            family.push_back({facts, def, rec->path, text});
+        }
+    }
+    ASSERT_EQ(family.size(), 2U); // the type and its member
+    indexer::NameScan scan{.root = repo()};
+    scan.most_parsed = 0;
+    EXPECT_FALSE(indexer::mutation_uses(*snap, family, scan));
+}
+
 TEST_F(MutationSafety, ElixirAliasEvidenceReadsEachFileOnce) {
     fs::remove_all(repo());
     const std::string target = "defmodule Shop.Till do\n  def open(), do: 1\nend\n";

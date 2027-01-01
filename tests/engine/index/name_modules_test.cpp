@@ -254,6 +254,32 @@ TEST_F(NameModules, ANamespaceIsNamedByItsEnd) {
     }
 }
 
+// C# takes blanks around a dot, and PHP the name of a class or a namespace in any case.
+TEST_F(NameModules, ANamespaceIsNamedByItsEndHoweverThatIsWritten) {
+    load({{"a.cs", "namespace Shop.Desk {\n  public class Till {\n"
+                   "    public static int Open() { return 1; }\n  }\n}\n"},
+          {"b.cs", "namespace Shop {\n  // a Desk . Till\n  class Use {\n"
+                   "    int Go() { return Desk . Till.Open(); }\n"
+                   "    int Far() { return Desk\n      .Till.Open(); }\n  }\n}\n"}});
+    const auto blanks = found("Shop.Desk");
+    EXPECT_TRUE(blanks.contains("b.cs:4"));
+    EXPECT_TRUE(blanks.contains("b.cs:5"));
+    EXPECT_FALSE(blanks.contains("b.cs:2"));
+    load({{"composer.json", "{}"},
+          {"a.php", "<?php\nnamespace Shop\\Desk;\nclass Till { static function open() {} }\n"},
+          {"low.php",
+           "<?php\nnamespace Shop\\Desk\\Low;\nclass Box { static function open() {} }\n"},
+          {"b.php", "<?php\nnamespace Web;\nuse Shop\\Desk;\n// a Desk\\till\n"
+                    "function go() { return Desk\\till::open(); }\n"
+                    "function low() { return Desk\\low\\Box::open(); }\n"
+                    "function far() { return Desk\\None::open(); }\n"}});
+    const auto cases = found("Shop\\Desk");
+    EXPECT_TRUE(cases.contains("b.php:5"));
+    EXPECT_TRUE(cases.contains("b.php:6"));
+    EXPECT_FALSE(cases.contains("b.php:4"));
+    EXPECT_FALSE(cases.contains("b.php:7")) << "it has none";
+}
+
 // These hold the last part as the name, and have told both spellings all along.
 TEST_F(NameModules, WhatIsNamedByItsLastPartIsFoundInBothSpellings) {
     const std::string php =

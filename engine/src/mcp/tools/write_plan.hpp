@@ -95,8 +95,14 @@ const analysis::parse::Language& language_of(const indexer::IndexSnapshot& snap,
 /// `- kind name (path:line)` of a definition of a file, as an answer lists it.
 std::string definition_line(const edit::Definitions& in, std::string_view path, std::uint32_t row);
 
-/// Whether the edit of one file would break it: its syntax, or a definition the edit is not
-/// about. `frame` says so then.
+/// The lines above the body, and a few places to keep in a call that is offered.
+inline constexpr std::size_t around_the_body = 3000;
+
+/// Whether the edits of `plan`, which make `after_text` of its file, leave it whole: its syntax,
+/// and each definition they are not about. From any thread.
+bool stands(const ToolEnv& env, const FilePlan& plan, std::string_view after_text);
+
+/// Whether they do not. `frame` says so then.
 bool refuses(const ToolEnv& env, const WriteRequest& request, const FilePlan& plan,
              std::string_view after_text, render::Frame& frame);
 

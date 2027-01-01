@@ -30,9 +30,17 @@ struct FoundUse {
     NameUse use;
 };
 
-/// Thread-safe. Keeps the files of the question asked last.
+/// Thread-safe. Keeps the files of every question about an index, for one answer may ask several: a
+/// rename that takes another definition in asks anew, of both. With the last one alone each call
+/// would begin the first again.
 class ScanProgress {
 public:
+    /// How many readings are kept. Past that those go whose question was asked longest ago, and
+    /// never those of the one that is judged. Some 20 MB, where each file has a use.
+    static constexpr std::size_t most = std::size_t{1} << 17U;
+
+    explicit ScanProgress(std::size_t kept = most) : most_(kept) {}
+
     struct Question {
         std::filesystem::path root;
         std::uint64_t epoch = 0;
@@ -68,18 +76,31 @@ public:
         Judged judged;
     };
 
+    /// What follows is about `question`. Those about the same root at another epoch are dropped: no
+    /// answer is given from that index any more.
+    void ask(const Question& question);
+
     /// What is kept of `reading`, when `text`, the hash of what the file holds, is what was judged.
     std::optional<Kept> of(const Question& question, const Reading& reading,
                            const core::Hash128& text) const;
     void add(const Question& question, const Reading& reading, Kept judged);
 
-    /// How often a file was read for the question asked last.
+    /// How many readings are kept, of all questions.
     std::size_t files() const;
 
 private:
+    struct Asked {
+        Question question;
+        std::map<Reading, Kept> files;
+    };
+
+    /// The one that is `question`, or the end. Under the lock.
+    std::vector<Asked>::iterator find(const Question& question);
+
     mutable std::mutex mutex_;
-    Question last_;
-    std::map<Reading, Kept> files_;
+    std::size_t most_;
+    std::size_t kept_ = 0;
+    std::vector<Asked> asked_; // the one asked last is the last
 };
 
 /// The part of a scan that goes on where the last one stopped. Does nothing for a scan that has

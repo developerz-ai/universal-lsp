@@ -276,18 +276,19 @@ std::vector<Site> uses_ahead(Service& service, Places& places, const Symbol& sym
                 !proven.of(r, facts.refs.enclosing[r]).empty()) {
                 continue;
             }
-            const bool first = !text;
-            text = first ? places.file(*symbol.folder, record.path) : text;
             if (!text) {
-                break; // it is gone from the disk
-            }
-            if (first && core::hash128(text->locator->text()) != record.content) {
-                // It was written since, and no place in it is where the index has it.
-                for (const auto& now : as_new(service, symbol.folder, snap, {f})) {
-                    add_written(uses, places, asked_of(service, symbol.folder, snap, now, stop),
-                                symbol.name, false, out);
+                text = places.file(*symbol.folder, record.path);
+                if (!text) {
+                    break; // it is gone from the disk
                 }
-                break;
+                if (core::hash128(text->locator->text()) != record.content) {
+                    // It was written since, and no place in it is where the index has it.
+                    for (const auto& now : as_new(service, symbol.folder, snap, {f})) {
+                        add_written(uses, places, asked_of(service, symbol.folder, snap, now, stop),
+                                    symbol.name, false, out);
+                    }
+                    break;
+                }
             }
             const std::string_view written = text->locator->text();
             if (uses.may_mean({facts, ctx, written, language->rules(), !held}, r)) {

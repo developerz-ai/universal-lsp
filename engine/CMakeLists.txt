@@ -451,6 +451,7 @@ add_library(ulsp_index
     src/index/mutation_safety.cpp
     src/index/mutation_hooks.cpp
     src/index/mutation_targets.cpp
+    src/index/name_reasons.cpp
     src/index/mutation_evidence.cpp
     src/index/mutation_swift.cpp
     src/index/mutation_uses.cpp
@@ -608,6 +609,7 @@ add_library(ulsp_index
     src/mcp/code_tools.cpp
     src/mcp/tool_env.cpp
     src/mcp/tools/bounded_lists.cpp
+    src/mcp/tools/broken_definitions.cpp
     src/mcp/tools/carried_files.cpp
     src/mcp/tools/changes.cpp
     src/mcp/tools/common.cpp

@@ -180,6 +180,8 @@ protected:
               "  defp run(quoted, fun, wrap), do: fun.(quoted, wrap)\n"
               "  defp safe({:^, _, _} = name, _wrap), do: name\n"
               "  defp safe(name, _wrap), do: name\nend\n"},
+             {"lib/trim.ex", "defmodule Trim do\n  def trim(n), do: trim(n, 1)\n"
+                             "  def trim(n, 0), do: n\n  def trim(n, m), do: trim(n + m)\nend\n"},
              {"dock/kit.lua", "local M = {}\nfunction M.berth() return 1 end\n"
                               "return function() return M end\n"},
              {"dock/use.lua", "local n = require('dock.kit')()\nlocal berth = n.berth\n"
@@ -203,6 +205,16 @@ TEST_F(LspCommentAtTheEnd, AFunctionOfTwoClausesIsRenamedWhereItIsHandedOn) {
     ASSERT_EQ(renamed(first), all_of("safe")) << refusal(first);
     comment("lib/diff.ex", "#");
     EXPECT_EQ(renamed(first), all_of("safe")) << refusal(first);
+}
+
+// Beside one of another arity nothing but the edges says that the call is of one of the two
+// clauses.
+TEST_F(LspCommentAtTheEnd, AFunctionOfTwoClausesIsRenamedBesideOneOfAnotherArity) {
+    const std::string path = "lib/trim.ex";
+    const Places two{spot(path, "trim", 1), spot(path, "trim", 2), spot(path, "trim", 3)};
+    ASSERT_EQ(renamed(two.back()), two) << refusal(two.back());
+    comment(path, "#");
+    EXPECT_EQ(renamed(two.back()), two) << refusal(two.back());
 }
 
 // The index has an edge from the constructor to the field: which of the two it is for says the

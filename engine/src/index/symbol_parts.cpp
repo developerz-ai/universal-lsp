@@ -272,24 +272,47 @@ std::vector<bool> without_body(const IndexSnapshot& snap, const NameScan& scan,
 
 } // namespace
 
-/// A file as it was indexed, and the scope of each definition asked about.
+/// A file as it was indexed, or as an editor has it, and the scope of each definition asked about.
 struct SymbolParts::File {
     File(const IndexSnapshot& snap, const NameScan& scan, std::uint32_t file)
         : index(file), text(scan, snap.files()[file]->path) {
         const auto& record = *snap.files()[file];
         const auto* language = snap.languages().find(record.language());
-        if (language != nullptr && text.present() && core::hash128(text.view()) == record.content) {
-            facts = record.extracted->full();
-            syntax.emplace(snap.read_places(), record.path, *language, snap.languages(),
-                           text.view(), record.content, *facts, scan.stop);
+        if (language == nullptr || !text.present()) {
+            return;
         }
+        const auto content = core::hash128(text.view());
+        if (content == record.content) {
+            facts = record.extracted->full();
+        } else if (text.shown() && scan.buffer_facts) {
+            facts = scan.buffer_facts(record.path, content);
+            if (facts) {
+                rows = rows_now(snap, file, *facts);
+            }
+        }
+        if (facts) {
+            syntax.emplace(snap.read_places(), record.path, *language, snap.languages(),
+                           text.view(), content, *facts, scan.stop);
+        }
+    }
+
+    /// Definition `row` in `facts`; kNone: an editor has it no longer.
+    std::uint32_t def_of(const IndexSnapshot& snap, Row row) const {
+        if (!rows) {
+            return snap.row_def(row);
+        }
+        const auto at = std::ranges::find(*rows, row);
+        return at == rows->end() ? analysis::extract::kNone
+                                 : static_cast<std::uint32_t>(at - rows->begin());
     }
 
     std::uint32_t index;
     FileText text;
     std::shared_ptr<const analysis::extract::FileFacts> facts;
+    std::optional<std::vector<Row>> rows; // of what an editor has, by definition
     std::optional<NameSyntax> syntax;
-    analysis::FlatMap<std::uint32_t, std::optional<SyntaxScope>> scopes; // by definition
+    /// By definition, as it was indexed.
+    analysis::FlatMap<std::uint32_t, std::optional<SyntaxScope>> scopes;
 };
 
 SymbolParts::SymbolParts(const IndexSnapshot& snap, const NameScan& scan)
@@ -350,10 +373,12 @@ std::optional<bool> SymbolParts::one_scope(Row a, Row b) {
     if (!held.syntax) {
         return std::nullopt;
     }
-    for (const auto def : {def_a, def_b}) {
-        if (const auto [it, fresh] = held.scopes.try_emplace(def); fresh) {
-            const auto at = held.facts->defs.range[def].bytes;
-            it->second = held.syntax->scope_of(at.begin, at.end);
+    for (const Row row : {a, b}) {
+        if (const auto [it, fresh] = held.scopes.try_emplace(snap_.row_def(row)); fresh) {
+            if (const auto def = held.def_of(snap_, row); def != analysis::extract::kNone) {
+                const auto at = held.facts->defs.range[def].bytes;
+                it->second = held.syntax->scope_of(at.begin, at.end);
+            }
         }
     }
     if (analysis::parse::TimeLimit::reached()) {

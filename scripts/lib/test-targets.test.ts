@@ -50,6 +50,8 @@ describe('selectTargets', () => {
     expect(pick('Pool\\.Starts$')).toEqual(targets(POOL));
     expect(pick('PrivateDir|Stops')).toEqual(targets(DIR, POOL));
     expect(pick('engine_[pl]')).toEqual(targets(DIR, POOL, CLIENTS));
+    expect(pick('^engine_[]p]ool')).toEqual(targets(POOL));
+    expect(pick('(^missing)?engine_pool')).toEqual(targets(POOL));
   });
 
   it('matches a parameterised test by its value, as written and as a name generator bends it', () => {
@@ -125,10 +127,18 @@ describe('selectTargets', () => {
     );
   });
 
-  it('builds everything for a test that is not gtest, or a regex it cannot evaluate', () => {
+  it('reads the list that a function is handed in the text', () => {
+    const listed = suite(
+      'engine_both_test',
+      'TEST_P(Both, Runs) {}\nINSTANTIATE_TEST_SUITE_P(X, Both,\n' +
+        '    ::testing::ValuesIn(both_ways(\n        {{"a default", "n=1"}}, "Box")));\n',
+    );
+    expect(pick('Both.Runs/a default', [...all, listed])).toEqual(targets(listed));
+    expect(pick('private_dir', [...all, listed])).toEqual(targets(DIR));
+  });
+
+  it('builds everything for a test that is not gtest', () => {
     expect(pick('smoke')).toMatchObject({ kind: 'all' });
-    for (const regex of ['(?=x)', '[[:alpha:]]', 'a{2}', '\\d', '(', '*'])
-      expect({ regex, ...pick(regex) }).toMatchObject({ regex, kind: 'all' });
   });
 
   it('says so when nothing matches, rather than building the tree for a typo', () => {

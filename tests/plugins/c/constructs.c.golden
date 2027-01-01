@@ -80,9 +80,9 @@ def struct shape @34:9-49:2 name@34:16-34:21 sig="struct shape"
   def field shape.id @35:5-35:13 name@35:10-35:12 sig="id_t id;"
   def field shape.name @36:5-36:19 name@36:10-36:14 sig="char name[32];"
   def field shape.color @37:5-37:22 name@37:16-37:21 sig="enum color color;"
-  def field shape.dims @39:5-45:12 name@45:7-45:11 sig="union {"
+  def field shape.dims @39:5-45:12 name@45:7-45:11 type={}:-88:87 sig="union {"
     def field shape.dims.side @40:9-40:21 name@40:16-40:20 sig="double side;"
-    def field shape.dims.rect @42:9-44:16 name@44:11-44:15 sig="struct {"
+    def field shape.dims.rect @42:9-44:16 name@44:11-44:15 type={}:-37:36 sig="struct {"
       def field shape.dims.rect.w @43:13-43:25 name@43:20-43:21 sig="double w, h;"
       def field shape.dims.rect.h @43:13-43:25 name@43:23-43:24 sig="double w, h;"
   def field shape.area @47:5-47:46 name@47:14-47:18 sig="double (*area)(const struct shape* self);"
@@ -103,7 +103,7 @@ def function shape_area#1 @70:1-72:2 name@70:8-70:18 sig="double shape_area(cons
 def function compare#1 @74:1-77:2 name@74:12-74:19 vis=file mods=static sig="static int compare(const void* a, const void* b)"
 def function shape_new @79:1-92:2 name@79:10-79:19 type=struct:shape sig="shape_t* shape_new(id_t id, double side)"
 def function total @94:1-102:2 name@94:8-94:13 sig="double total(shape_t** shapes, size_t count)"
-def function main @104:1-110:2 name@104:5-104:9 sig="int main(int argc, char** argv)"
+def function main @104:1-110:2 name@104:5-104:9 mods=implicit sig="int main(int argc, char** argv)"
 def variable debug_level @113:1-113:21 name@113:5-113:16 sig="int debug_level = 1;"
 def function traced @116:1-122:2 name@116:5-116:11 sig="int traced(int value)"
 def variable nested_level @126:1-126:18 name@126:5-126:17 sig="int nested_level;"
@@ -133,10 +133,10 @@ ref type shape_t @62:25-62:32 in=shape_area
 ref type shape @66:47-66:52 in=square_area recv=struct
 ref call SQUARE @67:12-67:18 in=square_area
 ref read dims @67:25-67:29 in=square_area recv=self rtype=struct:shape
-ref read side @67:30-67:34 in=square_area recv=dims
+ref read side @67:30-67:34 in=square_area recv=self->dims rtype={}:-545:87
 ref type shape_t @70:25-70:32 in=shape_area
-ref read area @71:19-71:23 in=shape_area recv=shape
-ref call area @71:33-71:37 in=shape_area recv=shape
+ref read area @71:19-71:23 in=shape_area recv=shape rtype=struct:shape
+ref call area @71:33-71:37 in=shape_area recv=shape rtype=struct:shape
 ref type shape_t @75:11-75:18 in=compare
 ref read id @76:24-76:26 in=compare recv=left rtype=struct:shape
 ref read id @76:36-76:38 in=compare recv=right rtype=struct:shape
@@ -146,7 +146,7 @@ ref type shape_t @80:5-80:12 in=shape_new
 ref call calloc @80:22-80:28 in=shape_new
 ref write id @83:12-83:14 in=shape_new recv=shape rtype=struct:shape
 ref read dims @84:12-84:16 in=shape_new recv=shape rtype=struct:shape
-ref write side @84:17-84:21 in=shape_new recv=shape->dims
+ref write side @84:17-84:21 in=shape_new recv=shape->dims rtype={}:-864:87
 ref write area @85:12-85:16 in=shape_new recv=shape rtype=struct:shape
 ref read square_area @85:19-85:30 in=shape_new
 ref write color @86:12-86:17 in=shape_new recv=shape rtype=struct:shape
@@ -245,9 +245,9 @@ constructs.c:registry -references[resolved]-> constructs.c:shape_t
 constructs.c:shape.area -references[resolved]-> constructs.c:shape
 constructs.c:shape.color -references[resolved]-> constructs.c:color
 constructs.c:shape.id -references[resolved]-> constructs.c:id_t
-constructs.c:shape_area -calls_candidate[heuristic of 1]-> constructs.c:shape.area
+constructs.c:shape_area -calls[resolved]-> constructs.c:shape.area
 constructs.c:shape_area -defines[resolved]-> constructs.c:shape_area
-constructs.c:shape_area -reads_candidate[heuristic of 1]-> constructs.c:shape.area
+constructs.c:shape_area -reads[resolved]-> constructs.c:shape.area
 constructs.c:shape_area -references[resolved]-> constructs.c:shape_t
 constructs.c:shape_area -references[resolved]-> constructs.c:shape_t
 constructs.c:shape_new -calls[resolved]-> constructs.c:LOG
@@ -258,13 +258,13 @@ constructs.c:shape_new -references[resolved]-> constructs.c:id_t
 constructs.c:shape_new -references[resolved]-> constructs.c:shape_t
 constructs.c:shape_new -writes[resolved]-> constructs.c:shape.area
 constructs.c:shape_new -writes[resolved]-> constructs.c:shape.color
+constructs.c:shape_new -writes[resolved]-> constructs.c:shape.dims.side
 constructs.c:shape_new -writes[resolved]-> constructs.c:shape.id
 constructs.c:shape_new -writes[resolved]-> constructs.c:shop_count
-constructs.c:shape_new -writes_candidate[heuristic of 1]-> constructs.c:shape.dims.side
 constructs.c:shop_count -defines[resolved]-> constructs.c:shop_count
 constructs.c:square_area -calls[resolved]-> constructs.c:SQUARE
 constructs.c:square_area -reads[resolved]-> constructs.c:shape.dims
-constructs.c:square_area -reads_candidate[heuristic of 1]-> constructs.c:shape.dims.side
+constructs.c:square_area -reads[resolved]-> constructs.c:shape.dims.side
 constructs.c:square_area -references[resolved]-> constructs.c:shape
 constructs.c:total -calls[resolved]-> constructs.c:shape_area
 constructs.c:total -reads[resolved]-> constructs.c:compare

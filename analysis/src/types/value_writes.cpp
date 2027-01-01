@@ -59,6 +59,15 @@ private:
     std::vector<extract::Span> spans_;
 };
 
+/// Whether what starts with `rest` is no comment, by its first byte: `= new Till()` behind a
+/// property is not worth the walk of the whole tree that lists them. Ruby's `=begin` is one.
+bool opens_none(std::string_view rest) {
+    const char c = rest.front();
+    const bool word = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+    return word || (std::string_view("_=:,;)]}").find(c) != std::string_view::npos &&
+                    !rest.starts_with("=begin"));
+}
+
 /// The first byte from `from` on that is no blank, none of `skip` and in no
 /// comment, or the end of `source`.
 std::size_t next_token(Comments& comments, std::string_view source, std::size_t from,
@@ -70,6 +79,9 @@ std::size_t next_token(Comments& comments, std::string_view source, std::size_t 
             skip.find(c) != std::string_view::npos) {
             ++at;
             continue;
+        }
+        if (opens_none(source.substr(at))) {
+            return at;
         }
         const auto past = comments.skip(static_cast<std::uint32_t>(at));
         if (past == at) {

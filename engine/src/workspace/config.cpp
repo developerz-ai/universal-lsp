@@ -9,7 +9,8 @@
 #include <algorithm>
 #include <cstdint>
 #include <optional>
-#include <system_error>
+#include <set>
+#include <string_view>
 
 namespace ulsp::workspace {
 namespace {
@@ -128,18 +129,21 @@ public:
     template <class T>
     const T* get(std::string_view table, std::string_view key) const {
         const toml::Entry* entry = find(table, key);
-        if (entry == nullptr) {
-            return nullptr;
-        }
-        const T* value = std::get_if<T>(&entry->value);
+        return entry == nullptr ? nullptr : as<T>(table, key, *entry);
+    }
+
+    /// The value of `entry`, which is `key` of `table`: for who goes through a whole table, as
+    /// `get` looks for the key from the first on.
+    template <class T>
+    const T* as(std::string_view table, std::string_view key, const toml::Entry& entry) const {
+        const T* value = std::get_if<T>(&entry.value);
         if (value == nullptr) {
             const std::string_view want = std::is_same_v<T, std::int64_t>  ? "an integer"
                                           : std::is_same_v<T, std::string> ? "a string"
                                                                            : "an array of strings";
-            error(entry->line,
+            error(entry.line,
                   std::string(table) + "." + std::string(key) + " is " +
-                      std::string(toml::type_name(entry->value)) + ", expected " +
-                      std::string(want),
+                      std::string(toml::type_name(entry.value)) + ", expected " + std::string(want),
                   "write it as " + std::string(want));
         }
         return value;
@@ -197,7 +201,8 @@ std::chrono::milliseconds window(const Reader& reader, std::string_view key,
                      "write it as a string with its unit: \"" + std::to_string(*n) + "ms\"");
     }
     try {
-        return core::parse_duration(*reader.get<std::string>("watch", key), name, window_range);
+        return core::parse_duration(*reader.as<std::string>("watch", key, *entry), name,
+                                    window_range);
     } catch (const core::ConfigError& e) {
         reader.error(entry->line, e.problem(), e.fix());
     }
@@ -236,10 +241,13 @@ std::vector<Layer> read_layers(const Reader& reader) {
         }
         layers.push_back(std::move(layer));
     }
+    std::set<std::string_view> names;
+    for (const Layer& layer : layers) {
+        names.insert(layer.name);
+    }
     for (const Layer& layer : layers) {
         for (const std::string& used : layer.may_use) {
-            if (std::none_of(layers.begin(), layers.end(),
-                             [&](const Layer& l) { return l.name == used; })) {
+            if (!names.contains(used)) {
                 const std::string table = "layers." + layer.name;
                 reader.error(reader.line(table, "may_use"),
                              std::string(table)
@@ -334,7 +342,7 @@ Config Config::parse(std::string_view toml_text, std::string_view source, std::s
     }
     if (const auto it = doc.find("languages"); it != doc.end()) {
         for (const auto& [glob, entry] : it->second.entries) {
-            const auto* id = reader.get<std::string>("languages", glob);
+            const auto* id = reader.as<std::string>("languages", glob, entry);
             auto pattern = PathPattern::parse(glob, prefix);
             if (!pattern || pattern->negated()) {
                 reader.error(entry.line, "languages key '" + glob + "' is not a positive pattern",
@@ -367,12 +375,9 @@ Config Config::parse(std::string_view toml_text, std::string_view source, std::s
 }
 
 ConfigText ConfigText::read(const fs::path& workspace_root) {
-    const fs::path gitattributes = workspace_root / ".gitattributes";
-    std::error_code ec;
-    const bool linked = fs::is_symlink(fs::symlink_status(gitattributes, ec)); // git reads none
     return {read_own_config(workspace_root, "ulsp.toml"),
             read_own_config(workspace_root, fs::path(".ulsp") / "config.toml"),
-            linked ? std::string() : read_config_if_exists(gitattributes).value_or("")};
+            read_git_rules(workspace_root, ".gitattributes").value_or("")};
 }
 
 Config Config::load(const fs::path& workspace_root, std::string root_prefix) {

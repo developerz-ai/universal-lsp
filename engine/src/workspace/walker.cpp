@@ -34,6 +34,7 @@ struct DirBatch {
     std::unique_ptr<IgnoreLayer> owned_layer;
     std::size_t symlinks = 0;
     bool listed = false;
+    bool in_part = false; // or not at all
 };
 
 /// Shared by every task of one walk; lives on `walk`'s stack. The mutex
@@ -95,6 +96,9 @@ private:
         std::move(batch.left_out.begin(), batch.left_out.end(),
                   std::back_inserter(result_.left_out));
         result_.symlinks_skipped += batch.symlinks;
+        if (batch.in_part) {
+            result_.unlisted.push_back(batch.dir);
+        }
         if (batch.owned_layer) {
             result_.owned_layers.push_back(std::move(batch.owned_layer));
         }
@@ -108,9 +112,11 @@ private:
         if (spec_.before_list) {
             spec_.before_list(task.rel);
         }
+        batch.dir = task.rel;
         auto reader = DirReader::open(root_, task.rel);
         if (!reader) {
             batch.problems.push_back({task.rel, reader.error().problem()});
+            batch.in_part = true;
             return;
         }
         const std::string git_dir = spec_.root_prefix + task.rel;
@@ -129,7 +135,6 @@ private:
             layer = batch.owned_layer.get();
         }
         batch.listed = true;
-        batch.dir = task.rel;
         batch.layer = {git_dir, layer};
 
         std::string path = git_dir; // reused buffer: git-root-relative entry path
@@ -137,6 +142,7 @@ private:
             auto next = reader.value().next();
             if (!next) {
                 batch.problems.push_back({task.rel, next.error().problem()});
+                batch.in_part = true;
                 return;
             }
             const std::optional<DirEntry>& listed = next.value();
@@ -181,7 +187,11 @@ private:
             }
             auto stat = reader.value().stat(entry);
             if (!stat) {
-                batch.problems.push_back({task.rel + entry.name, stat.error().problem()});
+                // A directory that may be listed and not entered: its files are there.
+                if (!batch.in_part) {
+                    batch.problems.push_back({task.rel, stat.error().problem()});
+                }
+                batch.in_part = true;
             } else if (const std::optional<FileStat>& found = stat.value(); found) {
                 batch.files.push_back({task.rel + entry.name, *found});
             }
@@ -219,6 +229,7 @@ WalkResult walk(const WalkSpec& spec, core::BackgroundPool& pool, std::stop_toke
     if (!root) {
         WalkResult failed;
         failed.problems.push_back({"", root.error().problem()});
+        failed.unlisted.emplace_back();
         return failed;
     }
     WalkState state(spec, std::move(root).value(), pool, std::move(stop));

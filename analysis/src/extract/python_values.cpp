@@ -1,17 +1,23 @@
 #include "python_values.hpp"
 
+#include "analysis/extract/python_arms.hpp"
 #include "analysis/extract/python_names.hpp"
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
+#include "analysis/parse/quoted_types.hpp"
 #include "analysis/parse/tree_walk.hpp"
 #include "analysis/parse/ts_handles.hpp"
 #include "import_scopes.hpp"
 #include "text_scan.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstdint>
+#include <iterator>
+#include <map>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -27,19 +33,33 @@ using parse::type_of;
 constexpr Text kList = "__all__";
 
 /// Whether a method of `__all__` may stand in `source`: a dot behind the name, as far as blanks, a
-/// `\` at the end of a line and a parenthesis go, or a comment, behind which nobody looks. The tree
-/// says whether it is one.
+/// `\` at the end of a line and a parenthesis go, or a comment, behind which nobody looks. Or
+/// something is given it: `(`, `,`, `=`, `:` or `[` before the name, or a word as in `[] if FAST
+/// else __all__`. The tree says whether it is so.
 bool may_change_list(Text source) {
     for (auto at = source.find(kList); at != Text::npos; at = source.find(kList, at)) {
+        const auto before = skip_back(source, static_cast<std::uint32_t>(at), python_space);
+        const auto word = before == at ? Text{} : ident_ending_at(source, before);
         at = source.find_first_not_of(" \t\r\n\\)", at + kList.size());
-        if (at == Text::npos) {
-            return false;
-        }
-        if (source[at] == '.' || source[at] == '#') {
+        if ((before != 0 && Text("(,=:[").find(source[before - 1]) != Text::npos) ||
+            word == "else" || word == "or" || word == "and" ||
+            (at != Text::npos && (source[at] == '.' || source[at] == '#'))) {
             return true;
         }
     }
     return false;
+}
+
+/// Functions of Python's own that read a list, or make another one of it: by the name alone, which
+/// a file may give to one of its own (PythonValues::own).
+bool only_reads(Text function) {
+    constexpr std::array names{
+        Text("all"),    Text("any"),       Text("bool"),       Text("dict"),   Text("enumerate"),
+        Text("filter"), Text("frozenset"), Text("isinstance"), Text("iter"),   Text("len"),
+        Text("list"),   Text("map"),       Text("max"),        Text("min"),    Text("print"),
+        Text("repr"),   Text("reversed"),  Text("set"),        Text("sorted"), Text("str"),
+        Text("tuple"),  Text("type"),      Text("zip")};
+    return std::ranges::find(names, function) != names.end();
 }
 
 /// `"run"` or `'run'`.
@@ -60,8 +80,17 @@ public:
 
     std::vector<PythonValue> read(TSNode root) {
         if (may_change_list(source_)) {
-            methods_of_list(root);
+            changes_of_list(root);
         }
+        walk(root);
+        if (!fixed_) {
+            std::ranges::move(changed_, std::back_inserter(out_));
+        }
+        return std::move(out_);
+    }
+
+private:
+    void walk(TSNode root) {
         parse::TreeCursor cursor(root); // a module nests as deep as its expressions do
         for (bool more = ts_tree_cursor_goto_first_child(cursor.get()); more;) {
             const auto node = cursor.node();
@@ -69,15 +98,13 @@ public:
             more = inside && ts_tree_cursor_goto_first_child(cursor.get());
             while (!more && !ts_tree_cursor_goto_next_sibling(cursor.get())) {
                 if (!ts_tree_cursor_goto_parent(cursor.get())) {
-                    return std::move(out_);
+                    return;
                 }
             }
             more = true;
         }
-        return std::move(out_);
     }
 
-private:
     /// Whether what is in `node` may bind a name of the module.
     bool visit(TSNode node, Text is) {
         if (node.id == skipped_) {
@@ -91,6 +118,8 @@ private:
             statement(ts_node_named_child(node, 0), type_of(parse::parent_of(node)) == "module");
         } else if (is == "assignment") {
             assignment(node);
+        } else if (is == "if_statement" || is == "try_statement") {
+            arms(node, is == "if_statement");
         } else if (is == "for_statement" || is == "augmented_assignment") {
             give(field(node, "left"));
         } else if (is == "named_expression") {
@@ -115,6 +144,69 @@ private:
         return is != "lambda" && is != "for_in_clause"; // whose names are their own
     }
 
+    /// Whether `node` is a statement of the module that runs once at most: in no function, class or
+    /// loop.
+    bool runs_once(TSNode node) const {
+        if (const auto at = ts_node_start_byte(node); at >= body_.begin && at < body_.end) {
+            return false;
+        }
+        for (auto up = parse::parent_of(node); type_of(up) != "module"; up = parse::parent_of(up)) {
+            const auto is = type_of(up);
+            const bool goes_on = is == "block" || is == "if_statement" || is == "elif_clause" ||
+                                 is == "else_clause" || is == "try_statement" ||
+                                 is == "except_clause" || is == "except_group_clause" ||
+                                 is == "finally_clause" || is == "with_statement";
+            if (!goes_on) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// The arms of an `if` or of a `try`, unless they are of no interest to any name: imports
+    /// alone, which each name of has its place, or none that binds one (`if __name__ ==
+    /// "__main__":`).
+    void arms(TSNode node, bool on_condition) {
+        std::vector<PythonValue> found;
+        bool binds = false;
+        bool more = false; // than imports
+        const auto add = [&](Text label, TSNode body) {
+            if (type_of(body) != "block") {
+                return;
+            }
+            for (const TSNode each : parse::named_children(body)) {
+                const auto is = type_of(each);
+                const bool import = is == "import_statement" || is == "import_from_statement";
+                const bool assigns = is == "expression_statement" &&
+                                     type_of(ts_node_named_child(each, 0)).ends_with("assignment");
+                const bool none = is == "expression_statement" || is == "comment" ||
+                                  is == "pass_statement" || is == "raise_statement";
+                binds = binds || assigns || !none;
+                more = more || !(import || is == "comment" || is == "pass_statement");
+            }
+            found.push_back({label, body, kArm});
+        };
+        add(on_condition ? kIfArm : kTryArm, field(node, on_condition ? "consequence" : "body"));
+        for (const TSNode each : parse::named_children(node)) {
+            const auto is = type_of(each);
+            if (is == "elif_clause") {
+                add(kElseArm, field(each, "consequence"));
+            } else if (is == "else_clause") {
+                add(kElseArm, field(each, "body"));
+            } else if (is.starts_with("except")) {
+                if (type_of(ts_node_child(each, 1)).starts_with('*')) {
+                    return; // `except* OSError:`, of which several may run
+                }
+                for (const TSNode part : parse::named_children(each)) {
+                    add(kExceptArm, part); // but what it catches
+                }
+            }
+        }
+        if (binds && more && runs_once(node)) {
+            std::ranges::move(found, std::back_inserter(out_));
+        }
+    }
+
     /// The body of a function or a class: its names are its own, but by `global`, and it can only
     /// change the list.
     void enter(TSNode body) {
@@ -131,18 +223,74 @@ private:
     }
 
     /// `__all__.append(..)`, wherever it stands: a statement, a value, in a `lambda`; and
-    /// `add = __all__.append`. Three of a list's methods change nothing.
-    void methods_of_list(TSNode root) {
+    /// `add = __all__.append`. Three of a list's methods change nothing. `fill(__all__)`, `names =
+    /// __all__` and `[__all__]` leave that to whoever has it from there.
+    void changes_of_list(TSNode root) {
         const auto of_list = [&](TSNode node) {
-            if (type_of(node) == "attribute") {
+            const auto is = type_of(node);
+            if (is == "attribute") {
                 const auto method = parse::node_text(field(node, "attribute"), source_);
                 if (method != "copy" && method != "count" && method != "index") {
                     more_of_list(field(node, "object"));
                 }
+            } else if (is == "call") {
+                const auto before = static_cast<std::ptrdiff_t>(changed_.size());
+                any_of(field(node, "arguments"));
+                if (std::ssize(changed_) != before && reads_list(field(node, "function"), root)) {
+                    changed_.erase(changed_.begin() + before, changed_.end());
+                }
+            } else if (is == "assignment") {
+                more_of_list(field(node, "right"));
+            } else if (is == "named_expression" || is == "default_parameter" ||
+                       is == "keyword_argument" || is == "pair") {
+                more_of_list(field(node, "value"));
+            } else if (is == "list" || is == "tuple" || is == "expression_list") {
+                any_of(node);
             }
             return true;
         };
         parse::walk_tree(root, of_list, [] {});
+    }
+
+    /// `len(__all__)`, `", ".join(__all__)`
+    bool reads_list(TSNode function, TSNode root) {
+        if (type_of(function) == "attribute") {
+            return type_of(field(function, "object")).ends_with("string") &&
+                   parse::node_text(field(function, "attribute"), source_) == "join";
+        }
+        const auto name = parse::node_text(function, source_);
+        if (!only_reads(name)) {
+            return false;
+        }
+        const auto [known, fresh] = own_.try_emplace(name, false); // each costs a walk
+        if (fresh) {
+            known->second = own(name, root);
+        }
+        return !known->second;
+    }
+
+    /// Whether the file may have a `name` of its own: it stands where something else than a use
+    /// does, a definition, an import, a parameter, or a star brings names that are not known here.
+    bool own(Text name, TSNode root) const {
+        bool found = false;
+        const auto look = [&](TSNode node) {
+            const auto is = type_of(node);
+            if (is == "identifier" && parse::node_text(node, source_) == name) {
+                const auto around = type_of(parse::parent_of(node));
+                found = found || (around != "call" && around != "argument_list" &&
+                                  around != "attribute" && around != "keyword_argument");
+            }
+            found = found || is == "wildcard_import";
+            return !found;
+        };
+        parse::walk_tree(root, look, [] {});
+        return found;
+    }
+
+    void any_of(TSNode names) {
+        for (const TSNode each : parse::named_children(names)) {
+            more_of_list(each);
+        }
     }
 
     /// What an assignment that is a statement does. `top`: it is one of the module's own.
@@ -176,6 +324,7 @@ private:
     void listed(TSNode list, TSNode names) {
         const auto is = type_of(names);
         bool plain = is == "list" || is == "tuple";
+        fixed_ = is == "tuple";
         if (plain) {
             for (const TSNode each : parse::named_children(names)) {
                 const auto what = type_of(each);
@@ -194,12 +343,19 @@ private:
         }
     }
 
-    void more_of_list(TSNode name) {
-        while (type_of(name) == "parenthesized_expression") {
-            name = ts_node_named_child(name, 0);
-        }
-        if (type_of(name) == "identifier" && parse::node_text(name, source_) == kList) {
-            out_.push_back({kGivenValue, name});
+    /// `value` may be the list itself: `(__all__)`, `__all__ if FAST else []`, `__all__ or []`.
+    void more_of_list(TSNode value) {
+        parts_.assign(1, value);
+        while (!parts_.empty()) {
+            const auto part = parts_.back();
+            const auto is = type_of(part);
+            parts_.pop_back();
+            if (is == "parenthesized_expression" || is == "conditional_expression" ||
+                is == "boolean_operator") {
+                std::ranges::copy(parse::named_children(part), std::back_inserter(parts_));
+            } else if (is == "identifier" && parse::node_text(part, source_) == kList) {
+                changed_.push_back({kGivenValue, part});
+            }
         }
     }
 
@@ -241,6 +397,10 @@ private:
     Text source_;
     PythonDeclarations declarations_;
     std::vector<PythonValue> out_;
+    std::vector<PythonValue> changed_; // where more than one plain list is made of `__all__`
+    std::vector<TSNode> parts_;        // of more_of_list(): what is left to look at
+    std::map<Text, bool> own_;         // of only_reads(): own()
+    bool fixed_ = false;               // it is a tuple, which nobody changes
     const void* skipped_ = nullptr;    // the last body that says nothing of the module
     Span body_;                        // the last one that may, in no other
     std::uint32_t parameters_end_ = 0; // of the last function's
@@ -249,21 +409,22 @@ private:
 };
 
 /// Whether a value read stands as one does in an annotation: `Till | None`, `Optional[Till]`,
-/// `[Till, int]`, `Till.Kind`, `x: m.Till`, `-> m.Till`. The text says no of nearly each, and a
-/// parent costs a walk down the tree: 1.3 % of a first index of Django. Not told behind a comment.
+/// `[Till, int]`, `Till.Kind`, `x: m.Till`, `-> m.Till`, `"m.Till"`. The text says no of nearly
+/// each, and a parent costs a walk down the tree: 1.3 % of a first index of Django. Not told behind
+/// a comment.
 bool read_as_a_type(Text source, TSNode name) {
     constexpr int most = 8; // names before the one: a longer path is no annotation
-    auto before = skip_back(source, ts_node_start_byte(name), space);
+    auto before = skip_back(source, ts_node_start_byte(name), python_space);
     const bool behind = before != 0 && source[before - 1] == '.';
     for (int i = 0; i < most && before != 0 && source[before - 1] == '.'; ++i) {
-        const auto end = skip_back(source, before - 1, space);
-        before = skip_back(source, skip_back(source, end, ident), space);
+        const auto end = skip_back(source, before - 1, python_space);
+        before = skip_back(source, skip_back(source, end, ident), python_space);
     }
-    const auto after = skip_fwd(source, ts_node_end_byte(name), space);
+    const auto after = skip_fwd(source, ts_node_end_byte(name), python_space);
     const char last = before == 0 ? '\0' : source[before - 1];
     const char next = after < source.size() ? source[after] : '\0';
-    return last == '|' || next == '|' || (behind && (last == ':' || last == '>')) ||
-           (Text("[,:>").find(last) != Text::npos && Text("],.[").find(next) != Text::npos);
+    return last == '|' || next == '|' || (behind && Text(":>\"'").find(last) != Text::npos) ||
+           (Text("[,:>\"'").find(last) != Text::npos && Text("],.[\"'").find(next) != Text::npos);
 }
 
 } // namespace
@@ -287,7 +448,8 @@ std::uint8_t in_annotation(std::string_view source, TSNode name, RefContext cont
         if (is != "type" && is != "generic_type" && is != "type_parameter" &&
             is != "binary_operator" && is != "subscript" && is != "attribute" && is != "list" &&
             is != "parenthesized_expression") {
-            const bool late = postponed || is == "type_alias_statement";
+            const bool late = postponed || is == "type_alias_statement" ||
+                              (is == "assignment" && parse::QuotedTypes::made(around, source));
             return !typed ? std::uint8_t{0} : late ? kReadLate : kReadThere;
         }
         around = parse::parent_of(around);

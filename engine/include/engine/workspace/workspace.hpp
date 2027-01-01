@@ -73,7 +73,7 @@ struct WorkspaceStatus {
     std::size_t symlinks_skipped = 0;  // in the last full walk
     std::size_t skipped_too_large = 0; // `Workspace::skipped()` by kind
     std::size_t skipped_binary = 0;
-    /// Unreadable directories and files, most recent last, capped.
+    /// Unreadable directories and files, each once and while it is so, most recent last, capped.
     std::vector<WalkProblem> problems;
     /// `ulsp.toml` was edited since and is broken: the settings from before hold.
     std::optional<FollowedConfig::Refusal> config_refused;
@@ -115,8 +115,15 @@ public:
     SettleResult settle(std::optional<Epoch> since = std::nullopt);
 
     /// Has the next commit list every directory that has no watch, and nothing else
-    /// again; how many there are. A watch it can have by then is taken.
+    /// again; how many there are. A watch it can have by then is taken. With them, uncounted,
+    /// what is `unread`: no event says that it can be. For each that is a stat and an open, so who
+    /// asks for more than what is published has it done, and no tick of a workspace at rest.
     std::size_t look_at_unwatched();
+
+    /// Has the next commit list every directory and stat every file, whatever the watcher says: on
+    /// a mount whose kernel tells of no change it says nothing. A file is read only if its stat
+    /// does not prove it (docs/engine/filesystem-changes.md).
+    void look_everywhere();
 
     /// A client opened (`true`) or closed a file: its changes take the
     /// interactive lane, and background work on it is superseded now.
@@ -154,6 +161,16 @@ public:
         return skipped_;
     }
 
+    /// What is there and could not be looked at, each with why: the directories that could not be
+    /// listed, or only in part, with their '/' ("./" for the root), and then the files.
+    std::vector<WalkProblem> unread() const;
+
+    /// Config::language of `path`, which is relative to the workspace: indexed, skipped or unread.
+    std::string_view language(std::string_view path) const;
+
+    /// How often it looked at the disk: while it is the same, `unread` is.
+    std::uint64_t looks() const noexcept { return looks_; }
+
     /// What ulsp left out by its own judgement, as of the last walk or event. The same
     /// while `left_out_version` is.
     LeftOutReport left_out(const IsSource& is_source) const;
@@ -185,6 +202,13 @@ private:
     void forget_left_out(std::string_view path);
     void walk_into(std::vector<WalkStart> starts, Scan& scan);
     void forget_unwatched(std::string_view dir);
+    /// With all that was wrong below `dir`: it is walked, which meets again what still is, or gone.
+    void forget_unlisted(std::string_view dir);
+    /// The one of `unlisted_` that `path` is in, or is; nullptr: none.
+    const std::string* unlisted_above(std::string_view path) const;
+    /// Whether `path` is indexed and below a `.gitignore` that cannot be read, which may be what
+    /// brings it back. By every rule but git's it is to be indexed still.
+    bool stays_by_unread_rules(std::string_view path) const;
     /// The watch limit was reached, or is no longer: what `status` says, and the rescans.
     void follow_coverage();
     void check_path(const std::string& path, Scan& scan);
@@ -198,6 +222,10 @@ private:
     void lost_events(std::string what);
     void degrade(std::string reason);
     void report(std::vector<WalkProblem> problems);
+    /// A file that is there and cannot be looked at, for now.
+    void note_unread(const std::string& path, const std::string& why);
+    /// `path` is looked at again: what is still wrong with it is met again.
+    void forget_problem(const std::string& path);
     std::int64_t wall_ns() const;
     /// Notices that the wall clock was set back, and what that leaves unproven.
     void follow_clock();
@@ -236,6 +264,13 @@ private:
     SkipMap skipped_;
     /// Directories, with their '/', the watch limit left without a watch.
     std::set<std::string, std::less<>> unwatched_;
+    /// Directories, with their '/', that are there and could not be listed, or only in part: what
+    /// the table has of them stays, and nothing in them has ignore rules. Sorted, none below
+    /// another.
+    std::vector<std::string> unlisted_;
+    std::uint64_t looks_ = 0;
+    /// Files that are there and could not be read, each with why.
+    std::map<std::string, std::string, std::less<>> unread_;
     WorkspaceStatus status_;
     std::string lost_events_;      // the last loss of events, "" for none
     std::optional<Clocks> clocks_; // as last looked at

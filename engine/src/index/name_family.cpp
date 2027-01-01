@@ -5,13 +5,21 @@
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/symbol_parts.hpp"
+#include "index/base_names.hpp"
+#include "index/code_halves.hpp"
+#include "index/contracts.hpp"
+#include "index/delegates.hpp"
+#include "index/file_now.hpp"
+#include "index/name_kin.hpp"
 #include "index/name_subject.hpp"
+#include "index/shape_kin.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cctype>
 #include <iterator>
 #include <map>
+#include <ranges>
 #include <set>
 #include <string_view>
 #include <tuple>
@@ -51,11 +59,15 @@ public:
         const auto& facts = facts_of(row);
         const auto def = snap_.row_def(row);
         if (snap_.symbols().language(row) == "rust") {
-            // `impl Trait for Row`: the trait has it, or this does not compile.
-            const auto trait = facts.receiver_of(def);
-            return overridden_by(snap_, snap_.row_node(row)).empty() ? trait : std::string_view{};
+            // `impl Trait for Row`: the trait has it, a type and a constant too, or this does not
+            // compile.
+            const auto above = snap_.graph().entity_out(snap_.row_node(row), EdgeKind::overrides);
+            const bool module = facts.defs.kind[def] == analysis::extract::DefKind::module;
+            return above.empty() && !module ? facts.receiver_of(def) // else what `#[path]` names
+                                            : std::string_view{};
         }
-        const Row type = member_of(snap_, row);
+        const Row its_enum = enum_around(snap_.symbols(), row);
+        const Row type = its_enum != SymbolTable::kNoRow ? its_enum : member_of(snap_, row);
         if (type == SymbolTable::kNoRow ||
             !may_answer_a_base(facts, def, snap_.symbols().language(row))) {
             return {};
@@ -121,19 +133,21 @@ private:
         const auto [known, fresh] = named_.try_emplace(type);
         Named& out = known->second;
         for (const Row part : fresh ? parts(type) : std::vector<Row>{}) {
-            std::set<std::string_view> found;
+            std::set<Row> here;
+            std::multiset<std::string_view> linked;
             for (const QueryEdge& e : snap_.graph().out(snap_.row_node(part))) {
                 const Row base = snap_.graph().ref(e.node).row;
                 const auto kind = analysis::graph::certain_of(e.kind);
                 if (base != kNoIndex &&
-                    (kind == EdgeKind::extends || kind == EdgeKind::implements)) {
-                    found.insert(t.name(base));
+                    (kind == EdgeKind::extends || kind == EdgeKind::implements) &&
+                    here.insert(base).second) {
+                    linked.insert(t.name(base));
                     out.here.push_back(base);
                 }
             }
-            for (const auto name : written_in(snap_.row_file(part))[snap_.row_def(part)]) {
-                if (out.outside.empty() && !found.contains(name) &&
-                    may_declare(name, t.language(part))) {
+            const auto& written = written_in(snap_.row_file(part))[snap_.row_def(part)];
+            for (const auto name : not_linked(written, std::move(linked))) {
+                if (out.outside.empty() && may_declare(name, t.language(part))) {
                     out.outside = name;
                 }
             }
@@ -149,23 +163,17 @@ private:
                                          std::isupper(static_cast<unsigned char>(base[1])) != 0));
     }
 
-    /// The names of bases as the types of a file write them, by the definition that does.
-    using Written = std::map<std::uint32_t, std::vector<std::string_view>>;
-
-    Written& written_in(std::uint32_t file) {
+    WrittenBases& written_in(std::uint32_t file) {
         const auto [known, fresh] = written_.try_emplace(file);
-        const auto& facts = snap_.files()[file]->extracted->facts();
-        for (std::uint32_t r = 0; fresh && r < facts.refs.size(); ++r) {
-            if (facts.refs.context[r] == RefContext::inherit) {
-                known->second[facts.refs.enclosing[r]].push_back(facts.str(facts.refs.name[r]));
-            }
+        if (fresh) {
+            known->second = written_bases(snap_.files()[file]->extracted->facts());
         }
         return known->second;
     }
 
     const IndexSnapshot& snap_;
-    std::map<Row, Named> named_;               // by type
-    std::map<std::uint32_t, Written> written_; // by file
+    std::map<Row, Named> named_;                    // by type
+    std::map<std::uint32_t, WrittenBases> written_; // by file
 };
 
 /// Whether `node`'s definition has the word `override`.
@@ -226,6 +234,8 @@ NameFamily name_family(const IndexSnapshot& snap, std::uint32_t node, const Name
     }
     const auto& t = snap.symbols();
     const auto name = t.name(g.ref(node).row);
+    const MembersOfKin kin(snap, name);
+    const Delegates delegates(snap, scan);
     std::set<std::uint32_t> seen{g.canonical(node)};
     for (std::size_t i = 0; i < out.nodes.size(); ++i) {
         const auto linked = [&](const std::vector<QueryEdge>& edges) {
@@ -240,8 +250,9 @@ NameFamily name_family(const IndexSnapshot& snap, std::uint32_t node, const Name
         };
         linked(g.entity_out(out.nodes[i], EdgeKind::overrides));
         linked(g.entity_in(out.nodes[i], EdgeKind::overrides));
-        linked(attribute_above(snap, out.nodes[i]));
-        linked(attribute_below(snap, out.nodes[i]));
+        linked(kin.of(out.nodes[i]));
+        linked(delegates.of(out.nodes[i]));
+        linked(code_halves(snap, out.nodes[i]));
     }
     std::vector<Row> rows;
     rows.reserve(out.nodes.size());
@@ -259,17 +270,41 @@ NameFamily name_family(const IndexSnapshot& snap, std::uint32_t node, const Name
         const auto each = out.nodes[i];
         const auto twins = g.entity(each);
         out.together.insert(out.together.end(), twins.begin(), twins.end());
-        const auto unseen = bases.of(rows[i]);
-        const bool said = says_it_overrides(snap, each) && overridden_by(snap, each).empty();
+        auto contract = std::string(contract_of(snap, rows[i]));
+        contract = contract.empty() ? delegates.outside(each) : contract;
+        const auto unseen = contract.empty() ? bases.of(rows[i]) : std::string_view(contract);
+        const bool said = says_it_overrides(snap, each) && overridden_by(snap, each).empty() &&
+                          !kin.stands_for_another(each);
         if (said || !unseen.empty()) {
-            out.outside.push_back(
-                {each, std::string(unseen), said || t.language(rows[i]) == "rust"});
+            out.outside.push_back({each, std::string(unseen),
+                                   said || !contract.empty() || t.language(rows[i]) == "rust"});
         }
     }
     std::ranges::sort(out.together);
     const auto again = std::ranges::unique(out.together);
     out.together.erase(again.begin(), again.end());
     return out;
+}
+
+bool take_in(const IndexSnapshot& snap, NameFamily& family,
+             std::span<const std::uint32_t> definitions, const NameScan& scan) {
+    bool more = false;
+    for (const auto node : definitions) {
+        if (std::ranges::binary_search(family.together, node)) {
+            continue;
+        }
+        more = true;
+        auto its = name_family(snap, node, scan);
+        std::ranges::copy_if(its.nodes, std::back_inserter(family.nodes), [&](std::uint32_t each) {
+            return !std::ranges::binary_search(family.together, each);
+        });
+        std::ranges::move(its.together, std::back_inserter(family.together));
+        std::ranges::move(its.outside, std::back_inserter(family.outside));
+        std::ranges::sort(family.together);
+        const auto again = std::ranges::unique(family.together);
+        family.together.erase(again.begin(), again.end());
+    }
+    return more;
 }
 
 namespace {
@@ -299,9 +334,9 @@ void leave_renamed(const IndexSnapshot& snap, const NameFamily& family, const Na
 NameUses family_uses(const IndexSnapshot& snap, const NameFamily& family, const NameScan& scan) {
     auto each = unexplained_uses(snap, family.nodes, scan);
     NameUses out = std::move(each.front());
-    constexpr std::array lists{&NameUses::unexplained, &NameUses::along,  &NameUses::again,
-                               &NameUses::taken,       &NameUses::quoted, &NameUses::aliases,
-                               &NameUses::elsewhere};
+    constexpr std::array lists{&NameUses::unexplained, &NameUses::along,    &NameUses::again,
+                               &NameUses::taken,       &NameUses::presumed, &NameUses::quoted,
+                               &NameUses::aliases,     &NameUses::elsewhere};
     for (std::size_t i = 1; i < each.size(); ++i) {
         for (const auto list : lists) {
             std::ranges::move(each[i].*list, std::back_inserter(out.*list));
@@ -312,11 +347,17 @@ NameUses family_uses(const IndexSnapshot& snap, const NameFamily& family, const 
         }
         out.complete = out.complete && each[i].complete;
         out.unread = std::max(out.unread, each[i].unread);
+        if (each[i].unreadable.size() > out.unreadable.size()) { // the same, but for the languages
+            out.unreadable = std::move(each[i].unreadable);
+        }
         out.relationship_limited = out.relationship_limited || each[i].relationship_limited;
         out.accessors = out.accessors || each[i].accessors;
     }
     leave_renamed(snap, family, scan, out.taken, [](const NameUse&) { return true; });
     leave_renamed(snap, family, scan, out.unexplained, [](const NameUse&) { return false; });
+    if (scan.again) { // whoever writes
+        ask_by_shape(snap, family.nodes, scan, out);
+    }
     if (each.size() == 1) {
         return out;
     }
@@ -341,6 +382,12 @@ NameUses family_uses(const IndexSnapshot& snap, const NameFamily& family, const 
     }
     leave_told(out.unexplained, told);
     leave_told(out.again, told);
+    for (const auto list : {&NameUses::unexplained, &NameUses::again}) {
+        for (const NameUse& use : out.*list) {
+            told.emplace(use.file, use.begin);
+        }
+    }
+    leave_told(out.presumed, told);
     return out;
 }
 
@@ -360,10 +407,7 @@ std::vector<ReferenceSite> family_sites(const IndexSnapshot& snap, const NameFam
         }
     }
     std::vector<ReferenceSite> out;
-    out.reserve(found.size());
-    for (auto& [place, site] : found) {
-        out.push_back(std::move(site));
-    }
+    std::ranges::move(found | std::views::values, std::back_inserter(out));
     leave_renamed(snap, family, scan, out, [](const ReferenceSite& site) { return site.certain; });
     return out;
 }
@@ -377,10 +421,7 @@ std::vector<ReferenceSite> family_accessors(const IndexSnapshot& snap, const Nam
         }
     }
     std::vector<ReferenceSite> out;
-    out.reserve(found.size());
-    for (auto& [place, site] : found) {
-        out.push_back(std::move(site));
-    }
+    std::ranges::move(found | std::views::values, std::back_inserter(out));
     return out;
 }
 
@@ -395,26 +436,27 @@ bool says_otherwise(const IndexSnapshot& snap, const NameFamily& family, const R
 }
 
 const SharedWords::Words& SharedWords::of(std::uint32_t file) {
-    const auto [known, fresh] = files_.try_emplace(file);
-    if (!fresh) {
+    if (const auto known = files_.find(file); known != files_.end()) {
         return known->second;
     }
-    const auto& facts = snap_.files()[file]->extracted->facts();
-    const auto& refs = facts.refs;
-    for (std::uint32_t r = 0; r < refs.size(); ++r) {
+    Words& out = files_[file];
+    FileNow now(snap_, scan_, file);
+    const auto* facts = now.facts(); // null: no place of it is proven either
+    for (std::uint32_t r = 0; facts != nullptr && r < facts->refs.size(); ++r) {
+        const auto& refs = facts->refs;
         const auto at = refs.range[r].bytes.begin;
         const auto def = refs.enclosing[r];
         const bool names_its_class = refs.context[r] == RefContext::association &&
                                      def != analysis::extract::kNone &&
-                                     facts.defs.name_range[def].bytes.begin == at;
-        if (names_its_class || hands_on(facts, r)) {
-            known->second.two.insert(at);
+                                     facts->defs.name_range[def].bytes.begin == at;
+        if (names_its_class || hands_on(*facts, r)) {
+            out.two.insert(at);
         }
-        if (facts.str(refs.receiver[r]).starts_with(analysis::extract::kRun)) {
-            known->second.run.emplace(at, facts.str(refs.name[r]));
+        if (facts->str(refs.receiver[r]).starts_with(analysis::extract::kRun)) {
+            out.run.emplace(at, facts->str(refs.name[r]));
         }
     }
-    return known->second;
+    return out;
 }
 
 bool SharedWords::has(std::uint32_t file, std::uint32_t begin) {
@@ -423,7 +465,7 @@ bool SharedWords::has(std::uint32_t file, std::uint32_t begin) {
 }
 
 bool SharedWords::runs(std::uint32_t file, std::uint32_t begin, std::string_view name) {
-    return of(file).run.contains({begin, name});
+    return of(file).run.contains({begin, std::string(name)});
 }
 
 bool loaded_by_its_file(const IndexSnapshot& snap, Row row) {

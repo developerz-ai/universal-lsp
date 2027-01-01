@@ -18,7 +18,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
-#include <filesystem>
+#include <functional>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -45,9 +45,28 @@ enum class Priority : std::uint8_t { normal, background };
 namespace detail {
 
 struct QueuedTask {
-    std::packaged_task<void(std::stop_token)> run;
+    std::packaged_task<void(const std::stop_token&, const std::function<void()>&)> body;
     std::stop_source stop;
     std::uint64_t cost = 0;
+
+    /// `ran` is called when the work has returned or thrown, and before its handle says so.
+    void run(const std::function<void()>& ran = [] {}) { body(stop.get_token(), ran); }
+};
+
+/// Calls `call` on the way out, however the work ends.
+class AtEnd {
+public:
+    explicit AtEnd(const std::function<void()>& call) : call_(call) {}
+
+    ~AtEnd() { call_(); }
+
+    AtEnd(const AtEnd&) = delete;
+    AtEnd& operator=(const AtEnd&) = delete;
+    AtEnd(AtEnd&&) = delete;
+    AtEnd& operator=(AtEnd&&) = delete;
+
+private:
+    const std::function<void()>& call_;
 };
 
 TaskHandle handle_for(QueuedTask& task);
@@ -66,7 +85,9 @@ public:
 
     bool done() const;
     /// Blocks until the task finished. Rethrows what it threw; throws
-    /// `Cancelled` when it was cancelled before it started.
+    /// `Cancelled` when it was cancelled before it started. On a worker of its own background
+    /// pool, a task that none has taken yet runs here: there may be no other worker, and none
+    /// to come.
     void wait() const;
 
 private:
@@ -87,8 +108,10 @@ template <class F>
 QueuedTask make_task(F&& fn, std::uint64_t cost) {
     QueuedTask task;
     task.cost = cost;
-    task.run = std::packaged_task<void(std::stop_token)>(
-        [fn = std::forward<F>(fn)](const std::stop_token& stop) mutable {
+    task.body =
+        decltype(task.body)([fn = std::forward<F>(fn)](const std::stop_token& stop,
+                                                       const std::function<void()>& ran) mutable {
+            const AtEnd at_end(ran); // the handle is complete once this returned
             if (stop.stop_requested()) {
                 throw Cancelled("core::WorkerPool", "task cancelled before it started",
                                 "expected after TaskHandle::cancel() or pool shutdown");
@@ -98,11 +121,23 @@ QueuedTask make_task(F&& fn, std::uint64_t cost) {
     return task;
 }
 
-/// The background pool's queue and the threads that drain it, in LPT windows.
+/// The background pool's queue and the threads that drain it, in LPT windows. It has one from the
+/// start. Whoever pushes a task that no idle worker is left for starts another, up to `threads`.
+/// One task after another starts none: a worker is idle before the handle of its task is complete,
+/// so who waited for that and pushes the next at once finds it.
+///
+/// A worker ends with its lane and not before: it keeps what its first task built (an arena of
+/// 1 MiB, a parser, a Lua state), and its heap holds what outlives its tasks, the facts of files,
+/// which leaves holes that nobody fills once it is gone (docs/engine/concurrency.md).
+///
+/// A thread begins with the priority of who starts it, and cannot rise (Linux): nobody lowered may
+/// push to a lane of normal priority.
 class Lane {
 public:
     static constexpr std::size_t lpt_window = 16;
 
+    /// Throws IoError when the system gives it no thread at all; with fewer than `threads` it
+    /// goes on.
     Lane(std::size_t threads, Priority priority);
     /// `cancel()`, then join.
     ~Lane();
@@ -126,6 +161,9 @@ public:
     /// goes idle.
     void release_free_heaps();
 
+    /// On a worker of this lane: runs the task that has this stop source, if it is still queued.
+    void run_if_queued(const std::stop_source& awaited);
+
     /// True on one of this lane's worker threads.
     bool owns_this_thread() const noexcept;
 
@@ -134,10 +172,23 @@ private:
     void cancel_queued();
     /// Phase two: fires the running tasks' stop tokens and wakes idle workers.
     void stop_running();
-    void work(const std::stop_token& stop, std::size_t slot);
+    /// `released`: the value of `release_` when the worker was started.
+    void work(const std::stop_token& stop, std::size_t slot, std::uint64_t released);
+    /// The worker of `slot` is done with its task.
+    void ran(std::size_t slot);
     std::optional<QueuedTask> pop_locked();
+    /// Throws IoError when the system gives no thread.
+    void start_worker_locked();
+    /// The same, if a task waits that no idle worker is left for; whether it did. Not where the
+    /// system gives no more.
+    bool start_if_short_locked() noexcept;
 
+    Priority priority_;
+    /// Of the thread that made the lane (Linux): a worker that another one starts begins lower.
+    int nice_;
     std::mutex mutex_;
+    /// Workers without a task, those too that did not come yet to ask for one.
+    std::size_t idle_ = 0;
     std::condition_variable_any ready_;
     bool stopping_ = false;
     /// Bumped by `release_free_heaps`: a worker that has not seen this value collects.
@@ -148,7 +199,10 @@ private:
     /// Sized with `running_`: `cancel()` copies the running sources here under
     /// the lock and requests stop after releasing it, allocating nothing.
     std::vector<std::stop_source> to_stop_;
-    std::vector<std::jthread> threads_; // last: joined before the rest is destroyed
+    /// Of `threads_`: those without a worker.
+    std::vector<std::size_t> free_slots_;
+    /// Changes under the lock until `stopping_`. Last: joined before the rest is destroyed.
+    std::vector<std::jthread> threads_;
 };
 
 } // namespace detail
@@ -187,19 +241,8 @@ private:
 std::size_t thread_count(unsigned hardware, std::optional<unsigned> cgroup_cpus,
                          const char* max_threads_env);
 
-/// Parses cgroup v2 `cpu.max` ("<quota> <period>" or "max <period>") into
-/// whole CPUs, rounded up; nullopt when unlimited. Garbage is a `ConfigError`.
-std::optional<unsigned> parse_cgroup_cpu_max(std::string_view contents);
-
-/// The effective cgroup v2 CPU limit: the tightest `cpu.max` from this
-/// process's cgroup up to `cgroup_root` — a child's `max` inherits its
-/// parent's quota. `proc_self_cgroup` is /proc/self/cgroup's contents; nullopt
-/// without a v2 (`0::`) line or without any finite quota on the way up.
-std::optional<unsigned> cgroup_cpu_limit(const std::filesystem::path& cgroup_root,
-                                         std::string_view proc_self_cgroup);
-
-/// `thread_count` for this machine: hardware_concurrency and this process's cgroup v2
-/// CPU limit, under `max_threads_env`.
+/// `thread_count` for this machine: hardware_concurrency and the CPU limit of this
+/// process's cgroup, under `max_threads_env`.
 std::size_t available_threads(const char* max_threads_env);
 
 /// `available_threads` under the `ULSP_MAX_THREADS` environment variable.

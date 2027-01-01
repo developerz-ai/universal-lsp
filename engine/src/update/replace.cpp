@@ -1,7 +1,11 @@
 #include "engine/update/replace.hpp"
 
 #include "engine/core/move_file.hpp"
+#include "engine/core/path_encoding.hpp"
+#include "engine/core/shell_word.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <fstream>
 #include <string>
 #include <string_view>
@@ -91,47 +95,109 @@ std::string pid_suffix() {
 }
 #endif
 
-/// Staged by an update that was killed, 30 MB each, or an older binary that still ran when it
-/// was to go. Whoever replaces a binary holds the lock on updates: nobody else stages here.
+/// Beside the binary, 30 MB each: a new one, until it is in place, or a copy on its way to be the
+/// previous one. Whoever replaces a binary holds the lock on updates: nobody else stages here.
 constexpr std::string_view kStaged = ".ulsp.new-";
+/// A previous binary that still ran when another took its name.
 constexpr std::string_view kStillRan = ".ulsp.old-";
+/// The binary a rollback takes out, while the two change places.
+constexpr std::string_view kSwapped = ".ulsp.swap-";
 
-void remove_leftovers(const fs::path& dir) {
-    std::error_code error;
-    std::vector<fs::path> leftovers;
-    for (fs::directory_iterator it(dir, error), end; !error && it != end; it.increment(error)) {
-        const std::string name = it->path().filename().string();
-        if (name.starts_with(kStaged) || name.starts_with(kStillRan)) {
-            leftovers.push_back(it->path());
-        }
+/// Whether `name` is `prefix` and the number of a process, as one here is called: `kept-` before it
+/// for a copy, `.exe` behind it for one that Windows runs. A `.ulsp.swap-notes` is somebody else's.
+bool is_ours(std::string_view name, std::string_view prefix) {
+    if (!name.starts_with(prefix)) {
+        return false;
     }
-    for (const fs::path& file : leftovers) {
-        fs::remove(file, error); // one that runs on Windows stays, until the next time
+    name.remove_prefix(prefix.size());
+    if (constexpr std::string_view kept = "kept-"; name.starts_with(kept)) {
+        name.remove_prefix(kept.size());
     }
+    if (constexpr std::string_view exe = ".exe"; name.ends_with(exe)) {
+        name.remove_suffix(exe.size());
+    }
+    return !name.empty() && name.find_first_not_of("0123456789") == std::string_view::npos;
 }
 
-/// `to` becomes a second name (or, failing that, a copy) of `from`; `from` stays.
+std::vector<fs::path> named(const fs::path& dir, std::string_view prefix) {
+    std::vector<fs::path> found;
+    std::error_code error;
+    for (fs::directory_iterator it(dir, error), end; !error && it != end; it.increment(error)) {
+        if (is_ours(it->path().filename().string(), prefix)) {
+            found.push_back(it->path());
+        }
+    }
+    return found;
+}
+
+/// Ends what an update or a rollback that was killed, or failed half way, has begun. What it left
+/// beside `target` goes, but where there is no previous binary a copy it took out is that: the only
+/// one there is to go back to.
+core::Result<std::monostate> finish_the_last(const fs::path& target) {
+    const fs::path previous = previous_path(target);
+    std::error_code error;
+    if (is_previous(target)) {
+#if defined(_WIN32)
+        const fs::path installed = sibling(target, "ulsp.exe");
+#else
+        const fs::path installed = sibling(target, "ulsp");
+#endif
+        return core::fail(core::IoError(
+            "update::replace", target.string() + " is the copy an update keeps to go back to",
+            "put it back first: " + put_back_by_hand(installed)));
+    }
+    if (!fs::is_regular_file(target, error)) {
+        // Killed on Windows between two moves: one of the copies is all there is.
+        return core::fail(
+            core::IoError("update::replace", target.string() + ": there is none",
+                          "put the copy beside it back: " + put_back_by_hand(target)));
+    }
+    for (const std::string_view taken_out : {kSwapped, kStillRan}) {
+        for (const fs::path& file : named(target.parent_path(), taken_out)) {
+            if (fs::is_regular_file(previous, error)) {
+                fs::remove(file, error); // one that runs on Windows stays, until the next time
+            } else {
+                error = core::move_file(file, previous); // refused, it stays what it is
+            }
+        }
+    }
+    for (const fs::path& file : named(target.parent_path(), kStaged)) {
+        fs::remove(file, error);
+    }
+    return std::monostate{};
+}
+
+/// `to` becomes a second name (or, failing that, a copy) of `from`, which stays but on Windows.
+/// What `to` was goes once that is in its place.
 core::Result<std::monostate> keep_copy(const fs::path& from, const fs::path& to) {
     std::error_code error;
-    fs::remove(to, error);
+    std::error_code ignored;
 #if defined(_WIN32)
-    if (error) { // a session of the version before is still open: it can be renamed, not removed
-        error = core::move_file(to, sibling(to, std::string(kStillRan) + pid_suffix() + ".exe"));
+    // A running image can be renamed but neither replaced nor removed: the old binary moves aside
+    // instead of gaining a second name, and so does the one before it, whose session may be open.
+    const fs::path aside = sibling(to, std::string(kStillRan) + pid_suffix() + ".exe");
+    if (fs::exists(to, ignored)) {
+        error = core::move_file(to, aside);
     }
-#endif
-    if (error) {
-        return core::fail(replace_error(to, "cannot remove: " + error.message()));
+    if (!error) {
+        error = core::move_file(from, to);
+        if (error) {
+            ignored = core::move_file(aside, to);
+        } else {
+            fs::remove(aside, ignored); // or the next time, if it runs
+        }
     }
-#if defined(_WIN32)
-    // A running image can be renamed but not replaced in place, so on Windows
-    // the old binary moves aside instead of gaining a second name.
-    error = core::move_file(from, to);
 #else
-    fs::create_hard_link(from, to, error);
+    const fs::path beside = sibling(to, std::string(kStaged) + "kept-" + pid_suffix());
+    fs::create_hard_link(from, beside, error);
     if (error) {
         error.clear();
-        fs::copy_file(from, to, fs::copy_options::overwrite_existing, error);
+        fs::copy_file(from, beside, fs::copy_options::overwrite_existing, error);
     }
+    if (!error) {
+        error = core::move_file(beside, to);
+    }
+    fs::remove(beside, ignored); // still there if that failed, or if `to` was this file already
 #endif
     if (error) {
         return core::fail(replace_error(to, "cannot keep the previous binary: " + error.message()));
@@ -149,12 +215,31 @@ fs::path previous_path(const fs::path& target) {
 #endif
 }
 
+bool is_previous(const fs::path& executable) {
+    const fs::path previous = previous_path(executable);
+    if (executable.filename() == previous.filename()) {
+        return true;
+    }
+    std::error_code ignored; // one of them is not there
+    if (!fs::equivalent(executable, previous, ignored)) {
+        return false;
+    }
+    // One file with two names is no such spelling: killed half way, an update leaves both. But the
+    // one name in another case is, however many others the file has.
+    const auto low = [](unsigned char c) { return std::tolower(c); };
+    return fs::hard_link_count(executable, ignored) == 1 ||
+           std::ranges::equal(core::path_to_utf8(executable.filename()),
+                              core::path_to_utf8(previous.filename()), {}, low, low);
+}
+
 std::string put_back_by_hand(const fs::path& target) {
     const std::string previous = previous_path(target).string();
 #if defined(_WIN32)
-    return "Move-Item -Force '" + previous + "' '" + target.string() + "'";
+    // By its -Path, `tools[1]` is a pattern.
+    return "Move-Item -Force -LiteralPath " + core::powershell_word(previous) + " " +
+           core::powershell_word(target.string());
 #else
-    return "mv '" + previous + "' '" + target.string() + "'";
+    return "mv " + core::shell_word(previous) + " " + core::shell_word(target.string());
 #endif
 }
 
@@ -166,7 +251,9 @@ core::Result<std::monostate> replace_binary(const fs::path& target, std::string_
 #endif
     const fs::path staging = sibling(target, name);
     std::error_code error;
-    remove_leftovers(target.parent_path());
+    if (core::Result<std::monostate> finished = finish_the_last(target); !finished) {
+        return finished;
+    }
     if (core::Result<std::monostate> written = write_new(staging, bytes); !written) {
         fs::remove(staging, error);
         return written;
@@ -201,6 +288,9 @@ core::Result<std::monostate> replace_binary(const fs::path& target, std::string_
 }
 
 core::Result<std::monostate> rollback_binary(const fs::path& target, const Accept& accept) {
+    if (core::Result<std::monostate> finished = finish_the_last(target); !finished) {
+        return finished;
+    }
     const fs::path previous = previous_path(target);
     std::error_code error;
     if (!fs::is_regular_file(previous, error)) {
@@ -209,17 +299,37 @@ core::Result<std::monostate> rollback_binary(const fs::path& target, const Accep
             "rollback restores the binary `ulsp update` replaced; there has been no update "
             "from this location yet"));
     }
+    if (fs::equivalent(previous, target, error)) { // killed before the new one was in its place
+        return core::fail(core::ConfigError(
+            "update::rollback", previous.string() + " is " + target.string() + " itself",
+            "an update was stopped before it replaced anything, so there is nothing to undo: run "
+            "`ulsp update` again"));
+    }
     if (core::Result<std::monostate> accepted = accept(previous); !accepted) {
         return accepted;
     }
-    const fs::path swap = sibling(target, ".ulsp.swap-" + pid_suffix());
+    const fs::path swap = sibling(target, std::string(kSwapped) + pid_suffix());
     if (core::Result<std::monostate> kept = keep_copy(target, swap); !kept) {
         return kept;
     }
     error = core::move_file(previous, target);
     if (error) {
-        return core::fail(
-            replace_error(target, "cannot restore the previous binary: " + error.message()));
+        const std::string why = error.message();
+#if defined(_WIN32)
+        error = core::move_file(swap, target); // put the running image back
+        if (error) {
+            return core::fail(core::IoError("update::rollback",
+                                            target.string() +
+                                                ": cannot restore the previous binary (" + why +
+                                                "), nor put this one back",
+                                            "in PowerShell: Move-Item -Force -LiteralPath " +
+                                                core::powershell_word(swap.string()) + " " +
+                                                core::powershell_word(target.string())));
+        }
+#else
+        fs::remove(swap, error); // a second name of `target`, which is as it was
+#endif
+        return core::fail(replace_error(target, "cannot restore the previous binary: " + why));
     }
     error = core::move_file(swap, previous);
     if (error) {
@@ -227,7 +337,9 @@ core::Result<std::monostate> rollback_binary(const fs::path& target, const Accep
             "update::rollback",
             target.string() + " is rolled back, but the binary it replaced cannot be kept as " +
                 previous.string() + ": " + error.message(),
-            "it is at " + swap.string() + ": move it there by hand to be able to undo this"));
+            "it stays at " + swap.string() +
+                ", and the next `ulsp update --rollback` puts it back once nothing is in the way "
+                "of that name"));
     }
     sync_dir(target.parent_path());
     return std::monostate{};

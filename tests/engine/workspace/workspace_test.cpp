@@ -284,6 +284,25 @@ TEST(EngineWorkspace, WhereThereIsNoWatchASettleSeesWhatItIsAskedToLookAt) {
     EXPECT_EQ(ws.status().full_rescans, 1U);
 }
 
+// Each directory has its watch, and nothing comes from it: another machine wrote to the mount.
+TEST(EngineWorkspace, ALookEverywhereSeesWhatNoEventTold) {
+    Fixture fx;
+    for (const char* path : {"a/x.c", "a/deep/edited.c", "b/gone.c"}) {
+        fx.file(path, path);
+    }
+    Workspace ws = fx.open();
+    fx.file("a/deep/edited.c", "another text");
+    fx.file("b/new.c", "new");
+    fs::remove(fx.dir.path() / "b/gone.c");
+    EXPECT_TRUE(ws.settle().changed.empty()) << "not asked to look";
+    ws.look_everywhere();
+    EXPECT_EQ(ws.settle().changed,
+              (std::vector<std::string>{"a/deep/edited.c", "b/gone.c", "b/new.c"}));
+    EXPECT_EQ(ws.status().watch, WorkspaceStatus::Watch::ok);
+    EXPECT_TRUE(ws.settle().changed.empty());
+    EXPECT_EQ(ws.status().full_rescans, 2U) << "the opening walk and one look, not one a settle";
+}
+
 // What it costs: the directories without a watch are listed, once each, and no other.
 TEST(EngineWorkspace, ALookListsTheDirectoriesWithoutAWatchAndNoOther) {
     Fixture fx;
@@ -324,6 +343,50 @@ TEST(EngineWorkspace, WhatCannotBeReadIsCountedOnceHoweverOftenItIsWalked) {
     ws.look_at_unwatched();
     EXPECT_EQ(ws.settle().changed, (std::vector<std::string>{"shut/a.c"}));
     EXPECT_TRUE(ws.status().problems.empty());
+}
+
+// It was taken for empty: at a limit of open files every symbol of it was "not found".
+TEST(EngineWorkspace, ADirectoryThatCannotBeListedKeepsWhatIsKnownOfIt) {
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "root reads every directory";
+    }
+    Fixture fx;
+    fx.file("a.c", "a");
+    fx.file("shut/b.c", "b");
+    fx.file("shut/in/c.c", "c");
+    Workspace ws = fx.open();
+    const fs::path shut = fx.dir.path() / "shut";
+    for (const std::string walked : {"shut/", ""}) {
+        fs::permissions(shut, fs::perms::none);
+        fx.kernel.subtree(walked);
+        EXPECT_TRUE(ws.settle().changed.empty()) << "'" << walked << "'";
+        EXPECT_EQ(ws.files().live_count(), 3U);
+        EXPECT_EQ(ws.status().problems.size(), 1U);
+        fs::permissions(shut, fs::perms::owner_all);
+    }
+    fs::remove_all(shut / "in");
+    fx.kernel.subtree("shut/");
+    EXPECT_EQ(ws.settle().changed, (std::vector<std::string>{"shut/in/c.c"}));
+    fs::remove_all(shut);
+    fx.kernel.subtree("");
+    EXPECT_EQ(ws.settle().changed, (std::vector<std::string>{"shut/b.c"}));
+}
+
+TEST(EngineWorkspace, ARootThatCannotBeOpenedIsAnErrorAndNoEmptyWorkspace) {
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "root reads every directory";
+    }
+    Fixture fx;
+    fx.file("a.c", "a");
+    fs::permissions(fx.dir.path(), fs::perms::owner_exec);
+    std::string said;
+    try {
+        static_cast<void>(fx.open());
+    } catch (const ulsp::core::IoError& e) {
+        said = e.problem();
+    }
+    fs::permissions(fx.dir.path(), fs::perms::owner_all);
+    EXPECT_TRUE(said.starts_with("cannot open workspace root")) << said;
 }
 #endif
 

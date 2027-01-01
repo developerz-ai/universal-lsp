@@ -1,24 +1,26 @@
 name: Perf
 
 # The macro perf gate (docs/engine/performance.md §Gates): the indexer bench on the pinned
-# corpora, compared with bench/baselines/<corpus>.json. Once per engine release: merging a
-# release PR makes release-please.yml dispatch it at the tag. Not on every push to main (two
+# corpora, compared with bench/baselines/<corpus>.json. Once per engine release:
+# `bin/release tag` dispatches it at the tag. Not on every push to main (two
 # cold optimised builds per merge, on numbers a shared runner moves by 10%), and not on an
 # ordinary PR: a PR gate on noisy numbers teaches agents to re-run until green. What gates
 # every PR is deterministic: micro.yml's instruction counts and ci.yml's query cost.
 # A PR that changes the gate itself (a baseline, the bench and its binaries' sources, this file)
 # runs it, so a re-pin is proven on the runner before it lands (scripts/perf/index_bench.test.ts
-# holds the list to the binaries below). On demand: gh workflow run perf.yml --ref <branch>.
+# holds the list to what the steps below read). On demand: gh workflow run perf.yml --ref <branch>.
 # The JSON and the table land as an artifact and in the run summary: the trend.
 
 on:
   pull_request:
     paths:
-      - bench/**
+      - bench/index_bench.ts
+      - bench/baselines/django.json
+      - bench/baselines/ripgrep.json
+      - scripts/perf/gate.ts
       - tests/engine/index/settle_bench.cpp
       - tests/engine/mcp/mcp_bench.cpp
       - tests/analysis/search_bench.cpp
-      - scripts/perf/**
       - .github/workflows/perf.yml
   workflow_dispatch:
 
@@ -62,6 +64,7 @@ jobs:
           read -ra corpora <<< "$CORPORA"
           bin/qa corpus fetch "${corpora[@]}"
       - name: Bench
+        id: bench
         run: |
           mkdir -p tmp/perf
           bench() {
@@ -83,10 +86,13 @@ jobs:
       # median, as warnings; the gate below is what fails.
       - name: Trend against earlier releases
         if: github.event_name != 'pull_request'
+        continue-on-error: true # it asks GitHub, and says so in red where that does not answer
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
+          # Or a failed call of the API reads as "no earlier release".
+          set -euo pipefail
           mkdir -p tmp/history
           # One run per engine release tag: a run by hand on a branch is not history, and a tag
           # dispatched twice counts once (scripts/perf/release-runs.ts).
@@ -100,7 +106,9 @@ jobs:
           for corpus in $CORPORA; do
             bun run scripts/perf/trend.ts "tmp/perf/$corpus.json" tmp/history "tmp/perf/$corpus-trend.json"
           done
+      # Whatever became of the trend: that asks GitHub, and this is the gate.
       - name: Compare with the baselines
+        if: ${{ !cancelled() && steps.bench.outcome == 'success' }}
         run: |
           status=0
           for corpus in $CORPORA; do

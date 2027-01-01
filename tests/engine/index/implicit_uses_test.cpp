@@ -8,6 +8,7 @@
 #include "engine/index/name_uses.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/render/uses.hpp"
+#include "index/file_judge.hpp"
 #include "index/scan_misses.hpp"
 #include "index/through_bases.hpp"
 #include "index_fixture.hpp"
@@ -73,9 +74,12 @@ protected:
     /// As `map` leaves out what NameUses::none() is false of; no text is searched for a name here.
     Names unreferenced() const {
         Names out;
+        const indexer::NameScan scan{.root = repo()};
+        indexer::ScanTime time(scan);
+        indexer::ThroughBases through(*snap_, scan, time);
         for (const auto row : indexer::unreferenced(*snap_, snap_->languages(), {true, {}})) {
             indexer::NameUses uses;
-            indexer::ThroughBases(*snap_).tell(snap_->row_node(row), uses);
+            through.tell(snap_->row_node(row), uses);
             if (!uses.overrides_unseen) {
                 out.emplace_back(snap_->symbols().qualified_name(row));
             }
@@ -212,7 +216,7 @@ TEST_F(ImplicitUses, WhatOneUsesIsItsOwn) {
 
 TEST_F(ImplicitUses, ExploreFindsTheOneAsked) {
     const auto first = [&](const std::string& query) {
-        const auto ranked = indexer::rank_for_explore(*snap_, query, 5);
+        const auto ranked = indexer::rank_for_explore(*snap_, repo(), query, 5);
         return ranked.symbols.empty() ? "" : place(ranked.symbols.front().row);
     };
     EXPECT_EQ(first("Till::operator[]"), "till.hpp:6");
@@ -228,7 +232,9 @@ TEST_F(ImplicitUses, NoneIsCalledUnused) {
               (Names{"Row", "precedence", "run", "shop::Drawer", "shop::Till::never"}));
     const auto row = indexer::resolve_symbol(*snap_, "Drawer::operator[]").front();
     indexer::NameUses uses;
-    indexer::ThroughBases(*snap_).tell(snap_->row_node(row), uses);
+    const indexer::NameScan scan{.root = repo()};
+    indexer::ScanTime time(scan);
+    indexer::ThroughBases(*snap_, scan, time).tell(snap_->row_node(row), uses);
     EXPECT_TRUE(uses.implicit);
     EXPECT_FALSE(uses.none());
 }
@@ -366,7 +372,9 @@ TEST_F(SaveEquivalence, PhpTraitQueryDoesNotCountAPrefix) {
         std::ranges::sort(targets);
         EXPECT_EQ(targets, expected);
         indexer::NameUses uses;
-        indexer::ThroughBases(*snap).tell(node, uses);
+        const indexer::NameScan scan{.root = repo()};
+        indexer::ScanTime time(scan);
+        indexer::ThroughBases(*snap, scan, time).tell(node, uses);
         EXPECT_EQ(uses.complete, complete);
         EXPECT_EQ(uses.relationship_limited, !complete);
         if (!complete) {
@@ -417,7 +425,9 @@ TEST_F(PhpRelationshipQuery, HeuristicBasesKeepTheirGuessedCallers) {
     check(indexer::uses_of(*snap, node));
     check(indexer::UsesWalk(*snap).uses_of(node));
     indexer::NameUses uses;
-    indexer::ThroughBases(*snap).tell(node, uses);
+    const indexer::NameScan scan{.root = repo()};
+    indexer::ScanTime time(scan);
+    indexer::ThroughBases(*snap, scan, time).tell(node, uses);
     EXPECT_FALSE(uses.overrides_unseen);
     EXPECT_EQ(uses.through, 1U);
 }

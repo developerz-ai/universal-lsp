@@ -36,10 +36,11 @@ std::string apply_edits(std::string_view text, std::vector<TextEdit> edits);
 std::string unified_diff(std::string_view path, std::string_view before,
                          std::vector<TextEdit> edits);
 
-/// ERROR and MISSING nodes in `text` parsed as `language`.
+/// ERROR and MISSING nodes in `text` parsed as `language`, and what its parser takes though the
+/// language does not: a Python `def` or `if` with nothing in it.
 std::size_t syntax_error_count(const analysis::parse::Language& language, std::string_view text);
 /// The same of a text parsed already.
-std::size_t syntax_error_count(const TSTree* tree);
+std::size_t syntax_error_count(const analysis::parse::Language& language, const TSTree* tree);
 
 /// Writes `text` to `path` through a temporary file in the same directory
 /// and a rename, keeping the file's owner, group, mode and ACL. A file whose
@@ -63,27 +64,42 @@ struct ReplaceOutcome {
         bool drifted = false;
     };
 
-    /// Every file that cannot be replaced, found before the first write: when
-    /// there is one, nothing was written.
+    /// Every file that cannot be replaced (`drifted`: someone else has saved it
+    /// since, and that save is in place). When there is one, nothing is written:
+    /// what was, before the one that stopped it, has gone back. Where not all of
+    /// it could, this is empty and `failed` is set.
     std::vector<Problem> blocked;
-    /// The first `written` files hold their new text.
+    /// How many files hold their new text: all of them, or none, or `left`.
     std::size_t written = 0;
-    /// The replacement that failed all the same, or whose file was saved by
-    /// someone else since (`drifted`: that save is in place, and when it is the
-    /// first file's it is `blocked` instead). Nothing after it was tried, and
-    /// nothing before it is rolled back.
+    /// What stopped it, when not everything could go back. Nothing after it was tried.
     std::optional<Problem> failed;
+    /// The files that hold their new text then, or are gone since they had it, and
+    /// why, with the path where the old file is kept; `drifted`: someone has saved
+    /// that text since, with changes of his own.
+    std::vector<Problem> left;
 };
 
 /// Test seam: called with each file's path after its last check, right before
-/// its replacement, and again before each time a newer save is put back; an
-/// IoError it throws is that step failing. Empty in production.
+/// its replacement, and again before each time that it, or a newer save, is put
+/// back; an IoError it throws is that step failing. Empty in production.
 using ReplaceFault = std::function<void(const std::filesystem::path&)>;
 
 /// Stages and checks every file (content, access rules, writability), then
 /// replaces them in order, each atomically and only over the text `before`: a
-/// save made meanwhile stays (staged_write.hpp says what cannot be seen).
-ReplaceOutcome replace_files(std::span<const Replacement> files, const ReplaceFault& fault = {});
+/// save made meanwhile stays (staged_write.hpp says what cannot be seen). When one
+/// cannot be replaced, those before it are put back if that can be done: a disk
+/// that is full, or a save of the new text, may keep one from it. So nothing was
+/// written only where `written` is 0; otherwise `failed` is set, `left` names each
+/// file that holds its new text, one that may be made from it, or none, and every other
+/// one is as it was. On a disk that cannot swap two files in one step nothing has the name for a
+/// moment, and a call that is killed then leaves the old file to put_back_stopped()
+/// (move_files.hpp); one that gives no second names either is not written to. A process that is
+/// killed half way takes nothing back: a file whose old text says what is still to be done belongs
+/// last. Below `root`, if it is given, a file is reached by directories alone, also when a link
+/// takes the place of one meanwhile, and one of version control's own is blocked
+/// (closed_places.hpp).
+ReplaceOutcome replace_files(std::span<const Replacement> files, const ReplaceFault& fault = {},
+                             const std::filesystem::path& root = {});
 
 } // namespace ulsp::edit
 

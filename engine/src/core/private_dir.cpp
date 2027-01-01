@@ -170,7 +170,7 @@ void take_access(const fs::path& staged, const fs::path& dest, const fs::file_st
         owner == nullptr || staged_owner == nullptr ||
         !::GetSecurityDescriptorControl(descriptor.data(), &control, &revision)) {
         throw IoError("core::copy_file_access",
-                      dest.string() + ": cannot preserve its owner and access rules",
+                      path_to_utf8(dest) + ": cannot preserve its owner and access rules",
                       "edit it by hand, or run as its owner");
     }
     const SECURITY_INFORMATION inheritance = (control & SE_DACL_PROTECTED) != 0
@@ -183,14 +183,14 @@ void take_access(const fs::path& staged, const fs::path& dest, const fs::file_st
             (::EqualSid(owner, reinterpret_cast<const TOKEN_USER*>(user.data())->User.Sid) == 0 &&
              !detail::enabled_administrator_owner(owner))) {
             throw IoError("core::copy_file_access",
-                          dest.string() + ": cannot preserve its owner and access rules",
+                          path_to_utf8(dest) + ": cannot preserve its owner and access rules",
                           "edit it by hand, or run as its owner");
         }
         security |= OWNER_SECURITY_INFORMATION;
     }
     if (!::SetFileSecurityW(staged.c_str(), security, descriptor.data())) {
         throw IoError("core::copy_file_access",
-                      dest.string() + ": cannot preserve its access rules",
+                      path_to_utf8(dest) + ": cannot preserve its access rules",
                       "edit it by hand, or run as its owner");
     }
 #else
@@ -202,7 +202,7 @@ void take_access(const fs::path& staged, const fs::path& dest, const fs::file_st
         ((was.st_uid != now.st_uid || was.st_gid != now.st_gid) &&
          ::chown(staged.c_str(), was.st_uid, was.st_gid) != 0)) {
         throw IoError("core::copy_file_access",
-                      dest.string() + ": cannot preserve its owner and group",
+                      path_to_utf8(dest) + ": cannot preserve its owner and group",
                       "edit it by hand, or run as its owner");
     }
 #if defined(__linux__) || defined(__APPLE__)
@@ -210,7 +210,7 @@ void take_access(const fs::path& staged, const fs::path& dest, const fs::file_st
     // mask, and alone they would give the owning group what the ACL does not.
     if (!detail::copy_acl(dest, staged)) {
         throw IoError("core::copy_file_access",
-                      dest.string() + ": cannot preserve its access control list (" +
+                      path_to_utf8(dest) + ": cannot preserve its access control list (" +
                           std::system_category().message(errno) + ")",
                       "edit it by hand to preserve its access rules");
     }
@@ -219,7 +219,7 @@ void take_access(const fs::path& staged, const fs::path& dest, const fs::file_st
     fs::permissions(staged, status.permissions(), ec);
     if (ec) {
         throw IoError("core::copy_file_access",
-                      "cannot give " + staged.string() + " the mode of " + dest.string(),
+                      "cannot give " + path_to_utf8(staged) + " the mode of " + path_to_utf8(dest),
                       "check the directory is writable");
     }
 }
@@ -319,7 +319,7 @@ PrivateDir::PrivateDir(const fs::path& parent, std::string_view prefix) {
         requested_parent_ = fs::absolute(parent, ec);
     }
     if (ec) {
-        throw IoError("core::PrivateDir", "cannot inspect staging parent " + parent.string(),
+        throw IoError("core::PrivateDir", "cannot inspect staging parent " + path_to_utf8(parent),
                       "check that the directory exists and is accessible");
     }
 #if defined(_WIN32)
@@ -338,7 +338,7 @@ PrivateDir::PrivateDir(const fs::path& parent, std::string_view prefix) {
     detail::require_stable_parent(base);
     parent_ = UniqueFd(::open(base.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
     if (!parent_.valid()) {
-        throw IoError("core::PrivateDir", "cannot open staging parent " + base.string(),
+        throw IoError("core::PrivateDir", "cannot open staging parent " + path_to_utf8(base),
                       "choose an accessible directory");
     }
 #endif
@@ -386,7 +386,8 @@ PrivateDir::PrivateDir(const fs::path& parent, std::string_view prefix) {
         path_ = std::move(candidate);
         return;
     }
-    throw IoError("core::PrivateDir", "cannot create a private directory in " + parent.string(),
+    throw IoError("core::PrivateDir",
+                  "cannot create a private directory in " + path_to_utf8(parent),
                   "check that the directory exists and is writable");
 }
 
@@ -468,10 +469,22 @@ void copy_file_access(const fs::path& staged, const fs::path& source) {
     std::error_code ec;
     const auto status = fs::symlink_status(source, ec);
     if (ec || !fs::is_regular_file(status)) {
-        throw IoError("core::copy_file_access", source.string() + " is not a regular file",
+        throw IoError("core::copy_file_access", path_to_utf8(source) + " is not a regular file",
                       "ensure the original is available and regular");
     }
     take_access(staged, source, status);
 }
+
+#if defined(_WIN32)
+void copy_directory_access(const fs::path& made, const fs::path& source) {
+    std::error_code ec;
+    const auto status = fs::symlink_status(source, ec);
+    if (ec || !fs::is_directory(status)) {
+        throw IoError("core::copy_directory_access", path_to_utf8(source) + " is no directory",
+                      "ensure the original is available");
+    }
+    take_access(made, source, status);
+}
+#endif
 
 } // namespace ulsp::core

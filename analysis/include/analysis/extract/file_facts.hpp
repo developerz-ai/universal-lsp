@@ -53,13 +53,14 @@ struct Defs {
     std::vector<StrRef> type;
     /// What tells a definition from another of its name by how it is called. A method's
     /// parameter types as spelled, `(int,String)`: Java (erased), C#, Kotlin, Swift with its
-    /// labels, Go with its results behind them. In Kotlin of a function too, and of an alias the
-    /// function type it names: `(suspend Box.()->Unit)`. Of a Rust method how it takes `self`,
-    /// `(&self)`, of a Rust macro what it makes of the items it is given
-    /// (extract/rust_macro_names.hpp). Java, C#, Kotlin, Scala: of a constructor how many arguments
-    /// it takes (`1-2`, `1-` with no most), of a type the same of the one its head declares, of a
-    /// Java enum's constant how many it passes. In Elixir and Erlang, of a function how many it
-    /// takes. Empty when that is not plainly said; absent when it is for all.
+    /// labels and defaults (kAccepts), Go with its results behind them. In Swift and Kotlin of a
+    /// function too, there of an alias its function type: `(suspend Box.()->Unit)`. Of a Rust
+    /// method how it takes `self`,
+    /// `(&self)`, of a macro what it makes of its items (extract/rust_macro_names.hpp). Of a C#
+    /// `partial` type what it is given, `(K,V)`. Java, C#, Kotlin, Scala: of a constructor how many
+    /// arguments it takes (`1-2`, `1-` with no most), of a type the same of the one its head
+    /// declares, of a Java enum's constant how many it passes. In Elixir and Erlang, of a function
+    /// how many it takes. Empty when that is not plainly said; absent when it is for all.
     std::vector<StrRef> parameters;
     /// Rust, C, C++: the block an item of a function is written in, which alone sees it
     /// (`fn run() { { fn g() {} } g(); }` calls no `g` of its own). TypeScript, JavaScript: the
@@ -84,17 +85,6 @@ inline bool cpp_out_of_line(const Defs& defs, std::uint32_t def) {
     const auto parent = defs.parent[def];
     return defs.kind[def] == DefKind::method &&
            (parent == kNone || defs.kind[parent] == DefKind::module);
-}
-
-/// How a class has a base: as its superclass (and any other language's base), or in Ruby a
-/// module by one of the calls that add one; a PHP trait is `included`. The last two are its
-/// singleton class's: `extend M`, and `prepend M` in `class << self`, which is asked before the
-/// class's own methods.
-enum class Mixin : std::uint8_t { none, included, prepended, extended, extended_first };
-inline constexpr std::uint8_t kMixinListed = 1U << 7U;
-
-constexpr bool of_singleton_class(Mixin mixin) noexcept {
-    return mixin == Mixin::extended || mixin == Mixin::extended_first;
 }
 
 struct Refs {
@@ -123,30 +113,41 @@ struct Refs {
     /// association what the model calls it, `cart` or `lines[]` (kSeveral), via none.
     std::vector<StrRef> receiver_type;
     std::vector<TypeVia> receiver_via;
-    /// 1 for a base the class may not have: an `include` its body runs under a
-    /// condition (Ruby `include M if x`, `@reference.inherit.guarded`), or one of
-    /// its singleton class (`extend M if x`, `@reference.inherit.singleton.guarded`).
-    /// C++: one that names a parameter of a template around the class (`struct D :
-    /// B<T>`), in which a bare name is not looked up.
+    /// 1 for a base the class may not have: an `include` its body runs under a condition (Ruby
+    /// `include M if x`, `@reference.inherit.guarded`), or one of its singleton class (`extend M if
+    /// x`, `@reference.inherit.singleton.guarded`). C++: one that names a parameter of a template
+    /// around the class (`struct D : B<T>`), in which a bare name is not looked up.
     std::vector<std::uint8_t> guarded;
-    /// How the class around has a base (`Mixin`), with kMixinListed on it where the same
-    /// call names another module after it. A base of the singleton class of the class
-    /// around is credited to no definition (Ruby `extend M`, `self.extend M` in its body,
-    /// `@reference.inherit.singleton`); `other.extend M` is none, being not that class's.
-    /// Of a call in Elixir and Erlang what passed() reads: the arguments and one. Of a read what
-    /// behind_colons() does. Of a read and a type in Python kReadThere or kReadLate.
+    /// How the class around has a base (`Mixin`), with kMixinListed on it where the same call
+    /// names another module after it. A base of the singleton class of the class around is credited
+    /// to no definition (Ruby `extend M`, `self.extend M` in its body,
+    /// `@reference.inherit.singleton`); `other.extend M` is none, being not that class's. Of a call
+    /// in Elixir and Erlang the arguments and one (passed()), in C# and Kotlin the types it writes
+    /// (kTypesWritten). Of a read behind_colons() and checked_against(), in Python and of a type
+    /// kReadThere, kReadLate, elsewhere of one heads_own_block(). Of a base base_is_value().
     std::vector<std::uint8_t> mixin;
 
-    Mixin mixed(std::uint32_t row) const { return static_cast<Mixin>(mixin[row] & ~kMixinListed); }
+    Mixin mixed(std::uint32_t row) const {
+        return static_cast<Mixin>(mixin[row] & ~(kMixinListed | kBaseValue | kImplemented));
+    }
+
+    /// Of a base of TypeScript or JavaScript: `B` of `class A extends B`, no type but a value.
+    bool base_is_value(std::uint32_t row) const { return (mixin[row] & kBaseValue) != 0; }
+
+    /// Of a read there, by the same mark: `B` of `desk instanceof B`.
+    bool checked_against(std::uint32_t row) const {
+        return context[row] == RefContext::read && (mixin[row] & kBaseValue) != 0;
+    }
 
     /// `include A, B`: A stands before B, where two calls have it the other way round.
     bool mixin_listed(std::uint32_t row) const { return (mixin[row] & kMixinListed) != 0; }
 
-    /// How many arguments call `row` passes, in the languages where that says which function of
-    /// the name is meant (named_by_arity); nullopt where it is not told.
+    /// How many arguments call `row` passes, up to 254, where that says which function is meant
+    /// (named_by_arity); nullopt where it is not told. Not of a language with kTypesWritten there.
     std::optional<std::uint8_t> passed(std::uint32_t row) const {
-        const bool told = context[row] == RefContext::call && mixin[row] != 0;
-        return told ? std::optional(static_cast<std::uint8_t>(mixin[row] - 1)) : std::nullopt;
+        const auto of = mixin[row];
+        const bool told = context[row] == RefContext::call && of != 0;
+        return told ? std::optional(static_cast<std::uint8_t>(of - 1)) : std::nullopt;
     }
 
     /// Whether read `row` of Java or Kotlin is the name in `this::size`, `Till::size` or `::size`.
@@ -157,18 +158,18 @@ struct Refs {
     std::size_t size() const noexcept { return context.size(); }
 };
 
-/// Parameter declarations (Python): what a call's keyword label can bind, and
-/// what a read inside the function is bound by. Deliberately not definitions:
-/// a definition costs a symbol row, a graph node and search postings, and
-/// django declares ~44k parameters (docs/engine/performance.md).
+/// Parameter declarations (Python): what a call's keyword label can bind, and what a read inside
+/// the function is bound by. Deliberately not definitions: a definition costs a symbol row, a graph
+/// node and search postings, and django declares ~44k parameters (docs/engine/performance.md).
 struct Params {
     /// The declaring function or method's definition row.
     std::vector<std::uint32_t> owner;
     std::vector<StrRef> name;
-    /// The name's bytes.
-    std::vector<Span> span;
-    /// 1 when a keyword label can bind it: not positional-only, not a collector.
+    std::vector<Span> span; // the name's bytes
+    /// kByLabel when a keyword label can bind it: not positional-only, not a collector. kCalledOn
+    /// of `cls` where it is what its method is called on (python_cls.hpp).
     std::vector<std::uint8_t> keyword;
+    static constexpr std::uint8_t kByLabel = 1, kCalledOn = 2;
 
     std::size_t size() const noexcept { return owner.size(); }
 };
@@ -224,26 +225,25 @@ struct Imports {
     std::vector<std::uint8_t> reexport;
     /// kConditional when an attribute may leave the statement out of the build (Rust
     /// `#[cfg(..)] use a::f;`): what it binds may be another's in some builds. kGiven when a
-    /// macro is given it (FileFacts::given), which may do so too. kCalled of ECMAScript's
-    /// `import("bun")`: a call or a type, and no statement of the file. kDefault of its
-    /// `import d from "bun"`: a name with none in `exported_names` is the module's default.
+    /// macro is given it (FileFacts::given), which may too. kCalled of ECMAScript's
+    /// `import("bun")`: a call or a type, no statement. kDefault of its `import d from "bun"`: a
+    /// name with none in `exported_names` is the module's default. kRelative of a path from no root
+    /// (Ruby's `require_relative`). kInBlock of Lua's `require "more"` that binds no name and
+    /// is no statement of the file's own, but in a function, an `if` or another expression: it may
+    /// never run, and `visible` is the whole file.
     std::vector<std::uint8_t> conditional;
-    static constexpr std::uint8_t kConditional = 1;
-    static constexpr std::uint8_t kGiven = 2;
-    static constexpr std::uint8_t kCalled = 4;
-    static constexpr std::uint8_t kDefault = 8;
-    /// The module a restricted re-export shows its names in, as a Rust path:
-    /// `super` for `pub(super) use`, `crate::a` for `pub(in crate::a) use`. Empty
-    /// for any other statement, `pub(self) use` too (a private one).
+    static constexpr std::uint8_t kConditional = 1, kGiven = 2, kCalled = 4;
+    static constexpr std::uint8_t kDefault = 8, kRelative = 16, kInBlock = 32;
+    /// The module a restricted re-export shows its names in, as a Rust path: `super` for
+    /// `pub(super) use`, `crate::a` for `pub(in crate::a) use`. Empty for any other statement.
     std::vector<StrRef> restriction;
     /// Where the statement is visible: the block, function body or class it is
     /// in (extract/import_scopes.cpp). Empty: the whole file, or a namespace's
     /// (C#, PHP), which the resolver reads from the definitions. What it binds
     /// is visible where bound_visible says.
     std::vector<Span> visible;
-    /// Per bound name, where it is visible: the statement's `visible`, but for a
-    /// Python name declared `global` (the whole file) or `nonlocal` (the
-    /// function around) in the function the statement is in.
+    /// Per bound name, where it is visible: the statement's `visible`, but for a Python name that
+    /// the function around declares `global` (the whole file) or `nonlocal` (the function outside).
     std::vector<Span> bound_visible;
     /// 1 when the statement holds in every file of the project (C# `global using`).
     std::vector<std::uint8_t> project_wide;
@@ -407,17 +407,17 @@ struct FileFacts {
         return defs.parameters.empty() ? std::string_view{} : str(defs.parameters[def]);
     }
 
-    /// The types of a method's parameters, in brackets.
+    /// The types of a method's parameters, in brackets, without what they accept (kAccepts).
     std::string_view parameters_of(std::uint32_t def) const {
         const auto said = called_with(def);
-        return said.starts_with('(') ? said : std::string_view{};
+        return said.starts_with('(') ? said.substr(0, said.find(kAccepts)) : std::string_view{};
     }
 
     /// How many arguments a constructor takes, or an enum's constant passes; in the languages of
     /// named_by_arity() a function.
     std::string_view arguments_of(std::uint32_t def) const {
         const auto said = called_with(def);
-        return said.starts_with('(') ? std::string_view{} : said;
+        return said.starts_with('(') || said.starts_with(kAccepts) ? std::string_view{} : said;
     }
 
     /// The language of what is at byte `at`: its snippet's, or the file's own.
@@ -480,8 +480,8 @@ struct ExtractContext {
     std::string* words = nullptr;
     /// The same for where its prose is (extract/prose.hpp). Not of a page, nor of Rust.
     std::string* prose = nullptr;
-    /// Where to put what belongs to each definition, for an edit; null: nowhere. An edit asks
-    /// for definitions alone: Tier 3 is not run then, and `type` columns stay empty.
+    /// Where to put what belongs to each definition; null: nowhere. An edit asks for definitions
+    /// alone: `type` columns stay empty, but for DefExtents::types.
     DefExtents* extents = nullptr;
 };
 

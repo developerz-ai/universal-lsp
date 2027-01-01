@@ -32,6 +32,14 @@ struct TraceFrame {
     std::uint32_t column = 0;
     /// Recognized V8 frames count UTF-16 code units. Other frames use the line.
     bool v8_column = false;
+    /// The function the trace says it is in, by the last part of its name; "" where it says none.
+    std::string function{};
+    /// What the trace has for it where a compiler makes that of another name: the `get_Total` of a
+    /// property `Total`. "" where it makes none. A method may be called so as well.
+    std::string compiled{};
+    /// What the trace has before that name, with what the function is in: `Shop.Desk.`. "" where it
+    /// has another thing there, as V8 the class of the object, which may have it from a base.
+    std::string holder{};
 };
 
 /// Every frame of `text`, in order. Lines without a frame are skipped;
@@ -49,8 +57,18 @@ struct ResolvedFrame {
     /// checkout, a CI path): likely, not proven.
     bool suffix_only = false;
     /// The innermost definition containing the line (and the column, when
-    /// the frame has one and the file is as indexed).
+    /// the frame has one and the file is as indexed). Where the trace names another function
+    /// (`named`) the one of `file` called that, the nearest to the line.
     std::optional<Row> symbol;
+    enum class Named : std::uint8_t {
+        there,     // at the line, or the trace says no name
+        elsewhere, // the file was edited since: `symbol` is what ran, `at_line` is there now
+        nowhere,   // no definition of the file is called so, `symbol` is what is at the line
+    };
+    Named named = Named::there;
+    std::optional<Row> at_line; // of Named::elsewhere
+    /// The lines the file has, where the frame's is behind the last of them; else 0.
+    std::uint32_t lines = 0;
     /// The path lies under the workspace root and no indexed file is there (an
     /// ignored one, one of a language without a plugin): code of this
     /// workspace the index knows nothing of, no library.

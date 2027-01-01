@@ -228,8 +228,15 @@ submodule's own. Names decide there.
 
 A file of up to 4 MiB is parsed; a larger one is not indexed or hashed at all. Of those over
 1 MiB one is parsed at a time, since a syntax tree takes a hundred times the text while its file
-is read. Minified files (a mean line over 300 bytes) are file nodes only, regardless of size. So is a file whose parse takes over 10 s of processor time, listed
-under `failures` in `ulsp status --json`: no file somebody wrote does, and one nested tens
+is read. JSON over 64 KiB is data: a file node, not a symbol for each key. A minified file is a file
+node only as well: long lines, of 4 KiB and more, and either fewer than three lines beside them that
+somebody typed, with one of over 2,000 bytes or half of it in code without spaces, or that half of 16 KiB
+and more. The name does not count, and a source
+with a picture, a table or a paragraph on one line is read (`analysis/src/extract/skip_policy.cpp`; until
+1.6 a mean line over 300 bytes was enough, and of 985 such files in 22 repositories 723 were sources).
+`ulsp status` names these files and why, and an answer about one says that it was not read. So is a file
+whose parse takes over 10 s of processor time a file node only, listed under `failures` in
+`ulsp status --json`: no file somebody wrote does, and one nested tens
 of thousands deep would hold a worker for minutes. Loading a language's plugin and compiling its
 queries, which its first file sets off, is not counted. Looking up a file's references may take 10 s
 more: those left then have no edge, and the log names the file. A file whose name holds a control
@@ -245,7 +252,7 @@ Read when a process starts: a running daemon keeps what it started with (`ulsp d
 | `ULSP_CACHE_TTL`        | duration | 7d                                   | delete a workspace cache unused for this long; 0: never by age              |
 | `ULSP_DAEMON_IDLE_EXIT` | duration | 30m                                  | a daemon with no session and nothing loaded exits after this long; 0: never |
 | `ULSP_MAX_THREADS`      | count    | the cores, or the cgroup's CPU limit | at most this many worker threads                                            |
-| `ULSP_MEMORY_BUDGET`    | size     | a quarter of the RAM, at most 4G     | loaded workspaces over this unload, the longest unused first                |
+| `ULSP_MEMORY_BUDGET`    | size     | 1/4 RAM or 1/2 cgroup limit, max 4G  | loaded workspaces over this unload, the longest unused first                |
 | `ULSP_NO_UPDATE_CHECK`  | switch   | unset                                | never look for a newer release: no automatic update, no notice              |
 | `ULSP_WORKSPACE_GRACE`  | duration | 10m                                  | a workspace no session is attached to stays loaded this long                |
 | `ULSP_WORKSPACE_IDLE`   | duration | 1h                                   | a workspace no request used for this long unloads, sessions attached or not |
@@ -264,6 +271,11 @@ Read when a process starts: a running daemon keeps what it started with (`ulsp d
 | `LISTEN_FDS`            | count    | unset                                | systemd socket activation, with LISTEN_PID and NOTIFY_SOCKET                |
 
 A `switch` is on when it has any value. A malformed value is exit 2, never a silent default.
+
+A cgroup's limit is the tightest from the process's own group up to the top of what is mounted, of v1
+and v2 alike: a container may see its own group there, the machine's whole tree, or a part of it. A group
+above that has its say only for the memory of v1, where the kernel repeats its limit in `memory.stat`. A
+directory that another mount hides is not read.
 
 `ULSP_DAEMON_IDLE_EXIT_MS`, `ULSP_WORKSPACE_GRACE_MS` and `ULSP_WORKSPACE_IDLE_MS` are the 0.x
 names of three of these. `ulsp serve` and `ulsp daemon run` refuse them and name the new one with

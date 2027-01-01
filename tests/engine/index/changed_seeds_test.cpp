@@ -1,9 +1,13 @@
-// Which lines a diff changes, in every shape git writes one, and which
-// definitions those lines are.
+// Which definitions the changed lines of a file are.
 #include "engine/index/affected.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/trace.hpp"
+#include "engine/render/gone.hpp"
+#include "engine/rpc/json.hpp"
+#include "index/affected_walk.hpp"
 #include "index/innermost_rows.hpp"
+#include "index/program_starts.hpp"
+#include "index/test_files.hpp"
 #include "index_fixture.hpp"
 
 #include <algorithm>
@@ -13,69 +17,6 @@
 
 namespace ulsp::test {
 namespace {
-
-using indexer::LineRanges;
-using indexer::parse_unified_diff;
-
-TEST(UnifiedDiff, NamesTheChangedLinesNotTheHunk) {
-    EXPECT_EQ(parse_unified_diff("diff --git a/x.py b/x.py\nindex 1..2 100644\n"
-                                 "--- a/x.py\n+++ b/x.py\n@@ -4,7 +4,8 @@ def f():\n"
-                                 " a\n b\n c\n-old\n+new\n+more\n d\n e\n f\n"
-                                 "@@ -30,3 +31,2 @@\n x\n-gone\n y\n"),
-              (LineRanges{{"x.py", {{7, 8}, {31, 32}}}}));
-}
-
-TEST(UnifiedDiff, AHunkHeaderWithoutItsLinesIsAllItCovers) {
-    EXPECT_EQ(parse_unified_diff("--- a/x.py\n+++ b/x.py\n@@ -1,2 +3,4 @@\n"),
-              (LineRanges{{"x.py", {{3, 6}}}}));
-}
-
-TEST(UnifiedDiff, AChangedLineMayReadLikeAHeader) {
-    EXPECT_EQ(parse_unified_diff("--- a/q.sql\n+++ b/q.sql\n@@ -1,3 +1,3 @@\n a\n--- old note\n"
-                                 "+-- new note\n b\n"),
-              (LineRanges{{"q.sql", {{2, 2}}}}));
-}
-
-TEST(UnifiedDiff, AFileWithNoHunksChangedWhole) {
-    const std::vector<std::pair<std::uint32_t, std::uint32_t>> whole{{0, 0}};
-    EXPECT_EQ(parse_unified_diff("diff --git a/logo.png b/logo.png\nindex 1..2 100644\n"
-                                 "Binary files a/logo.png and b/logo.png differ\n"
-                                 "diff --git a/run.sh b/run.sh\nold mode 100644\n"
-                                 "new mode 100755\n"
-                                 "diff --git a/old.py b/new.py\nsimilarity index 100%\n"
-                                 "rename from old.py\nrename to new.py\n"
-                                 "diff --git a/dead.py b/dead.py\ndeleted file mode 100644\n"
-                                 "--- a/dead.py\n+++ /dev/null\n@@ -1,1 +0,0 @@\n-x = 1\n"),
-              (LineRanges{
-                  {"dead.py", whole}, {"logo.png", whole}, {"new.py", whole}, {"run.sh", whole}}));
-}
-
-TEST(UnifiedDiff, ReadsEveryPrefixAndQuotingGitWrites) {
-    const auto paths = [](std::string_view diff) {
-        std::vector<std::string> out;
-        for (const auto& entry : parse_unified_diff(diff)) {
-            out.push_back(entry.first);
-        }
-        return out;
-    };
-    using Paths = std::vector<std::string>;
-    EXPECT_EQ(paths("--- i/src/a.py\n+++ w/src/a.py\n@@ -1 +1 @@\n-a\n+b\n"), Paths{"src/a.py"});
-    EXPECT_EQ(paths("--- src/a.py\n+++ src/a.py\n@@ -1 +1 @@\n-a\n+b\n"), Paths{"src/a.py"});
-    EXPECT_EQ(paths("--- a/a.py\n+++ a/a.py\n@@ -1 +1 @@\n-a\n+b\n"), Paths{"a/a.py"})
-        << "noprefix, in a directory named a";
-    EXPECT_EQ(paths("--- /dev/null\n+++ b/new.py\n@@ -0,0 +1 @@\n+b\n"), Paths{"new.py"});
-    EXPECT_EQ(paths("--- \"a/na\\303\\257ve \\\"x\\\".py\"\n+++ \"b/na\\303\\257ve \\\"x\\\".py\"\n"
-                    "@@ -1 +1 @@\n-a\n+b\n"),
-              Paths{"na\303\257ve \"x\".py"});
-    EXPECT_EQ(paths("--- a/x y.py\t\n+++ b/x y.py\t\n@@ -1 +1 @@\n-a\n+b\n"), Paths{"x y.py"});
-    EXPECT_EQ(paths("--- a/x.py\r\n+++ b/x.py\r\n@@ -1 +1 @@\r\n-a\r\n+b\r\n"), Paths{"x.py"});
-}
-
-TEST(UnifiedDiff, WhatIsNoDiffHoldsNoFile) {
-    EXPECT_TRUE(parse_unified_diff("").empty());
-    EXPECT_TRUE(parse_unified_diff("src/a.py\nsrc/b.py\n").empty());
-    EXPECT_TRUE(parse_unified_diff("fatal: bad revision 'main..HEAD'\n").empty());
-}
 
 class ChangedSeeds : public IndexFixture {
 protected:
@@ -158,10 +99,59 @@ TEST_F(ChangedSeeds, AChangeNoEdgeLeadsToIsTestedByWhoImportsOrNamesIt) {
     EXPECT_EQ(tests.files, Names{"tests/test_pool.py"});
 }
 
+// "Nothing indexed uses the changed file" was said when the time was over before anybody looked.
+TEST_F(ChangedSeeds, ThatNothingUsesAFileIsNotSaidOfALookThatWasCut) {
+    const auto file = *snap_->file_index("app/pool.py");
+    const auto root = repo();
+    const indexer::TestFiles tests(*snap_);
+    indexer::ProgramStarts starts(*snap_);
+    for (const bool late : {false, true}) {
+        indexer::AffectedAsk ask;
+        ask.expired = [late] { return late; };
+        indexer::AffectedWalk walk(*snap_, root, tests, starts, ask);
+        for (const auto row : indexer::resolve_symbol(*snap_, "Pool.grow")) {
+            walk.start(snap_->row_node(row));
+        }
+        walk.follow();
+        ASSERT_FALSE(walk.reached().empty());
+        EXPECT_EQ(walk.leaves(file) == false, !late) << "nobody grows one here";
+    }
+}
+
 TEST_F(ChangedSeeds, APathTheIndexDoesNotHoldIsNamed) {
     std::vector<std::string> unknown;
     EXPECT_TRUE(indexer::seeds_for_changes(*snap_, {{"app/gone.py", {{1, 2}}}}, unknown).empty());
     EXPECT_EQ(unknown, Names{"app/gone.py"});
+}
+
+// The time ended while the uses were looked for, and the answer was that no file of the diff had
+// been read, beside what was found in one.
+TEST_F(ChangedSeeds, WhatADiffTakesAwayAndWhoWritesItAreTwoSearches) {
+    const std::string diff = "--- a/app/pool.py\n+++ b/app/pool.py\n@@ -1,5 +1,3 @@\n LIMIT = 4\n"
+                             "-def lost():\n-    return 1\n \n \n";
+    for (const int looks : {0, 1}) {
+        SCOPED_TRACE(looks);
+        int asked = 0;
+        const auto gone = indexer::seeds_for_diff(*snap_, repo(), diff, {.expired = [&] {
+                              return asked++ >= looks;
+                          }}).gone;
+        EXPECT_TRUE(gone.cut);
+        EXPECT_FALSE(gone.whole());
+        EXPECT_EQ(gone.unread, looks == 0 ? 1U : 0U);
+        EXPECT_EQ(gone.definitions.size(), looks == 0 ? 0U : 1U);
+        const auto told = render::gone_unread(gone);
+        EXPECT_EQ(told.find("takes out of 1 file") != std::string::npos, looks == 0) << told;
+        EXPECT_NE(told.find("who still writes"), std::string::npos) << told;
+        // A script reads the fields, and `gone_unread` 0 alone would say that all was looked at.
+        rpc::MutDoc doc;
+        const auto data = doc.object();
+        render::add_gone(*snap_, gone, {doc, data});
+        const auto json = doc.write(data);
+        EXPECT_NE(json.find(looks == 0 ? R"("gone_unread":1,"gone_cut":true)"
+                                       : R"("gone_unread":0,"gone_cut":true)"),
+                  std::string::npos)
+            << json;
+    }
 }
 
 /// Over the polyglot fixture: every byte of every file is in what enclosing_definition() says.

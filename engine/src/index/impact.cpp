@@ -27,8 +27,8 @@ using analysis::graph::Provenance;
 
 /// Breadth-first over the uses of `seeds` (callers.hpp). `certain_only`: an edge that
 /// is not certain is not followed, unless what it can mean was all reached (whole_sets.hpp);
-/// the nodes only such edges reach are `guesses`, counted in `uncertain`. Ends early, `cut`,
-/// once `stop` says so.
+/// the nodes only such edges reach are `guesses`, counted in `uncertain`; `out.written` are among
+/// them. Ends early, `cut`, once `stop` says so.
 void reverse_walk(const IndexSnapshot& snap, const std::vector<std::uint32_t>& seeds,
                   std::uint32_t depth, bool certain_only, const std::function<bool()>& stop,
                   Impact& out) {
@@ -68,6 +68,21 @@ void reverse_walk(const IndexSnapshot& snap, const std::vector<std::uint32_t>& s
             }
         }
     }
+    for (const GoneUse& use : out.written) {
+        if (seen[use.user] != kNoIndex) {
+            continue;
+        }
+        if (depth == 0) {
+            out.deeper = true;
+        } else if (certain_only) {
+            guessed.insert(use.user);
+        } else {
+            mark(use.user, 1);
+            out.items.push_back(
+                {.node = use.user, .depth = 1, .via = EdgeKind::references_candidate});
+            queue.push_back(use.user);
+        }
+    }
     while (!queue.empty()) {
         if (stop && stop()) {
             out.cut = true;
@@ -75,7 +90,7 @@ void reverse_walk(const IndexSnapshot& snap, const std::vector<std::uint32_t>& s
         }
         const std::uint32_t n = queue.front();
         queue.pop_front();
-        auto edges = uses.uses_of(n);
+        auto edges = uses.users_of(n);
         if (certain_only) {
             at_depth = seen[n];
             sets.settle(n, edges);
@@ -182,7 +197,7 @@ public:
                 if (cut) {
                     break;
                 }
-                auto edges = uses_.uses_of(level[i], from[i]);
+                auto edges = uses_.users_of(level[i], from[i]);
                 if (proven_) {
                     associations_.follow(level[i], edges);
                 }
@@ -320,9 +335,13 @@ std::vector<TestsReached> tests_reaching(const IndexSnapshot& snap,
 }
 
 Impact impact(const IndexSnapshot& snap, std::vector<std::uint32_t> seeds, std::uint32_t depth,
-              bool allow_heuristic, const std::function<bool()>& stop) {
+              bool allow_heuristic, const std::function<bool()>& stop,
+              std::span<const GoneDefinition> gone) {
     const QueryGraph& g = snap.graph();
     Impact out;
+    for (const GoneDefinition& each : gone) {
+        out.written.insert(out.written.end(), each.uses.begin(), each.uses.end());
+    }
     std::sort(seeds.begin(), seeds.end());
     seeds.erase(std::unique(seeds.begin(), seeds.end()), seeds.end());
     out.seeds = std::move(seeds);
@@ -331,6 +350,7 @@ Impact impact(const IndexSnapshot& snap, std::vector<std::uint32_t> seeds, std::
         // A dependent a certain route reaches keeps that route's depth and edge; the wider
         // walk adds only the ones no certain route reaches.
         Impact wide;
+        wide.written = out.written;
         reverse_walk(snap, out.seeds, depth, false, stop, wide);
         out.deeper = wide.deeper;
         out.cut = out.cut || wide.cut;
@@ -338,7 +358,9 @@ Impact impact(const IndexSnapshot& snap, std::vector<std::uint32_t> seeds, std::
         out.guesses.clear();
         std::vector<bool> proven(g.size(), false);
         for (const auto& item : out.items) {
-            proven[item.node] = true;
+            for (const auto twin : g.entity(item.node)) { // the other walk may come to that one
+                proven[twin] = true;
+            }
         }
         for (auto item : wide.items) {
             if (!proven[item.node]) {

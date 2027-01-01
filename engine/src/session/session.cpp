@@ -4,12 +4,14 @@
 #include "engine/core/path_encoding.hpp"
 #include "engine/core/units.hpp"
 #include "engine/index/index_stats.hpp"
+#include "engine/index/unread_files.hpp"
 #include "engine/render/left_out.hpp"
 #include "engine/render/stats.hpp"
 #include "engine/render/text_frame.hpp"
 #include "engine/session/memory_budget.hpp"
 #include "engine/version.h"
 
+#include <ranges>
 #include <system_error>
 #include <utility>
 
@@ -23,12 +25,30 @@ std::chrono::seconds seconds_between(std::chrono::steady_clock::time_point then,
     return std::chrono::duration_cast<std::chrono::seconds>(now - then);
 }
 
-/// A loaded workspace's index: freshness, counts, files per language, and
-/// the files whose extraction failed (indexer::index_stats, shared with the CLI).
+/// `files` with their reasons under `heading`, the first ten; "" for none.
+std::string unread_lines(std::string_view heading, const std::vector<indexer::UnreadFile>& files) {
+    constexpr std::size_t listed = 10;
+    if (files.empty()) {
+        return {};
+    }
+    std::string out = "  " + std::string(heading) + ":\n";
+    for (const auto& file : files | std::views::take(listed)) {
+        out += "    " + file.path + ": " + file.reason + "\n";
+    }
+    if (files.size() > listed) {
+        out += "    +" + std::to_string(files.size() - listed) + " more\n";
+    }
+    return out;
+}
+
+/// A loaded workspace's index: freshness, counts, files per language, and the files that were not
+/// read (indexer::index_stats, shared with the CLI).
 std::string index_lines(const indexer::IndexSnapshot& snap,
                         const analysis::parse::LanguageRegistry& languages) {
-    constexpr std::size_t listed = 10;
     const auto stats = indexer::index_stats(snap, languages);
+    const auto some = [](std::size_t n, std::string_view what) {
+        return n == 0 ? std::string() : ", " + std::to_string(n) + " " + std::string(what);
+    };
     std::string out = "  index: " + render::freshness(snap.status()) + "\n" +
                       "  symbols: " + core::count_text(stats.symbols) + "\n" +
                       "  edges: " + core::count_text(stats.edges) + "\n" +
@@ -38,23 +58,18 @@ std::string index_lines(const indexer::IndexSnapshot& snap,
     for (const auto& [name, l] : stats.languages) {
         out += "    " + name + ": " + core::count_text(l.files) + " " +
                core::plural(l.files, "file") + ", " + core::count_text(l.symbols) + " " +
-               core::plural(l.symbols, "symbol") + ", " + std::to_string(l.parse_errors) +
-               " with parse errors, " + std::to_string(l.unparsed) + " not parsed, " +
-               std::to_string(l.failed) + " failed" +
+               core::plural(l.symbols, "symbol") + some(l.parse_errors, "with parse errors") +
+               some(l.unparsed, "not parsed") + some(l.failed, "failed") +
                (l.tier.empty() ? "" : ", tier " + std::string(l.tier)) + "\n";
     }
-    if (!stats.failures.empty()) {
-        out += "  failed_files:\n";
-        for (std::size_t i = 0; i < stats.failures.size() && i < listed; ++i) {
-            out += "    " + stats.failures[i].path + ": " + stats.failures[i].reason + "\n";
-        }
-        if (stats.failures.size() > listed) {
-            out += "    +" + std::to_string(stats.failures.size() - listed) + " more\n";
-        }
-    }
+    out +=
+        unread_lines("failed_files", stats.failures) + unread_lines("unparsed_files", stats.unread);
     if (const auto& left_out = snap.status().left_out; left_out != nullptr && !left_out->empty()) {
         out += "  left_out: (`[index]` lines for ulsp.toml bring one back)\n" +
                render::left_out_lines(*left_out, "    ");
+    }
+    if (const auto& unreadable = snap.status().unreadable; unreadable != nullptr) {
+        out += unread_lines("unreadable_paths", *unreadable);
     }
     return out;
 }

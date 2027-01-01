@@ -7,6 +7,10 @@
 
 namespace ulsp::analysis::resolve {
 
+/// Types of C#, Kotlin and Swift that no file defines.
+bool built_in(std::string_view type);
+/// Swift's `[Int]` and C#'s `int[]`, which no class is.
+bool array_type(std::string_view type);
 /// A character of a type's name.
 bool type_word(char c);
 /// The next of `int,Map<K,V>`, cut from `list`.

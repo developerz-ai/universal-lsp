@@ -89,12 +89,17 @@ const windows = process.platform === 'win32';
 export const INSTALL_SCRIPT = windows ? 'install.ps1' : 'install.sh';
 
 /** Installs from `dist` under `prefix` with this system's script, and returns the binary. */
-export async function installFrom(dist: string, prefix: string, version: string): Promise<string> {
+export async function installFrom(
+  dist: string,
+  prefix: string,
+  version: string,
+  flags: string[] = [],
+): Promise<string> {
   const server = await serve(dist);
-  const base = `http://127.0.0.1:${server.port}`;
-  const flags = [windows ? '-BaseUrl' : '--base-url', base];
+  const from = [windows ? '-BaseUrl' : '--base-url', `http://127.0.0.1:${server.port}`];
   try {
-    const binary = await runInstaller(`scripts/install/${INSTALL_SCRIPT}`, prefix, flags);
+    const script = `scripts/install/${INSTALL_SCRIPT}`;
+    const binary = await runInstaller(script, prefix, [...from, ...flags]);
     await expectVersion(binary, version);
     return binary;
   } finally {
@@ -119,6 +124,72 @@ export async function expectVersion(binary: string, version: string): Promise<vo
   const said = await must([binary, '--version']);
   if (said !== `${version}\n`)
     throw new SmokeError(`${binary} --version printed ${JSON.stringify(said)}, not ${version}`);
+}
+
+/** The user's PATH as the registry has it: no %VAR% expanded, and its kind. */
+interface UserPath {
+  kind: string;
+  value: string;
+}
+
+const ENVIRONMENT = 'HKCU\\Environment';
+const PATH_VALUE = [ENVIRONMENT, '/v', 'Path'];
+
+/** Of what `reg query` prints of the key, the value; undefined where there is none. */
+export function parseUserPath(printed: string): UserPath | undefined {
+  const [, kind, value] = /^ +Path +(REG_[A-Z_]+) *(.*?)\r?$/im.exec(printed) ?? [];
+  return kind === undefined || value === undefined ? undefined : { kind, value };
+}
+
+/**
+ * It asks for all of the key, which every user has: `reg query` of the value alone ends with 1 for a
+ * PATH that is not there and for one it could not read, and the second would then be deleted at the end.
+ */
+const userPath = async () => parseUserPath(await must(['reg', 'query', ENVIRONMENT]));
+
+/** Names the prefix in a PATH below, for the installer: a variable that Windows expands or does not. */
+const PREFIX_VARIABLE = 'ULSP_SMOKE_PREFIX';
+
+/** The PATHs that `-AddToPath` is tried on, and whether it has to add its directory to each. */
+const PATHS: ReadonlyArray<UserPath & { adds: boolean }> = [
+  // As Windows makes it: its %VAR% name another directory for whoever changes one, and are gone for
+  // good when they are written expanded.
+  { kind: 'REG_EXPAND_SZ', value: '%USERPROFILE%\\smoke;%SystemRoot%\\smoke', adds: true },
+  // The directory is there by another name; and in plain text, where nothing expands it, it is not.
+  { kind: 'REG_EXPAND_SZ', value: `%${PREFIX_VARIABLE}%\\bin`, adds: false },
+  { kind: 'REG_SZ', value: `%${PREFIX_VARIABLE}%\\bin`, adds: true },
+];
+
+/**
+ * installFrom() with `-AddToPath`, on each of PATHS. For a runner only: it changes the PATH of who
+ * runs it, and a kill leaves it so.
+ */
+export async function installOnPath(
+  dist: string,
+  prefix: string,
+  version: string,
+): Promise<string> {
+  // Read first, and nothing is written when that fails: it is what the end puts back. From a file
+  // that `reg` wrote: what `reg query` prints is padded, and in the code page of the console.
+  const before = await userPath();
+  using scratch = scratchDir('ulsp-user-path-');
+  const saved = join(scratch.dir, 'environment.reg');
+  await must(['reg', 'export', ENVIRONMENT, saved, '/y']);
+  process.env[PREFIX_VARIABLE] = prefix;
+  try {
+    let binary = '';
+    for (const { kind, value, adds } of PATHS) {
+      await must(['reg', 'add', ...PATH_VALUE, '/t', kind, '/d', value, '/f']);
+      binary = await installFrom(dist, prefix, version, ['-AddToPath']);
+      const now = await userPath();
+      const right = adds ? `${value};${join(prefix, 'bin')}` : value;
+      if (now?.kind !== kind || now.value !== right)
+        throw new SmokeError(`-AddToPath made of the ${kind} ${value}: ${JSON.stringify(now)}`);
+    }
+    return binary;
+  } finally {
+    await must(before ? ['reg', 'import', saved] : ['reg', 'delete', ...PATH_VALUE, '/f']);
+  }
 }
 
 /** How the answer of updateItself() begins where GitHub refused it. */
@@ -170,8 +241,9 @@ if (import.meta.main) {
   try {
     const version = headerVersion(await Bun.file(`${REPO_ROOT}/${VERSION_HEADER}`).text());
     using scratch = scratchDir('ulsp-install-smoke-');
-    const binary = await installFrom(dist, scratch.dir, version);
-    ok(`the install script installs ulsp ${version}`);
+    const onPath = windows && process.env.GITHUB_ACTIONS !== undefined;
+    const binary = await (onPath ? installOnPath : installFrom)(dist, scratch.dir, version);
+    ok(`the install script installs ulsp ${version}${onPath ? ', and keeps what PATH has' : ''}`);
     ok(`ulsp update: ${await updateItself(binary, join(scratch.dir, 'state'))}`);
     if (process.platform === 'linux') await installPackages(dist, version);
   } catch (error) {

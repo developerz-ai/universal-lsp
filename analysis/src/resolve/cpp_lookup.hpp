@@ -170,6 +170,11 @@ public:
     Outcome c_name(std::string_view name, extract::RefContext context, Site site, bool tag = false);
     /// The `node` of `struct node`; not in the unit, those the workspace has.
     Outcome c_tag(std::string_view name, Site site);
+    /// `x->name` in C, by what the declaration of `x` says that it is, and those of the fields in
+    /// `receiver`, `x` or `x.y->z`: `server.port` of a header's `extern struct server server;`.
+    /// Kind `none` where they do not say.
+    Outcome c_member(std::string_view receiver, std::string_view name, extract::RefContext context,
+                     Site site);
     /// The function `name`, which the unit does not declare, may be a library's: a header that
     /// is not in the workspace may declare it, and none is called as a file here that has it.
     bool may_be_a_librarys(Sid name);
@@ -226,6 +231,12 @@ private:
 
     const FileRecord& rec(FileId file) const;
     const AbsentHeaders& absent();
+    /// The first name of `receiver`, which the member at `offset` of the looking file is read from,
+    /// is no variable of a function: the facts have a read of it there.
+    bool starts_outside(std::string_view receiver, std::uint32_t offset) const;
+    /// The type `name` in C, or with `tag` the one of that tag, where the workspace has one alone
+    /// and an #include names the header that it is in, but no directory is known to have it.
+    Outcome of_absent_header(Sid name, bool tag);
 
     From from(Site site) const;
     bool standard(const From& at);

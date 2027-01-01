@@ -110,14 +110,14 @@ def class Base @65:1-107:2 name@65:12-65:16 vis=public sig="open class Base<T: S
   def field Base.parent @69:5-69:27 name@69:14-69:20 type=in:0/32/50:Base sig="weak var parent: Base?"
   def field Base.ratio @70:5-70:31 name@70:18-70:23 type=in:0/5/12/24/32/50:Double sig="@Clamped var ratio: Double"
   def field Base.count @71:5-71:25 name@71:16-71:21 mods=static sig="static var count = 0"
-  def field Base.kind @72:5-72:38 name@72:15-72:19 type=in:5/12/14/21/32/50:String sig="class var kind: String { \"base\" }"
+  def field Base.kind @72:5-72:38 name@72:15-72:19 mods=static type=in:5/12/14/21/32/50:String sig="class var kind: String { \"base\" }"
   def field Base.size @74:5-77:6 name@74:9-74:13 type=in:5/14/24/32/48:Int sig="var size: Int {"
   def field Base.observed @79:5-82:6 name@79:9-79:17 sig="var observed = 0 {"
   def method Base.init @84:5-86:6 name@84:5-84:9 sig="init(ratio: Double)"
   def method Base.init#1 @88:5-90:6 name@88:17-88:21 sig="convenience init?()"
   def method Base.deinit @92:5-94:6 name@92:5-92:11 mods=implicit sig="deinit"
   def method Base.compute @96:5-96:35 name@96:10-96:17 type=in:0/5/12/24/32/50:Double sig="func compute() -> Double"
-  def method Base.make @98:5-98:39 name@98:16-98:20 type=in:0/32/50:Base sig="class func make() -> Base?"
+  def method Base.make @98:5-98:39 name@98:16-98:20 mods=static type=in:0/32/50:Base sig="class func make() -> Base?"
   def method Base.with @100:5-102:6 name@100:16-100:20 mods=final sig="final func with<R>(_ mapper: (T) throws -> R) rethrows -> R?"
   def struct Base.Options @104:5-106:6 name@104:12-104:19 sig="struct Options: OptionSet"
     def field Base.Options.rawValue @105:9-105:26 name@105:13-105:21 type=in:5/14/24/32/48:Int sig="let rawValue: Int"
@@ -140,7 +140,7 @@ def function load @143:1-147:2 name@143:6-143:10 sig="func load(repo: Repo, id: 
 def function total @149:1-174:2 name@149:6-149:11 type=in:0/5/12/24/32/50:Double sig="func total(_ shapes: [any Shape], extra: any Shape..., scale..."
 def function debugOnly @179:1-179:20 name@179:6-179:15 sig="func debugOnly()"
 def struct App @182:1-187:2 name@183:8-183:11 sig="@main struct App"
-  def method App.main @184:5-186:6 name@184:17-184:21 mods=static sig="static func main()"
+  def method App.main @184:5-186:6 name@184:17-184:21 mods=static,implicit sig="static func main()"
 ref decorate testable @4:2-4:10
 ref import Kinds @4:18-4:23
 ref type Int64 @8:16-8:21 in=Id
@@ -151,7 +151,7 @@ ref type Int @14:23-14:26 in=Shape.sides
 ref type Double @15:20-15:26 in=Shape.area
 ref type Double @16:36-16:42 in=Shape.scale
 ref type Double @17:16-17:22 in=Shape.init
-ref type Shape @20:11-20:16
+ref type Shape @20:11-20:16 own_block
 ref type String @21:16-21:22 in=Shape.label
 ref read name @21:28-21:32 in=Shape.label
 ref read Self @21:36-21:40 in=Shape.label
@@ -227,14 +227,14 @@ ref type Double @123:32-123:38 in=Square.compute
 ref call area @123:41-123:45 in=Square.compute
 ref type String @124:22-124:28 in=Square.description
 ref read name @124:31-124:35 in=Square.description
-ref type Square @127:11-127:17
+ref type Square @127:11-127:17 own_block
 ref inherit Comparable @127:19-127:29 in=Square
 ref type Square @128:25-128:31 in=Square.<
 ref type Square @128:38-128:44 in=Square.<
 ref type Bool @128:49-128:53 in=Square.<
 ref read side @128:60-128:64 in=Square.< recv=lhs rtype=in:0/50/60:Square
 ref read side @128:71-128:75 in=Square.< recv=rhs rtype=in:0/50/60:Square
-ref type Array @131:11-131:16
+ref type Array @131:11-131:16 own_block
 ref type Shape @131:32-131:37
 ref type Element @132:23-132:30 in=Array.largest
 ref call max @132:39-132:42 in=Array.largest recv=self rtype=in:0:Array
@@ -368,8 +368,7 @@ Constructs.swift:Square.area -reads[resolved]-> Constructs.swift:Square.side
 Constructs.swift:Square.compute -calls[resolved]-> Constructs.swift:Square.area
 Constructs.swift:Square.compute -overrides[resolved]-> Constructs.swift:Base.compute
 Constructs.swift:Square.description -reads[resolved]-> Constructs.swift:Square.name
-Constructs.swift:Square.init -calls_candidate[heuristic of 2]-> Constructs.swift:Base.init
-Constructs.swift:Square.init -calls_candidate[heuristic of 2]-> Constructs.swift:Base.init
+Constructs.swift:Square.init -calls[resolved]-> Constructs.swift:Base.init
 Constructs.swift:Square.init -writes[resolved]-> Constructs.swift:Square.name
 Constructs.swift:Square.init -writes[resolved]-> Constructs.swift:Square.side
 Constructs.swift:Square.name -overrides[resolved]-> Constructs.swift:Shape.name

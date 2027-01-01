@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -88,9 +89,10 @@ protected:
 
     /// Renames `handle` and expects every one of `texts` in the file `path` after it.
     void renames(const std::string& handle,
-                 const std::vector<std::pair<std::string, std::string>>& texts) {
-        const auto r =
-            call("rename", R"({"handle":")" + handle + R"(","new_name":"Fresh","apply":true})");
+                 const std::vector<std::pair<std::string, std::string>>& texts,
+                 const std::string& now_called = "Fresh") {
+        const auto r = call("rename", R"({"handle":")" + handle + R"(","new_name":")" + now_called +
+                                          R"(","apply":true})");
         EXPECT_TRUE(has(r, "status: applied")) << r.text;
         for (const auto& [path, text] : texts) {
             const auto now = slurp(repo() / path);
@@ -150,20 +152,23 @@ TEST_F(EngineMcpVerdicts, ImpactOfAllOverloadsIsProvenAndSaysWhy) {
 }
 
 // A file that hands a name on uses it: `export { open } from './a'` does not compile once `a`
-// calls it otherwise.
+// calls it otherwise. Two of one file get two names: one that is taken there is refused.
 TEST_F(EngineMcpVerdicts, ARenameWritesWhatHandsTheNameOn) {
     renames("gate/a.ts:open", {{"gate/index.ts", "export { Fresh as start } from './a';"}});
-    renames("gate/a.ts:Gate", {{"gate/index.ts", "export { Fresh, type Id } from './a';"},
-                               {"gate/again.ts", "export { Fresh } from './index';"},
-                               {"gate/user.ts", "import { Fresh } from './again';\nnew Fresh()"},
-                               {"gate/other.ts", "export { Gate } from 'elsewhere';"}});
-    renames("gate/a.ts:Id", {{"gate/index.ts", "export { Fresh, type Fresh } from './a';"}});
+    renames("gate/a.ts:Gate",
+            {{"gate/index.ts", "export { Door, type Id } from './a';"},
+             {"gate/again.ts", "export { Door } from './index';"},
+             {"gate/user.ts", "import { Door } from './again';\nnew Door()"},
+             {"gate/other.ts", "export { Gate } from 'elsewhere';"}},
+            "Door");
+    renames("gate/a.ts:Id", {{"gate/index.ts", "export { Door, type Key } from './a';"}}, "Key");
     renames("shop/a.py:fetch", {{"shop/__init__.py", "from .a import Fresh, Shop as Store\n"
                                                      "__all__ = ['Fresh', 'Store']\n"},
                                 {"shop/use.py", "from shop import Fresh\n"}});
-    renames("shop/a.py:Shop", {{"shop/__init__.py", "from .a import Fresh, Fresh as Store\n"}});
-    renames("Bolt", {{"bolts/src/lib.rs", "pub use a::{Fresh, Nut};"}});
-    renames("Wing", {{"bolts/src/lib.rs", "pub use a::Fresh as Flap;"}});
+    renames("shop/a.py:Shop", {{"shop/__init__.py", "from .a import Fresh, Booth as Store\n"}},
+            "Booth");
+    renames("Bolt", {{"bolts/src/lib.rs", "pub use a::{Pin, Nut};"}}, "Pin");
+    renames("Wing", {{"bolts/src/lib.rs", "pub use a::Vane as Flap;"}}, "Vane");
 }
 
 // `a::{b::Bolt}` is `b`'s, and `export { shut as open }` gives a name of its own.
@@ -244,6 +249,27 @@ TEST_F(EngineMcpVerdicts, ALongListOfDependentsIsByFile) {
     EXPECT_TRUE(has(rest, "):\ncore/hub.py (12)\n  1 calls  function near5 :")) << rest.text;
 }
 
+// Its users stand under their file as well, and the line of a use is in that file.
+TEST_F(EngineMcpVerdicts, ALongListOfUsersNamesEachPathOnce) {
+    const auto r = call("relations", R"({"handle":"hub"})");
+    EXPECT_TRUE(has(r, "\ncore/hub.py\n  1 calls  function near0 :5 #")) << r.text;
+    EXPECT_TRUE(has(r, "\ncore/users.py\n  1 calls  function user0 :4 #")) << r.text;
+    EXPECT_TRUE(has(r, "  at line 5\n")) << r.text;
+    EXPECT_FALSE(has(r, "function user1 (core/users.py:")) << r.text;
+    // Each page has the path of its first line, and is written as the others are.
+    const auto first = call("relations", R"({"handle":"hub","limit":13})");
+    const auto calls = first.next();
+    const auto more = std::ranges::find_if(calls, [](const auto& one) {
+        return one.tool == "relations" && one.arguments.find("\"cursor\"") != std::string::npos;
+    });
+    ASSERT_NE(more, calls.end()) << first.text;
+    const auto rest = call("relations", more->arguments);
+    EXPECT_TRUE(has(rest, "\ncore/users.py\n  1 calls  function user1 :")) << rest.text;
+    // A short list has a place a line that stands alone.
+    const auto few = call("relations", R"({"handle":"gate/far.py:load"})");
+    EXPECT_TRUE(has(few, "function far (gate/far.py:8) #")) << few.text;
+}
+
 // It is one of the files counted: a line that is missing reads as a list that is cut.
 TEST_F(EngineMcpVerdicts, AChangedFileWithNoDependentInItIsListedToo) {
     write_file("core/lone.py", "def lone():\n    return 1\n");
@@ -255,6 +281,21 @@ TEST_F(EngineMcpVerdicts, AChangedFileWithNoDependentInItIsListedToo) {
     (void)call("settle", R"({"timeout_ms":8000})");
     const auto r = call("impact", R"({"handles":["lone"],"depth":1})");
     EXPECT_TRUE(has(r, "\nfiles (2):\n- core/crowd.py (21)\n- core/lone.py (0)\n")) << r.text;
+}
+
+// The first lines of a file that is new: they change nothing that is indexed, and what was cut off
+// may. It was "the change names nothing indexed", as of a diff that is all there.
+TEST_F(EngineMcpVerdicts, ADiffThatIsCutInANewFileIsNoWholeAnswer) {
+    const auto of = [&](const std::string& count) {
+        return call("impact", R"({"diff":"--- /dev/null\n+++ b/core/new.py\n@@ -0,0 +1)" + count +
+                                  R"( @@\n+# the desk\n"})");
+    };
+    const auto cut = of(",9");
+    EXPECT_TRUE(cut.text.starts_with("status: partial\n")) << cut.text;
+    EXPECT_TRUE(has(cut, "; the diff is cut short\n")) << cut.text;
+    EXPECT_TRUE(has(cut, "\nthe diff is cut short at core/new.py: ")) << cut.text;
+    EXPECT_FALSE(has(cut, "retry_after")) << cut.text;
+    EXPECT_TRUE(of("").text.starts_with("status: not_found\n")) << "and this one is whole";
 }
 
 } // namespace

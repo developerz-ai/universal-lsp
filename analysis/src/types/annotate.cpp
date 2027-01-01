@@ -1,12 +1,14 @@
 #include "analysis/types/annotate.hpp"
 
 #include "analysis/extract/python_names.hpp"
+#include "hidden_functions.hpp"
 #include "places.hpp"
 #include "value_writes.hpp"
 
 #include <algorithm>
 #include <functional>
 #include <iterator>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -162,6 +164,33 @@ void implemented(const FileTypes& types, const LocalTypes& locals, extract::File
     }
 }
 
+/// Python: `Store .` of a value that is a class which the file defines or imports. A builtin's
+/// members are nobody's here.
+class HeldClasses {
+public:
+    HeldClasses(const FileTypes& types, const extract::FileFacts& facts)
+        : types_(types), facts_(facts) {}
+
+    /// Empty for any other value.
+    std::string of(TermId type) {
+        auto held = types_.class_itself(type);
+        if (!held.empty() && ours_.empty()) { // few files have one
+            for (const auto* names : {&facts_.imports.bound_names, &facts_.defs.name}) {
+                for (const auto name : *names) {
+                    ours_.emplace(facts_.str(name));
+                }
+            }
+        }
+        const auto name = std::string_view(held).substr(0, held.find(' '));
+        return ours_.contains(name) ? held : std::string{};
+    }
+
+private:
+    const FileTypes& types_;
+    const extract::FileFacts& facts_;
+    std::set<std::string, std::less<>> ours_;
+};
+
 } // namespace
 
 void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
@@ -206,12 +235,18 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
     // `Color.RED.label()`: read as the path of a type by its capital, and maybe a value's. Where
     // the type does not decide, the path does.
     const bool jvm = types.rules().style == Style::java || types.rules().style == Style::kotlin;
-    const auto itself = [&](std::uint32_t r) { // extract::name_itself
+    const bool script = types.rules().style == Style::typescript;
+    // Of `own` after `const own = repo` that it is `repo` (extract::name_itself). `repo.find()`
+    // spells the name, and needs no hint.
+    const auto on_name = [&](std::uint32_t r, TermId type) {
+        auto path = elsewhere(type, script);
         const auto on = facts.str(refs.receiver[r]);
-        return types.rules().style == Style::typescript &&
-               (on == extract::kObjectOfKey || on == "window");
+        const bool spelled = on != "window" && extract::name_itself(path) == on;
+        return spelled ? std::string{} : path;
     };
+    HiddenFunctions hidden(types, facts);
     const bool python = types.rules().style == Style::python;
+    HeldClasses classes(types, facts);
     // How often the module gives a name a value that is no definition's.
     StringMap<std::size_t> given;
     for (std::uint32_t k = 0; python && k < facts.literals.size(); ++k) {
@@ -239,11 +274,12 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
             refs.receiver_via[r] = extract::TypeVia::type;
             continue;
         }
-        if (it == receivers.end() || types.null_answers(it->second->type)) {
-            continue;
-        }
         const auto at = refs.range[r].bytes.begin;
         const auto in = refs.enclosing[r];
+        if (it == receivers.end() || types.null_answers(it->second->type) ||
+            hidden.in(in, at, it->second->type)) {
+            continue;
+        }
         const auto say = [&](const std::string& hint, extract::TypeVia via) {
             if (as_path && hint == extract::kUndecided) {
                 return;
@@ -263,7 +299,7 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
             say(locals.seen_from(at, in, std::string(own)), extract::TypeVia::type);
         } else if (const auto callee = types.external_callee(type); !callee.empty()) {
             say(std::string(callee), extract::TypeVia::call_result);
-        } else if (auto path = elsewhere(type, itself(r)); !path.empty()) {
+        } else if (auto path = on_name(r, type); !path.empty()) {
             say(locals.seen_from(at, in, std::move(path)), extract::TypeVia::member_path);
         } else if (python) {
             const auto on = facts.str(refs.receiver[r]);
@@ -274,12 +310,14 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
                 say(std::string(extract::kUndecided), extract::TypeVia::type);
             } else if (beside == Beside::lacks) {
                 refs.receiver_type[r] = add(extract::kOthersLack);
+            } else if (auto cls = classes.of(type);
+                       !cls.empty() && cls.substr(0, cls.find(' ')) != on) {
+                say(locals.seen_from(at, in, std::move(cls)), extract::TypeVia::member_path);
             }
         }
     }
     auto& d = facts.defs;
     const bool c = facts.language == "c";
-    const bool script = types.rules().style == Style::typescript;
     const bool typescript = types.rules().closed_classes;
     std::vector<std::uint32_t> providers;
     for (std::uint32_t t = 0; t < facts.tests.size(); ++t) {
@@ -304,7 +342,9 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
     for (std::uint32_t i = 0; i < d.size(); ++i) {
         const auto it = defs.find(key(d.name_range[i].bytes));
         if (it == defs.end() || types.null_answers(it->second->type) ||
-            (script && types.self_or_other(it->second->origin))) {
+            facts.str(d.type[i]).starts_with(extract::kTellsType) ||
+            (script && types.self_or_other(it->second->origin)) ||
+            hidden.in(i, d.name_range[i].bytes.begin, it->second->type)) {
             continue; // what is called on it may be nil's, or of a class below
         }
         // A constant is made once, by the class whose body writes it, as an enum's member is.
@@ -313,10 +353,10 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
         const auto type = it->second->type;
         // C's column says a typedef's struct as it is spelled.
         const auto seen = [&](std::string hint) {
-            return c ? hint
-                     : counted_from(
-                           facts, i,
-                           locals.seen_from(d.name_range[i].bytes.begin, i, std::move(hint)));
+            return counted_from(
+                facts, i,
+                c ? std::move(hint)
+                  : locals.seen_from(d.name_range[i].bytes.begin, i, std::move(hint)));
         };
         const auto say = [&](std::uint32_t row, const Site& site, std::string hint) {
             if (hint != extract::kUndecided) {
@@ -335,18 +375,22 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
                    !local.empty()) {
             d.type[i] = add(held(*it->second, local));
         } else if (const auto callee = types.external_callee(type);
-                   !callee.empty() && (python || std::ranges::binary_search(functions, callee) ||
-                                       std::ranges::binary_search(providers, i))) {
+                   !callee.empty() &&
+                   (python || (!script && hidden.one_of_several(type)) ||
+                    std::ranges::binary_search(functions, extract::called(callee).name) ||
+                    std::ranges::binary_search(providers, i))) {
             // `store = Store()` with an imported class, `store = make()` with an imported function;
-            // `return Store()` of what nobody calls.
+            // `return Store()` of what nobody calls; `= kit()` with several `kit` of this file.
             d.type[i] = add(held(*it->second, std::string(callee) + "()"));
         } else if (const auto of = types.self_of(types.foreign_base(type));
                    (python || script) && !of.empty() && of == around) {
             // `this.me()`, where a base in another file has `me`: of whom this one is read of.
             say(i, *it->second, types.foreign_path(type, false, std::string(extract::kSelfType)));
-        } else if (auto path = elsewhere(type); !path.empty()) {
+        } else if (auto path = elsewhere(type, script); !path.empty()) {
             // Another file's members: the resolver walks them.
             say(i, *it->second, seen(std::move(path)));
+        } else if (auto cls = python ? classes.of(type) : std::string{}; !cls.empty()) {
+            say(i, *it->second, seen(std::move(cls))); // `kind = Store`
         }
     }
     implemented(types, locals, facts, add);

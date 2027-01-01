@@ -86,8 +86,13 @@ struct Symbol {
     std::optional<Local> local = std::nullopt;
     // A syntax-only declaration with no named definition row.
     std::optional<analysis::extract::Span> syntax_span = std::nullopt;
-    // A file of `snap`, whole: what the module `"./till"` is. Only a jump goes there.
+    // A file of `snap`, whole: what the module `"./till"` is. Only a jump goes there, and the
+    // hierarchy of what it runs outside of any definition: there a document that the index has not
+    // is its `view`, with no definition and no module.
     std::uint32_t module = kNone;
+    // Not certain, and nothing but the name speaks for it: no edge, no type, no place. A jump may
+    // offer it; nothing is said to call it.
+    bool namesake = false;
 };
 
 /// The document's folder, relative path and snapshot (each may be absent).
@@ -103,29 +108,41 @@ Context context_of(Service& service, const DocView& view, const std::stop_token&
 /// The open document of an indexed file, or null.
 ViewPtr open_view(Service& service, const Folder& folder, std::string_view relative);
 
-/// Row `row`'s definition re-found in `live` facts; kNone when it is gone.
-std::uint32_t live_def(const indexer::IndexSnapshot& snap, Row row, const FileFacts& live);
+/// Row `row`'s definition re-found in the document `view` of its file, also where a type around it
+/// has another name there (renamed_defs.hpp); kNone when it is gone, or is called otherwise itself.
+std::uint32_t live_def(const indexer::IndexSnapshot& snap, Row row, const DocView& view,
+                       const std::stop_token& stop);
 
-/// The definition of `in` that `def` of `from` is, by its identity; kNone when it has none.
+/// The definition of `in` that `def` of `from` is, by its identity, and of several of one name by
+/// the parameters that a language tells them apart by; kNone when it has none.
 std::uint32_t def_like(const FileFacts& from, std::uint32_t def, const FileFacts& in);
+
+/// Whether the facts tell `def` from another of its name by what it takes, for def_like().
+bool told_by_what_it_takes(const FileFacts& facts, std::uint32_t def);
+
+/// That as a text which another text of the file is compared with; "" where they do not.
+std::string what_it_takes(const FileFacts& facts, std::uint32_t def);
 
 /// The snapshot row of definition `def` of `live` (file `file`); kNoRow when not indexed.
 Row indexed_row(const indexer::IndexSnapshot& snap, std::uint32_t file, const FileFacts& live,
                 std::uint32_t def);
+/// The same of the document `view`, as live_def() finds it.
+Row indexed_row(const indexer::IndexSnapshot& snap, std::uint32_t file, const DocView& view,
+                std::uint32_t def, const std::stop_token& stop);
 
-/// The definitions the cursor means, best first.
+/// `symbol` is a definition of `view` that the bare name at `cursor` does not see: `run()` below
+/// `check(function run() {})`.
+bool out_of_sight(const Symbol& symbol, const DocView& view, const Cursor& cursor,
+                  const std::stop_token& stop);
+
+/// The definitions the cursor means, best first. Who asks at many places of one document asks with
+/// one Asked (asked.hpp).
 std::vector<Symbol> resolve(Service& service, const ViewPtr& view, const Cursor& cursor,
                             const std::stop_token& stop);
 
 /// The same for a name that is no local, whatever local has its name.
 std::vector<Symbol> resolve_past_locals(Service& service, const ViewPtr& view, const Cursor& cursor,
                                         const std::stop_token& stop);
-
-/// The same for a name that an import says more of than the index does: in its statement, whatever
-/// is called so here, and where an alias alone has the name. A module is no definition: there it is
-/// nothing (imported.cpp).
-std::vector<Symbol> resolve_imported(Service& service, const ViewPtr& view, const Cursor& cursor,
-                                     const std::stop_token& stop);
 
 /// Same-name guesses answer at most this many definitions.
 inline constexpr std::size_t kMaxGuesses = 50;
@@ -196,6 +213,9 @@ struct Site {
     bool certain = true;
     bool write = false;
     bool declaration = false;
+    /// The text of a buffer proves it, by what the index has not (live_uses).
+    bool by_text = false;
+    bool overloaded = false; // as LiveUse::overloaded
 };
 
 /// The scoped variable that `symbol` is in the file that declares it, open or on disk:
@@ -203,16 +223,17 @@ struct Site {
 std::optional<Local> own_local(Service& service, const Symbol& symbol, const std::stop_token& stop);
 
 /// Where `symbol` is used: the index's reference sites, with each open
-/// file's re-read from its buffer (live_uses); for a symbol only in an open document,
-/// its same-name references in that document (uncertain: lexical). The
-/// declaration first when asked for.
+/// file's re-read from its buffer (live_uses), and those of the documents that the index has not
+/// (unsaved_uses). For a symbol only in an open document, the uses in all of them, and what the
+/// index has of it under the name that it had. The declaration first when asked for.
 std::vector<Site> references(Service& service, Places& places, const Symbol& symbol,
                              bool include_declaration, const std::stop_token& stop);
 
 /// The uses of `symbol` that spell another name, so no rename of it may touch them: where
 /// an instance is made of the type it is a constructor of, and where an import gives it
 /// another name (indexer::construction_sites, alias_sites).
-std::vector<Site> uses_by_other_names(Places& places, const Symbol& symbol);
+std::vector<Site> uses_by_other_names(Service& service, Places& places, const Symbol& symbol,
+                                      const std::stop_token& stop);
 
 /// How the text is searched for the symbol's name: an open document's from its buffer.
 indexer::NameScan name_scan(Service& service, const Symbol& symbol, std::size_t limit,

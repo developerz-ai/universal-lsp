@@ -6,7 +6,16 @@ import { run } from '../lib/cmd.ts';
 import { fixture } from '../lib/fixture.ts';
 import { REPO_ROOT } from '../lib/git.ts';
 import { fetchedDir, loadManifest } from '../qa/corpus-manifest.ts';
-import { ANSWERS, judge, PINS, type Pins, PROJECT, repin, toolchainOf } from './answer-cost.ts';
+import {
+  ANSWERS,
+  INDEX,
+  judge,
+  PINS,
+  type Pins,
+  PROJECT,
+  repin,
+  toolchainOf,
+} from './answer-cost.ts';
 
 // ulsp 1.4.0 and 1.5.1 as published, asked on ripgrep, counted on 2026-12-28.
 const before = { 'impact Searcher': 104_610_000, 'relations GlobSet': 65_500_000 };
@@ -21,6 +30,13 @@ describe('answer cost', () => {
       ['impact Searcher', 'regressed'],
       ['relations GlobSet', 'ok'],
     ]);
+  });
+
+  it('holds the index closer than an answer, which no clock of a runner can', () => {
+    const index = repin('gcc 15.2.0', { init: 8_532_000_000 }, 'test');
+    const verdict = (init: number) => judge({ init }, index)[0]?.verdict;
+    expect(verdict(8_535_000_000)).toBe('ok');
+    expect(verdict(9_100_000_000)).toBe('regressed'); // 6.7%
   });
 
   it('has no pass for a question without a pin, or a pin without a question', () => {
@@ -55,6 +71,7 @@ describe('answer cost', () => {
       const json = JSON.stringify({ data: { [field]: key ? [{ [key]: value }] : value } });
       return [args.join(' '), `echo '${json}' ;;`];
     });
+    said.push(['init --no-marker', `echo '{"data":{"index":{"files":145}}}' ;;`]);
     const fx = await fixture({
       ulsp: `#!/bin/sh
 case "$1 $2" in
@@ -98,7 +115,10 @@ esac
       expect(ci.stderr).toContain(`nothing was compared against ${PINS}.`);
       const block = JSON.parse(ci.stderr.slice(ci.stderr.indexOf('\n{')));
       expect(block.toolchain).toBe('gcc 9.9.9');
-      expect(Object.keys(block.metrics)).toEqual(ANSWERS.map(({ args }) => args.join(' ')));
+      expect(Object.keys(block.metrics)).toEqual([
+        INDEX,
+        ...ANSWERS.map(({ args }) => args.join(' ')),
+      ]);
     },
     30_000,
   );

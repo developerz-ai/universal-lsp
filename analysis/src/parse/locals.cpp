@@ -133,7 +133,11 @@ void LocalsIndex::place(const LocalCaptures& captures) {
         while (enclosing != 0 && scopes_[enclosing].end <= d.position) {
             enclosing = scopes_[enclosing].parent;
         }
-        d.scope = d.outside ? scopes_[enclosing].parent : enclosing;
+        d.scope = enclosing;
+        if (d.outside && enclosing != 0) {
+            scopes_[enclosing].name = d.position;
+            d.scope = scopes_[enclosing].parent;
+        }
         if (const auto* a = after.innermost(d.position);
             a != nullptr && scope_at(a->region.begin) == enclosing) {
             d.from = std::max(d.from, a->from);
@@ -242,7 +246,8 @@ const LocalsIndex::Link* LocalsIndex::link(std::uint32_t scope, std::string_view
 }
 
 bool LocalsIndex::outside(std::uint32_t scope, std::uint32_t at) const {
-    return std::ranges::any_of(std::ranges::equal_range(outsides_, scope, {}, &Outside::scope),
+    return at == scopes_[scope].name ||
+           std::ranges::any_of(std::ranges::equal_range(outsides_, scope, {}, &Outside::scope),
                                [at](const Outside& o) { return o.begin <= at && at < o.end; });
 }
 
@@ -289,8 +294,10 @@ LocalsIndex::Found LocalsIndex::search(std::uint32_t scope, std::string_view nam
                                        bool inner) const {
     const Definition* own = nullptr; // what a scope binds of a name it says is another's
     bool from_member = false;
-    for (;; scope = scopes_[scope].parent, inner = true) {
+    for (;; scope = scopes_[scope].parent) {
         const Scope& s = scopes_[scope];
+        // What is read before a function is entered is read by the code around it: the default in
+        // `def close(self, n=size)` sees what the class's body binds, and the function does not.
         if (!outside(scope, at)) {
             const auto* found = inner && s.own ? nullptr : visible(scope, name, at, from_member);
             const Link* other = links_.empty() ? nullptr : link(scope, name);
@@ -309,6 +316,7 @@ LocalsIndex::Found LocalsIndex::search(std::uint32_t scope, std::string_view nam
         if (scope == 0) {
             return {own, true};
         }
+        inner = inner || !outside(scope, at);
         from_member = from_member || s.member;
     }
 }

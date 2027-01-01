@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <map>
+#include <set>
 #include <string_view>
 
 namespace ulsp::test {
@@ -134,20 +135,14 @@ protected:
         if (reply.error() != 0) {
             return out;
         }
-        for (const auto& source : sources()) {
-            const auto edits = reply.result().require("changes").field(uri(source.first));
-            for (const auto& edit :
-                 edits.present() ? edits.elements() : std::vector<rpc::JsonValue>{}) {
-                const auto start = edit.require("range").require("start");
-                out.emplace_back(source.first, start.require("line").as_uint32(),
-                                 start.require("character").as_uint32());
-                if (written != nullptr) {
-                    written->emplace_back(edit.require("newText").as_string());
-                }
+        for (const auto& changed_file :
+             written == nullptr ? std::set<std::string>{} : changed(reply)) {
+            const auto edits = reply.result().require("changes").require(changed_file);
+            for (const auto& edit : edits.elements()) {
+                written->emplace_back(edit.require("newText").as_string());
             }
         }
-        std::ranges::sort(out);
-        return out;
+        return edited_places(reply);
     }
 };
 

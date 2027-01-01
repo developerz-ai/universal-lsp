@@ -1,11 +1,16 @@
 #include "lsp/rename_labels.hpp"
 
 #include "analysis/extract/code_words.hpp"
+#include "analysis/extract/definitions_around.hpp"
+#include "index/trusted_sites.hpp"
+#include "lsp/locals.hpp"
 #include "lsp/rename_callers.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <iterator>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -14,6 +19,7 @@
 namespace ulsp::lsp::detail {
 namespace {
 
+using analysis::extract::DefinitionsAround;
 using analysis::extract::name_byte;
 using analysis::extract::names_type;
 using analysis::extract::Span;
@@ -23,16 +29,12 @@ using analysis::parse::LocalNames;
 /// The function or method that `variable` is a parameter of, the type whose constructor its
 /// head declares (Kotlin's `class Cart(size: Int)`), or kNone: a lambda's is not one of the
 /// function around it.
-std::uint32_t function_of(const FileFacts& facts, const LocalNames& names,
-                          const LocalNames::Variable& variable) {
-    std::uint32_t innermost = kNone;
-    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
-        const auto range = facts.defs.range[d].bytes;
-        const auto kind = facts.defs.kind[d];
-        if ((analysis::extract::callable(kind) || names_type(kind)) &&
-            range.begin <= variable.position && variable.position < range.end) {
-            innermost = d;
-        }
+std::uint32_t function_of(const FileFacts& facts, const DefinitionsAround& around_place,
+                          const LocalNames& names, const LocalNames::Variable& variable) {
+    auto innermost = around_place.at(static_cast<std::uint32_t>(variable.position));
+    while (innermost != kNone && !analysis::extract::callable(facts.defs.kind[innermost]) &&
+           !names_type(facts.defs.kind[innermost])) {
+        innermost = facts.defs.parent[innermost];
     }
     if (innermost == kNone) {
         return kNone;
@@ -63,7 +65,8 @@ bool constructs(const FileFacts& facts, std::uint32_t def) {
 
 Function function_named(const FileFacts& facts, const Local& local) {
     Function out;
-    out.def = function_of(facts, *local.names, local.meant());
+    const DefinitionsAround around(facts.defs);
+    out.def = function_of(facts, around, *local.names, local.meant());
     if (out.def == kNone) {
         return out;
     }
@@ -82,7 +85,7 @@ Function function_named(const FileFacts& facts, const Local& local) {
             bare_name(variables[v].name) != bare_name(local.meant().name)) {
             continue;
         }
-        const auto other = function_of(facts, *local.names, variables[v]);
+        const auto other = function_of(facts, around, *local.names, variables[v]);
         if (other != kNone && other != out.def && type_of(other) == out.type &&
             ((constructs(facts, other) && out.constructs) ||
              facts.str(facts.defs.name[other]) == facts.str(facts.defs.name[out.def]))) {
@@ -117,12 +120,14 @@ std::set<Row> relatives(const indexer::IndexSnapshot& snap, Row type, bool above
 
 /// Fills in `function` what the index knows: who inherits its constructor, and whether a type
 /// above or below has the method too, whose parameter keeps its name.
-void ask_index(const Context& ctx, const FileFacts& facts, Function& function) {
+void ask_index(const Context& ctx, const DocView& view, Function& function,
+               const std::stop_token& stop) {
     if (!ctx.snap || !ctx.file || function.type == kNone) {
         return;
     }
     const auto& t = ctx.snap->symbols();
-    const Row type = indexed_row(*ctx.snap, *ctx.file, facts, function.type);
+    const FileFacts& facts = view.facts(stop);
+    const Row type = indexed_row(*ctx.snap, *ctx.file, view, function.type, stop);
     if (type == kNoRow) {
         return;
     }
@@ -200,38 +205,63 @@ bool spells_one(std::string_view code, const Names& names) {
     return false;
 }
 
-/// `called`, and what this file imports one of them as: `from cart import total as sum`.
-Names names_here(const FileFacts& facts, const Names& called) {
-    Names out = called;
-    const auto& imports = facts.imports;
-    for (std::size_t k = 0; k < imports.exported_names.size() && k < imports.bound_names.size();
-         ++k) {
-        if (called.contains(facts.str(imports.exported_names[k]))) {
-            out.emplace(facts.str(imports.bound_names[k]));
+/// Ruby's `area(w:)` hands on the variable `w` by the label of its name. LocalNames::labels() has
+/// those with a value of their own.
+std::vector<LocalNames::Name> short_labels(const DocView& view, const LocalNames& names) {
+    std::vector<LocalNames::Name> out;
+    if (view.language() == nullptr || view.language()->id() != "ruby") {
+        return out;
+    }
+    const auto tree = view.tree();
+    const std::string_view text = view.text();
+    for (const auto& each : names.unsure()) {
+        const auto end = each.position + static_cast<std::uint32_t>(each.name.size());
+        const TSNode pair = ts_node_parent(ts_node_named_descendant_for_byte_range(
+            ts_tree_root_node(tree.get()), each.position, end));
+        if (!ts_node_is_null(pair) && std::string_view(ts_node_type(pair)) == "pair" &&
+            std::string_view(ts_node_type(ts_node_parent(pair))) == "argument_list" &&
+            text.substr(end).starts_with(':')) {
+            out.push_back(each);
         }
     }
-    out.erase("");
     return out;
 }
 
 /// The name at `at` is a variable of the file, not what a definition or an import calls so.
-bool holds_a_value(const FileFacts& facts, const LocalNames& names, std::uint32_t at) {
+bool holds_a_value(const FileFacts& facts, const DeclaredNames& declared, const LocalNames& names,
+                   std::uint32_t at) {
     const auto* use = names.at(at);
     if (use == nullptr || use->position != at || use->variable == LocalNames::kNoVariable) {
         return false;
     }
-    const auto declared = names.variables()[use->variable].position;
-    const auto covers = [&](Span span) { return span.begin <= declared && declared < span.end; };
+    const auto position = names.variables()[use->variable].position;
     const auto& defs = facts.defs;
-    for (std::uint32_t d = 0; d < defs.size(); ++d) {
-        if ((analysis::extract::callable(defs.kind[d]) || names_type(defs.kind[d])) &&
-            covers(defs.name_range[d].bytes)) {
-            return false;
-        }
-    }
-    return std::ranges::none_of(facts.imports.range,
-                                [&](const auto& range) { return covers(range.bytes); });
+    return !declared.imports(position) &&
+           std::ranges::none_of(declared.at(position), [&](const auto& def) {
+               return analysis::extract::callable(defs.kind[def.second]) ||
+                      names_type(defs.kind[def.second]);
+           });
 }
+
+/// spells_one() of the text from where a call begins to each of its labels, one after the other:
+/// `Row(size=1).with(size=2).with(size=3)` is one call within another, and has ten thousand.
+class SpelledBefore {
+public:
+    bool operator()(const DocView& view, std::uint32_t begin, std::uint32_t label,
+                    const Names& called) {
+        const std::string_view text = view.text();
+        auto& [to, found] = read_.try_emplace({&view, begin}, begin, false).first->second;
+        if (label < to) {
+            return spells_one(text.substr(begin, label - begin), called);
+        }
+        found = found || spells_one(text.substr(to, label - to), called);
+        to = label;
+        return found;
+    }
+
+private:
+    std::map<std::pair<const DocView*, std::uint32_t>, std::pair<std::uint32_t, bool>> read_;
+};
 
 enum class Meaning : std::uint8_t { own, another, unproven };
 
@@ -248,7 +278,8 @@ void label_edits(Service& service, Places& places, const Symbol& symbol, std::st
         return; // a closure's: nobody calls it by a name
     }
     const Context ctx = context_of(service, own, stop);
-    ask_index(ctx, facts, function);
+    ask_index(ctx, own, function, stop);
+    function.called = names_anywhere(service, ctx, facts.language, function, stop);
 
     std::optional<Holders> holds;
     if (ctx.snap && facts.language == "python") {
@@ -261,17 +292,40 @@ void label_edits(Service& service, Places& places, const Symbol& symbol, std::st
                 (function.constructs && function.type != kNone &&
                  def->name == facts.defs.name_range[function.type].bytes));
     };
+    const auto on_trust = [&](const DocView& view, const Cursor& cursor) {
+        const auto there = context_of(service, view, stop);
+        return there.file && indexer::trusted_at(*there.snap, *there.file, view.text(), cursor.name,
+                                                 cursor.begin);
+    };
     // An edge speaks for a scope: beside `a.total(x=1)`, `b.total(x=1)` has both.
     const auto resolved = [&](const ViewPtr& view, std::uint32_t at) {
         const auto cursor = cursor_at(*view, view->facts(stop), at);
         const auto targets = cursor ? resolve(service, view, *cursor, stop) : std::vector<Symbol>{};
         const auto certain = std::ranges::all_of(targets, &Symbol::certain);
-        if (targets.empty() || !certain ||
+        if (!cursor || targets.empty() || !certain || on_trust(*view, *cursor) ||
             std::ranges::any_of(targets, is_own) != std::ranges::all_of(targets, is_own)) {
             return Meaning::unproven;
         }
         return is_own(targets.front()) ? Meaning::own : Meaning::another;
     };
+    // `from till import run`, of a `run = open` there: a call of what that holds.
+    const auto imports_a_value = [&](const ViewPtr& view, const LocalNames& names,
+                                     std::uint32_t at) {
+        const auto* use = names.at(at);
+        if (use == nullptr || use->position != at || use->variable == LocalNames::kNoVariable ||
+            !view->declared(stop).imports(names.variables()[use->variable].position)) {
+            return false;
+        }
+        const auto cursor = cursor_at(*view, view->facts(stop), at);
+        const auto targets = cursor ? resolve(service, view, *cursor, stop) : std::vector<Symbol>{};
+        return std::ranges::any_of(targets, [&](const Symbol& target) {
+            const auto def = place(places, target, stop);
+            return def && def->facts != nullptr && def->def != kNone &&
+                   !analysis::extract::callable(def->facts->defs.kind[def->def]) &&
+                   !names_type(def->facts->defs.kind[def->def]);
+        });
+    };
+    SpelledBefore spelled_before;
     const auto meaning = [&](const ViewPtr& view, const LocalNames& names, const Names& called,
                              const Call& call, std::uint32_t label) {
         const std::string_view text = view->text();
@@ -295,23 +349,24 @@ void label_edits(Service& service, Places& places, const Symbol& symbol, std::st
             return !constant || function.heirs.contains(word_at(*type)) ? Meaning::unproven
                                                                         : Meaning::another;
         }
-        const bool may_be = (function.constructs && unnamed_call(word)) ||
-                            (function.type != kNone && word == "super") ||
-                            function.heirs.contains(word) ||
-                            // `kind(size=1)` of a parameter `kind`. A delegate, a closure and a
-                            // lambda have labels of their own, or none.
-                            (call.name && !table_token(facts.language).empty() &&
-                             holds_a_value(view->facts(stop), names, call.name->begin)) ||
-                            // `self.form_class(size=1)`
-                            (call.name && holds && call.name->begin > 0 &&
-                             text[call.name->begin - 1] == '.' && (*holds)(word)) ||
-                            // `partial(total, items=all)`, `total.delay(items=all)`
-                            spells_one(text.substr(call.begin, label - call.begin), called);
+        const bool may_be =
+            (function.constructs && unnamed_call(word)) ||
+            (function.type != kNone && word == "super") || function.heirs.contains(word) ||
+            // `kind(size=1)` of a parameter `kind`. A delegate, a closure and a
+            // lambda have labels of their own, or none.
+            (call.name && !table_token(facts.language).empty() &&
+             (holds_a_value(view->facts(stop), view->declared(stop), names, call.name->begin) ||
+              imports_a_value(view, names, call.name->begin))) ||
+            // `self.form_class(size=1)`
+            (call.name && holds && call.name->begin > 0 && text[call.name->begin - 1] == '.' &&
+             (*holds)(word)) ||
+            // `partial(total, items=all)`, `total.delay(items=all)`
+            spelled_before(*view, call.begin, label, called);
         return may_be ? Meaning::unproven : Meaning::another;
     };
 
     std::vector<ViewPtr> views{symbol.view};
-    for (ViewPtr& caller : callers(service, ctx, facts, function, parameter)) {
+    for (ViewPtr& caller : callers(service, ctx, facts, function, parameter, stop)) {
         views.push_back(std::move(caller));
     }
     std::vector<std::string> unproven;
@@ -326,7 +381,11 @@ void label_edits(Service& service, Places& places, const Symbol& symbol, std::st
         }
         const auto called = names_here(view->facts(stop), function.called);
         const auto tree = view->tree();
-        for (const auto& label : names->labels()) {
+        auto labels = std::vector(names->labels().begin(), names->labels().end());
+        const auto valued = labels.size();
+        std::ranges::copy(short_labels(*view, *names), std::back_inserter(labels));
+        for (std::size_t l = 0; l < labels.size(); ++l) {
+            const auto& label = labels[l];
             const auto name = bare_name(label.name);
             if (name != parameter) {
                 continue;
@@ -341,6 +400,10 @@ void label_edits(Service& service, Places& places, const Symbol& symbol, std::st
             const auto means = meaning(view, *names, called, *call, label.position);
             if (means == Meaning::unproven || (means == Meaning::own && function.ambiguous)) {
                 unproven.push_back(line_in(places.doc(view), label.position));
+            } else if (means == Meaning::own && l >= valued) {
+                edits.push_back({places.doc(view),
+                                 {label.position, end + 1}, // with the colon
+                                 std::string(new_name) + ": " + std::string(name)});
             } else if (means == Meaning::own) {
                 const auto sigil = label.name.substr(0, label.name.size() - name.size());
                 edits.push_back({places.doc(view),
@@ -352,9 +415,9 @@ void label_edits(Service& service, Places& places, const Symbol& symbol, std::st
     for (const ViewPtr& view : views) {
         const auto* names = view->names(stop);
         const auto called = names_here(view->facts(stop), function.called);
-        const auto tables =
+        const auto given =
             names == nullptr ? std::vector<std::uint32_t>{} : tables_given(*view, facts.language);
-        for (const auto at : tables) {
+        for (const auto at : given) {
             const auto tree = view->tree();
             const auto call = call_around(
                 view->text(),

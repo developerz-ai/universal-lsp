@@ -4,11 +4,11 @@
 #include "engine/core/beneath.hpp"
 #include "engine/core/file_time.hpp"
 #include "engine/core/handles.hpp"
+#include "engine/core/path_encoding.hpp"
 
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
-#include <limits>
 #include <memory>
 #include <system_error>
 #include <utility>
@@ -33,18 +33,18 @@ namespace {
 Failure<IoError> io_failure(const std::filesystem::path& path, std::string_view step,
                             const std::string& detail) {
     return fail(IoError("core::MappedFile::open",
-                        std::string(step) + " '" + path.string() + "' failed: " + detail,
+                        std::string(step) + " '" + path_to_utf8(path) + "' failed: " + detail,
                         "check the path exists, is a regular file and is readable"));
 }
 
-Failure<IoError> too_large(const std::filesystem::path& path, std::uint64_t size) {
+Failure<IoError> too_large(const std::filesystem::path& path, std::uint64_t size,
+                           std::uint64_t most) {
     return fail(IoError("core::MappedFile::open",
-                        "'" + path.string() + "' is " + std::to_string(size) +
-                            " bytes; engine offsets are 32-bit",
-                        "exclude files over 4 GiB from the workspace (they are not source)"));
+                        "'" + path_to_utf8(path) + "' is " + std::to_string(size) +
+                            " bytes, over the limit of " + std::to_string(most),
+                        "make it smaller: nobody writes a source or a configuration file as large "
+                        "by hand"));
 }
-
-constexpr std::uint64_t max_size = std::numeric_limits<std::uint32_t>::max();
 
 /// Read at once. Between two of them somebody may save the file.
 constexpr std::size_t chunk = std::size_t{1} << 20;
@@ -141,14 +141,14 @@ std::int64_t read_at(Native file, char* into, std::size_t most, std::uint64_t of
 std::atomic<void (*)()> meddle_with_read{nullptr};
 
 Result<MappedFile> MappedFile::copy(NativeFile file, const std::filesystem::path& path,
-                                    std::pmr::memory_resource* small_buffer) {
+                                    std::pmr::memory_resource* small_buffer, std::uint64_t most) {
     for (int reads = 1;; ++reads) {
         const auto before = stamp_of(file, path);
         if (!before) {
             return fail(before.error());
         }
-        if (before.value().size > max_size) {
-            return too_large(path, before.value().size);
+        if (before.value().size > most) {
+            return too_large(path, before.value().size, most);
         }
         const auto size = static_cast<std::size_t>(before.value().size);
         MappedFile result(size < mmap_threshold ? small_buffer : std::pmr::new_delete_resource());
@@ -195,24 +195,32 @@ WinHandle open_file(const std::filesystem::path& path) {
 } // namespace
 
 Result<MappedFile> MappedFile::open(const std::filesystem::path& path,
-                                    std::pmr::memory_resource* small_buffer) {
+                                    std::pmr::memory_resource* small_buffer, std::uint64_t most) {
     const WinHandle file = open_file(path);
     if (!file) {
         return io_failure(path, "open", last_error());
     }
-    return copy(file.get(), path, small_buffer);
+    return copy(file.get(), path, small_buffer, most);
 }
 
 Result<MappedFile> MappedFile::open_beneath(const std::filesystem::path& root,
                                             const std::filesystem::path& relative,
-                                            std::pmr::memory_resource* small_buffer) {
+                                            std::pmr::memory_resource* small_buffer,
+                                            std::uint64_t most) {
     const std::filesystem::path path = root / relative;
     std::error_code ec;
     if (!stays_beneath(root, relative) ||
         std::filesystem::symlink_status(path, ec).type() != std::filesystem::file_type::regular) {
         return io_failure(path, "open", "it, or a directory on the way, is a link or is gone");
     }
-    return open(path, small_buffer);
+    const WinHandle file = open_file(path);
+    if (!file) {
+        return io_failure(path, "open", last_error());
+    }
+    if (!opened_beneath(root, file.get())) {
+        return io_failure(path, "open", "it, or a directory on the way, has become a link");
+    }
+    return copy(file.get(), path, small_buffer, most);
 }
 
 Result<MappedFile> MappedFile::map(const std::filesystem::path& path) {
@@ -226,7 +234,7 @@ Result<MappedFile> MappedFile::map(const std::filesystem::path& path) {
     }
     const std::uint64_t bytes = stamp.value().size;
     if (bytes < mmap_threshold || bytes > max_size) {
-        return copy(file.get(), path, std::pmr::new_delete_resource());
+        return copy(file.get(), path, std::pmr::new_delete_resource(), max_size);
     }
     const WinHandle mapping =
         own_handle(CreateFileMappingW(file.get(), nullptr, PAGE_READONLY, 0, 0, nullptr));
@@ -265,24 +273,25 @@ UniqueFd open_file(const std::filesystem::path& path) {
 } // namespace
 
 Result<MappedFile> MappedFile::open(const std::filesystem::path& path,
-                                    std::pmr::memory_resource* small_buffer) {
+                                    std::pmr::memory_resource* small_buffer, std::uint64_t most) {
     const UniqueFd fd = open_file(path);
     if (!fd.valid()) {
         return io_failure(path, "open", last_error());
     }
-    return copy(fd.get(), path, small_buffer);
+    return copy(fd.get(), path, small_buffer, most);
 }
 
 Result<MappedFile> MappedFile::open_beneath(const std::filesystem::path& root,
                                             const std::filesystem::path& relative,
-                                            std::pmr::memory_resource* small_buffer) {
+                                            std::pmr::memory_resource* small_buffer,
+                                            std::uint64_t most) {
     const UniqueFd dir(::open(root.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
     const UniqueFd fd =
         dir.valid() ? core::open_beneath(dir.get(), relative, O_RDONLY | O_NONBLOCK) : UniqueFd();
     if (!fd.valid()) {
         return io_failure(root / relative, "open", last_error());
     }
-    return copy(fd.get(), root / relative, small_buffer);
+    return copy(fd.get(), root / relative, small_buffer, most);
 }
 
 Result<MappedFile> MappedFile::map(const std::filesystem::path& path) {
@@ -296,7 +305,7 @@ Result<MappedFile> MappedFile::map(const std::filesystem::path& path) {
     }
     const std::uint64_t bytes = stamp.value().size;
     if (bytes < mmap_threshold || bytes > max_size) {
-        return copy(fd.get(), path, std::pmr::new_delete_resource());
+        return copy(fd.get(), path, std::pmr::new_delete_resource(), max_size);
     }
     void* view =
         ::mmap(nullptr, static_cast<std::size_t>(bytes), PROT_READ, MAP_PRIVATE, fd.get(), 0);
@@ -306,6 +315,9 @@ Result<MappedFile> MappedFile::map(const std::filesystem::path& path) {
     MappedFile result(std::pmr::new_delete_resource());
     result.mapping_ = static_cast<char*>(view);
     result.mapped_size_ = static_cast<std::size_t>(bytes);
+    if (auto* meddle = meddle_with_read.load(std::memory_order_relaxed)) {
+        meddle();
+    }
     return result;
 }
 
@@ -344,6 +356,28 @@ MappedFile& MappedFile::operator=(MappedFile&& other) noexcept {
         mapped_size_ = std::exchange(other.mapped_size_, 0);
     }
     return *this;
+}
+
+bool MappedFile::readable(std::size_t offset, std::size_t length) const noexcept {
+#if defined(__linux__)
+    if (length == 0 || offset > mapped_size_ || length > mapped_size_ - offset) {
+        return true; // nothing of a mapping: a copy is all here, and bounds are the caller's
+    }
+    constexpr int populate_read = 22; // MADV_POPULATE_READ, which older C libraries do not name
+    const auto page = static_cast<std::size_t>(::sysconf(_SC_PAGESIZE));
+    const std::size_t begin = offset / page * page;
+    while (::madvise(mapping_ + begin, offset + length - begin, populate_read) != 0) {
+        if (errno != EINTR) {
+            // Its two ways to say that reading a page would raise a signal. Any other (EINVAL: a
+            // kernel without the call) says nothing of the file.
+            return errno != EFAULT && errno != EHWPOISON;
+        }
+    }
+#else
+    static_cast<void>(offset);
+    static_cast<void>(length);
+#endif
+    return true;
 }
 
 std::string_view MappedFile::view() const noexcept {

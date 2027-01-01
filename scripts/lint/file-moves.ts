@@ -22,7 +22,8 @@ const ALLOWED: Record<string, string> = {
   'engine/src/core/move_file.cpp': 'the one that waits',
   'engine/src/core/private_publish.cpp': 'waits by core::when_free, and keeps what is there',
   'engine/src/core/log.cpp': 'tries again at the next line, and holds the log until it has',
-  'engine/src/edit/staged_file_win.hpp': 'after ReplaceFileW took the name away: nobody has it',
+  'engine/src/edit/staged_file_win.hpp':
+    'waits by core::when_free, and keeps what is there; after ReplaceFileW took a name away nobody has it',
   'engine/src/index/history.cpp': 'a directory: refused means that another process made it',
   'engine/src/install/plugin_stage.cpp': 'a directory: refused means that it is published',
 };

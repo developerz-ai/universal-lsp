@@ -26,6 +26,18 @@ void ThroughBases::tell(std::uint32_t node, NameUses& out) {
             }
         }
     }
+    const auto declared = out.overridden.size();
+    const auto shapes = shapes_.stood_for(node);
+    if (!shapes) {
+        out.complete = false;
+        ++out.unread;
+    }
+    for (const auto asked : shapes.value_or(std::vector<std::uint32_t>{})) {
+        if (std::ranges::find(out.overridden, asked) == out.overridden.end()) {
+            out.overridden.push_back(asked);
+        }
+    }
+    out.by_shape = out.overridden.size() - declared;
     if (!out.overridden.empty()) {
         const Users& users = users_of(out.overridden);
         const auto own = users.by_symbol.find(g.canonical(node));
@@ -33,13 +45,14 @@ void ThroughBases::tell(std::uint32_t node, NameUses& out) {
     }
     const auto entity = g.entity(node);
     out.overrides_unseen =
-        out.overridden.empty() && std::ranges::any_of(entity, [&](std::uint32_t twin) {
+        declared == 0 && std::ranges::any_of(entity, [&](std::uint32_t twin) {
             const auto& ref = g.ref(twin);
             const auto& facts = snap_.files()[ref.file]->extracted->surface();
             const auto def = snap_.row_def(ref.row);
             // What a Rust `impl Drop for Till` has, the trait has.
             return (facts.defs.modifiers[def] & analysis::extract::modifier::override_) != 0 ||
-                   (facts.language == "rust" && !facts.receiver_of(def).empty());
+                   (facts.language == "rust" && !facts.receiver_of(def).empty() &&
+                    facts.defs.kind[def] != analysis::extract::DefKind::module); // `#[path]`
         });
     out.implicit = std::ranges::any_of(
         entity, [&](std::uint32_t twin) { return runs_unnamed(snap_, g.ref(twin).row); });

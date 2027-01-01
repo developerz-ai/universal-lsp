@@ -1,13 +1,20 @@
 #include "lsp/unsaved.hpp"
 
-#include "analysis/extract/block_scopes.hpp"
-#include "analysis/extract/code_words.hpp"
+#include "index/name_syntax.hpp"
+#include "lsp/compared.hpp"
+#include "lsp/ends.hpp"
+#include "lsp/in_sight.hpp"
+#include "lsp/members.hpp"
+#include "lsp/owners.hpp"
+#include "lsp/unsaved_documents.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <initializer_list>
+#include <functional>
 #include <map>
+#include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -17,268 +24,6 @@
 namespace ulsp::lsp::detail {
 namespace {
 
-using analysis::extract::DefKind;
-using analysis::extract::RefContext;
-using analysis::extract::Span;
-using analysis::extract::StrRef;
-using analysis::extract::to_string;
-using Names = std::set<std::string_view>;
-
-std::string joined(std::initializer_list<std::string_view> parts) {
-    std::string out;
-    for (const auto part : parts) {
-        out.append(part).push_back('\n');
-    }
-    return out;
-}
-
-/// The names that the code of `facts` writes, or goes by without writing them.
-Names names_used(const FileFacts& facts) {
-    Names out;
-    const auto add = [&](StrRef ref) {
-        const auto text = facts.str(ref);
-        out.insert(text); // Ruby's `open?`
-        for (std::size_t at = 0, end = 0; at < text.size(); at = end + 1) {
-            for (end = at; end < text.size() && analysis::extract::name_byte(text[end]);) {
-                ++end;
-            }
-            out.insert(text.substr(at, end - at));
-        }
-    };
-    for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
-        if (facts.refs.context[r] != RefContext::import) {
-            add(facts.refs.name[r]);
-            add(facts.refs.receiver[r]);
-            add(facts.refs.receiver_type[r]);
-        }
-    }
-    std::ranges::for_each(facts.bindings.type, add);
-    std::ranges::for_each(facts.defs.type, add);
-    out.erase(std::string_view{});
-    return out;
-}
-
-/// The function whose call runs the code at `at`, which is in definition `def`; kNone: that runs
-/// with the file, as the body of a class does, and the default of a parameter.
-std::uint32_t run_by(const FileFacts& facts, std::uint32_t at, std::uint32_t def) {
-    while (def != kNone && (!analysis::extract::callable(facts.defs.kind[def]) ||
-                            at < facts.defs.signature[def].end)) {
-        def = facts.defs.parent[def];
-    }
-    return def;
-}
-
-/// A statement that says what a name of the file is: an import, or a definition.
-struct Binder {
-    std::string_view name; // "*": whatever the module has
-    std::string said;
-    std::uint32_t begin = 0;
-    std::uint32_t runs = kNone; // run_by() of where it stands
-    Span seen{};                // by the code there alone; empty: by all of the file
-    bool member = false;        // of a type, in which one of a name takes no other's place
-};
-
-/// In the order of the text.
-std::vector<Binder> binders(const FileFacts& facts) {
-    std::vector<Binder> out;
-    const auto& im = facts.imports;
-    const auto& defs = facts.defs;
-    out.reserve(im.bound_names.size() + defs.size());
-    const auto full_name = [&](std::uint32_t def) {
-        return def == kNone ? std::string_view{} : facts.str(defs.qualified_name[def]);
-    };
-    for (std::uint32_t i = 0; i < im.size(); ++i) {
-        for (auto k = im.first_bound[i]; k < im.first_bound[i] + im.bound_count[i]; ++k) {
-            const auto name = facts.str(im.bound_names[k]);
-            const auto seen = im.bound_visible[k];
-            const auto in = seen.empty() ? kNone : enclosing_def(facts, seen.begin);
-            // `import store.tills` binds `store`; Python's `*` and Go's `.` any name at all.
-            out.push_back(
-                {.name = name == "." ? "*" : name.substr(0, name.find('.')),
-                 .said = joined({facts.str(im.spec[i]), name, facts.str(im.exported_names[k]),
-                                 std::to_string(im.conditional[i]), full_name(in)}),
-                 .begin = im.range[i].bytes.begin,
-                 .runs = run_by(facts, im.range[i].bytes.begin, in),
-                 .seen = seen});
-        }
-    }
-    for (std::uint32_t d = 0; d < defs.size(); ++d) {
-        const auto up = defs.parent[d];
-        const auto kind = defs.kind[d];
-        out.push_back({.name = facts.str(defs.name[d]),
-                       .said = joined({full_name(d), to_string(kind), facts.str(defs.type[d]),
-                                       facts.called_with(d), facts.receiver_of(d)}),
-                       .begin = defs.range[d].bytes.begin,
-                       .runs = run_by(facts, defs.range[d].bytes.begin, up),
-                       .seen = analysis::extract::seen_within(facts, d),
-                       .member = kind == DefKind::method || kind == DefKind::field ||
-                                 (up != kNone && analysis::extract::names_type(defs.kind[up]))});
-    }
-    std::ranges::stable_sort(out, {}, &Binder::begin);
-    return out;
-}
-
-/// Where a file has its names from.
-struct Said {
-    std::vector<std::string> of_names;
-    std::set<std::string_view> whole; // the modules it takes with all that they have
-};
-
-/// Of the names in `used`, and of the bases of the definitions called one of `known` in full.
-Said said_by(const FileFacts& facts, const Names& used, const Names& known) {
-    Said out;
-    const auto say = [&](std::initializer_list<std::string_view> parts) {
-        out.of_names.push_back(joined(parts));
-    };
-    const auto full_name = [&](std::uint32_t def) {
-        return def == kNone ? std::string_view{} : facts.str(facts.defs.qualified_name[def]);
-    };
-    say({facts.package});
-    // What sorts the imports changes nothing: of each name alone the order counts.
-    std::map<std::string_view, std::size_t> above;
-    for (const Binder& each : binders(facts)) {
-        if (each.member && used.contains(each.name)) {
-            say({each.said});
-        } else if (each.name == "*" || used.contains(each.name)) {
-            say({each.said, std::to_string(above[each.name]++), std::to_string(above["*"])});
-        }
-    }
-    std::ranges::sort(out.of_names);
-    const auto& im = facts.imports;
-    for (std::uint32_t i = 0; i < im.size(); ++i) {
-        if (im.bound_count[i] == 0) {
-            out.whole.insert(facts.str(im.spec[i]));
-        }
-    }
-    for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
-        const auto of = facts.refs.enclosing[r];
-        if (facts.refs.context[r] == RefContext::inherit &&
-            (of == kNone || known.contains(full_name(of)))) {
-            say({full_name(of), facts.str(facts.refs.receiver[r]), facts.str(facts.refs.name[r])});
-        }
-    }
-    const auto& aliases = *facts.namespace_aliases;
-    for (std::size_t a = 0; a < aliases.size(); ++a) {
-        if (used.contains(facts.str(aliases.name[a]))) {
-            say({facts.str(aliases.name[a]), facts.str(aliases.target[a])});
-        }
-    }
-    for (const auto path : facts.cpp->usings.path) { // `using shop::open;`
-        say({facts.str(path)});
-    }
-    return out;
-}
-
-/// The ways in which a file writes a name.
-class Looks {
-public:
-    explicit Looks(const FileFacts& facts) : facts_(facts), binders_(binders(facts)) {
-        for (std::uint32_t b = 0; b < facts.bindings.size(); ++b) {
-            bindings_[facts.str(facts.bindings.name[b])].push_back(b);
-        }
-        for (const Binder& each : binders_) {
-            if (!each.member) {
-                bound_[each.name].push_back(&each);
-            }
-        }
-    }
-
-    /// `visit(ref, look)` for each reference that writes `name`, but for those that do not say what
-    /// they are called on: `rows[0].open()`.
-    template <class Visit>
-    void each(std::string_view name, const Visit& visit) const {
-        const auto& refs = facts_.refs;
-        for (std::uint32_t r = 0; r < refs.size(); ++r) {
-            const bool untold =
-                facts_.str(refs.receiver[r]) == "?" && refs.receiver_type[r].length == 0;
-            if (facts_.written(r) == name && refs.keyword_owner(r) == nullptr && !untold) {
-                visit(r, of(r));
-            }
-        }
-    }
-
-private:
-    std::string of(std::uint32_t ref) const {
-        const auto& refs = facts_.refs;
-        const auto& defs = facts_.defs;
-        const auto in = refs.enclosing[ref];
-        const auto receiver = facts_.str(refs.receiver[ref]);
-        const auto first = receiver.empty() ? facts_.written(ref) : receiver;
-        return joined(
-            {in == kNone ? "" : facts_.str(defs.qualified_name[in]),
-             in == kNone ? "" : to_string(defs.kind[in]),
-             std::to_string(in == kNone ? 0 : defs.ordinal[in]), to_string(refs.context[ref]),
-             receiver, std::to_string(refs.receiver_is_path[ref]),
-             facts_.str(refs.receiver_type[ref]),
-             std::to_string(static_cast<unsigned>(refs.receiver_via[ref])),
-             std::to_string(refs.mixin[ref]),
-             std::to_string(facts_.arity->passes(ref).value_or(UINT8_MAX)), held(first, ref),
-             bound(first, ref), blocks_around(refs.range[ref].bytes.begin)});
-    }
-
-    /// The type of variable `name` where `ref` stands.
-    std::string_view held(std::string_view name, std::uint32_t ref) const {
-        const auto rows = bindings_.find(name);
-        if (rows == bindings_.end()) {
-            return {};
-        }
-        const auto seen = facts_.binding_at(rows->second, facts_.refs.enclosing[ref],
-                                            facts_.refs.range[ref].bytes.begin);
-        return seen.row       ? facts_.str(facts_.bindings.type[*seen.row])
-               : seen.visible ? "?"
-                              : std::string_view{};
-    }
-
-    /// Which statements say what the first name of `path` is where `ref` stands, and which of them
-    /// have run by then: Python's `f()` between `from a import f` and `from b import f` is a's.
-    std::string bound(std::string_view path, std::uint32_t ref) const {
-        const auto end = std::ranges::find_if_not(path, analysis::extract::name_byte);
-        const auto at = facts_.refs.range[ref].bytes.begin;
-        const auto runs = run_by(facts_, at, facts_.refs.enclosing[ref]);
-        std::string out;
-        for (const auto name : {std::string_view(path.begin(), end), std::string_view("*")}) {
-            const auto found = bound_.find(name);
-            for (std::size_t i = 0; found != bound_.end() && i < found->second.size(); ++i) {
-                const Binder& each = *found->second[i];
-                if (each.seen.empty() || (each.seen.begin <= at && at < each.seen.end)) {
-                    out += std::to_string(i);
-                    out += each.runs == runs && each.begin < at ? '<' : ' ';
-                }
-            }
-            out += ';';
-        }
-        return out;
-    }
-
-    /// What the blocks around `at` run on: Kotlin's `with(till) { open() }`. In C++ the namespaces
-    /// that are used there.
-    std::string blocks_around(std::uint32_t at) const {
-        std::string out;
-        const auto begin = [](const analysis::extract::Range& range) { return range.bytes.begin; };
-        const auto& blocks = *facts_.namespace_directives;
-        const auto& refs = facts_.refs;
-        for (std::size_t b = 0; b < blocks.size(); ++b) {
-            if (at < blocks.scope[b].begin || at >= blocks.scope[b].end) {
-                continue;
-            }
-            out += joined({facts_.str(blocks.name[b])});
-            const auto given =
-                std::ranges::equal_range(refs.range, blocks.statement[b].begin, {}, begin);
-            for (auto call = given.begin(); call != given.end(); ++call) {
-                const auto type =
-                    refs.receiver_type[static_cast<std::size_t>(call - refs.range.begin())];
-                out += joined({facts_.str(type)});
-            }
-        }
-        return out;
-    }
-
-    const FileFacts& facts_;
-    std::map<std::string_view, std::vector<std::uint32_t>> bindings_;
-    std::vector<Binder> binders_;
-    std::map<std::string_view, std::vector<const Binder*>> bound_; // by name, but for members
-};
-
 /// What the index says of one reference of a buffer that is as it was.
 enum class Told : std::uint8_t {
     another, // it means another symbol than the one asked about
@@ -286,65 +31,20 @@ enum class Told : std::uint8_t {
     proven,
 };
 
-/// Of the references of a buffer that write one name. Each means what those of the indexed text did
-/// that stood in the same definition and were written the same way, on a value of the same type,
-/// below the same statements that say what the name is; and that only while the names which the
-/// file wrote come from where they did: its imports, its own definitions, their types and their
-/// bases.
-class Unsaved {
-public:
-    /// Where references of the indexed text begin that are all written alike.
-    using Alike = std::vector<std::uint32_t>;
-
-    Unsaved(const FileFacts& indexed, const FileFacts& buffer, std::string_view name);
-
-    /// Those that were as reference `ref` of the buffer is; null: it is new, it is written in
-    /// another way, or what it goes by is another.
-    const Alike* as(std::uint32_t ref) const {
-        const auto known = as_.find(ref);
-        return known == as_.end() ? nullptr : known->second;
-    }
-
-private:
-    std::map<std::string, Alike> looks_; // of the indexed text
-    std::map<std::uint32_t, const Alike*> as_;
-};
-
-Unsaved::Unsaved(const FileFacts& indexed, const FileFacts& buffer, std::string_view name) {
-    Looks(indexed).each(name, [&](std::uint32_t ref, const std::string& look) {
-        looks_[look].push_back(indexed.refs.range[ref].bytes.begin);
-    });
-    if (looks_.empty()) {
-        return;
-    }
-    const Names used = names_used(indexed);
-    Names known;
-    for (const auto def : indexed.defs.qualified_name) {
-        known.insert(indexed.str(def));
-    }
-    const Said before = said_by(indexed, used, known);
-    const Said now = said_by(buffer, used, known);
-    if (before.of_names != now.of_names || !std::ranges::includes(now.whole, before.whole)) {
-        return;
-    }
-    Looks(buffer).each(name, [&](std::uint32_t ref, const std::string& look) {
-        if (const auto were = looks_.find(look); were != looks_.end()) {
-            as_.emplace(ref, &were->second);
-        }
-    });
-}
-
 /// What the index has of a symbol in a file, for told().
 class Sites {
 public:
     explicit Sites(std::span<const indexer::ReferenceSite> sites) {
         for (const auto& site : sites) {
             proven_.emplace(site.begin, site.certain);
+            if (site.shared) {
+                shared_.insert(site.begin);
+            }
         }
     }
 
     /// Of a reference that is as `were` were.
-    Told told(const Unsaved::Alike& were) const {
+    Told told(const Compared::Alike& were) const {
         std::optional<Told> all;
         for (const auto begin : were) {
             const auto site = proven_.find(begin);
@@ -359,75 +59,319 @@ public:
         return all.value_or(Told::another);
     }
 
+    /// Whether another place of its code is proven, and of one that is as `were` were only the text
+    /// says what it means: `this.exists = file.exists()`.
+    bool of_the_text(const Compared::Alike& were) const {
+        return std::ranges::all_of(were, [&](auto begin) { return shared_.contains(begin); });
+    }
+
+    /// Whether the index has each for a guess, and no proof beside it in its code.
+    bool guesses(const Compared::Alike& were) const {
+        return std::ranges::all_of(were, [&](auto begin) {
+            const auto site = proven_.find(begin);
+            return site != proven_.end() && !site->second && !shared_.contains(begin);
+        });
+    }
+
 private:
     std::map<std::uint32_t, bool> proven_; // by where it begins
+    std::set<std::uint32_t> shared_;       // indexer::ReferenceSite::shared
 };
 
+} // namespace
+
+std::vector<Symbol> proven_by_text(const Asked& ask, const Cursor& cursor) {
+    constexpr std::size_t kFew = 8;
+    std::vector<Symbol> out;
+    if (!ask.ctx.file || ask.indexed) {
+        return out;
+    }
+    const auto& snap = *ask.ctx.snap;
+    std::vector<Row> rows;
+    for_same_name_rows(snap, cursor.name, ask.facts.language, [&](Row row) {
+        rows.push_back(row);
+        return rows.size() <= kFew;
+    });
+    if (rows.empty() || rows.size() > kFew) {
+        return out;
+    }
+    const std::array place{indexer::SitePlace{*ask.ctx.file, cursor.begin, false}};
+    std::vector<indexer::SymbolPlaces> asked;
+    asked.reserve(rows.size());
+    for (const Row row : rows) {
+        asked.push_back({snap.row_node(row), place});
+    }
+    const Symbol first =
+        symbol_for_row(ask.service, ask.ctx.folder, ask.ctx.snap, rows.front(), true, ask.stop);
+    const auto meanings =
+        indexer::site_meanings(snap, asked, name_scan(ask.service, first, 0, ask.stop));
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        Symbol each =
+            symbol_for_row(ask.service, ask.ctx.folder, ask.ctx.snap, rows[i], true, ask.stop);
+        if (meanings[i].front() == indexer::SiteMeaning::subject &&
+            std::ranges::none_of(
+                out, [&](const Symbol& other) { return same_definition(other, each); })) {
+            out.push_back(std::move(each));
+        }
+    }
+    return out;
+}
+
+void add_namesakes(Asked& ask, const Cursor& cursor, const std::set<Row>& but,
+                   std::vector<Symbol>& out) {
+    // A common name can have thousands of same-family rows: stop at the cap
+    // instead of resolving every one of them.
+    for_same_name_rows(*ask.ctx.snap, cursor.name, ask.facts.language, [&](Row row) {
+        if (!but.contains(row)) {
+            out.push_back(
+                symbol_for_row(ask.service, ask.ctx.folder, ask.ctx.snap, row, false, ask.stop));
+            out.back().namesake = true;
+        }
+        return out.size() < kMaxGuesses;
+    });
+    std::erase_if(out,
+                  [&](const Symbol& s) { return out_of_sight(s, *ask.view, cursor, ask.stop); });
+}
+
+namespace {
+
+/// Whether a type of the document has a member called `name` that the index has not: what that says
+/// of `this.open()` is of the one above it.
+bool typed_anew(const Asked& ask, std::string_view name) {
+    return !ask.indexed &&
+           std::ranges::any_of(ask.view->declared(ask.stop).called(name), [&](std::uint32_t def) {
+               return analysis::extract::is_member(ask.facts, def) && ask.row(def) == kNoRow;
+           });
+}
+
+/// The member that the text gives what the reference at `cursor` is called on, where the index has
+/// not got that one. It is of the type that the text says, and nobody has looked.
+std::optional<Symbol> new_member(Asked& ask, const Cursor& cursor) {
+    auto member = member_meant(ask, cursor);
+    if (!member || member->symbol.row != kNoRow) {
+        return std::nullopt;
+    }
+    member->symbol.certain = false;
+    return std::move(member->symbol);
+}
+
+/// What the place at `cursor` of the indexed `file` means to each of `found`, by its text.
+std::vector<std::vector<indexer::SiteMeaning>> meanings_of(const Asked& ask, std::uint32_t file,
+                                                           const Cursor& cursor,
+                                                           const std::vector<Symbol>& found) {
+    const std::array place{indexer::SitePlace{file, cursor.begin, false}};
+    std::vector<indexer::SymbolPlaces> asked;
+    asked.reserve(found.size());
+    for (const Symbol& each : found) {
+        asked.push_back({ask.ctx.snap->row_node(each.row), place});
+    }
+    return indexer::site_meanings(*ask.ctx.snap, asked,
+                                  name_scan(ask.service, found.front(), 0, ask.stop));
+}
+
+/// `@spec cut(integer)` is said of `cut/1` and not of `cut/2`, and no reference.
+void hold_to_arity(const Asked& ask, std::uint32_t file, const Cursor& cursor,
+                   std::vector<Symbol>& found) {
+    const auto meanings = meanings_of(ask, file, cursor, found);
+    const auto another = [](const auto& each) {
+        return each.front() == indexer::SiteMeaning::other;
+    };
+    if (!std::ranges::all_of(meanings, another)) {
+        std::size_t each = 0;
+        std::erase_if(found, [&](const Symbol&) { return another(meanings[each++]); });
+    }
+}
+
 /// Of `found`, rows of the index, what the reference at `cursor` may mean by its text. `alone`:
-/// what the text leaves open is proven too. Where it leaves out all, whatever else has the name is
-/// a guess.
-void hold(Service& service, const Context& ctx, const DocView& view, const Cursor& cursor,
-          const std::stop_token& stop, bool alone, std::vector<Symbol>& found) {
+/// what the text leaves open is proven too. Where it proves none, the member of the name that the
+/// value has which it stands behind; and where it leaves out all, whatever else has the name is a
+/// guess.
+void hold(Asked& ask, const Cursor& cursor, bool alone, std::vector<Symbol>& found) {
     std::vector<Symbol> kept;
     std::set<Row> others;
+    const Context& ctx = ask.ctx;
+    if (auto type = type_in_a_string(ask, cursor); type && !type->empty()) {
+        found = std::move(*type);
+        return;
+    }
+    if (auto member = typed_anew(ask, cursor.name) ? new_member(ask, cursor) : std::nullopt) {
+        found = {std::move(*member)};
+        return;
+    }
+    if (auto proven = found.empty() ? proven_by_text(ask, cursor) : std::vector<Symbol>{};
+        !proven.empty()) {
+        found = std::move(proven);
+        return;
+    }
     if (ctx.file && !found.empty()) {
-        const std::array place{indexer::SitePlace{*ctx.file, cursor.begin, false}};
-        std::vector<indexer::SymbolPlaces> asked;
-        asked.reserve(found.size());
-        for (const Symbol& each : found) {
-            asked.push_back({ctx.snap->row_node(each.row), place});
-        }
-        const auto meanings =
-            indexer::site_meanings(*ctx.snap, asked, name_scan(service, found.front(), 0, stop));
+        const auto meanings = meanings_of(ask, *ctx.file, cursor, found);
         for (std::size_t i = 0; i < found.size(); ++i) {
             if (meanings[i].front() == indexer::SiteMeaning::other) {
                 others.insert(found[i].row);
                 continue;
             }
             found[i].certain = alone || meanings[i].front() == indexer::SiteMeaning::subject;
+            found[i].namesake = !found[i].certain;
             kept.push_back(std::move(found[i]));
         }
     }
+    if (!ask.indexed && std::ranges::none_of(kept, &Symbol::certain)) {
+        auto member = cursor.kind == Cursor::Kind::reference &&
+                              ask.facts.refs.receiver[cursor.index].length != 0
+                          ? member_meant(ask, cursor)
+                          : std::nullopt;
+        if (member) {
+            found = {std::move(member->symbol)};
+            found.front().certain = false; // so the type says; the index has not looked
+            return;
+        }
+    }
     if (kept.empty()) {
-        // A common name can have thousands of same-family rows: stop at the cap
-        // instead of resolving every one of them.
-        for_same_name_rows(*ctx.snap, cursor.name, view.facts(stop).language, [&](Row row) {
-            if (!others.contains(row)) {
-                kept.push_back(symbol_for_row(service, ctx.folder, ctx.snap, row, false, stop));
-            }
-            return kept.size() < kMaxGuesses;
-        });
+        add_namesakes(ask, cursor, others, kept);
     }
     found = std::move(kept);
 }
 
 } // namespace
 
-std::vector<LiveUse> live_uses(Service& service, const Symbol& symbol, std::uint32_t file,
-                               const DocView& view, std::span<const indexer::ReferenceSite> sites,
-                               const std::stop_token& stop) {
+/// The whole of what reference `ref` writes: `shop.Till`.
+static std::string path_of(const FileFacts& facts, std::uint32_t ref) {
+    const std::string on(facts.str(facts.refs.receiver[ref]));
+    return (on.empty() ? on : on + ".") + std::string(facts.written(ref));
+}
+
+std::optional<std::vector<Symbol>> type_in_a_string(Asked& ask, const Cursor& cursor) {
+    if (cursor.kind != Cursor::Kind::reference || !in_a_string(ask.view->tree(), cursor.begin)) {
+        return std::nullopt;
+    }
+    std::vector<Symbol> out;
+    Owners owners(ask.service, ask.view, ask.ctx, ask.stop);
+    if (const auto type = owners.named(path_of(ask.facts, cursor.index), owners.here())) {
+        out.push_back(owners.symbol(*type));
+    }
+    return out;
+}
+
+namespace {
+
+/// What the text of a buffer says of the references that the index does not place.
+class ByText {
+public:
+    ByText(Asked& ask, const Symbol& symbol) : ask_(ask), symbol_(symbol) {}
+
+    /// Whether `ref` means the symbol; `left_out`: to the index it does not. nullopt: nobody says.
+    std::optional<bool> operator()(std::uint32_t ref, bool left_out) {
+        const auto cursor = ask_.cursor(ref);
+        if (in_a_string(ask_.view->tree(), cursor.begin)) {
+            return names_it(path_of(ask_.facts, ref));
+        }
+        if (left_out && new_types().empty()) {
+            return false;
+        }
+        const auto member = member_meant(ask_, cursor);
+        if (member && same_definition(member->symbol, symbol_) &&
+            (!left_out || member->of_new_type)) {
+            return true;
+        }
+        if (member && member->symbol.row == kNoRow) {
+            return false; // that one's, and to the index, which has not got it, anybody's
+        }
+        const auto& refs = ask_.facts.refs;
+        if (left_out) {
+            // Of a type that the index has not, which nothing here has found: it cannot tell.
+            const auto type = ask_.facts.str(refs.receiver_type[ref]);
+            const bool unknown =
+                !member && std::ranges::any_of(new_types(), [&](const std::string& name) {
+                    return indexer::has_word(type, name);
+                });
+            return unknown ? std::nullopt : std::optional(false);
+        }
+        if (refs.receiver[ref].length != 0) {
+            return std::nullopt;
+        }
+        const auto jump = reaches(ask_, cursor, symbol_);
+        return jump == Reaches::it        ? std::optional(true)
+               : jump == Reaches::another ? std::optional(false)
+                                          : std::nullopt;
+    }
+
+private:
+    /// Whether the type that a string names by `path` is the symbol; nullopt: nobody knows it.
+    /// Asked once for each path, for it goes through the file.
+    std::optional<bool> names_it(const std::string& path) {
+        const auto [known, fresh] = names_it_.try_emplace(path);
+        if (fresh) {
+            Owners owners(ask_.service, ask_.view, ask_.ctx, ask_.stop);
+            if (const auto type = owners.named(path, owners.here())) {
+                known->second = same_definition(owners.symbol(*type), symbol_);
+            }
+        }
+        return known->second;
+    }
+
+    using Names = std::set<std::string, std::less<>>;
+
+    const Names& new_types() {
+        if (new_types_ == nullptr) {
+            new_types_ = std::make_unique<const Names>(detail::new_types(ask_));
+        }
+        return *new_types_;
+    }
+
+    Asked& ask_;
+    const Symbol& symbol_;
+    std::unique_ptr<const Names> new_types_;
+    std::map<std::string, std::optional<bool>> names_it_; // by path
+};
+
+} // namespace
+
+std::vector<LiveUse> live_uses(Asked& ask, const Symbol& symbol,
+                               std::span<const indexer::ReferenceSite> sites) {
+    if (!ask.ctx.file) {
+        return {}; // unsaved_uses() has those of a document that the index has not
+    }
     const indexer::IndexSnapshot& snap = *symbol.snap;
-    const FileFacts& live = view.facts(stop);
-    const Unsaved unsaved(snap.files()[file]->extracted->facts(), live, symbol.name);
+    const FileFacts& live = ask.facts;
+    const auto compared = ask.view->compared(snap.files()[*ask.ctx.file], ask.stop);
     const Sites its(sites);
-    std::map<const Unsaved::Alike*, Told> told; // each once, whatever number is alike
+    std::map<const Compared::Alike*, Told> told; // each once, whatever number is alike
+    std::map<const Compared::Alike*, bool> guesses;
     std::vector<LiveUse> uses;
     std::vector<indexer::SitePlace> untold;
-    std::vector<std::size_t> at; // each one's index among the uses
+    std::vector<std::size_t> at;   // each one's index among the uses
+    std::set<std::size_t> edged;   // those of `untold` that the index has an edge for
+    std::set<std::size_t> guessed; // and those that it guessed, which say less than they look like
     for (std::uint32_t r = 0; r < live.refs.size(); ++r) {
         if (live.refs.keyword_owner(r) != nullptr || live.written(r) != symbol.name) {
             continue;
         }
-        const auto* const were = unsaved.as(r);
+        const auto* const were = compared->as(r);
         if (were != nullptr && !told.contains(were)) {
             told.emplace(were, its.told(*were));
+        }
+        if (were != nullptr && ask.overloaded_anew(r) &&
+            (told.at(were) != Told::another || ask.brings(symbol))) {
+            uses.push_back({.ref = r, .certain = false, .open = true, .overloaded = true});
+            continue;
         }
         if (were != nullptr && told.at(were) == Told::another) {
             continue;
         }
-        if (were == nullptr) {
-            const auto name = identifier_in(view.text(), live.refs.range[r].bytes, symbol.name);
-            untold.push_back({file, name.begin, false});
+        const bool asked =
+            were != nullptr && told.at(were) == Told::guess && its.of_the_text(*were);
+        if (were == nullptr || asked) {
+            const auto* like = !asked && compared->same_names() ? compared->written_as(r) : nullptr;
+            if (asked) {
+                edged.insert(untold.size());
+            } else if (like != nullptr) {
+                const auto [known, fresh] = guesses.try_emplace(like, false);
+                known->second = fresh ? its.guesses(*like) : known->second;
+                if (known->second) {
+                    guessed.insert(untold.size());
+                }
+            }
+            untold.push_back({*ask.ctx.file, ask.cursor(r).begin, false});
             at.push_back(uses.size());
         }
         uses.push_back({r, were != nullptr && told.at(were) == Told::proven});
@@ -436,46 +380,86 @@ std::vector<LiveUse> live_uses(Service& service, const Symbol& symbol, std::uint
         return uses;
     }
     const auto meanings = indexer::site_meanings(snap, snap.row_node(symbol.row), untold,
-                                                 name_scan(service, symbol, 0, stop));
-    for (std::size_t i = untold.size(); i-- > 0;) {
-        uses[at[i]].certain = meanings[i] == indexer::SiteMeaning::subject;
-        if (meanings[i] == indexer::SiteMeaning::other) {
-            uses.erase(uses.begin() + static_cast<std::ptrdiff_t>(at[i]));
+                                                 name_scan(ask.service, symbol, 0, ask.stop));
+    ByText by_text(ask, symbol);
+    const bool anew = typed_anew(ask, symbol.name);
+    std::vector<bool> anothers(uses.size(), false);
+    for (std::size_t i = 0; i < untold.size(); ++i) {
+        LiveUse& use = uses[at[i]];
+        const bool left_out = meanings[i] == indexer::SiteMeaning::other;
+        const bool subject = meanings[i] == indexer::SiteMeaning::subject &&
+                             !(anew && new_member(ask, ask.cursor(use.ref)));
+        if (edged.contains(i)) { // as indexer::settled_sites() has it of a text that is as it was
+            use.certain = subject;
+            anothers[at[i]] = left_out;
+            continue;
         }
+        const auto said = subject ? std::optional(true) : by_text(use.ref, left_out);
+        // `(' '):open()`: it is as good a guess as it was.
+        const bool guess = guessed.contains(i);
+        use.certain = said.value_or(false);
+        use.open = !said && !guess;
+        use.by_text = use.certain && !subject;
+        anothers[at[i]] = said == false && !guess;
     }
+    std::size_t each = 0;
+    std::erase_if(uses, [&](const LiveUse&) { return anothers[each++]; });
     return uses;
 }
 
-void hold_to_text(Service& service, const Context& ctx, const DocView& view, const Cursor& cursor,
-                  std::uint32_t source, const std::stop_token& stop, std::vector<Symbol>& found) {
-    if (found.empty() || !ctx.file) {
+void hold_to_text(Asked& ask, const Cursor& cursor, std::uint32_t source,
+                  std::vector<Symbol>& found) {
+    if (found.empty() || ask.record == nullptr) {
         return;
     }
-    const indexer::IndexSnapshot& snap = *ctx.snap;
-    const auto& record = *snap.files()[*ctx.file];
-    if (record.is_config()) {
-        return;
+    const Compared::Alike here{ask.facts.refs.range[cursor.index].bytes.begin};
+    const Compared::Alike* were = &here;
+    std::shared_ptr<const Compared> compared;
+    if (!ask.indexed) {
+        compared = ask.view->compared(ask.record, ask.stop);
+        were = compared->as(cursor.index);
     }
-    const Unsaved unsaved(record.extracted->facts(), view.facts(stop), cursor.name);
-    const auto* const were = unsaved.as(cursor.index);
+    // The edges are of all that `source` writes: is that to `each` of these places?
+    const indexer::IndexSnapshot& snap = *ask.ctx.snap;
+    const auto told_of = [&](const Symbol& each, const Compared::Alike& places) {
+        const auto twins = snap.graph().entity(snap.row_node(each.row));
+        const auto sites = indexer::sites_between(
+            snap, source, twins, cursor.name,
+            each.certain ? indexer::EdgeProof::proven : indexer::EdgeProof::guess, {}, &ask.read());
+        return Sites(sites).told(places);
+    };
     if (were == nullptr) {
-        hold(service, ctx, view, cursor, stop, false, found);
+        std::set<Row> guessed; // where the same was written: more than the name speaks for these
+        std::vector<Symbol> before;
+        const auto* like = compared->written_as(cursor.index);
+        for (const Symbol& each : like == nullptr ? std::vector<Symbol>{} : found) {
+            const auto told = told_of(each, *like);
+            if (told == Told::guess || (told == Told::proven && compared->same_names())) {
+                guessed.insert(each.row);
+                before.push_back(each);
+                before.back().certain = false;
+            }
+        }
+        hold(ask, cursor, false, found);
+        for (Symbol& each : found) {
+            each.namesake = each.namesake && !guessed.contains(each.row);
+        }
+        // The text leaves them out as it did while the index guessed them.
+        if (!before.empty() && compared->same_names() &&
+            std::ranges::all_of(found, &Symbol::namesake)) {
+            found = std::move(before);
+        }
         return;
     }
     if (found.size() == 1) {
         return;
     }
-    // The edges are of all that `source` writes: which of them is of this place?
     std::vector<Symbol> kept;
     for (const Symbol& each : found) {
-        const auto twins = snap.graph().entity(snap.row_node(each.row));
-        const auto sites = indexer::sites_between(snap, source, twins, cursor.name,
-                                                  each.certain ? indexer::EdgeProof::proven
-                                                               : indexer::EdgeProof::guess);
-        const auto here = Sites(sites).told(*were);
-        if (here != Told::another) {
+        const auto told = told_of(each, *were);
+        if (told != Told::another) {
             kept.push_back(each);
-            kept.back().certain = here == Told::proven;
+            kept.back().certain = told == Told::proven;
         }
     }
     if (!kept.empty()) {
@@ -483,14 +467,32 @@ void hold_to_text(Service& service, const Context& ctx, const DocView& view, con
     }
 }
 
-void hold_in_sight(Service& service, const Context& ctx, const DocView& view, const Cursor& cursor,
-                   const std::stop_token& stop, std::vector<Symbol>& found) {
-    const bool indexed = ctx.file && std::ranges::find(found, kNoRow, &Symbol::row) == found.end();
-    if (!ctx.snap || (!found.empty() && (cursor.kind != Cursor::Kind::reference || !indexed))) {
-        return; // nothing says more of it
+void hold_in_sight(Asked& ask, const Cursor& cursor, std::vector<Symbol>& found) {
+    const Context& ctx = ask.ctx;
+    if (found.empty()) {
+        if (ctx.snap) {
+            hold(ask, cursor, false, found);
+        }
+        return;
     }
-    const bool alone = !found.empty() && view.facts(stop).refs.receiver[cursor.index].length == 0;
-    hold(service, ctx, view, cursor, stop, alone, found);
+    if (!ctx.snap || !ctx.file || std::ranges::find(found, kNoRow, &Symbol::row) != found.end()) {
+        hold_to_sight(ask, cursor, found);
+    } else if (cursor.kind == Cursor::Kind::reference) {
+        hold(ask, cursor, ask.facts.refs.receiver[cursor.index].length == 0, found);
+    } else if (found.size() > 1 && analysis::extract::named_by_arity(ask.facts.language)) {
+        hold_to_arity(ask, *ctx.file, cursor, found);
+    }
+}
+
+void hold_to_value(Asked& ask, const Cursor& cursor, std::vector<Symbol>& found) {
+    if (ask.indexed) {
+        return;
+    }
+    found = proven_by_text(ask, cursor);
+    if (auto member = found.empty() ? member_meant(ask, cursor) : std::nullopt) {
+        found.push_back(std::move(member->symbol));
+        found.back().certain = false; // so the type says; the index has not looked
+    }
 }
 
 } // namespace ulsp::lsp::detail

@@ -1,7 +1,9 @@
 // Functions and classes: parameters, returns, let-generalization, class
 // members.
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
+#include "arguments.hpp"
 #include "generator.hpp"
 
 #include <algorithm>
@@ -48,21 +50,26 @@ void Generator::named_function(TSNode n, const NodeRule& r, int depth) {
         (void)function(n, r, kNoId, depth, &result); // an object-literal method
         return;
     }
-    if (!scopes_.back().names.contains(text(name))) {
+    // C: `int find(const Row *row);` in front of it says what it gives, and of `row` nothing.
+    const auto declared = scopes_.back().names.find(text(name));
+    if (declared == scopes_.back().names.end() ||
+        (index_.wrapping_declarators() && declared->second.annotated)) {
         declare(text(name), {.type = store_.fresh_var(solver_.level() + 1),
                              .annotated = false,
                              .scheme = std::nullopt,
                              .arity = kNoId});
     }
     const auto x = lookup(text(name))->type;
+    const bool several = script() && lookup(text(name))->several;
     const auto f = function(n, r, kNoId, depth, &result);
     auto arity = last_arity_;
     const auto around = parse::parent_of(n);
     const bool decorated = rules_.style == Style::python && !ts_node_is_null(around) &&
                            std::string_view(ts_node_type(around)) == "decorated_definition";
     arity.known = arity.known && !decorated;
-    // `@swap def make()`: the name is what `swap` gave.
-    equal(x, decorated ? store_.unknown() : f, name, "function");
+    // `@swap def make()`: the name is what `swap` gave. Of several signatures it is none, and what
+    // each gives stays its own.
+    equal(x, decorated || several ? store_.unknown() : f, name, "function");
     auto scheme = solver_.generalize(x);
     // The body may have declared names: look the binding up again.
     if (auto* again = lookup(text(name)); again != nullptr && again->type == x) {
@@ -168,7 +175,7 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
     }
     const auto type_params = push_scope(field(n, r.type_parameters));
     scopes_.back().isolated = r.isolated;
-    scopes_.back().function = true;
+    scopes_.back().function = scopes_.back().head = true;
     for (const auto& g : given) {
         if (g.shared) {
             declare(text(g.name), *g.shared);
@@ -265,6 +272,7 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
     }
     const bool provides = provided_.provider(field(n, r.name));
     const auto yielded = provides && yielding ? store_.fresh_var(solver_.level()) : kNoId;
+    scopes_.back().head = false;
     fns_.push_back({.result = ret,
                     .annotated = annotated,
                     .adopt_promise = adopt_promise,
@@ -390,7 +398,9 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
         info.params = params; // a merged redeclaration keeps the first's
     }
     if (!r.extends.empty()) {
+        scopes_.back().head = true;
         bases(n, r, sym, depth); // in the parameters' scope: `extends Box<T[]>`
+        scopes_.back().head = false;
     }
     auto& info = solver_.klass(sym);
     // `self`, `this`: an object of the class or of one below it. What gives it gives that.
@@ -427,7 +437,11 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
             }
         }
     }
+    if (rules_.style == Style::c && unnamed_.untagged(body)) {
+        body = field(body, rule(body)->body); // `typedef struct { ... } point;`
+    }
     scopes_.back().members = true;
+    scopes_.back().begins = ts_node_start_byte(ts_node_is_null(body) ? n : body);
     if ((index_.declarator_rows() || rules_.bare_members) && !solver_.klass(sym).bases.empty()) {
         scopes_.back().inherits = self;
     }
@@ -437,8 +451,30 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
     hoist_types(members);
     header_members(n, r, sym, self, depth);
     declare_fields(members, sym);
+    if (script()) {
+        note_signatures(store_, solver_.klass(sym), members, source_);
+    }
     for (const auto m : members) {
         class_member(m, sym, self, depth + 1);
+        if (rules_.style != Style::python) {
+            continue;
+        }
+        // The statements below read what it binds by its name (Seen).
+        const auto decorated = field(m, "definition");
+        const auto does = ts_node_is_null(decorated) ? ts_node_named_child(m, 0) : decorated;
+        const bool assigns =
+            parse::type_of(does) == "assignment" && !ts_node_is_null(field(does, "right"));
+        const auto bound = assigns ? field(does, "left")
+                                   : field(ts_node_is_null(decorated) ? m : decorated, "name");
+        if (parse::type_of(bound) != "identifier" ||
+            (!assigns && scopes_.back().names.contains(text(bound)))) {
+            continue;
+        }
+        declare(text(bound), {.type = store_.unknown(),
+                              .annotated = true,
+                              .scheme = std::nullopt,
+                              .arity = kNoId,
+                              .attribute_of = assigns ? store_.statics(sym) : kNoId});
     }
     solver_.leave_class();
     header_ = outer;

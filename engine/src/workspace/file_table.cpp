@@ -27,9 +27,9 @@ ContentRead read_one(const std::filesystem::path& root, const std::string& path)
     }
     const std::string_view bytes = mapped.value().view();
     if (looks_binary(bytes)) {
-        return {Content{{}, false, true}, {}};
+        return {Content{{}, true}, {}};
     }
-    return {Content{core::hash128(bytes), looks_minified(bytes)}, {}};
+    return {Content{core::hash128(bytes)}, {}};
 }
 
 bool hash_less(core::Hash128 a, core::Hash128 b) {
@@ -92,9 +92,9 @@ std::vector<ContentRead> read_contents(const std::filesystem::path& root,
 FileTable FileTable::restore(std::vector<StoredFile> rows) {
     FileTable table;
     for (StoredFile& row : rows) {
-        if ((row.flags & file_deleted) != 0 || table.index_.contains(row.path)) {
+        if (table.index_.contains(row.path)) {
             throw core::InvariantError("workspace::FileTable::restore",
-                                       "row '" + row.path + "' is a tombstone or a duplicate",
+                                       "row '" + row.path + "' is a duplicate",
                                        "persist FileTable::stored(), which holds live rows once");
         }
         const core::FileId id(static_cast<std::uint32_t>(table.paths_.size()));
@@ -103,11 +103,10 @@ FileTable FileTable::restore(std::vector<StoredFile> rows) {
         table.hashes_.emplace_back();
         table.verified_ns_.emplace_back();
         table.language_.emplace_back();
-        table.flags_.emplace_back();
+        table.live_.push_back(true);
         table.index_.emplace(row.path, id);
         table.store(id,
-                    ObservedFile{std::move(row.path), row.stat, Content{row.hash, false}, row.flags,
-                                 row.language},
+                    ObservedFile{std::move(row.path), row.stat, Content{row.hash}, row.language},
                     row.verified_ns);
     }
     return table;
@@ -118,8 +117,8 @@ std::vector<StoredFile> FileTable::stored() const {
     out.reserve(index_.size());
     for (const auto& [path, id] : index_) {
         const std::size_t row = id.value();
-        out.push_back({path, stats_[row], hashes_[row], verified_ns_[row], flags_[row],
-                       languages_[language_[row]]});
+        out.push_back(
+            {path, stats_[row], hashes_[row], verified_ns_[row], languages_[language_[row]]});
     }
     std::sort(out.begin(), out.end(),
               [](const StoredFile& a, const StoredFile& b) { return a.path < b.path; });
@@ -221,7 +220,6 @@ void FileTable::store(core::FileId f, ObservedFile&& file, std::int64_t verified
     hashes_[row] = file.content.hash;
     set_verified(f, verified_ns);
     language_[row] = language_index(file.language);
-    flags_[row] = file.flags;
     paths_[row] = std::move(file.path);
 }
 
@@ -287,7 +285,7 @@ TableDelta FileTable::apply(std::vector<ObservedFile> present, std::span<const s
         hashes_.emplace_back();
         verified_ns_.emplace_back();
         language_.emplace_back();
-        flags_.emplace_back();
+        live_.push_back(true);
         index_.emplace(file.path, id);
         store(id, std::move(file), verified_ns);
         delta.added.push_back(id);
@@ -295,7 +293,7 @@ TableDelta FileTable::apply(std::vector<ObservedFile> present, std::span<const s
 
     for (const auto& [hash, id] : by_hash) {
         index_.erase(paths_[id.value()]);
-        flags_[id.value()] = file_deleted;
+        live_[id.value()] = false;
         waiting_.erase({touched_ns(stats_[id.value()]), id});
         delta.removed.push_back(id);
     }

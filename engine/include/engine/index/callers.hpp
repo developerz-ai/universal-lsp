@@ -15,12 +15,15 @@
 #include "engine/index/reference_sites.hpp"
 
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
 namespace ulsp::indexer {
+
+class OwnBlocks; // index/own_blocks.hpp
 
 /// The type callable `row` is a member of, wherever it stands: the one its declaration is
 /// in (`int Gate::run() {}`), else the one its qualified name names, in its own file
@@ -109,11 +112,19 @@ std::vector<QueryEdge> used_by(const IndexSnapshot& snap, std::span<const std::u
 class UsesWalk {
 public:
     /// `snap` must outlive it.
-    explicit UsesWalk(const IndexSnapshot& snap)
-        : snap_(snap), constructors_(snap), given_(snap.graph().set_count(), 0) {}
+    explicit UsesWalk(const IndexSnapshot& snap);
+    ~UsesWalk();
+    UsesWalk(const UsesWalk&) = delete;
+    UsesWalk& operator=(const UsesWalk&) = delete;
+    UsesWalk(UsesWalk&&) = delete;
+    UsesWalk& operator=(UsesWalk&&) = delete;
 
     /// `walks`: the bits of those that ask.
     std::vector<QueryEdge> uses_of(std::uint32_t node, std::uint64_t walks = 1);
+
+    /// Of those the ones that a change of `node` reaches. `impl Till {}` beside `struct Till` is a
+    /// part of it that its file names: who loads that file for something else has no part in Till.
+    std::vector<QueryEdge> users_of(std::uint32_t node, std::uint64_t walks = 1);
 
 private:
     /// Adds to `out` the edges of those `sets` that `walks` have not had.
@@ -122,6 +133,7 @@ private:
 
     const IndexSnapshot& snap_;
     Constructors constructors_;
+    std::unique_ptr<OwnBlocks> blocks_;
     std::vector<std::uint64_t> given_;                         // by set, to which walks
     std::unordered_map<std::uint32_t, std::uint64_t> through_; // the same by overridden method
 };
@@ -129,7 +141,9 @@ private:
 /// Where code makes an instance of the types above: the uses of a constructor that do not
 /// spell its name. Sorted by file then offset. What reference_sites leaves out, as a
 /// rename of the constructor must.
-std::vector<ReferenceSite> construction_sites(const IndexSnapshot& snap, std::uint32_t node);
+/// `read`: as of reference_sites().
+std::vector<ReferenceSite> construction_sites(const IndexSnapshot& snap, std::uint32_t node,
+                                              FileRefs* read = nullptr);
 
 /// What making an instance of type `node` runs, each overload of it: a constructor of its own, or
 /// of the nearest type above it that has one. Empty where that is not proven.
@@ -137,14 +151,21 @@ std::vector<analysis::index::Row> constructors_run(const IndexSnapshot& snap, st
 
 /// Where code uses `node` by the name an import gives it: `start()` after `from till import
 /// open_till as start`, through a file that hands it on too; or by the accessor another
-/// language of its family has for it (accessor_uses.cpp). Sorted by file then offset; left
+/// language of its family has for it (accessor_uses.cpp), or an attribute's short name
+/// (short_sites). Sorted by file then offset; left
 /// out by reference_sites for the same reason.
-std::vector<ReferenceSite> alias_sites(const IndexSnapshot& snap, std::uint32_t node);
+/// `read`: as of those.
+std::vector<ReferenceSite> alias_sites(const IndexSnapshot& snap, std::uint32_t node,
+                                       FileRefs* read = nullptr);
 
 /// Whether reference `ref` spells `target` as an accessor: `cart.getSize()` for Kotlin's
 /// property `size`, `user.name` for Java's `getName()`.
 bool by_accessor(const IndexSnapshot& snap, const analysis::extract::FileFacts& facts,
                  std::uint32_t ref, analysis::index::Row target);
+
+/// Those of alias_sites that write an attribute without the end of its name: C#'s `[Audit]` for
+/// `node`, an `AuditAttribute`. `as` is what stands there.
+std::vector<ReferenceSite> short_sites(const IndexSnapshot& snap, std::uint32_t node);
 
 /// Those of alias_sites, and the accessors in another language that override `node` or that
 /// it overrides: each is wrong once `node` alone has another name.

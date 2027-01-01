@@ -143,6 +143,34 @@ TEST(CMisread, AMacroThatIsAStatementIsUsedWhateverIsAround) {
     }
 }
 
+// neovim's globals.h: `EXTERN pos_T saved_cursor INIT( = { 0, 0, 0 });`.
+TEST(CMisread, AMacroThatStartsAVariableWithBracesLeavesItItsName) {
+    const std::string source = "#define INIT(...)\n"
+                               "typedef struct {\n"
+                               "  int line;\n"
+                               "} pos_T;\n"
+                               "extern pos_T cursor INIT( = { 0, 0 });\n"
+                               "extern pos_T all[] INIT( = { { 0 }, { .line = 1 } });\n"
+                               "int run(void) { return cursor.line + all[0].line; }\n";
+    EXPECT_EQ(uses(source), (Targets{"main.c:3", "main.c:5", "main.c:6"}));
+}
+
+// C23's `auto it = get(n);` was a type `it`, and a function `get` in the function that has it.
+TEST(CMisread, AVariableHasTheTypeOfItsValue) {
+    const std::string source = "struct far { int port; };\n"
+                               "struct main { int port; };\n"
+                               "struct main it;\n"
+                               "struct far *get(int n) { return 0; }\n";
+    for (const std::string declared :
+         {"auto it = get(n);", "const auto it = get(n);", "static auto it = get(n);",
+          "auto *it = get(n);", "auto it /* far */ = get(n);", "auto one = get(n); auto it = one;",
+          "for (auto it = get(n); it;)"}) {
+        const auto whole = source + "int run(int n) { " + declared + " return it->port; }\n";
+        EXPECT_FALSE(defined(whole, "run.get")) << declared;
+        EXPECT_EQ(uses(whole), (Targets{"main.c:1", "main.c:4"})) << declared;
+    }
+}
+
 /// neovim's `Boolean magic DictKey(sm);` (src/nvim/api/keysets_defs.h), clang's `GUARDED_BY`.
 TEST(CMisread, AMacroBehindAFieldLeavesItItsName) {
     const std::string source = "#define KEY(x)\n"

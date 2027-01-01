@@ -53,6 +53,7 @@ Sections:
 | RECORDS            | path → facts key, graph node ids                                                           | answers                     |
 | KEYWORD_TARGETS    | Python keyword-label reference rows, each with its callee's node id and parameter row      | navigation                  |
 | PROVEN_REFS        | what each reference of a name in a function is proven to mean, where not all mean the same | navigation, rename          |
+| TRUSTED_REFS       | Python reference rows whose certain edge counts a write on an unknown object for nothing   | rename, `edit_symbol`       |
 | VIEW (29 sections) | the read model: symbol table columns, strings, row/node maps, query-graph adjacency        | answers, **zero-copy mmap** |
 | SEARCH             | the search index (trigram, prefix, BM25 postings) of exactly that read model               | `search`, `symbol`          |
 | RESOLVE            | per source file: import resolutions, resolved edges, consulted names, import stems         | going live (integrating)    |
@@ -69,9 +70,9 @@ and decodes no body for it.
 After the docs it has where the file's comments and strings are (`analysis/extract/prose.hpp`),
 some 3 bytes for each: that a name stands in a comment is most of what such a scan would parse a
 file to find out. Rust and pages have none.
-Facts bodies, SEARCH, RESOLVE and index.ulix's FILES, RECORDS, KEYWORD_TARGETS and
-PROVEN_REFS are cold blocks (`engine/cache/cold_block.hpp`): one Zstandard frame each (level 3) when
-it shrinks them. FILES and RECORDS spell every path, and RECORDS a content hash twice:
+Facts bodies, SEARCH, RESOLVE and index.ulix's FILES, RECORDS, KEYWORD_TARGETS,
+PROVEN_REFS and TRUSTED_REFS are cold blocks (`engine/cache/cold_block.hpp`): one Zstandard frame
+each (level 3) when it shrinks them. FILES and RECORDS spell every path, and RECORDS a content hash twice:
 a third of their size as a frame. Their payloads decode when an open, a query or the
 resolver needs them. VIEW remains mapped directly from its 8-byte-aligned pack chunks.
 A format change bumps `ulix_format`, which starts a new cache. That number is all that tells
@@ -163,7 +164,7 @@ it, instead of asking for `ulsp init`. Tests:
   index: 10 MB on developerz.ai). The read model is written compacted when more
   than 5% of it is tombstones, and the process that writes it goes on from the
   compacted one if nothing was committed meanwhile, with the search mapped from the
-  pack it has just written (`cache::map_search`), not a copy in its heap.
+  pack it has just written (`cache::map_search`, by its checksum), not a copy in its heap.
 
 Order makes a crash harmless: new segments and packs under new names,
 then `index.ulix` atomically replaced to name them, then files no index names are
@@ -179,17 +180,20 @@ was deleted, so another process may have given the same name to a file as long.
 
 ### When the disk or the directory fails
 
-| What happens                                                         | What it costs                                                                                                                                                                                                                                               | Held by                                                      |
-| -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| Full disk, quota, short write                                        | That checkpoint. The one before stays, and what the failed one had written is removed. A daemon tries again without being asked: after 30 s, then after twice as long each time, up to 5 minutes. `status` says why it could not                            | `engine_cache_failure_test`, `engine_lost_cache_test`        |
-| The directory is deleted under a running process (`rm -rf ~/.cache`) | Nothing. What the index knows is in memory or mapped. A daemon notices at its next tick, takes the writer's lock on the new file and saves the index at once, or as soon as a full disk allows; when another process was there first it goes on as a reader | `engine_lost_cache_test`, `engine_daemon_deleted_cache_test` |
-| Some of its files are deleted (a cleaner that goes by age)           | `index.ulix` is written again at the next tick, what the others held with the next checkpoint. A process that starts before that finds an index with a part missing, and builds a new one                                                                   | `engine_lost_cache_test`, `engine_daemon_deleted_cache_test` |
-| Read-only, with an index in it                                       | Questions are answered. The last use is not noted. What writes (`init`, `sync`, a server) says why it cannot, and how to go on                                                                                                                              | `engine_cache_usage_test`, `engine_cli_first_minutes_test`   |
-| A filesystem without locks (some network and FUSE mounts)            | An error that names it: set `XDG_CACHE_HOME` to a local disk. Nobody could be the one writer there                                                                                                                                                          | nothing: no such mount here                                  |
+| What happens                                                                    | What it costs                                                                                                                                                                                                                                               | Held by                                                      |
+| ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Full disk, quota, short write                                                   | That checkpoint. The one before stays, and what the failed one had written is removed. A daemon tries again without being asked: after 30 s, then after twice as long each time, up to 5 minutes. `status` says why it could not                            | `engine_cache_failure_test`, `engine_lost_cache_test`        |
+| The directory is deleted under a running process (`rm -rf ~/.cache`)            | Nothing. What the index knows is in memory or mapped. A daemon notices at its next tick, takes the writer's lock on the new file and saves the index at once, or as soon as a full disk allows; when another process was there first it goes on as a reader | `engine_lost_cache_test`, `engine_daemon_deleted_cache_test` |
+| Some of its files are deleted (a cleaner that goes by age)                      | `index.ulix` is written again at the next tick, what the others held with the next checkpoint. A process that starts before that finds an index with a part missing, and builds a new one                                                                   | `engine_lost_cache_test`, `engine_daemon_deleted_cache_test` |
+| Read-only, with an index in it                                                  | Questions are answered. The last use is not noted. What writes (`init`, `sync`, a server) says why it cannot, and how to go on                                                                                                                              | `engine_cache_usage_test`, `engine_cli_first_minutes_test`   |
+| A part of a file cannot be read back (a bad sector, a file server that lost it) | An index built anew, as for one that fails its checksum: `core::MappedFile::readable` asks for the pages before they are read (Linux 5.14)                                                                                                                  | `engine_unreadable_cache_test`                               |
+| A filesystem without locks (some network and FUSE mounts)                       | An error that names it: set `XDG_CACHE_HOME` to a local disk. Nobody could be the one writer there                                                                                                                                                          | nothing: no such mount here                                  |
 
-Not covered: a file of the cache that another program cuts short in place, or that a file
-server takes away while it is mapped (`ESTALE`), ends the process that reads it (`SIGBUS`).
-ulsp does neither: it writes a file once, under a name of its own, and removes it. Not so the files
+Not covered: a page that is lost while the file is in use, because another program cuts the file
+short in place, a file server takes it away (`ESTALE`) or the disk fails under it, ends the process
+that reads it (`SIGBUS`). The next one asks for the pages before it reads them and builds the index
+anew; before Linux 5.14, and on macOS and Windows, it cannot ask. ulsp cuts none short: it writes a
+file once, under a name of its own, and removes it. Not so the files
 of a repository, which are [read and never mapped](filesystem-changes.md#a-file-that-is-saved-while-it-is-read).
 
 Known, and not tested: each write also holds `lock` for its own length, which keeps two writers of one
@@ -291,7 +295,7 @@ written again: readers need no lock.
 
 | Condition                                                               | Effect                                                                                                                                                                                                                              |
 | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| bad magic, format, size, any checksum, inconsistent view                | discarded with the reason logged; full rebuild                                                                                                                                                                                      |
+| bad magic, format, size, any checksum, inconsistent view                | discarded with the reason logged; full rebuild. A `sync` that finds no file changed does not decode the index, so it does not find this: the next question does, and names `ulsp init`                                              |
 | an entry that does not decode, met while serving (checksums are right)  | discarded at once, file included (under `lock`, and only while it still is the checkpoint this process opened or wrote: one that `ulsp sync` published since stays); the workspace rebuilds from source, its siblings do not notice |
 | resolutions or node end unusable                                        | answers still served; integration re-resolves all                                                                                                                                                                                   |
 | checkpoint of another root                                              | not used                                                                                                                                                                                                                            |
@@ -377,6 +381,10 @@ from META. A symlink, a non-directory or a directory owned by another uid is
 `skipped` with a warning naming the path and the fix — never followed, never
 removed. A cache home that is itself a symlink or not ours is one warning and no
 sweep. The root's permission errors are never read as "gone".
+
+A last use in the future is of a clock that was wrong, and says nothing of when it was. The sweep sets
+it to its own time, or to the last use it knows of another version's cache of that workspace: neither
+of the two is then left behind until one of them is used again.
 
 **When.** Automatically at most once a day per user: the daemon at start and on a
 session arriving once a day has passed (an event, not a timer: at rest it still has

@@ -2,10 +2,11 @@
  * Which test binaries hold a test that `ctest -R <regex>` selects, read from the
  * sources: `bin/dev test private_dir` should not build sixty suites to run one.
  * Every ctest name is `<target>.` plus the gtest name (tests/CMakeLists.txt), and
- * a TEST macro spells the rest. What cannot be read that way — a regex in a
- * dialect of its own, a test that is not gtest — answers `all`, never a guess.
+ * a TEST macro spells the rest. What cannot be read that way, a test that is not
+ * gtest, answers `all`, never a guess.
  */
 import { alternativesOf } from './ctest-list.ts';
+import { ctestPattern } from './ctest-regex.ts';
 
 export interface Suite {
   target: string;
@@ -109,9 +110,11 @@ export function testNames({ target, sources }: Suite, params: Params): string[] 
         }
         const call = /ValuesIn\(\s*(\w+)\(/.exec(generator)?.[1];
         // `cases() { static const std::vector<Case> kCases{ {"TypeScript", ..`: a list in the text.
+        // So is what a function is handed there: `ValuesIn(both_ways({ {"a default", ..`.
         const listed =
           call === undefined ||
-          new RegExp(`\\b${call}\\(\\)\\s*\\{\\s*static const\\b`).test(source);
+          new RegExp(`\\b${call}\\(\\)\\s*\\{\\s*static const\\b`).test(source) ||
+          /ValuesIn\(\s*\w+\(\s*\{/.test(generator);
         if (!listed && !params.generators.includes(call)) return null;
         const tails = listed ? literalTails(source) : params.names;
         for (const tail of tails) names.push(`${target}.${prefix}/${suite}.${name}/${tail}`);
@@ -121,28 +124,20 @@ export function testNames({ target, sources }: Suite, params: Params): string[] 
   return names;
 }
 
-/** CMake's regex and JavaScript's agree on these; anything else is not evaluated here. */
-const SHARED_SYNTAX = /^(?:[^\\({[]|\\[.+*?^$|()[\]\\]|\((?!\?)|\[(?!:)[^\\[]*\])*$/;
-
+/** `regex` is one that ctest reads as it was meant: `unreadable` in ctest-regex.ts has said so. */
 export function selectTargets(
   regex: string,
   suites: Suite[],
   plainTests: string[],
   params: Params,
 ): Selection {
-  if (!SHARED_SYNTAX.test(regex)) return { kind: 'all', reason: 'CMake-only regex syntax' };
-  let pattern: RegExp;
-  try {
-    pattern = new RegExp(regex);
-  } catch {
-    return { kind: 'all', reason: 'not a regex JavaScript can read' };
-  }
+  const pattern = ctestPattern(regex);
   const plain = plainTests.find((name) => pattern.test(name));
   if (plain !== undefined) return { kind: 'all', reason: `${plain} is not a gtest suite` };
   const named = suites.map((suite) => ({ target: suite.target, names: testNames(suite, params) }));
   const holding = (one: RegExp) =>
     named.filter(({ names }) => names?.some((name) => one.test(name)) ?? true);
-  const dead = alternativesOf(regex).find((branch) => holding(new RegExp(branch)).length === 0);
+  const dead = alternativesOf(regex).find((branch) => holding(ctestPattern(branch)).length === 0);
   if (dead !== undefined) return { kind: 'none', regex: dead };
   return { kind: 'targets', targets: [...new Set(holding(pattern).map((s) => s.target))].sort() };
 }

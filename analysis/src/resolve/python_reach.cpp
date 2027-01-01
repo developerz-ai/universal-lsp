@@ -78,30 +78,60 @@ const extract::TopNames* PythonModules::names_of(FileId file) {
     return its == nullptr ? nullptr : &known_.names.try_emplace(file, *its).first->second;
 }
 
-std::vector<FileId> PythonModules::called(FileId file, std::string_view spec) {
+PythonModules::Called PythonModules::lead(FileId file, std::string_view spec) {
+    Called out;
     const auto* its = facts(file);
     if (its == nullptr) {
-        return {};
+        out.outside = true;
+        return out;
     }
-    auto out = python_modules(path(file), *its, spec, {},
-                              [this](std::string_view each) { return at(each); });
-    if (out.size() > 1) { // `run.py` beside `run/__init__.py`: Python takes the package
-        out.erase(out.begin(), std::prev(out.end()));
+    const auto found =
+        python_lead(path(file), *its, spec, {}, [this](std::string_view each) { return at(each); });
+    for (const auto& place : found.places) {
+        add_once(out.modules, place.back()); // `run.py` beside `run/__init__.py`: the package
     }
+    out.outside = found.outside;
     return out;
 }
 
-std::vector<FileId> PythonModules::named(FileId file, std::uint32_t row) {
+PythonModules::Called PythonModules::lead(FileId file, std::uint32_t row) {
     if (const auto known = known_.named.find(key(file, row)); known != known_.named.end()) {
         return known->second;
     }
     const auto* its = facts(file);
-    if (its == nullptr) {
-        return {};
-    }
-    auto out = called(file, its->str(its->imports.spec[row]));
+    auto out = lead(file, its == nullptr ? std::string_view{} : its->str(its->imports.spec[row]));
     known_.named.emplace(key(file, row), out);
     return out;
+}
+
+std::vector<extract::TopBinding> PythonModules::bindings_at(FileId file, std::string_view name,
+                                                            std::uint32_t at) {
+    auto out = bindings(file, name);
+    if (at == extract::kNone) {
+        return out;
+    }
+    if (out.size() > 1) { // a second one that comes has a line for the name (bound_lines)
+        depends(On::order, file, name);
+    }
+    std::erase_if(out, [at](const extract::TopBinding& by) {
+        return by.end != extract::kNone && by.end > at;
+    });
+    return out;
+}
+
+const extract::PythonArms& PythonModules::arms(FileId file, std::string_view name) {
+    const auto known = known_.arms.find(file);
+    if (known != known_.arms.end() && known->second.empty()) {
+        return known->second;
+    }
+    depends(On::order, file, name);
+    const auto* its = facts(file);
+    return known != known_.arms.end()
+               ? known->second
+               : known_.arms
+                     .emplace(file,
+                              its == nullptr ? extract::PythonArms() : extract::PythonArms(*its))
+                     .first->second;
 }
 
 bool PythonModules::is_package(FileId file) {
@@ -191,8 +221,9 @@ std::vector<FileId> PythonModules::run_by(FileId file, std::uint32_t row) {
         }
     }
     const auto files = [&] {
-        return python_modules(path(file), *its, its->str(im.spec[row]), taken,
-                              [this](std::string_view each) { return at(each); });
+        return python_lead(path(file), *its, its->str(im.spec[row]), taken,
+                           [this](std::string_view each) { return at(each); })
+            .files();
     };
     auto out = files();
     const bool more = !taken.empty() && out.size() > 1; // than a package or a module

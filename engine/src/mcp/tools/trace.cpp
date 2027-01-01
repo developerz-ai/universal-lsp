@@ -4,6 +4,7 @@
 // (the runtime, libraries) are counted, not listed one by one.
 #include "engine/index/trace.hpp"
 
+#include "engine/core/count.hpp"
 #include "engine/index/callers.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "mcp/tools/common.hpp"
@@ -74,6 +75,35 @@ std::string callers(const ToolEnv& env, std::uint32_t node,
     return out;
 }
 
+/// What shows that the file is not the text that the frame is of; "" for nothing. A name that the
+/// file does not have shows only that it may not be (`perhaps`): a runtime has names of its own.
+struct Misfit {
+    std::string said;
+    bool perhaps = false;
+};
+
+Misfit misfit(const indexer::IndexSnapshot& snap, const indexer::ResolvedFrame& r) {
+    using Named = indexer::ResolvedFrame::Named;
+    Misfit out;
+    if (r.lines != 0) {
+        out.said =
+            "    not the text that ran: the file has " + core::counted(r.lines, "line") + "\n";
+    }
+    if (r.named == Named::nowhere) {
+        out.perhaps = r.lines == 0;
+        out.said += "    the trace says `" + r.frame.function +
+                    "`, as no definition of this file is called: it may not be the text that ran\n";
+    } else if (r.named == Named::elsewhere && r.at_line) {
+        out.said += "    not the text that ran: the trace says `" + r.frame.function +
+                    "`, and at that line is " + detail::node_line(snap, snap.row_node(*r.at_line)) +
+                    "\n";
+    } else if (r.named == Named::elsewhere && r.lines == 0) {
+        out.said += "    not the text that ran: the trace says `" + r.frame.function +
+                    "`, and that line is in no definition\n";
+    }
+    return out;
+}
+
 } // namespace
 
 render::Frame trace_to_symbols(const ToolEnv& env, std::string_view trace) {
@@ -83,7 +113,8 @@ render::Frame trace_to_symbols(const ToolEnv& env, std::string_view trace) {
     const auto frames = indexer::parse_trace(trace);
     const auto resolved =
         indexer::resolve_trace(snap, env.root, frames, [&] { return env.deadline.passed(); });
-    if (resolved.size() < frames.size()) {
+    const std::size_t late = frames.size() - resolved.size(); // nobody knows where these are
+    if (late != 0) {
         f.status = "partial";
         f.retry_after_s = 1;
     }
@@ -100,6 +131,8 @@ render::Frame trace_to_symbols(const ToolEnv& env, std::string_view trace) {
     std::size_t outside = 0;
     std::size_t in_workspace = 0;
     std::size_t listed = 0;
+    std::size_t misfits = 0; // of these, not of their file as it is
+    std::size_t doubted = 0; // and of these nobody knows
     std::set<std::uint32_t> symbols;
     std::vector<std::string> unlisted; // definitions only frames past the cap reach
     std::string first_handle;
@@ -136,8 +169,12 @@ render::Frame trace_to_symbols(const ToolEnv& env, std::string_view trace) {
                       "paste the trace with its directories\n";
             continue;
         }
+        const auto [told, perhaps] = misfit(snap, r);
+        doubted += perhaps ? 1U : 0U;
+        misfits += told.empty() || perhaps ? 0U : 1U;
+        f.body += told;
         if (!r.symbol) {
-            f.body += "    at file level (no enclosing definition)\n";
+            f.body += r.lines != 0 ? "" : "    at file level (no enclosing definition)\n";
             continue;
         }
         const std::uint32_t node = snap.row_node(*r.symbol);
@@ -170,6 +207,10 @@ render::Frame trace_to_symbols(const ToolEnv& env, std::string_view trace) {
     if (outside != 0) {
         f.body += std::to_string(outside) + " frames outside the workspace (runtime, libraries)\n";
     }
+    if (late != 0) {
+        f.body += "the deadline came before the last " + core::counted(late, "frame") +
+                  ": where they are was not looked for\n";
+    }
     if (frames.empty()) {
         f.status = "not_found";
         f.summary = "no stack frames found (looked for `path:line`, `File \"path\", line N` "
@@ -179,9 +220,13 @@ render::Frame trace_to_symbols(const ToolEnv& env, std::string_view trace) {
     if (in_workspace == 0) {
         f.status = f.status == "partial" ? f.status : "not_found";
     }
-    f.summary = std::to_string(frames.size()) + " frames, " + std::to_string(in_workspace) +
-                " in the workspace, " + std::to_string(symbols.size()) + " distinct definitions" +
-                (unindexed.empty() ? "" : ", " + std::to_string(unindexed.size()) + " not indexed");
+    f.summary =
+        std::to_string(frames.size()) + " frames, " + std::to_string(in_workspace) +
+        " in the workspace, " + std::to_string(symbols.size()) + " distinct definitions" +
+        (unindexed.empty() ? "" : ", " + std::to_string(unindexed.size()) + " not indexed") +
+        (misfits == 0 ? "" : ", " + std::to_string(misfits) + " not of its file as it is") +
+        (doubted == 0 ? "" : ", " + std::to_string(doubted) + " perhaps not of its file as it is") +
+        (late == 0 ? "" : ", " + std::to_string(late) + " not looked at in time");
     if (!first_handle.empty()) {
         f.next.push_back({"explore", {{"query", render::quote(first_handle)}}});
     }

@@ -7,7 +7,8 @@
 # -Prefix     installs <Prefix>\bin\ulsp.exe (default: %LOCALAPPDATA%\Programs\ulsp)
 # -BaseUrl    where releases live (default: the GitHub releases page; env
 #             ULSP_INSTALL_BASE_URL does the same)
-# -AddToPath  append <Prefix>\bin to the user PATH; without it, a hint is printed
+# -AddToPath  append <Prefix>\bin to the user PATH; without it, a hint is printed. Not one that PATH
+#             would read as another directory, for a % or a ; in it: that is said, and PATH stays
 #
 # Downloads ulsp-windows-x64.zip (the same binary as the .tar.gz, zipped because
 # Expand-Archive, Scoop and winget all read zip natively) and SHA256SUMS, refuses
@@ -83,10 +84,35 @@ try {
 }
 Write-Host "install.ps1: installed $installed to $bin\ulsp.exe"
 
-$userPath = [string][Environment]::GetEnvironmentVariable('Path', 'User')
-$onPath = ($userPath -split ';') -contains $bin
-if (-not $onPath -and $AddToPath) {
-  [Environment]::SetEnvironmentVariable('Path', (($userPath.TrimEnd(';'), $bin) -join ';').TrimStart(';'), 'User')
+# As it is written, `%USERPROFILE%\bin` and all, and written back as the kind it was. [Environment]
+# gives it expanded and writes plain text: every %VAR% in it would be gone for good.
+$userPath = ''
+$kind = 'ExpandString'
+$registry = 'HKCU:\Environment'
+if ($env:OS -eq 'Windows_NT') {
+  $key = Get-Item -LiteralPath $registry
+  $userPath = [string]$key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+  if ($key.GetValueNames() -contains 'Path') { $kind = [string]$key.GetValueKind('Path') }
+}
+# The directories Windows finds in a PATH. It expands a %VAR% in one of that kind alone: in one of plain
+# text it is a directory nobody has.
+$directories = {
+  param([string]$path)
+  # All of it, and then its parts: one %VAR% may hold several.
+  if ($kind -eq 'ExpandString') { $path = [Environment]::ExpandEnvironmentVariables($path) }
+  $path -split ';'
+}
+$onPath = (& $directories $userPath) -contains $bin
+# A % or a ; may be in the name of a directory. PATH has no way to say that it is.
+$asEntry = @(& $directories $bin)
+$fits = $asEntry.Count -eq 1 -and $asEntry[0] -eq $bin
+if (-not $onPath -and -not $fits) {
+  Write-Warning "install.ps1: $bin is not on your PATH and was not added: Windows would look in $($asEntry -join ' and in ') instead; run this again with a -Prefix that has no % or ; in it"
+} elseif (-not $onPath -and $AddToPath) {
+  $added = (($userPath.TrimEnd(';'), $bin) -join ';').TrimStart(';')
+  Set-ItemProperty -LiteralPath $registry -Name Path -Value $added -Type $kind
+  # Removes nothing, and tells what runs, as every change made through it does, to read them again.
+  [Environment]::SetEnvironmentVariable('ulsp-install-' + [Guid]::NewGuid(), [NullString]::Value, 'User')
   Write-Host "install.ps1: added $bin to your user PATH; open a new terminal to use ulsp"
 } elseif (-not $onPath) {
   Write-Host "install.ps1: $bin is not on your PATH; re-run with -AddToPath, or add it yourself"
@@ -96,7 +122,7 @@ $ulsp = Join-Path $bin 'ulsp.exe'
 $first = Get-Command ulsp -CommandType Application, ExternalScript -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($first -and $first.Source -ne $ulsp) {
   Write-Warning "install.ps1: 'ulsp' runs $($first.Source), which is before $ulsp on PATH; remove it, or put $bin first"
-} elseif ($onPath -or $AddToPath) {
+} elseif ($onPath -or ($AddToPath -and $fits)) {
   $ulsp = 'ulsp'
 }
 # Asked, not assumed: an older release does not, nor does one held at a version.

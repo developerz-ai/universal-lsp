@@ -4,6 +4,7 @@
 #include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
+#include "type_counts.hpp"
 
 #include <charconv>
 #include <limits>
@@ -186,6 +187,9 @@ std::string function_takes(std::string_view language, DefKind kind, TSNode node,
 }
 
 std::uint8_t arguments_passed(std::string_view language, TSNode name, std::string_view source) {
+    if (counts_types(language)) {
+        return types_written(name);
+    }
     if (!named_by_arity(language)) {
         return 0;
     }

@@ -2,6 +2,7 @@
 
 #include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
+#include "index/code_before.hpp"
 
 #include <algorithm>
 #include <array>
@@ -62,102 +63,6 @@ bool one_word(std::string_view token) {
     });
 }
 
-/// Offset past the whitespace that ends at `at`.
-std::size_t before_space(std::string_view text, std::size_t at) {
-    while (at > 0 && space(text[at - 1])) {
-        --at;
-    }
-    return at;
-}
-
-struct Accessor {
-    enum class Kind : std::uint8_t { none, member, path };
-    Kind kind = Kind::none;
-    std::size_t begin = 0; // where it starts
-};
-
-/// The accessor that ends just before `at` (whitespace skipped).
-Accessor accessor_before(std::string_view text, std::size_t at,
-                         const analysis::extract::ReceiverRules& rules) {
-    const std::size_t end = before_space(text, at);
-    const auto ends = [&](std::string_view s) { return text.substr(0, end).ends_with(s); };
-    if (ends("::")) {
-        return {Accessor::Kind::path, end - 2};
-    }
-    if (ends(".")) {
-        if (ends("..")) {
-            return {}; // a spread or a range
-        }
-        const bool optional = ends("?.") || ends("&.") || ends("!.");
-        return {Accessor::Kind::member, end - (optional ? 2U : 1U)};
-    }
-    if (rules.arrow && ends("->")) {
-        return {Accessor::Kind::member, end - (ends("?->") ? 3U : 2U)};
-    }
-    if (rules.colon && ends(":") && end == at) {
-        return {Accessor::Kind::member, end - 1};
-    }
-    return {};
-}
-
-/// What stands before the accessor that begins at `at`: `a.b` as written, `?`
-/// for an expression no chain of names spells, "" for nothing. A module loaded
-/// in place (`require('./x').run`) is the word that loads it.
-std::string_view receiver_before(std::string_view text, std::size_t at,
-                                 const analysis::extract::ReceiverRules& rules) {
-    const std::size_t end = before_space(text, at);
-    std::size_t begin = end;
-    for (;;) {
-        std::size_t word = begin;
-        while (word > 0 &&
-               (name_byte(text[word - 1]) || text[word - 1] == '$' || text[word - 1] == '@')) {
-            --word;
-        }
-        if (word == begin) {
-            break;
-        }
-        const Accessor inner = accessor_before(text, word, rules);
-        if (inner.kind == Accessor::Kind::none) {
-            return text.substr(word, end - word);
-        }
-        begin = before_space(text, inner.begin);
-        const bool apart =
-            begin != inner.begin &&
-            text.substr(begin, inner.begin - begin).find('\n') == std::string_view::npos;
-        if (begin == 0 || (apart && inner.kind == Accessor::Kind::path)) {
-            return text.substr(word, end - word); // `::a.b`, `return ::a::b`: from the root
-        }
-    }
-    if (begin == 0) {
-        return {};
-    }
-    if (text[begin - 1] != ')') {
-        // `{ .run = 1 }`, `Kind.run` spelled `.run`: nothing is before it.
-        const bool expression =
-            std::string_view("]}>\"'`!?").find(text[begin - 1]) != std::string_view::npos;
-        return expression || begin != end ? "?" : std::string_view{};
-    }
-    constexpr std::size_t furthest = 400;
-    std::size_t depth = 0;
-    for (std::size_t i = begin; i > 0 && begin - i < furthest; --i) {
-        const char c = text[i - 1];
-        depth += c == ')' ? 1U : 0U;
-        if (c != '(' || --depth != 0) {
-            continue;
-        }
-        const std::size_t stop = before_space(text, i - 1);
-        std::size_t word = stop;
-        while (word > 0 && name_byte(text[word - 1])) {
-            --word;
-        }
-        const auto called = text.substr(word, stop - word);
-        const bool loads = called == "require" || called == "import" || called == "__import__" ||
-                           called == "import_module";
-        return loads ? called : "?";
-    }
-    return "?";
-}
-
 /// `global run` / `nonlocal run` between `scope`'s ends: what looks like a local
 /// assignment writes the outer name.
 bool declared_outer(std::string_view scope, std::string_view name) {
@@ -191,13 +96,22 @@ bool runs_name(TSNode string, std::string_view text, std::uint32_t at, std::size
 
 } // namespace
 
-bool behind_an_accessor(std::string_view text, std::size_t at,
-                        const analysis::extract::ReceiverRules& rules) {
-    return accessor_before(text, at, rules).kind != Accessor::Kind::none;
-}
-
 const NameSyntax::Tree* NameSyntax::covering(std::uint32_t offset) {
     return parsed().covering(offset, stop_);
+}
+
+std::size_t NameSyntax::code_before(std::uint32_t at) {
+    const auto& rules = language_.rules().receivers;
+    const auto end = CodeBefore(text_, rules).end(at);
+    const auto code = text_.substr(0, end);
+    // The tree is asked only where something there may be a comment. The line is read by the first
+    // name of the next one alone: all of a program may be on one.
+    const bool first = text_.substr(end, at - end).find('\n') != std::string_view::npos;
+    const auto line = first ? code.substr(code.rfind('\n') + 1) : std::string_view{}; // npos + 1
+    const bool may_comment = closes_a_comment(code) || line.find("//") != std::string_view::npos ||
+                             line.find("--") != std::string_view::npos;
+    const Tree* tree = may_comment ? covering(static_cast<std::uint32_t>(end - 1)) : nullptr;
+    return tree == nullptr || !tree->tree ? end : CodeBefore(text_, rules, parsed(), *tree).end(at);
 }
 
 const analysis::parse::LocalsIndex* NameSyntax::locals(const Tree& tree) {
@@ -216,6 +130,17 @@ NamePlace NameSyntax::read_place(std::uint32_t begin, std::uint32_t end) {
                    beside_import(*tree, begin, end);
     if (place.receiver.empty() && (place.shorthand || place.kind == NamePlace::Kind::key)) {
         place.receiver = taken_out_of(*tree, begin, end);
+    }
+    if (tree->tree) {
+        const TSNode node =
+            ts_node_descendant_for_byte_range(ts_tree_root_node(tree->tree.get()), begin, end);
+        const auto spoken = tree->language->id();
+        place.projected = spoken == "csharp" ? projected(node) : std::nullopt;
+        const bool bare = place.kind == NamePlace::Kind::plain && place.receiver.empty();
+        if (const auto called = bare ? given_bare(text_, node, spoken) : std::nullopt) {
+            place.given = true;
+            place.receiver = *called;
+        }
     }
     return place;
 }
@@ -253,7 +178,8 @@ SyntaxAttribute NameSyntax::read_attribute(std::uint32_t at) {
                 type == "special_attribute") {
                 const auto text = node_text(node, text_);
                 const auto equals = std::min(text.find('='), text.size());
-                const auto name = text.substr(0, before_space(text, equals));
+                const auto name =
+                    text.substr(0, CodeBefore(text, tree->language->rules().receivers).end(equals));
                 return {.name = name, .value = at >= ts_node_start_byte(node) + equals};
             }
             node = analysis::parse::parent_of(node);
@@ -280,43 +206,54 @@ std::optional<SyntaxScope> NameSyntax::read_scope(std::uint32_t begin, std::uint
     return SyntaxScope{.tree = parsed().index_of(*tree), .scope = scope};
 }
 
+std::optional<InSight> NameSyntax::in_sight(std::string_view name, std::uint32_t at) {
+    const Tree* tree = covering(at);
+    const auto* index = tree != nullptr && tree->tree ? locals(*tree) : nullptr;
+    const auto* definition = index == nullptr ? nullptr : index->definition(name, at);
+    if (definition == nullptr || !definition->member_of.empty()) {
+        return std::nullopt;
+    }
+    const auto& scope = index->scopes()[definition->scope];
+    return InSight{definition->position, {scope.begin, scope.end}};
+}
+
 std::optional<std::uint32_t> NameSyntax::local(const Tree& tree, TSNode node) {
     const auto* index = locals(tree);
     const auto* definition = index != nullptr ? index->inner_definition(node, text_) : nullptr;
     if (definition == nullptr) {
         return std::nullopt;
     }
+    const auto position = static_cast<std::uint32_t>(definition->position);
     // `def f(): from conf import run` binds the imported symbol, no variable.
-    if (std::ranges::any_of(facts_.imports.range, [&](const analysis::extract::Range& r) {
-            return r.bytes.begin <= definition->position && definition->position < r.bytes.end;
-        })) {
+    if (tables_.statement(position, position + 1)) {
         return std::nullopt;
     }
     // A class or function named in itself: its own name, no variable of its body.
-    for (std::size_t d = 0; d < facts_.defs.size(); ++d) {
-        const auto name = facts_.defs.name_range[d].bytes;
+    const auto at = ts_node_start_byte(node);
+    for (const auto d : tables_.named_at(position)) {
         const auto whole = facts_.defs.range[d].bytes;
-        const auto at = ts_node_start_byte(node);
-        if (name.begin <= definition->position && definition->position < name.end &&
-            whole.begin <= at && at < whole.end) {
+        if (whole.begin <= at && at < whole.end) {
             return std::nullopt;
         }
     }
-    const auto& scope = index->scopes()[definition->scope];
-    if (declared_outer(text_.substr(scope.begin, scope.end - scope.begin), definition->name)) {
-        return std::nullopt;
+    const auto [outer, fresh] = outer_.try_emplace(
+        {&tree, std::size_t{definition->scope}, std::string(definition->name)}, false);
+    if (fresh) {
+        const auto& scope = index->scopes()[definition->scope];
+        outer->second =
+            declared_outer(text_.substr(scope.begin, scope.end - scope.begin), definition->name);
     }
-    return static_cast<std::uint32_t>(definition->position);
+    return outer->second ? std::nullopt : std::optional(position);
 }
 
 NamePlace NameSyntax::read(const Tree& tree, std::uint32_t begin, std::uint32_t end) {
     using Kind = NamePlace::Kind;
     const std::string_view name = text_.substr(begin, end - begin);
-    const auto& rules = tree.language->rules().receivers;
     TSNode node = ts_node_descendant_for_byte_range(ts_tree_root_node(tree.tree.get()), begin, end);
     if (ts_node_is_null(node)) {
         return {};
     }
+    const CodeBefore before(text_, tree.language->rules().receivers, parsed(), tree);
     const auto spans = [&](TSNode at) {
         return ts_node_start_byte(at) == begin && ts_node_end_byte(at) == end;
     };
@@ -351,6 +288,9 @@ NamePlace NameSyntax::read(const Tree& tree, std::uint32_t begin, std::uint32_t 
         if (const auto called = labelled_call(text_, node)) {
             return {Kind::label, *called, false};
         }
+        if (const auto member = named_in_a_clause(text_, node, tree.language->id())) {
+            return *member;
+        }
         // Python's `case Till(run=1):`; what stands behind the `=` is a pattern.
         if (above == "keyword_pattern" && ts_node_start_byte(parent) == begin) {
             return {Kind::key, {}, false};
@@ -362,7 +302,7 @@ NamePlace NameSyntax::read(const Tree& tree, std::uint32_t begin, std::uint32_t 
             return {Kind::key, {}, false};
         }
         if (above == "variable_name" && begin > 0 &&
-            accessor_before(text_, begin - 1, rules).kind == Accessor::Kind::none) {
+            before.accessor(begin - 1).kind == Accessor::Kind::none) {
             // PHP `$run`; a static property is `self::$run`
             return {Kind::local, {}, false};
         }
@@ -389,36 +329,26 @@ NamePlace NameSyntax::read(const Tree& tree, std::uint32_t begin, std::uint32_t 
             return {Kind::other_name, {}, false};
         }
     }
+    if (tree.language->id() == "dart" && begin != 0 && cascaded(text_, begin)) {
+        return {Kind::member, "?", false};
+    }
     const std::uint32_t sigil = above == "variable_name" ? 1U : 0U;
-    const Accessor accessor = accessor_before(text_, begin - sigil, rules);
+    const Accessor accessor = before.accessor(begin - sigil);
     // C++ `auto f() -> run<T>`, `-> run::iterator`: neither a type nor what qualifies one is a
     // member, whatever the arrow looks like.
     const bool returned = (type == "type_identifier" || type == "namespace_identifier") &&
                           text_.substr(accessor.begin).starts_with("->");
-    // The period that ends the comment above is none either.
-    const auto written = [&] {
-        const auto from = static_cast<std::uint32_t>(accessor.begin);
-        const TSNode at =
-            ts_node_descendant_for_byte_range(ts_tree_root_node(tree.tree.get()), from, from + 1);
-        if (ts_node_is_null(at) || !is_prose(ts_node_type(at))) {
-            return true;
-        }
-        // Where the quotes are lost a comment is read as a string too: `# of the net.`
-        return !is_prose(at, tree.quotes_lost) &&
-               text_.substr(accessor.begin, begin - accessor.begin).find('\n') ==
-                   std::string_view::npos;
-    };
     // SCSS's `tokens.$gap` is `$gap`, whatever the file calls the module it is from.
     const bool sheet = tree.language->id() == "scss" || tree.language->id() == "css";
-    if (accessor.kind != Accessor::Kind::none && !returned && !sheet && written()) {
-        auto receiver = receiver_before(text_, accessor.begin, rules);
+    if (accessor.kind != Accessor::Kind::none && !returned && !sheet) {
+        if (tree.language->id() == "elm" && accessor.begin != 0 &&
+            space(text_[accessor.begin - 1])) {
+            return {Kind::key, {}, false}; // `List.map .run tills`: a function that reads it
+        }
+        auto receiver = before.receiver(accessor.begin);
         if (receiver.starts_with('@') && tree.language->id() != "ruby") {
             // a decorator: `@module.run`
             receiver.remove_prefix(1);
-        }
-        if (const auto cut = receiver.rfind("::");
-            cut != std::string_view::npos && tree.language->id() == "julia") {
-            receiver.remove_prefix(cut + 2); // `x::P1.Base`: `x` is of the type behind it
         }
         if (accessor.kind == Accessor::Kind::path) {
             return {Kind::path, receiver, false};
@@ -430,7 +360,9 @@ NamePlace NameSyntax::read(const Tree& tree, std::uint32_t begin, std::uint32_t 
         return {receiver.empty() ? Kind::key : Kind::member, receiver, false};
     }
     // Rust's `Till { run }` has the name in a node of its own.
-    const bool shorthand = contains_any(type, {"shorthand"}) || contains_any(above, {"shorthand"});
+    const bool shorthand = contains_any(type, {"shorthand"}) ||
+                           contains_any(above, {"shorthand"}) ||
+                           (above == "token_tree" && shorthand_in_a_macro(text_, node));
     if (!shorthand && (contains_any(type, {"property_"
                                            "identifier",
                                            "field_identifier", "hash_key"}) ||
@@ -457,9 +389,7 @@ NamePlace NameSyntax::read(const Tree& tree, std::uint32_t begin, std::uint32_t 
     // know the variables of the file is a query of its own, over all of it.
     const bool no_variable =
         spoken == "rust" && ((type == "type_identifier" && above != "type_arguments") ||
-                             std::ranges::any_of(facts_.imports.range, [&](const auto& range) {
-                                 return range.bytes.begin <= begin && end <= range.bytes.end;
-                             }));
+                             tables_.statement(begin, end).has_value());
     const auto* index = exact && !no_variable ? locals(tree) : nullptr;
     const auto* itself = index == nullptr ? nullptr : index->inner_definition(node, text_);
     if (itself != nullptr && !itself->member_of.empty()) {

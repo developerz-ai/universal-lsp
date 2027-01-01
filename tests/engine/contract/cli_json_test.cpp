@@ -83,7 +83,8 @@ protected:
 void CliJson::index_commands() {
     const std::string snapshot = (scratch_.path() / "baseline").string();
     fs::create_directories(repo() / "node_modules");
-    spit(repo() / "node_modules/lib.js", "x = 1\n"); // `left_out`
+    spit(repo() / "node_modules/lib.js", "x = 1\n");                         // `left_out`
+    spit(repo() / "web/app.js", "let all='" + std::string(8000, 'x') + "'"); // `unparsed_files`
     answers("init", {"init"});
     answers("index", {"index", "--rebuild"});
     answers("index snapshot", {"index", "snapshot", snapshot});
@@ -122,6 +123,8 @@ void CliJson::question_commands() {
                                     "int put(int a, int b) { return put(a + b); }\n");
     spit(repo() / "web/store.js", "export default function createStore() {}\n");
     spit(repo() / "web/boot.js", "import make from './store';\nmake();\n");
+    // `not_read`: a bundle, which is searched for the name and not parsed.
+    spit(repo() / "web/app.js", "createStore();let all='" + std::string(8000, 'x') + "'");
     ASSERT_EQ(run({"sync"}).exit, Exit::ok);
     for (const std::string command : {"symbol", "relations", "impact"}) {
         answers(command, {command, "many/m1.py:_spare"});
@@ -181,6 +184,22 @@ void CliJson::question_commands() {
     // `tests_not_indexed`, and Bash, whose plugin does not say what a test is.
     answers("affected", {"affected", "tests/run.unheard", "--diff", "-"}, Exit::verdict_false,
             diff);
+    // `gone`: the diff renames what another file still calls.
+    spit(repo() / "pkg/coin.py", "def flip():\n    return 1\n");
+    spit(repo() / "pkg/purse.py", "from pkg.coin import toss\n\n\ndef pay():\n    toss()\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const std::string renames = "--- a/pkg/coin.py\n+++ b/pkg/coin.py\n@@ -1,2 +1,2 @@\n"
+                                "-def toss():\n+def flip():\n     return 1\n";
+    answers("impact", {"impact", "--diff", "-"}, Exit::ok, renames);
+    answers("affected", {"affected", "--diff", "-"}, Exit::ok, renames);
+    const std::string cut = renames.substr(0, renames.find("     return")); // `cut`
+    answers("impact", {"impact", "--diff", "-"}, Exit::verdict_false, cut);
+    answers("affected", {"affected", "--diff", "-"}, Exit::verdict_false, cut);
+    // `too_large`: what no index has, with the name of what changed in it.
+    spit(repo() / "tests/test_large.py", "flip()\n" + std::string(std::size_t{5} << 20, '\n'));
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    answers("affected", {"affected", "pkg/coin.py"}, Exit::verdict_false);
+    fs::remove(repo() / "tests/test_large.py");
     answers("path", {"path", "src/main.ts:main", "defaults"});
     answers("path", {"path", "src/main.ts:main", "defaults", "--k", "3"});
     answers("path", {"path", "defaults", "src/main.ts:main"}, Exit::verdict_false);
@@ -404,7 +423,7 @@ TEST_F(CliJson, EveryAnswerIsTheTableOfItsCommand) {
         // either happen (workspace_index_test and cli_rewrite_test inject them). The client
         // adds the daemon's `crash` (daemon_process_test). Two fields are Linux's alone.
         const bool injected = field.ends_with("failures[]") || field == "sg: not_written" ||
-                              field == "daemon status: crash";
+                              field == "sg: restored" || field == "daemon status: crash";
 #if defined(__linux__)
         const bool of_linux = false;
 #else

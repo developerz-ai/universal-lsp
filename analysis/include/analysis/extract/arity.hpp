@@ -27,6 +27,19 @@ inline constexpr std::uint8_t body = 1;
 inline constexpr std::uint8_t internal = 2;
 } // namespace cpp_shape
 
+/// Arity::shape of a function of C# or Kotlin.
+namespace type_shape {
+/// How many types it declares: 2 of `Get<T, U>`.
+inline constexpr std::uint8_t count = (1U << 6U) - 1U;
+/// C#: none of its parameters names one of them, so nothing but the call says what that is.
+inline constexpr std::uint8_t written = 1U << 6U;
+/// A constructor: the types that `Box<Int>()` writes are its class's.
+inline constexpr std::uint8_t of_class = 1U << 7U;
+} // namespace type_shape
+
+/// In Refs::mixin of a call of C# or Kotlin: it writes types, as many as the bits below say.
+inline constexpr std::uint8_t kTypesWritten = 1U << 7U;
+
 /// Both hashes of an Arity row, the one of the bare names above: what Arity::types() gives.
 using CppTypes = std::uint64_t;
 
@@ -45,7 +58,7 @@ struct Arity {
     std::vector<std::uint32_t> function;
     std::vector<std::uint8_t> least;
     std::vector<std::uint8_t> most;
-    /// C and C++, these and the next two; absent for the others.
+    /// C and C++, this and the next; absent for the others.
     /// A hash of the parameter types as spelled, and of a member's `const`, `&`
     /// and a template's head (no parameter names) and result: two functions of one name with other
     /// ones are overloads, or one spelled two ways: cpp_alike() tells.
@@ -53,7 +66,7 @@ struct Arity {
     /// The same without the path in front of each type's name; 0 where none has one, as in
     /// nearly every row: one byte in the cache.
     std::vector<std::uint32_t> bare;
-    /// cpp_shape bits.
+    /// C and C++: cpp_shape bits. C# and Kotlin: those of type_shape; absent where all are 0.
     std::vector<std::uint8_t> shape;
 
     /// How many arguments the call at reference row `ref` passes; nullopt where it is not told.
@@ -76,10 +89,18 @@ struct Arity {
     }
 };
 
+/// The Arity::types() of a function that takes nothing: `void f(void)` in C, `void f()` in C++.
+CppTypes cpp_no_parameters() noexcept;
+
 /// The languages whose overloads are told apart by these counts alone (resolve/overloads.hpp).
 constexpr bool counts_arguments(std::string_view language) noexcept {
     return language == "java" || language == "kotlin" || language == "csharp" ||
            language == "scala";
+}
+
+/// Those of them where a call may write the types that a function declares, all or none.
+constexpr bool counts_types(std::string_view language) noexcept {
+    return language == "csharp" || language == "kotlin";
 }
 
 /// Of an Arity::types() the half that leaves out the path in front of each type's name:

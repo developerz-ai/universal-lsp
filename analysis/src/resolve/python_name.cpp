@@ -1,6 +1,7 @@
 #include "python_name.hpp"
 
 #include "analysis/resolve/python_bound.hpp"
+#include "outcome.hpp"
 #include "paths.hpp"
 #include "python_exports.hpp"
 #include "records.hpp"
@@ -8,6 +9,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -61,8 +63,21 @@ bool given_a_value(const FileRecord& r, Sid sid) {
     });
 }
 
+/// Where an annotation reads it between two statements that bind it.
+std::vector<std::uint32_t> read_between(const FileRecord& r, Sid sid) {
+    const auto& facts = r.surface();
+    std::vector<std::uint32_t> out;
+    for (const auto k : r.module_words->find(sid)) {
+        if (facts.str(facts.literals.label[k]) == extract::kReadBetween) {
+            out.push_back(facts.literals.range[k].bytes.begin);
+        }
+    }
+    return out;
+}
+
+constexpr std::size_t most = std::size_t{4} * kCandidateCap; // as Lookup::global looks through
+
 PythonName named(Workspace& ws, FileId file, Sid sid) {
-    constexpr std::size_t most = std::size_t{4} * kCandidateCap; // as Lookup::global looks through
     const auto& r = ws.records[file];
     const auto& facts = r.surface();
     const auto path = ws.files.path(file);
@@ -79,10 +94,55 @@ PythonName named(Workspace& ws, FileId file, Sid sid) {
     out.crowded = out.all.size() > most + r.star_exports.size();
     out.only_defined = out.defined && !out.crowded && !out.a_file && extract::of_one_sort(out.all);
     out.again = out.crowded || differs(out.all) || (!out.all.empty() && out.a_file);
+    if (out.again && !out.crowded && !path.ends_with(".pyi")) {
+        out.between = extract::bound_above(read_between(r, sid), out.all);
+    }
+    if (out.all.size() > 1 && !out.crowded) {
+        const auto& arms = python_arms(ws, file);
+        out.in_arms = !arms.empty() && std::ranges::any_of(out.all, [&](const TopBinding& b) {
+            return arms.around(b.begin);
+        });
+    }
     return out;
 }
 
 } // namespace
+
+const extract::PythonArms& python_arms(Workspace& ws, FileId file) {
+    static const extract::PythonArms kNoArms;
+    const auto& r = ws.records[file];
+    const auto name = ws.strings.find(extract::kArm);
+    if (!name || r.module_words->find(*name).empty()) {
+        return kNoArms;
+    }
+    return ws.python.arms.try_emplace(file, r.surface()).first->second;
+}
+
+std::uint32_t PythonClassBody::method_before(std::uint32_t def) const {
+    const auto after = std::ranges::lower_bound(methods, def);
+    return after == methods.begin() ? extract::kNone : *std::prev(after);
+}
+
+const PythonClassBody& python_class_body(Workspace& ws, SymRef cls) {
+    const auto key = (std::uint64_t{cls.file} << 32U) | cls.def;
+    const auto [at, fresh] = ws.python_class_bodies.try_emplace(key);
+    auto& out = at->second;
+    if (fresh) {
+        const auto& defs = ws.records[cls.file].surface().defs;
+        const auto end = defs.range[cls.def].bytes.end;
+        out.column = extract::kNone;
+        for (auto d = cls.def + 1; d < defs.size() && defs.range[d].bytes.begin < end; ++d) {
+            if (defs.parent[d] != cls.def) {
+                continue;
+            }
+            out.column = std::min(out.column, defs.range[d].start_col);
+            if (extract::callable(defs.kind[d])) {
+                out.methods.push_back(d);
+            }
+        }
+    }
+    return out;
+}
 
 PythonName& python_name(Workspace& ws, FileId file, Sid name) {
     const auto key = (std::uint64_t{file} << 32U) | name;
@@ -90,6 +150,26 @@ PythonName& python_name(Workspace& ws, FileId file, Sid name) {
     return known != ws.python_names.end()
                ? known->second
                : ws.python_names.emplace(key, named(ws, file, name)).first->second;
+}
+
+std::span<const std::uint32_t> python_rows(Workspace& ws, FileId file, Sid name,
+                                           extract::RefContext context) {
+    const auto& r = ws.records[file];
+    const auto all = r.by_name.find(name);
+    if (all.size() <= most) {
+        return all;
+    }
+    const auto [known, fresh] = python_name(ws, file, name).looked_through.try_emplace(context);
+    if (fresh) {
+        const auto& defs = r.surface().defs;
+        std::size_t of_module = 0;
+        std::ranges::copy_if(all, std::back_inserter(known->second), [&](std::uint32_t row) {
+            ws.candidates_examined.step();
+            return defs.parent[row] != extract::kNone ||
+                   (accepts(context, defs.kind[row]) && of_module++ <= kCandidateCap);
+        });
+    }
+    return known->second;
 }
 
 Sid python_binding(Workspace& ws, FileId file, Sid name) {

@@ -2,6 +2,7 @@
 // a class, `Promise<Row>`, or the path that leads there in another file, `Repo find()`.
 #include "analysis/extract/type_hints.hpp"
 #include "analysis/types/infer.hpp"
+#include "seen_names.hpp"
 
 #include <algorithm>
 #include <string>
@@ -120,10 +121,13 @@ std::string FileTypes::path_name(Sym name) const {
     if (store_.written_in(name) != kNoId) {
         return std::string(store_.display_name(name)); // `readable` says where it means this type
     }
-    // Persisted receiver facts do not carry a local type's lexical identity.
+    // Persisted receiver facts do not carry a local type's lexical identity. Whether `run(0)` is
+    // of the `run` that is seen where it is read, HiddenFunctions says.
     if (store_.is_scoped(name)) {
         const auto spelled = store_.display_name(name);
-        return std::string(spelled.starts_with(extract::kInPlace) ? spelled : std::string_view{});
+        const bool told =
+            spelled.starts_with(extract::kInPlace) || !extract::taken(spelled).callee.empty();
+        return std::string(told ? spelled : std::string_view{});
     }
     const auto path = store_.name(name);
     if (path == "[]") {
@@ -173,7 +177,7 @@ std::string FileTypes::foreign_path(TermId type, bool itself, std::string base_n
     }
     std::string out;
     if (const auto& base = store_.term(type); base.kind == TermKind::external) {
-        out = std::string(store_.name(base.name)) + "()";
+        out = std::string(detail::bare_name(store_.name(base.name))) + "()";
     } else if (base.kind == TermKind::nominal) {
         out = base_name.empty() ? hint(type) : std::move(base_name);
         if (out.empty()) {
@@ -191,12 +195,39 @@ std::string FileTypes::foreign_path(TermId type, bool itself, std::string base_n
     return words == steps.size() ? out : std::string{};
 }
 
+std::string FileTypes::class_itself(TermId type) const {
+    type = present(type);
+    const auto& t = store_.term(type);
+    if (exhausted()) {
+        return {};
+    }
+    if (t.kind == TermKind::foreign && store_.name(t.name) == kClassItself) {
+        return foreign_path(type, true);
+    }
+    const bool one = t.kind == TermKind::statics && !solver_.is_self(t.name);
+    const auto name = one ? path_name(t.name) : std::string{};
+    return name.empty() ? name : name + " " + std::string(kClassItself);
+}
+
 std::string_view FileTypes::external_callee(TermId type) const {
     if (exhausted()) {
         return {};
     }
     const auto& t = store_.term(present(type));
-    return t.kind == TermKind::external ? store_.name(t.name) : std::string_view{};
+    return t.kind == TermKind::external ? detail::bare_name(store_.name(t.name))
+                                        : std::string_view{};
+}
+
+std::optional<std::uint32_t> FileTypes::callee_seen_at(TermId type) const {
+    const auto& t = store_.term(present(type));
+    if (exhausted()) {
+        return std::nullopt;
+    }
+    if (t.kind == TermKind::nominal) { // `run(0)`
+        const auto at = store_.declared_at(t.name);
+        return at == kNoId ? std::nullopt : std::optional(at);
+    }
+    return t.kind == TermKind::external ? detail::seen_at(store_.name(t.name)) : std::nullopt;
 }
 
 } // namespace ulsp::analysis::types

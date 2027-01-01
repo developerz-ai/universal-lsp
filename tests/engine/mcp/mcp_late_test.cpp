@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <string>
 #include <string_view>
@@ -191,6 +192,82 @@ TEST_F(EngineMcpLateTools, TheDocumentsLeaveTimeForTheUses) {
     EXPECT_NE(r.text.find("\n1\tdef open_till():\n"), std::string::npos) << r.text;
     EXPECT_GT(unread(r.text), 0) << r.text;
     EXPECT_LT(unread(r.text), late_files) << "none was read" << r.text;
+}
+
+// A frame that nobody came to was counted, and was neither in the workspace nor outside of it.
+TEST_F(EngineMcpLateTools, TheFramesThatWereNotLookedAtAreCounted) {
+    std::string trace;
+    for (int i = 0; i < 300; ++i) {
+        trace += "  File \\\"app/desk.py\\\", line 5, in desk\\n";
+    }
+    const auto r = call("trace_to_symbols", R"({"trace":")" + trace + "\"}");
+    EXPECT_TRUE(r.text.starts_with("status: partial\n")) << r.text;
+    EXPECT_NE(r.text.find(" not looked at in time\n"), std::string::npos) << r.text;
+    EXPECT_NE(r.text.find("\nthe deadline came before the last "), std::string::npos) << r.text;
+}
+
+/// A diff takes `lost_till` out of a file, and the last file that a search comes to still calls it.
+class EngineMcpLateGone : public EngineMcpLateTools {
+protected:
+    void SetUp() override {
+        spit(repo() / "zoo/test_zoo.py",
+             "from app.till import lost_till\n\n\ndef test_lost():\n    assert lost_till()\n");
+        spit(repo() / "app/shop.py", "from app.desk import desk\n\n\ndef shop():\n    desk()\n");
+        EngineMcpLateTools::SetUp();
+    }
+
+    ulsp::test::ToolCall impact(const std::string& more) {
+        return call("impact", R"({"diff":"--- a/app/till.py\n+++ b/app/till.py\n@@ -4,7 +4,3 @@\n)"
+                              R"( \n def shut_till():\n     return 2\n-\n-\n-def lost_till():\n)"
+                              R"(-    return 3\n")" +
+                                  more + "}");
+    }
+};
+
+// The time was over before that file, and the answer was that no code writes the name.
+TEST_F(EngineMcpLateGone, ASearchThatWasCutDoesNotSayThatNobodyUsesWhatIsGone) {
+    const auto r = impact("");
+    EXPECT_TRUE(r.text.starts_with("status: partial\n")) << r.text;
+    EXPECT_NE(
+        r.text.find("1 definition is gone, and no use of it was found in the files that there "
+                    "was time for; who still writes what the diff takes away was not looked for in "
+                    "every file in time\n"),
+        std::string::npos)
+        << r.text;
+    EXPECT_NE(r.text.find("\ngone (1):\n- 1 of which no use was found in the files that there was "
+                          "time for: lost_till\n"),
+              std::string::npos)
+        << r.text;
+}
+
+// Who writes the name is a guess, and one more dependent where those are followed: the next answer
+// may have found it, before the place where this list ends.
+TEST_F(EngineMcpLateGone, AListOfGuessesFromASearchThatWasCutHasNoNextPage) {
+    const auto guessed = impact(R"(,"limit":1,"allow_heuristic":true)");
+    EXPECT_TRUE(guessed.text.starts_with("status: partial\n")) << guessed.text;
+    EXPECT_NE(guessed.text.find(" more (the deadline cut the search: ask again, without a cursor)"),
+              std::string::npos)
+        << guessed.text;
+    for (const auto& next : guessed.next()) {
+        EXPECT_EQ(next.arguments.find("cursor"), std::string::npos) << next.arguments;
+    }
+    // What is proven is the same list each time.
+    const auto proven = impact(R"(,"limit":1)");
+    EXPECT_NE(proven.text.find("(1 listed)"), std::string::npos) << proven.text;
+    EXPECT_TRUE(std::ranges::any_of(proven.next(), [](const auto& next) {
+        return next.arguments.find("cursor") != std::string::npos;
+    })) << proven.text;
+}
+
+// Nor are the tests that were found those to run.
+TEST_F(EngineMcpLateGone, TheTestsToRunAreAllWhereWhoUsesWhatIsGoneIsNotKnown) {
+    const auto r = impact(R"(,"list":"tests")");
+    EXPECT_TRUE(r.text.starts_with("status: partial\nsummary: every test file (")) << r.text;
+    EXPECT_NE(r.text.find(": who still writes what the diff takes away was not looked for in every "
+                          "file in time"),
+              std::string::npos)
+        << r.text;
+    EXPECT_NE(r.text.find("\n- zoo/test_zoo.py\n"), std::string::npos) << r.text;
 }
 
 } // namespace

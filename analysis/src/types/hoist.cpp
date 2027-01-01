@@ -3,6 +3,7 @@
 #include "analysis/extract/type_hints.hpp"
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
+#include "arguments.hpp"
 #include "generator.hpp"
 
 #include <algorithm>
@@ -240,8 +241,15 @@ void Generator::hoist(TSNode block, int depth, Assigned* assigned) {
         }
         const auto existing = scopes_.back().names.find(text(name));
         const bool known = existing != scopes_.back().names.end();
+        const auto end = python ? ts_node_end_byte(c) : 0;
+        const auto ends = known ? existing->second.ends : end;
         if (r->role == Role::function && known) {
-            existing->second.overloaded = existing->second.overloaded || existing->second.constant;
+            auto& first = existing->second;
+            first.overloaded = first.overloaded || first.constant;
+            const auto gives = first.gives.empty() ? std::string_view{} : returned(c, source_);
+            first.several = first.several || overloads_functions(rules_.style) ||
+                            (!gives.empty() && gives != first.gives);
+            first.declared = script() ? kNoId : ts_node_start_byte(name);
         } else if (r->role == Role::function) {
             // One level deeper than here: the function's own variables are
             // generalized when its body is done (named_function).
@@ -249,7 +257,10 @@ void Generator::hoist(TSNode block, int depth, Assigned* assigned) {
                                  .annotated = false,
                                  .scheme = std::nullopt,
                                  .arity = kNoId,
-                                 .hoisted = rules_.closed_classes});
+                                 .hoisted = rules_.closed_classes,
+                                 .gives = script() && scopes_.size() == 1 ? returned(c, source_)
+                                                                          : std::string_view{},
+                                 .ends = ends});
         } else if (r->role == Role::class_ && !alias(c, *r)) {
             if (rules_.style == Style::c || type_alone(c)) {
                 (void)declare_class(c, *r); // a tag, no value: `stat()` is not `struct stat`
@@ -270,7 +281,8 @@ void Generator::hoist(TSNode block, int depth, Assigned* assigned) {
                                  .scheme = std::nullopt,
                                  .arity = kNoId,
                                  .constant = true, // read in an isolated body too (PHP)
-                                 .overloaded = function || callable_companion(c, *r)});
+                                 .overloaded = function || callable_companion(c, *r),
+                                 .ends = ends});
         }
     }
 }

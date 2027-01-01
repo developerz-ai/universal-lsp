@@ -10,6 +10,7 @@
 
 #include <filesystem>
 #include <map>
+#include <set>
 #include <string_view>
 
 namespace ulsp::test {
@@ -186,6 +187,7 @@ TEST_P(LspLocals, ARenameEditsEveryUseAndNothingElse) {
             request("textDocument/rename", with(use, R"("newName":"renamed_local")"));
         ASSERT_EQ(renamed.error(), 0) << renamed.message();
         const auto changes = renamed.result().require("changes");
+        EXPECT_EQ(changed(renamed), std::set{doc_});
         EXPECT_EQ(ranges(changes.require(doc_)), places(variable.uses)) << dump(renamed);
     }
 }

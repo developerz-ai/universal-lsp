@@ -204,13 +204,21 @@ private:
                !parameters(tokens_, ahead(1).at.end, macro.end);
     }
 
-    /// The one that opens at `at`.
+    /// The one that opens at `at`. neovim's `INIT( = {0, {1}})` is what a variable starts with.
     Call call(std::uint32_t at) const {
+        // What is asked about starts behind a `;` or a brace, so no text is read more often than
+        // this and once.
+        constexpr int deepest = 4;
         auto rest = tokens_.from(at);
-        int depth = 0;
-        for (auto t = rest.next(); !t.text.empty(); t = rest.next()) {
-            if (t.text == "{" || t.text == "}" || t.text == ";") {
-                break; // so no text is read twice: what is asked about starts behind one
+        (void)rest.next(); // its `(`
+        auto t = rest.next();
+        const int most = t.text == "=" ? deepest : 0;
+        int depth = 1;
+        int braces = 0;
+        for (; !t.text.empty(); t = rest.next()) {
+            braces += t.text == "{" ? 1 : t.text == "}" ? -1 : 0;
+            if (t.text == ";" || braces < 0 || braces > most) {
+                break;
             }
             depth += t.text == "(" ? 1 : t.text == ")" ? -1 : 0;
             if (depth == 0) {

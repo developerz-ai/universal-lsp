@@ -6,6 +6,8 @@
 #include "engine/session/workspace_host.hpp"
 
 #include <algorithm>
+#include <chrono>
+#include <optional>
 #include <string_view>
 #include <utility>
 
@@ -70,6 +72,8 @@ session::Demand demand_of(const ToolArgs& args) {
     if (call.field("trace").present()) {
         demand.trace = call.field("trace").as_string();
     }
+    const auto apply = call.field("apply"); // of every tool that writes, and of no other
+    demand.everywhere = apply.present() && !apply.is_null() && apply.as_bool();
     return demand;
 }
 
@@ -123,9 +127,10 @@ void name_project(render::Call& call, std::string_view root) {
 ToolSpec status_tool(const ToolContext& ctx) {
     return ToolSpec{
         .name = "status",
-        .description = "The engine's state: version, uptime, memory, and for each repository it "
-                       "serves: cold, indexing or warm, epoch, files pending, symbols per "
-                       "language, problems. Explains an answer that looks stale or incomplete.",
+        .description =
+            "Explains an answer that looks stale or incomplete: for each repository its state "
+            "(cold, indexing or warm), epoch, files pending, files not read and why, symbols per "
+            "language, problems. Also version and memory.",
         .arguments = {project_path("Only this repository; default: every one served")},
         .read_only = true,
         .destructive = false,
@@ -144,10 +149,26 @@ ToolSpec status_tool(const ToolContext& ctx) {
 
 ToolResult run_tool(const ToolContext& ctx, const ToolArgs& args, rpc::RequestContext& request,
                     const std::function<render::Frame(const ToolEnv&)>& answer) {
+    // From before it looks at the disk until all is written: the next one plans on that.
+    std::optional<session::IndexSlots::Slot> turn;
     return run_tool(
         ctx, args, request,
         [&](session::WorkspaceHost& host) {
-            return host.prepare(demand_of(args), request.stop(), ctx.deadline);
+            const auto demand = demand_of(args);
+            auto left = ctx.deadline;
+            if (demand.everywhere) {
+                const Deadline all(*ctx.clock, ctx.deadline, request.stop());
+                turn = host.writers().take(request.stop(),
+                                           std::chrono::steady_clock::now() + ctx.deadline);
+                if (!turn) {
+                    throw IndexUnavailable("other calls are writing to the workspace " +
+                                               core::path_text(host.root()) +
+                                               ", and this one has written nothing",
+                                           "retry the call shortly", loading_retry);
+                }
+                left = all.left();
+            }
+            return host.prepare(demand, request.stop(), left);
         },
         answer);
 }

@@ -25,6 +25,9 @@ struct PlannedEdit {
     std::string notes;
     /// Not empty: why there is no edit that is certain to change this definition alone.
     std::string refused;
+    /// Not empty: what of the text would be in another definition than the one it is put beside
+    /// or in the place of, however its lines are indented.
+    std::string astray{};
 };
 
 /// Of definition `before.extents.row`. `replace_signature` needs it to have one.

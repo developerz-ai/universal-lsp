@@ -2,12 +2,14 @@
 
 #include "analysis/extract/code_words.hpp"
 #include "analysis/index/symbol_table.hpp"
+#include "engine/core/beneath.hpp"
+#include "engine/core/mapped_file.hpp"
 #include "engine/core/path_encoding.hpp"
-#include "engine/core/stdio.hpp"
 #include "engine/workspace/defaults.hpp"
 #include "index/name_pages.hpp"
 #include "index/workspace_words.hpp"
 
+#include <filesystem>
 #include <ranges>
 #include <system_error>
 #include <utility>
@@ -100,12 +102,16 @@ bool TestFiles::runs(std::uint32_t file) const {
 }
 
 bool TestFiles::runs_by_path(std::uint32_t file) const {
-    if (const auto says = declared(file)) {
-        return *says;
+    auto& known = runs_by_path_[file];
+    if (known == Known::unasked) {
+        const auto& record = *snap_.files()[file];
+        const auto says = declared(file);
+        const bool runs = says ? *says
+                               : !record.is_config() && by_path(file) &&
+                                     rule(record.language()) != Rule::no_code && !built_with(file);
+        known = runs ? Known::yes : Known::no;
     }
-    const auto& record = *snap_.files()[file];
-    return !record.is_config() && by_path(file) && rule(record.language()) != Rule::no_code &&
-           !built_with(file);
+    return known == Known::yes;
 }
 
 bool TestFiles::covers(std::uint32_t file, analysis::index::Row row) const {
@@ -176,16 +182,21 @@ bool TestFiles::may_be_unseen(const std::filesystem::path& root, const std::stri
     if (!analysis::index::test_path(path) || snap_.file_index(path)) {
         return false;
     }
-    const auto file = root / core::path_from_utf8(path);
+    using std::filesystem::file_type;
+    const auto relative = core::path_from_utf8(path);
     std::error_code error;
-    if (!std::filesystem::is_regular_file(file, error)) {
+    const auto entry = std::filesystem::symlink_status(root / relative, error).type();
+    if (!core::stays_beneath(root, relative) ||
+        (entry != file_type::regular && entry != file_type::symlink)) {
         return false;
     }
-    const auto text = core::read_file(file);
-    if (text && workspace::looks_binary(*text)) {
+    // Not of a link: what it leads to may be no file of the repository, and its name is known.
+    const auto file = core::MappedFile::open_beneath(root, relative);
+    const std::string_view text = file ? file.value().view() : std::string_view{};
+    if (workspace::looks_binary(text)) {
         return false; // a picture
     }
-    const auto* language = snap_.languages().detect(path, text ? std::string_view(*text) : "");
+    const auto* language = snap_.languages().detect(path, text);
     return language == nullptr || rule(language->id()) != Rule::no_code;
 }
 

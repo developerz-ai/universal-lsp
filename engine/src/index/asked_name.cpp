@@ -3,6 +3,7 @@
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
 #include "index/added_definitions.hpp"
+#include "index/base_names.hpp"
 #include "index/single_refs.hpp"
 
 #include <algorithm>
@@ -13,15 +14,11 @@
 namespace ulsp::indexer {
 
 using analysis::graph::EdgeKind;
+using analysis::graph::NodeKind;
 using analysis::index::Row;
 using analysis::index::SymbolTable;
 
 namespace {
-
-bool inherits(EdgeKind kind) {
-    return kind == EdgeKind::extends || kind == EdgeKind::extends_candidate ||
-           kind == EdgeKind::implements;
-}
 
 template <class Map, class Key>
 void add_found(const Map& map, const Key& key, std::vector<std::size_t>& out) {
@@ -47,7 +44,7 @@ void AskedName::add(std::size_t symbol, const NameSubject& subject) {
         by_node_[node].push_back(symbol);
         by_qualified_[snap_.symbols().qname_sid[snap_.graph().ref(node).row]].push_back(symbol);
     }
-    if (subject.member && !subject.owner.empty()) {
+    if (subject.inherited && !subject.owner.empty()) {
         by_type_[subject.owner].push_back(symbol);
     }
     if (std::ranges::any_of(subject.nodes, [&](std::uint32_t node) {
@@ -106,6 +103,12 @@ std::optional<std::vector<std::size_t>> AskedName::concerned(const ProvenPlace& 
                 return std::nullopt;
             }
             out.insert(out.end(), found->begin(), found->end());
+            // What the body of an enum's constant gives anew is told by the enum's name too.
+            const Row up = t.parent[row];
+            if (up != SymbolTable::kNoRow &&
+                (t.kind[up] == NodeKind::enum_member || t.kind[up] == NodeKind::enum_)) {
+                add_found(by_type_, owner, out);
+            }
         }
     }
     std::ranges::sort(out);
@@ -134,9 +137,9 @@ std::optional<std::set<std::string_view>> AskedName::bases(std::string_view type
         if (const Row row = g.ref(reached[i]).row; row != kNoIndex && t.name(row) != type) {
             out.insert(t.name(row));
         }
-        for (const QueryEdge& e : g.out(reached[i])) {
-            if (inherits(e.kind) && seen.insert(e.node).second) {
-                reached.push_back(e.node);
+        for (const auto base : snap_.base_names().of(snap_, reached[i])) {
+            if (seen.insert(base).second) {
+                reached.push_back(base);
             }
         }
     }

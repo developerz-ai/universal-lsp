@@ -79,6 +79,8 @@ if(NOT WIN32)
         SOURCES cache_failure_test.cpp
         LINK    ulsp::index
         ISOLATED "one sets a limit and the handler of a signal")
+    target_compile_definitions(engine_cache_failure_test PRIVATE
+        ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 
     # A process killed at every step of one.
     ulsp_add_test(engine_killed_checkpoint_test
@@ -87,6 +89,17 @@ if(NOT WIN32)
         ISOLATED "it forks, which a process with other tests' threads must not")
     target_compile_definitions(engine_killed_checkpoint_test PRIVATE
         ULSP_POLYGLOT_FIXTURE="${_polyglot}")
+endif()
+
+# A cache on a disk that does not give a part of it back (docs/engine/cache.md).
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    ulsp_add_test(engine_unreadable_cache_test
+        SOURCES unreadable_cache_test.cpp
+        LINK    ulsp::index
+        LABELS  concurrency)
+    target_compile_definitions(engine_unreadable_cache_test PRIVATE
+        ULSP_POLYGLOT_FIXTURE="${_polyglot}")
+    target_include_directories(engine_unreadable_cache_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 endif()
 
 ulsp_add_test(engine_pack_store_test
@@ -184,8 +197,8 @@ target_compile_definitions(engine_language_tier_test PRIVATE
 
 # The agent power queries (plan 101 slice 21): trace, layers, unreferenced, symbol diff.
 ulsp_add_test(engine_agent_queries_test
-    SOURCES agent_queries_test.cpp cpp_entity_queries_test.cpp def_shape_test.cpp doc_mentions_test.cpp
-            trace_parse_test.cpp
+    SOURCES agent_queries_test.cpp cpp_entity_queries_test.cpp def_heads_diff_test.cpp def_shape_test.cpp
+            doc_mentions_test.cpp trace_parse_test.cpp trace_names_test.cpp own_blocks_test.cpp
     LINK    ulsp::index)
 target_compile_definitions(engine_agent_queries_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 
@@ -195,13 +208,21 @@ target_compile_definitions(engine_agent_queries_test PRIVATE ULSP_POLYGLOT_FIXTU
 ulsp_add_test(engine_symbol_spec_test
     LISTED_CASES
     SOURCES symbol_spec_test.cpp meant_symbol_test.cpp nearest_symbols_test.cpp
-            path_scope_test.cpp reopened_test.cpp implicit_uses_test.cpp
+            path_scope_test.cpp reopened_test.cpp implicit_uses_test.cpp file_answers_test.cpp
+            text_scans_test.cpp
     LINK    ulsp::index)
 target_include_directories(engine_symbol_spec_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_compile_definitions(engine_symbol_spec_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 
+ulsp_add_test(engine_file_refs_test
+    SOURCES file_refs_test.cpp
+    LINK    ulsp::index)
+target_include_directories(engine_file_refs_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+target_compile_definitions(engine_file_refs_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}"
+    ULSP_ANALYSIS_FIXTURES="${PROJECT_SOURCE_DIR}/tests/analysis/fixtures")
+
 ulsp_add_test(engine_changed_seeds_test
-    SOURCES changed_seeds_test.cpp
+    SOURCES changed_seeds_test.cpp diff_lines_test.cpp
     LINK    ulsp::index)
 target_include_directories(engine_changed_seeds_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_compile_definitions(engine_changed_seeds_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
@@ -209,16 +230,19 @@ target_compile_definitions(engine_changed_seeds_test PRIVATE ULSP_POLYGLOT_FIXTU
 ulsp_add_test(engine_name_uses_test
     LISTED_CASES
     SOURCES asked_name_test.cpp asked_words_test.cpp name_guesses_test.cpp name_members_test.cpp
-        name_uses_test.cpp name_sites_test.cpp name_scan_limits_test.cpp type_name_test.cpp
+        name_uses_test.cpp name_no_proof_test.cpp name_sites_test.cpp name_scan_limits_test.cpp
+        type_name_test.cpp shapes_test.cpp shape_kin_test.cpp name_modules_test.cpp
+        module_spellings_test.cpp
         name_imports_test.cpp import_sites_test.cpp imported_definition_test.cpp
-        renamed_names_test.cpp
+        renamed_names_test.cpp name_given_test.cpp other_case_test.cpp lost_module_test.cpp
         open_uses_test.cpp use_lines_test.cpp proven_sites_test.cpp proven_elsewhere_test.cpp
         name_aliases_test.cpp symbol_parts_test.cpp files_ahead_test.cpp name_words_test.cpp
+        unread_files_test.cpp
         name_prose_test.cpp
         name_objects_test.cpp name_pages_test.cpp name_saved_test.cpp qualified_uses_test.cpp
         framework_uses_test.cpp accessor_uses_test.cpp name_abroad_test.cpp name_in_programs_test.cpp
         quoted_uses_test.cpp ruby_uses_test.cpp name_family_test.cpp named_programs_test.cpp
-        association_users_test.cpp workspace_words_test.cpp
+        association_users_test.cpp workspace_words_test.cpp taken_names_test.cpp
     LINK    ulsp::index)
 target_include_directories(engine_name_uses_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_compile_definitions(engine_name_uses_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}"

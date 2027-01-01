@@ -5,9 +5,8 @@
 #include "analysis/extract/vocabulary.hpp"
 #include "analysis/index/beside_code.hpp"
 #include "engine/core/error.hpp"
-#include "engine/core/hash.hpp"
 #include "engine/index/queries.hpp"
-#include "index/file_text.hpp"
+#include "index/file_now.hpp"
 #include "index/name_verdict.hpp"
 
 #include <algorithm>
@@ -18,6 +17,21 @@
 #include <utility>
 
 namespace ulsp::indexer {
+
+bool overloads(std::string_view language) {
+    constexpr std::array<std::string_view, 9> languages{
+        "cpp", "objc", "java", "kotlin", "scala", "csharp", "swift", "solidity", "sql"};
+    return std::ranges::find(languages, language) != languages.end();
+}
+
+bool one_meaning(std::string_view language) {
+    constexpr std::array<std::string_view, 12> languages{"python", "ruby", "php",      "lua",
+                                                         "luau",   "dart", "gdscript", "c",
+                                                         "go",     "bash", "css",      "scss"};
+    return speech(language) == speech("typescript") ||
+           std::ranges::find(languages, language) != languages.end();
+}
+
 namespace {
 
 using analysis::extract::Defs;
@@ -26,24 +40,6 @@ using analysis::extract::UnseenNames;
 using analysis::graph::NodeKind;
 using analysis::index::SymbolTable;
 namespace modifier = analysis::extract::modifier;
-
-/// Functions of one name and scope are several there, told apart by their parameters.
-bool overloads(std::string_view language) {
-    constexpr std::array<std::string_view, 9> languages{
-        "cpp", "objc", "java", "kotlin", "scala", "csharp", "swift", "solidity", "sql"};
-    return std::ranges::find(languages, language) != languages.end();
-}
-
-/// A name of a scope means one thing there, whatever defines it again. In neither list:
-/// the languages whose clauses, instances or blocks may give it several meanings (Elixir,
-/// Haskell, Terraform), which nobody can tell from here.
-bool one_meaning(std::string_view language) {
-    constexpr std::array<std::string_view, 12> languages{"python", "ruby", "php",      "lua",
-                                                         "luau",   "dart", "gdscript", "c",
-                                                         "go",     "bash", "css",      "scss"};
-    return speech(language) == speech("typescript") ||
-           std::ranges::find(languages, language) != languages.end();
-}
 
 /// Each part of such a definition says that it is one, by a word of its language
 /// (modifier::partial). Each Android flavour has a Kotlin class of one name, and says nothing.
@@ -101,11 +97,24 @@ struct SymbolParts::Traits {
         kind_type = t.kind[row] == NodeKind::type;
         fixed = (modifiers & modifier::static_) != 0;
         conditional = (modifiers & (modifier::conditional | modifier::given)) != 0;
+        // `#[cfg(unix)] mod sys { fn far() {} }`: what a module is built under holds for all in it.
+        for (auto up = facts.defs.parent[def];
+             language == "rust" && !conditional && up != analysis::extract::kNone;
+             up = facts.defs.parent[up]) {
+            conditional = (facts.defs.modifiers[up] & modifier::conditional) != 0;
+        }
+        dollar = language == "php" &&
+                 (t.kind[row] == NodeKind::field || t.kind[row] == NodeKind::variable);
         internal = facts.defs.visibility[def] == analysis::extract::Visibility::file;
         owned = indexer::owned(t, row);
         part = (modifiers & modifier::partial) != 0;
         overloads = indexer::overloads(language);
         one_meaning = indexer::one_meaning(language);
+        if (analysis::extract::named_by_arity(language)) { // nothing of what is no function
+            const auto told = analysis::extract::takes_of(facts, def);
+            takes = told ? std::optional(told->most) : std::nullopt;
+            callback = (modifiers & modifier::abstract_) != 0;
+        }
         example = analysis::index::in_document(t, row);
     }
 
@@ -123,12 +132,17 @@ struct SymbolParts::Traits {
     bool kind_type = false;
     bool fixed = false; // `static`
     bool conditional = false;
+    bool dollar = false;   // PHP's `$kind`, which has nothing to do with the constant `kind`
     bool internal = false; // no other file can name it
     bool owned = false;
     bool part = false; // modifier::partial
     bool overloads = false;
     bool one_meaning = false;
-    bool example = false; // of a document, or of a program quoted in a string
+    /// How many arguments an Elixir function takes, with those that have a default. It is part of
+    /// the name: the clauses of `open/1` are one function, and `open/2` is another.
+    std::optional<unsigned> takes;
+    bool callback = false; // `@callback open(..)`: what others define, and no clause of `open/1`
+    bool example = false;  // of a document, or of a program quoted in a string
 };
 
 namespace {
@@ -136,12 +150,26 @@ namespace {
 /// Whether what two definitions define can be one thing.
 bool compatible(const auto& a, const auto& b) {
     const auto named = [](KindRole r) { return r != KindRole::section && r != KindRole::route; };
-    if (!named(a.role) || !named(b.role) ||
+    if (!named(a.role) || !named(b.role) || a.dollar != b.dollar ||
         (!scope(a.role) && !scope(b.role) && a.fixed != b.fixed)) {
         return false;
     }
     // TypeScript merges an interface with a class, a function with a namespace.
     return a.group == speech("typescript") || (a.role == b.role && a.kind_type == b.kind_type);
+}
+
+/// Whether one of the two files says the types of what the other has: `till.js` and `till.d.ts`.
+bool declares_other(std::string_view one, std::string_view other) {
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 4> pairs{
+        {{".js", ".d.ts"}, {".jsx", ".d.ts"}, {".mjs", ".d.mts"}, {".cjs", ".d.cts"}}};
+    const auto says = [](std::string_view code, std::string_view types) {
+        return std::ranges::any_of(pairs, [&](const auto& pair) {
+            return code.ends_with(pair.first) && types.ends_with(pair.second) &&
+                   code.substr(0, code.size() - pair.first.size()) ==
+                       types.substr(0, types.size() - pair.second.size());
+        });
+    };
+    return says(one, other) || says(other, one);
 }
 
 /// Whether one qualified name means one thing in both files: what the plugin says of a name
@@ -189,14 +217,21 @@ Kin kin(const IndexSnapshot& snap, Row a, Row b, const auto& of_a, const auto& o
         !of_b.owned || !compatible(of_a, of_b)) {
         return Kin::none;
     }
+    const bool here = snap.row_file(a) == snap.row_file(b);
+    if (!here && of_a.group == speech("typescript") && declares_other(t.path(a), t.path(b))) {
+        return Kin::likely; // by whatever way the one hands out what the other declares
+    }
     if (of_a.given_to != of_b.given_to || of_a.given_to == analysis::extract::kUndecided) {
         return Kin::none;
     }
-    const bool here = snap.row_file(a) == snap.row_file(b);
     if (here ? of_a.internal != of_b.internal
              : of_a.internal || of_b.internal || !shared(snap, a, b, of_a)) {
         return Kin::none;
     }
+    if (of_a.takes && of_b.takes && of_a.takes != of_b.takes) {
+        return Kin::none;
+    }
+    const bool clauses = of_a.takes && of_b.takes && of_a.callback == of_b.callback;
     const bool one_owner = here && t.parent[a] == t.parent[b];
     if (!scope(of_a.role)) {
         // `X::run` of two traits; of one, each is built under its own condition.
@@ -211,49 +246,49 @@ Kin kin(const IndexSnapshot& snap, Row a, Row b, const auto& of_a, const auto& o
     if (here && of_a.example) {
         return Kin::none;
     }
-    const bool one =
-        scope(of_a.role) || of_a.one_meaning || (of_a.overloads && of_a.role != KindRole::callable);
+    const bool one = scope(of_a.role) || of_a.one_meaning || clauses ||
+                     (of_a.overloads && of_a.role != KindRole::callable);
     return one && one_owner ? Kin::beside : Kin::likely;
 }
 
-/// SymbolParts::bodiless of each definition of `file`; none once it is another than was
-/// indexed.
+/// SymbolParts::bodiless of each definition of `file`, as they were indexed; none once it is
+/// another than that and than what an editor shows.
 std::vector<bool> without_body(const IndexSnapshot& snap, const NameScan& scan,
                                std::uint32_t file) {
-    const auto& record = *snap.files()[file];
-    const FileText held(scan, record.path);
-    if (!held.present() || core::hash128(held.view()) != record.content) {
+    const FileNow now(snap, scan, file);
+    if (now.surface() == nullptr) {
         return {};
     }
-    std::vector<bool> out;
-    for (const auto& range : record.extracted->surface().defs.range) {
-        const auto text =
-            held.view().substr(range.bytes.begin, range.bytes.end - range.bytes.begin);
-        out.push_back(text.find('{') == std::string_view::npos);
+    std::vector<bool> out(snap.files()[file]->extracted->surface().defs.size(), true);
+    for (const Row row : snap.rows_of_file(file)) {
+        if (const auto def = now.def_of(row); def != analysis::extract::kNone) {
+            const auto at = now.surface()->defs.range[def].bytes;
+            const auto text = now.text().substr(at.begin, at.end - at.begin);
+            out[snap.row_def(row)] = text.find('{') == std::string_view::npos;
+        }
     }
     return out;
 }
 
 } // namespace
 
-/// A file as it was indexed, and the scope of each definition asked about.
+/// A file, and the scope of each definition asked about.
 struct SymbolParts::File {
     File(const IndexSnapshot& snap, const NameScan& scan, std::uint32_t file)
-        : index(file), text(scan, snap.files()[file]->path) {
+        : index(file), now(snap, scan, file) {
         const auto& record = *snap.files()[file];
         const auto* language = snap.languages().find(record.language());
-        if (language != nullptr && text.present() && core::hash128(text.view()) == record.content) {
-            facts = record.extracted->full();
-            syntax.emplace(snap.read_places(), record.path, *language, snap.languages(),
-                           text.view(), record.content, *facts, scan.stop);
+        if (language != nullptr && now.facts() != nullptr) {
+            syntax.emplace(snap.read_places(), record.path, *language, snap.languages(), now.text(),
+                           now.content(), *now.facts(), scan.stop);
         }
     }
 
     std::uint32_t index;
-    FileText text;
-    std::shared_ptr<const analysis::extract::FileFacts> facts;
+    FileNow now;
     std::optional<NameSyntax> syntax;
-    analysis::FlatMap<std::uint32_t, std::optional<SyntaxScope>> scopes; // by definition
+    /// By definition, as it was indexed.
+    analysis::FlatMap<std::uint32_t, std::optional<SyntaxScope>> scopes;
 };
 
 SymbolParts::SymbolParts(const IndexSnapshot& snap, const NameScan& scan)
@@ -314,10 +349,12 @@ std::optional<bool> SymbolParts::one_scope(Row a, Row b) {
     if (!held.syntax) {
         return std::nullopt;
     }
-    for (const auto def : {def_a, def_b}) {
-        if (const auto [it, fresh] = held.scopes.try_emplace(def); fresh) {
-            const auto at = held.facts->defs.range[def].bytes;
-            it->second = held.syntax->scope_of(at.begin, at.end);
+    for (const Row row : {a, b}) {
+        if (const auto [it, fresh] = held.scopes.try_emplace(snap_.row_def(row)); fresh) {
+            if (const auto def = held.now.def_of(row); def != analysis::extract::kNone) {
+                const auto at = held.now.facts()->defs.range[def].bytes;
+                it->second = held.syntax->scope_of(at.begin, at.end);
+            }
         }
     }
     if (analysis::parse::TimeLimit::reached()) {
@@ -354,8 +391,9 @@ const SymbolParts::Family& SymbolParts::of(Row row, const NamesakeLists::List& c
         bool proven = part;
         if (what != Kin::none && written_so(row, other, subject)) {
             const auto together = what == Kin::beside ? one_scope(row, other) : std::nullopt;
-            // Two callbacks each have a `class Till` of their own. No block of Ruby's does.
-            part = together.value_or(true) || subject.language == "ruby";
+            // Two callbacks each have a `class Till` of their own. No block of Ruby's does, nor the
+            // `if` around a function of Elixir.
+            part = together.value_or(true) || subject.language == "ruby" || subject.takes;
             proven = together.value_or(false);
         }
         if (part) {

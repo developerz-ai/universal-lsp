@@ -28,9 +28,13 @@ struct FileFacts;
 
 namespace ulsp::analysis::resolve {
 
+enum class BaseRow : std::uint32_t;
 struct FileRecord;
 struct Outcome;
 struct Workspace;
+
+/// `module` is a name of Python's own library, the modules that 3.12 to 3.14 dropped among them.
+bool of_the_library(std::string_view module);
 
 struct ImportRequest {
     std::string_view language;
@@ -41,6 +45,8 @@ struct ImportRequest {
     std::span<const std::string_view> bound;
     /// C/C++: `#include <...>`.
     bool angled = false;
+    /// extract::Imports::kRelative: the plugin's resolvers of kind `relative` alone.
+    bool relative = false;
     /// Python: the importer's facts, of which another import may say what this one is not.
     const extract::FileFacts* facts = nullptr;
     /// Gets the stem of every path a plugin callback named, whether a file is
@@ -60,12 +66,18 @@ ImportResolution resolve_statement(Workspace& ws, const FileRecord& record, std:
 /// of them may change what the spec resolves to when it appears or vanishes.
 std::vector<std::string> import_stems(std::string_view spec);
 
-/// Stems of files a spec depends on without spelling them: a crate's root, the directory
-/// a Go module is in, the entry points a workspace package declares.
+/// Stems of files a spec depends on without spelling them: a crate's root, the directory a Go
+/// module is in, the files that a tsconfig or a package.json says for a module of JavaScript.
 std::vector<std::string> entry_stems(std::string_view language, std::string_view importer,
                                      std::string_view spec, const Workspace& ws);
 
-/// The names `path` can satisfy in import_stems(): its stem, its directory, its modules.
+/// The first of import_stems() that an import of `path` has for its name: `till` of
+/// `src/till.service.ts`, which is imported as `./till.service`.
+std::string_view first_stem(std::string_view path);
+
+/// The names `path` can satisfy in import_stems(): its stem and its directory's name, the
+/// first_stem() of both, its modules. Whoever imports it waits for one of them
+/// (DefinitionReaders::find_importers).
 std::vector<std::string_view> file_stems(std::string_view path, const FileSet& files);
 
 struct Workspace;
@@ -98,6 +110,7 @@ ImportResolution resolve_swift(const ImportRequest& r, FileSet& files);
 ImportResolution resolve_js(const ImportRequest& r, const FileSet& files,
                             const ProjectConfig& config);
 ImportResolution resolve_go(const ImportRequest& r, Workspace& ws);
+ImportResolution resolve_python(const ImportRequest& r, const FileSet& files);
 /// `sys/types.h`, `string.h`: headers the system has, so the compiler reads
 /// those, whatever copy the workspace keeps. It has none called `net/lobby.hpp`.
 bool system_header(std::string_view spec);
@@ -105,6 +118,11 @@ bool system_header(std::string_view spec);
 void add_if(const FileSet& files, std::string_view path, std::vector<FileId>& out);
 std::vector<SymRef> csharp_alias_declarations(Workspace& ws, const FileRecord& importer,
                                               std::uint32_t row, Sid name);
+/// An import of `file` gives the first name of `path` a meaning in `enclosing`: `using A = B;`, of
+/// `A.Desk`. In C# not one of another namespace's body. Another file that reads the path there
+/// waits for one.
+bool bound_by_import(Workspace& ws, FileId file, std::string_view path, std::uint32_t enclosing,
+                     FlatSet<Sid>& consulted);
 /// `using Acme.Shapes;`: the files declaring in that namespace.
 ImportResolution resolve_csharp_namespace(Workspace& ws, const FileRecord& importer,
                                           std::uint32_t row);
@@ -113,6 +131,22 @@ ImportResolution resolve_csharp_namespace(Workspace& ws, const FileRecord& impor
 /// come first, so csharp_visible_type decides, not the lexical scope.
 bool csharp_outside_namespace(const extract::FileFacts& facts, std::uint32_t def,
                               std::uint32_t enclosing);
+/// Swift: the classes that base `row` of `file`, which is in no module and has nothing that proves
+/// one, most likely names. None in a module, where the files of it have that or nobody.
+std::vector<SymRef> swift_likely_bases(Workspace& ws, FileId file, BaseRow row,
+                                       FlatSet<Sid>& consulted);
+/// Parts of type `def` may stand in other files: Swift's extensions, C#'s where it says `partial`.
+bool in_parts(const FileRecord& r, std::uint32_t def);
+/// Types `a` and `b` are parts of one: both say `partial`, have one name and the
+/// same type parameters, and one project may compile both. Whoever asks notes the name.
+bool parts_of_one(Workspace& ws, SymRef a, SymRef b);
+/// C#: `member` is of a class with the qualified name of `cls`, and that is another one, `Till<K,
+/// V>` beside `Till<T>`.
+bool of_another_class(Workspace& ws, SymRef cls, SymRef member, FlatSet<Sid>& consulted);
+/// C#: `found` are members of a `Till` of `file` and of one elsewhere, and that file has a
+/// `Till<T>` as well. No fact says how many types the name is given, so the nearer one hides
+/// nothing: each of `found` may be meant. Drops those of a project that is not referenced.
+bool csharp_either(Workspace& ws, FileId file, std::vector<SymRef>& found, FlatSet<Sid>& consulted);
 /// How near the project of `other` is to that of `file`, cached per batch.
 CSharpProjects::Kin csharp_kin(Workspace& ws, FileId file, FileId other);
 /// `def` is in no namespace.
@@ -123,10 +157,13 @@ bool csharp_global(const extract::FileFacts& facts, std::uint32_t def);
 bool csharp_nearest(Workspace& ws, FileId file, std::vector<SymRef>& found);
 /// A type by its short name: each enclosing namespace outward, its own types
 /// first, then those of the namespaces its using-directives name. `before`: only those
-/// nearer than what is written in that namespace ("": outside of every one).
+/// nearer than what is written in that namespace ("": outside of every one). `heir`: the class
+/// that is built on the type, and so is none of its parts; then of every scope, for no fact says
+/// how many types a base is given.
 Outcome csharp_visible_type(Workspace& ws, FileId file, std::string_view name,
                             extract::RefContext context, std::uint32_t enclosing,
-                            std::optional<std::string_view> before = std::nullopt);
+                            std::optional<std::string_view> before = std::nullopt,
+                            std::optional<SymRef> heir = std::nullopt);
 ImportResolution resolve_csharp_alias(Workspace& ws, const FileRecord& importer, std::uint32_t row);
 ImportResolution resolve_jvm(const ImportRequest& r, Workspace& ws);
 /// `alias Shop.Repo`: the files defining the module.
@@ -163,6 +200,9 @@ inline std::string_view php_qualified(std::string_view name) {
 ImportResolution resolve_php_use(const ImportRequest& r, Workspace& ws);
 ImportResolution resolve_c(const ImportRequest& r, const FileSet& files,
                            const ProjectConfig& config);
+/// Of `found`, what the plugin's table has for a Sass module, the one that Sass takes, or what the
+/// table cannot say: the partial `_colors.scss`, and a directory's index.scss.
+ImportResolution or_partial(ImportResolution found, const ImportRequest& r, const FileSet& files);
 } // namespace detail
 
 } // namespace ulsp::analysis::resolve

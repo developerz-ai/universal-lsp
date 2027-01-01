@@ -5,6 +5,7 @@
 #include "analysis/parse/parser_pool.hpp"
 #include "index/indexed_rust.hpp"
 #include "index/mutation_safety.hpp"
+#include "index/reserved_words.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -334,7 +335,9 @@ bool expanded(std::string_view id, TSNode old, TSNode key, TSNode value,
                 (before == "field_pattern" && after == before &&
                  parse::type_of(old) == "shorthand_field_identifier" &&
                  ts_node_eq(parse::field(to, "name"), key) &&
-                 ts_node_eq(parse::field(to, "pattern"), value))) &&
+                 ts_node_eq(parse::field(to, "pattern"), value)) ||
+                (before == "token_tree" && after == before && // `vec![Sq { w, h }]`
+                 ts_node_eq(ts_node_next_named_sibling(key), value))) &&
                !ts_node_has_error(to);
     }
     if (id != "csharp" || !ts_node_eq(to, ts_node_parent(value)) ||
@@ -395,7 +398,7 @@ std::optional<MutationBlocker> rename_targets(const parse::Language& language,
                                               std::vector<edit::TextEdit>& edits,
                                               std::uint16_t edition, const std::stop_token& stop) {
     const auto id = language.id();
-    if (edits.empty() || (!script(id) && id != "java" && id != "rust" && id != "csharp")) {
+    if (edits.empty() || !checks_targets(id)) {
         return std::nullopt;
     }
     const auto blocker = [&](const edit::TextEdit& edit, std::string_view why) {
@@ -406,14 +409,14 @@ std::optional<MutationBlocker> rename_targets(const parse::Language& language,
     for (auto& edit : edits) {
         edit.begin = rename_span(id, text, {edit.begin, edit.end}).begin;
     }
-    std::ranges::sort(edits, {}, &edit::TextEdit::begin);
+    std::ranges::stable_sort(edits, {}, &edit::TextEdit::begin); // `level = ` before what it is of
     edits.erase(std::unique(edits.begin(), edits.end(),
                             [](const auto& a, const auto& b) {
                                 return a.begin == b.begin && a.end == b.end && a.text == b.text;
                             }),
                 edits.end());
     for (std::size_t i = 0; i < edits.size(); ++i) {
-        if (edits[i].begin >= edits[i].end || edits[i].end > text.size() ||
+        if (edits[i].begin > edits[i].end || edits[i].end > text.size() ||
             (i != 0 && edits[i - 1].end > edits[i].begin)) {
             return blocker(edits[i], "rename destination has conflicting or stale edit sites");
         }
@@ -438,6 +441,9 @@ std::optional<MutationBlocker> rename_targets(const parse::Language& language,
         const auto next = new_end + (edit.begin - old_end);
         old_end = edit.end;
         new_end = next + static_cast<std::uint32_t>(edit.text.size());
+        if (edit.begin == edit.end) {
+            continue; // it takes the place of no name: `new { level = this.fee }`
+        }
         const Span original{edit.begin, edit.end};
         const auto old_token = at(old_root, original);
         const auto old_name = text.substr(edit.begin, edit.end - edit.begin);

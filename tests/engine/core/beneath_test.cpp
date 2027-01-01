@@ -8,6 +8,13 @@
 #include <filesystem>
 #include <string>
 
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 namespace {
 
 namespace fs = std::filesystem;
@@ -64,5 +71,28 @@ TEST(EngineBeneath, TheWayToAnEntryIsJudgedNotTheEntry) {
     EXPECT_FALSE(stays_beneath(root, "a/../../own.c"));
     EXPECT_FALSE(stays_beneath(root, root / "a/b/own.c"));
 }
+
+#if defined(_WIN32)
+// `open_beneath` looks at the path first, and a link may stand there by the time it is opened.
+TEST(EngineBeneath, WhatWasOpenedIsAskedWhereItStands) {
+    const Tree tree;
+    const fs::path& top = tree.dir.path();
+    const auto below = [&](const fs::path& root, const fs::path& path) {
+        const auto file = ulsp::core::own_handle(
+            ::CreateFileW((top / path).c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                          OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+        EXPECT_TRUE(static_cast<bool>(file)) << path.string();
+        return ulsp::core::opened_beneath(top / root, file.get());
+    };
+    EXPECT_TRUE(below("", "a/b/own.c"));
+    EXPECT_FALSE(below("", "out/b/own.c")) << "a directory on the way is a link";
+    fs::create_symlink(tree.outside.path() / "b" / "own.c", top / "file.c");
+    EXPECT_FALSE(below("", "file.c")) << "it is one itself";
+    EXPECT_TRUE(below("in", "a/b/own.c")) << "the root may be one";
+    tree.dir.write("ab/own.c", "own");
+    EXPECT_FALSE(below("a", "ab/own.c")) << "a name that begins alike";
+    EXPECT_FALSE(ulsp::core::opened_beneath(top, nullptr)) << "Windows does not say where it is";
+}
+#endif
 
 } // namespace

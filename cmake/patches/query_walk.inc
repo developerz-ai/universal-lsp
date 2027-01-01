@@ -18,6 +18,23 @@ static bool ts_query_cursor__awaits_node(const TSQueryCursor *self) {
   return false;
 }
 
+// Whether both are matches of one pattern from one node. Such states are neighbours.
+static inline bool query_state__same_start(const QueryState *left, const QueryState *right) {
+  return left->start_depth == right->start_depth && left->pattern_index == right->pattern_index;
+}
+
+// Whether a state at `index` or behind it that starts as it does has moved since they were all
+// compared with each other: when none has, that would say the same of each pair again.
+static bool ts_query_cursor__any_moved(const TSQueryCursor *self, unsigned index) {
+  const QueryState *first = array_get(&self->states, index);
+  for (unsigned i = index; i < self->states.size; i++) {
+    const QueryState *state = array_get(&self->states, i);
+    if (!query_state__same_start(first, state)) return false;
+    if (!state->compared) return true;
+  }
+  return false;
+}
+
 static bool ts_query_cursor__parent_is_error(const TSQueryCursor *self) {
   TSNode parent_node = ts_tree_cursor_parent_node(&self->cursor);
   return !ts_node_is_null(parent_node) && ts_node_symbol(parent_node) == ts_builtin_sym_error;

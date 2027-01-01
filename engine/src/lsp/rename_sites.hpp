@@ -31,12 +31,13 @@ FilesByUri files_by_uri(Service& service, const Symbol& symbol);
 
 struct Edit;
 
-std::string source_path(std::string_view uri);
-
-/// Checks the actual replacements against the current text and expands escaped spans.
-/// A Rust local gets its edition from the open document's owning index, if known.
-void validate_rename_edits(Service& service, const Symbol& symbol, const FilesByUri& indexed,
-                           std::vector<Edit>& edits, const std::stop_token& stop);
+/// Refuses where one of `edits` leaves no name in its place, or one that means something else to
+/// the language there: a reserved word (indexer::rename_targets). An escape that stands before a
+/// name,
+/// `@class`, is of the edit then. A local of Rust gets its edition from the index that the open
+/// document belongs to.
+void refuse_broken(Service& service, const Symbol& symbol, const FilesByUri& indexed,
+                   std::vector<Edit>& edits, const std::stop_token& stop);
 
 /// The sites in indexed files, as the index reads a place in them.
 struct IndexedPlaces {
@@ -49,11 +50,18 @@ IndexedPlaces indexed_places(const FilesByUri& files, const Symbol& symbol,
 
 /// An edge speaks for a whole function: reads each of `sites`, a list for each of `symbols`, to
 /// tell `io.load` from the `json.load` beside it (indexer::site_meanings), and drops what is
-/// another's, or another name of it (indexer::by_another_name). `own` is the first symbol; the
-/// others are of its snapshot.
+/// another's, or another name of it (indexer::by_another_name). What the text of a buffer has
+/// proven (Site::by_text) stays so. `own` is the first symbol; the others are of its snapshot, but
+/// for those at the end that only documents have, whose sites stay as they are.
 void settle_sites(Service& service, const FilesByUri& files, const std::vector<Symbol>& symbols,
                   const std::optional<Local>& own, std::vector<std::vector<Site>>& sites,
                   const std::stop_token& stop);
+
+/// Adds to `sites` the uses that an edge is certain of and a rename is not
+/// (index/trusted_sites.hpp), and takes the proof from those that are there. Of a buffer that is
+/// not what was indexed the place is where it stood then.
+void add_trusted(Places& places, const FilesByUri& files, const Symbol& symbol,
+                 std::vector<Site>& sites);
 
 /// Drops of `sites`, all that the rename writes, those that the index proves to mean a definition
 /// that is none of them, whatever they were found by (index/proven_elsewhere.hpp). What the scopes

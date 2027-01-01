@@ -5,6 +5,10 @@
 // no index: published while one is not complete, a document is looked at once more
 // when it is, and told again only if there is more to tell.
 //
+// A client that pulls (diagnostics_report.cpp) is pushed nothing. The same thread looks again at
+// what it was told, after a save and when an index becomes complete, and has it ask anew where the
+// index says something else by then.
+//
 // One owner task (a one-thread BackgroundPool) waits for the earliest due
 // document; time is the injected clock's, so a test advances a FakeClock and
 // waits for the notification — never sleeps.
@@ -55,6 +59,23 @@ public:
     /// The document closed: nothing pending for it is published.
     void forget(const std::string& uri);
 
+    /// How often something happened after which an index may say something else: it became
+    /// complete, or a document was saved. For `told`, taken before the index is asked.
+    std::uint64_t events() const;
+
+    /// The client asked for `view` itself, and `told` is what the index had to say: `publish` is
+    /// called with that once there may be more, which is at once when one of the `events` came
+    /// since `seen`: nobody else looks for the sake of that one again. Of a file that it did not
+    /// open only the URI of `view` is looked at.
+    void told(ViewPtr view, Told told, std::uint64_t seen);
+
+    /// A document was saved, which others may have waited for too: after the delay `publish` is
+    /// called for each that its client was `told` of.
+    void look_again();
+
+    /// The client asks for all of them again.
+    void forget_all();
+
     /// To be called from any thread, also when the publisher is gone, when an index has
     /// become complete.
     std::function<void()> index_completed() const;
@@ -70,8 +91,9 @@ private:
     struct Wake {
         std::mutex mutex; // guards all that is pending or owed too
         std::condition_variable_any changed;
-        std::uint64_t generation = 0; // bumped by every schedule and completion
-        std::uint64_t completions = 0;
+        std::uint64_t generation = 0; // bumped by every schedule and event
+        std::uint64_t events = 0;
+        std::chrono::steady_clock::time_point due; // when to look for the sake of the last save
     };
 
     void run(const std::stop_token& stop);
@@ -83,10 +105,31 @@ private:
     std::map<std::string, Pending, std::less<>> pending_;
     /// Told while an index was not complete.
     std::map<std::string, Pending, std::less<>> owed_;
-    std::uint64_t completions_ = 0; // up to where `owed_` was looked at again
+    /// The URI that `publish_` has just now; nullopt as soon as it is forgotten.
+    std::optional<std::string> publishing_;
+    std::uint64_t events_ = 0;      // up to where `owed_` was looked at again
     core::BackgroundPool owner_{1}; // last: stopped and joined first
     core::TaskHandle task_;
 };
+
+/// What the index knows of a document: `found`, and whether that is of a complete index, or there
+/// is none to wait for.
+struct FromIndex {
+    DiagnosticsPublisher::Told found;
+    bool whole = true;
+};
+
+FromIndex from_index(Service& service, const DocView& view, const std::stop_token& stop);
+
+/// One step of finding a document's diagnostics. A step that fails is logged and costs what it was
+/// to find: what the others found is told, and so is every document after this one.
+void attempt(const Service& service, const DocView& view, const std::stop_token& stop,
+             const std::function<void()>& work);
+
+/// `textDocument/diagnostic`: what a push would say, for a client that asks itself.
+void register_diagnostics(Service& service, rpc::Dispatcher& dispatcher,
+                          DiagnosticsPublisher& publisher);
+void advertise_diagnostics(rpc::MutDoc& out, rpc::MutVal capabilities);
 
 } // namespace ulsp::lsp::detail
 

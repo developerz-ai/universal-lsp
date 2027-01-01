@@ -3,10 +3,14 @@
 #include "analysis/extract/block_scopes.hpp"
 #include "analysis/extract/code_words.hpp"
 #include "analysis/extract/operator_names.hpp"
+#include "analysis/extract/type_hints.hpp"
 #include "analysis/resolve/types.hpp"
 #include "analysis/resolve/whole_names.hpp"
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
+#include "index/base_names.hpp"
+#include "index/elixir_aliases.hpp"
+#include "index/name_kin.hpp"
 #include "index/workspace_words.hpp"
 
 #include <algorithm>
@@ -41,6 +45,10 @@ bool hidden_by_another(const analysis::extract::FileFacts& facts, std::string_vi
 std::string_view last_part(std::string_view chain) {
     const auto at = chain.find_last_of(".:\\> \t\r\n");
     return at == std::string_view::npos ? chain : chain.substr(at + 1);
+}
+
+std::string_view first_part(std::string_view chain) {
+    return chain.substr(0, chain.find_first_of(".:?-!& \t\r\n"));
 }
 
 std::string_view owner_part(std::string_view qualified) {
@@ -97,6 +105,7 @@ std::vector<Row> named_whole(const IndexSnapshot& snap, std::string_view name,
                              std::string_view language, std::string_view spec) {
     const auto& t = snap.symbols();
     std::vector<Row> out;
+    spec = language == "elixir" ? without_root(spec) : spec;
     for (const Row row : snap.exact(name)) {
         const Row up = t.parent[row];
         if (t.name(row) == name && speech(t.language(row)) == speech(language) &&
@@ -115,14 +124,18 @@ WrittenWay written_way(const analysis::extract::FileFacts& facts, std::uint32_t 
     const auto receiver = facts.str(facts.refs.receiver[ref]);
     if (elixir_key(facts, ref)) {
         const auto module = struct_written(facts, ref);
-        return {module.empty() ? receiver : module, "key",
+        return {module.empty() ? receiver : module, std::string("key"),
                 module.empty() && receiver == "?" ? ref + 1 : 0};
     }
     // What a model calls an association (`author`) is no type.
     const bool typed =
         apart && facts.refs.context[ref] != analysis::extract::RefContext::association;
-    const auto type = typed ? facts.str(facts.refs.receiver_type[ref]) : std::string_view{};
-    return {receiver, type, apart && type.empty() && receiver == "?" ? ref + 1 : 0};
+    // `find('a').run()` and `find(1).run()` are one way: where they mean two things the index says
+    // so of each (proven_ref).
+    auto type = typed ? analysis::extract::unpassed(facts.str(facts.refs.receiver_type[ref]))
+                      : std::string{};
+    const auto itself = apart && type.empty() && receiver == "?" ? ref + 1 : 0;
+    return {receiver, std::move(type), itself};
 }
 
 bool crowded_name(const IndexSnapshot& snap, std::string_view name) {
@@ -150,6 +163,14 @@ bool of_any_type(const IndexSnapshot& snap, std::uint32_t node) {
 }
 
 namespace {
+
+/// Languages in which what a function defines is seen outside it: the statement defines it for all
+/// once it has run, or a macro gives it to whoever calls that.
+bool seen_outside(std::string_view language) {
+    constexpr std::array<std::string_view, 7> names{"bash", "clojure", "cmake", "elixir",
+                                                    "perl", "php",     "ruby"};
+    return std::ranges::find(names, language) != names.end();
+}
 
 /// A sheet's own words, `$gap` and `@mixin card`, are none: SCSS alone reads them.
 PageName page_name_of(const analysis::index::SymbolTable& t, Row row) {
@@ -180,7 +201,11 @@ PageName page_name_of(const analysis::index::SymbolTable& t, Row row) {
 
 std::string owner_of(const analysis::index::SymbolTable& t, Row row) {
     if (const Row parent = t.parent[row]; parent != analysis::index::SymbolTable::kNoRow) {
-        return names_type(t.kind[parent]) ? std::string(t.name(parent)) : std::string{};
+        // The field of a Rust variant is of that one, and no value of the enum has it.
+        const Row its_enum =
+            t.language(row) == "rust" ? analysis::index::SymbolTable::kNoRow : enum_around(t, row);
+        const Row type = its_enum == analysis::index::SymbolTable::kNoRow ? parent : its_enum;
+        return names_type(t.kind[type]) ? std::string(t.name(type)) : std::string{};
     }
     return t.kind[row] == NodeKind::method ? std::string(owner_part(t.qualified_name(row)))
                                            : std::string{};
@@ -213,12 +238,7 @@ std::vector<std::string_view> built_on(const IndexSnapshot& snap, std::string_vi
         if (!until.empty() && out.back() == until) {
             break;
         }
-        for (const QueryEdge& e : g.out(node)) {
-            if (e.kind == EdgeKind::extends || e.kind == EdgeKind::extends_candidate ||
-                e.kind == EdgeKind::implements) {
-                queue.push_back(e.node);
-            }
-        }
+        std::ranges::copy(snap.base_names().of(snap, node), std::back_inserter(queue));
     }
     return out;
 }
@@ -343,6 +363,10 @@ NameSubject::NameSubject(const IndexSnapshot& snap, std::uint32_t node, Namesake
     const auto kind = t.kind[row];
     member = kind == NodeKind::method || kind == NodeKind::field;
     nested = !member && !owner.empty();
+    // Ruby reads a constant where the code stands before it asks the class; a type is always read
+    // so.
+    inherited = member || (nested && (language == "python" || language == "php" ||
+                                      (language == "ruby" && !names_type(kind))));
     type = names_type(kind);
     if (member && language == "ruby" && name.size() > 1 && name.ends_with('=') &&
         analysis::extract::name_byte(name[name.size() - 2])) {
@@ -361,14 +385,26 @@ NameSubject::NameSubject(const IndexSnapshot& snap, std::uint32_t node, Namesake
     const auto& facts = snap.files()[snap.row_file(row)]->extracted->surface();
     const bool given = !analysis::extract::given_to(facts, snap.row_def(row)).empty();
     nested = nested || given; // and who has the object calls it, wherever it was given
-    if (const Row parent = t.parent[row]; parent != analysis::index::SymbolTable::kNoRow &&
-                                          (kind == NodeKind::function || names_type(kind)) &&
-                                          !given && language != "ruby" && language != "php") {
-        if (analysis::graph::callable(t.kind[parent])) {
+    const auto visibility = facts.defs.visibility[snap.row_def(row)];
+    const bool lua = speech(language) == speech("lua");
+    if (const Row parent = t.parent[row];
+        parent != analysis::index::SymbolTable::kNoRow && !given &&
+        (kind == NodeKind::function || kind == NodeKind::macro || names_type(kind))) {
+        const bool in_code = analysis::graph::callable(t.kind[parent]);
+        given_out = language == "elixir" && (in_code || t.kind[parent] == NodeKind::macro) &&
+                    !names_type(kind);
+        // `List(u8).Item` of Zig is of the type that the function returns.
+        nested = nested || (language == "zig" && in_code);
+        const bool stays = !seen_outside(language) && language != "zig" &&
+                           (!lua || visibility == analysis::extract::Visibility::private_);
+        if (in_code && stays && kind != NodeKind::macro) {
             enclosing = parent;
         }
     }
-    const auto visibility = facts.defs.visibility[snap.row_def(row)];
+    if ((kind == NodeKind::function || names_type(kind)) && !given &&
+        !facts.block_of(snap.row_def(row)).empty()) {
+        blocked = row;
+    }
     const bool top = t.parent[row] == analysis::index::SymbolTable::kNoRow;
     file_only = visibility == analysis::extract::Visibility::file || // Kotlin's `private val x`:
                 (visibility == analysis::extract::Visibility::private_ && top &&
@@ -437,6 +473,12 @@ bool NameSubject::used_in(const IndexSnapshot& snap, std::uint32_t file) const {
         used_in_.erase(again.begin(), again.end());
     });
     return std::ranges::binary_search(used_in_, file);
+}
+
+std::span<const Row> NameSubject::of_whole_name(const IndexSnapshot& snap) const {
+    const auto row = snap.graph().ref(nodes.front()).row;
+    const auto alike = family_.called->by_qualified.find(snap.symbols().qname_sid[row]);
+    return alike == family_.called->by_qualified.end() ? std::span<const Row>{} : alike->second;
 }
 
 std::optional<bool> NameSubject::part(Row row) const {

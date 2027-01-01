@@ -1,6 +1,13 @@
 import { expect, it } from 'bun:test';
+import { parseConventionalCommits } from 'release-please/build/src/commit';
 
-import { breakingCommits, lostBreaking, releaseMessages, unparsed } from './commit-message.ts';
+import {
+  breakingCommits,
+  lostBreaking,
+  mentions,
+  releaseMessages,
+  unparsed,
+} from './commit-message.ts';
 
 // The line that made release-please drop #391's squash commit: a `(` left open.
 const DROPPED = [
@@ -40,6 +47,38 @@ it('splits where a paragraph opens with a type, and keeps nested commits apart',
   ).toEqual(['feat: a\n\nx\n\ny', '\nfix: n\n']);
 });
 
+// The port against the real one, which is what writes the changelog: what it drops is refused here, and
+// what it keeps is as many commits.
+it('takes and refuses what the release-please in the lockfile does', () => {
+  const quiet = () => {};
+  const logger = { error: quiet, warn: quiet, info: quiet, debug: quiet, trace: quiet };
+  for (const [title, body] of [
+    ['feat: batch 2', `Batch 2.\n\n${DROPPED}`],
+    ['feat: x', 'Closes #12.\n\nA paragraph (closed) here.'],
+    [
+      'feat: batch',
+      `${DROPPED}\n\nBEGIN_COMMIT_OVERRIDE\nfeat: a\n\nfix(b): c\nEND_COMMIT_OVERRIDE\n`,
+    ],
+    ['feat: a', 'Body.\n\nfix: b\n\nMore.\n\nfix(c: d'],
+    ['feat: a', 'x\nBEGIN_NESTED_COMMIT\nfix: n\nEND_NESTED_COMMIT\ny'],
+  ] as const) {
+    // It reads an override from the body of the pull request, and all else from the commit.
+    const message = `${title}\n\n${body}`;
+    const pullRequest = {
+      number: 1,
+      title,
+      body,
+      baseBranchName: '',
+      headBranchName: '',
+      labels: [],
+      files: [],
+    };
+    const kept = parseConventionalCommits([{ sha: 'a', message, files: [], pullRequest }], logger);
+    const here = releaseMessages(title, body).length - unparsed(title, body).length;
+    expect({ title, body, kept: kept.length }).toEqual({ title, body, kept: here });
+  }
+});
+
 // release-please 17.6.0's splitMessages splits on `type(scope)?: ` only: a paragraph opening
 // with `fix!:` or `fix(api)!:` stays in the body of the commit before it. So does it here;
 // splitting it off would validate a message release-please never parses.
@@ -68,6 +107,39 @@ it('accepts a breaking change for each commit of the body, and one with a list',
   expect(lostBreaking('feat: a', body)).toEqual([]);
   expect(lostBreaking('feat!: a', 'BREAKING CHANGE: these\n- one\n- two')).toEqual([]);
   expect(lostBreaking('feat!: a', 'No BREAKING CHANGE: one, said in a sentence.')).toEqual([]);
+});
+
+// release-please 17.6.1 writes `[@name](https://github.com/name)` for it, inside the backticks too.
+it('refuses a changelog line that would link to a user of GitHub', () => {
+  for (const [title, body, name] of [
+    ['fix(ruby): renaming `@name` writes its reader', '', '@name'],
+    ['feat: x', 'Body.\n\nfix(python): `@property` has a type', '@property'],
+    ['feat: x', 'BEGIN_COMMIT_OVERRIDE\nperf: @some-one asked\nEND_COMMIT_OVERRIDE', '@some-one'],
+    // Breaking, a hidden type has its line too.
+    ['chore!: the `@v4` of an action', '', '@v4'],
+    ['feat: x', 'BREAKING CHANGE: ask @someone\nof us', '@someone'],
+    ['feat: x', 'BREAKING CHANGE: `a`, @someone, `b`', '@someone'],
+  ] as const) {
+    const problems = mentions(title, body);
+    expect({ title, body, problems }).toEqual({
+      title,
+      body,
+      problems: [expect.stringContaining(`${name} would be a link to a user of GitHub`)],
+    });
+  }
+});
+
+it('accepts an @ that no line of the changelog links', () => {
+  for (const [title, body] of [
+    // The changelog's own rule leaves out what has a slash, and asks for a lower-case letter.
+    ['fix: `@acme/source` and @Override', ''],
+    ['fix: a renamed variable keeps its @', 'It was `@name`, said by @someone.'],
+    ['chore: pin actions to @v4', ''],
+    ['feat: mail to someone@example.com', 'Co-Authored-By: x <x@example.com>'],
+    ['feat: x', 'BREAKING CHANGE: `@name` is refused\n\nReviewed-by: @someone'],
+    ['feat: x', 'BREAKING CHANGE: use ``@name`` or `` `@name` `` instead'],
+  ] as const)
+    expect({ title, problems: mentions(title, body) }).toEqual({ title, problems: [] });
 });
 
 it("writes a branch's breaking commits as the commits of a pull request's body", () => {

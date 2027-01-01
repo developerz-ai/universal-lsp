@@ -2,11 +2,13 @@
 // name_family.hpp), told as one symbol's.
 #include "engine/index/callers.hpp"
 #include "engine/index/name_family.hpp"
+#include "index/delegates.hpp"
 #include "name_uses_fixture.hpp"
 
 #include <cstdint>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace ulsp::test {
@@ -82,6 +84,41 @@ TEST_F(NameFamily, AnAttributeIsThatOfEveryClassBelow) {
     const auto all = family("Box.size");
     EXPECT_EQ(all.size(), std::size_t{kClasses} + 1);
     EXPECT_EQ(family("Tin" + std::to_string(kClasses - 1) + ".size"), all);
+}
+
+// The options of a `defdelegate` are what it says behind its head: no string and no comment is one.
+TEST(Delegated, AreTheOptionsAndNothingElseOfTheStatement) {
+    struct Case {
+        std::string_view text;
+        std::string_view to;
+        std::string_view as;
+    };
+
+    const std::vector<Case> cases{
+        {"defdelegate open(n), to: Till", "Till", ""},
+        {"defdelegate open(n), to: Shop.Till, as: :low", "Shop.Till", ":low"},
+        {"defdelegate open(n), as: :low,\n  to: Till", "Till", ":low"},
+        {"defdelegate(open(n), to: Till)", "Till", ""},
+        {"defdelegate open(n \\\\ \" as: fake\"), to: Till", "Till", ""},
+        {"defdelegate open(n \\\\ \"to: \\\" as: x\"), to: Till", "Till", ""},
+        {"defdelegate open(n \\\\ ' to: x'), to: Till", "Till", ""},
+        {"defdelegate open(n \\\\ \"#{f(\" as: x\")} to: y\"), to: Till", "Till", ""},
+        {"defdelegate open(n \\\\ \"\"\"\n as: \"x\"\n\"\"\"), to: Till", "Till", ""},
+        {"defdelegate open(n \\\\ ~s( as: x)), to: Till", "Till", ""},
+        {"defdelegate open(n \\\\ [to: 1, as: 2]), to: Till", "Till", ""},
+        {"defdelegate open?(n \\\\ ?\"), to: Till", "Till", ""},
+        {"defdelegate open(n), # not to: Box, as: :go\n  to: Till", "Till", ""},
+        {"defdelegate open(n), to: # not Box\n  # nor Desk\n  Till", "Till", ""},
+        {"defdelegate open(n \\\\ \"", "", ""},
+        {"defdelegate open(n)", "", ""},
+        {"defdelegate", "", ""},
+        {"def open(n), to: Till", "", ""},
+    };
+    for (const Case& each : cases) {
+        const auto said = indexer::delegated(each.text);
+        EXPECT_EQ(said.to, each.to) << each.text;
+        EXPECT_EQ(said.as, each.as) << each.text;
+    }
 }
 
 TEST_F(NameFamily, LaterRelationshipAndFileLimitsSurviveMerging) {

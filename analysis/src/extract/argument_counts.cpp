@@ -3,6 +3,7 @@
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
+#include "type_counts.hpp"
 
 #include <algorithm>
 #include <array>
@@ -99,7 +100,7 @@ std::optional<unsigned> passed_by(TSNode name) {
 /// The first list of parameters of a function; null when it has none. Swift's stand among the
 /// other parts of the function itself.
 TSNode parameters_of(TSNode function) {
-    if (has_token(function, "func")) {
+    if (has_token(function, "func") || type_of(function) == "init_declaration") {
         return function;
     }
     const auto list = parse::field(function, "parameters");
@@ -180,16 +181,19 @@ bool record_component(TSNode node) {
            type_of(parse::parent_of(parse::parent_of(node))) == "record_declaration";
 }
 
-void add_function(Arity& arity, std::uint32_t def, TSNode function, bool on_first) {
+void add_function(Arity& arity, std::uint32_t def, TSNode function, const WrittenIn& in) {
     auto takes = record_component(function) ? std::optional(Takes{.least = 0, .most = 0})
                                             : taken_by(parameters_of(function));
-    if (takes && on_first) {
+    if (takes && in.language == "csharp" && in.extension) {
         takes->least -= takes->least == 0 ? 0U : 1U;
     }
     if (takes && takes->most.value_or(takes->least) < kAnyArity) {
         arity.function.push_back(def);
         arity.least.push_back(static_cast<std::uint8_t>(takes->least));
         arity.most.push_back(takes->most ? static_cast<std::uint8_t>(*takes->most) : kAnyArity);
+        if (counts_types(in.language)) {
+            add_types(arity, function, in.language, in.source);
+        }
     }
 }
 

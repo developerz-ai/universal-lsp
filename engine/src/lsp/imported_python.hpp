@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <optional>
 #include <stop_token>
+#include <string>
 #include <vector>
 
 namespace ulsp::lsp::detail {
@@ -22,9 +23,14 @@ std::optional<std::vector<Symbol>> python_module(Service& service, const DocView
 /// What the import that binds the cursor's name takes, in its statement by either name and where
 /// the name is used alone: a definition, through the imports of the packages between, or a module's
 /// file. nullopt where no import has the name, or its module does not say what that is.
-std::optional<std::vector<Symbol>> python_imported(Service& service, const DocView& view,
-                                                   const Cursor& cursor,
+std::optional<std::vector<Symbol>> python_imported(Service& service, const Context& ctx,
+                                                   const DocView& view, const Cursor& cursor,
                                                    const std::stop_token& stop);
+
+/// The path of the file that each import of the document is of, "" where that is none of the
+/// workspace: the module's, or of `from . import till` the one of `till`.
+std::vector<std::string> python_files(Service& service, const Context& ctx, const DocView& view,
+                                      const std::stop_token& stop);
 
 } // namespace ulsp::lsp::detail
 

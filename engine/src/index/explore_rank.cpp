@@ -1,27 +1,27 @@
 // Explore ranking (slice 13): query terms → lexical seeds → a short random
-// walk with restart. A new file beside queries.cpp so the walk-shaped and
-// lookup-shaped queries stay untouched.
+// walk with restart (explore_walk.hpp). A new file beside queries.cpp so the
+// walk-shaped and lookup-shaped queries stay untouched.
 #include "engine/index/explore_rank.hpp"
 
 #include "analysis/index/beside_code.hpp"
 #include "analysis/rank/score.hpp"
 #include "analysis/search/symbol_search.hpp"
 #include "engine/index/callers.hpp"
-#include "engine/index/path_scope.hpp"
+#include "index/asked_files.hpp"
 #include "index/explore_terms.hpp"
+#include "index/explore_walk.hpp"
+#include "index/file_answers.hpp"
 
 #include <algorithm>
-#include <cmath>
 #include <optional>
 #include <ranges>
 #include <set>
 #include <span>
 #include <unordered_map>
+#include <utility>
 
 namespace ulsp::indexer {
 namespace {
-
-using analysis::graph::EdgeKind;
 
 /// `query` without the route it names: `GET` there is no method of that name, and the path
 /// no file's.
@@ -33,27 +33,6 @@ std::string without_route(std::string_view query, const analysis::search::Parsed
     }
     const auto method = asked.method.empty() ? path : std::min(out.rfind(asked.method, path), path);
     out.erase(method, path + asked.path.size() - method);
-    return out;
-}
-
-/// The files `text` is the path of: that one, or all that end in it (`till.py`) or are in it
-/// (`src/shop`).
-std::vector<std::uint32_t> files_called(const IndexSnapshot& snap, std::string_view text) {
-    if (const auto file = snap.file_index(text)) {
-        return {*file};
-    }
-    while (text.ends_with('/')) {
-        text.remove_suffix(1);
-    }
-    std::vector<std::uint32_t> out;
-    for (std::uint32_t f = 0; f < snap.files().size(); ++f) {
-        const std::string_view path = snap.files()[f]->path;
-        const bool ends = path.size() > text.size() && path.ends_with(text) &&
-                          path[path.size() - text.size() - 1] == '/';
-        if (!text.empty() && (ends || is_within(path, text))) {
-            out.push_back(f);
-        }
-    }
     return out;
 }
 
@@ -99,14 +78,19 @@ std::string with_mark(const IndexSnapshot& snap, const std::string& text, std::s
     return text;
 }
 
-bool dependency_or_structure(EdgeKind kind) noexcept {
-    return kind != EdgeKind::co_changes;
+/// Whether `row` is what its file defines, whatever namespaces are around it.
+bool at_top(const analysis::index::SymbolTable& t, Row row) {
+    Row holder = t.parent[row];
+    while (holder != analysis::index::SymbolTable::kNoRow && container(t, holder)) {
+        holder = t.parent[holder];
+    }
+    return holder == analysis::index::SymbolTable::kNoRow;
 }
 
 } // namespace
 
-ExploreRanking rank_for_explore(const IndexSnapshot& snap, std::string_view query,
-                                std::size_t limit) {
+ExploreRanking rank_for_explore(const IndexSnapshot& snap, const std::filesystem::path& root,
+                                std::string_view query, std::size_t limit) {
     constexpr std::size_t max_rows_per_name = 8;
     constexpr std::size_t lexical_hits = 20;
     // Of a question that names nothing: its best answers, each at least half as good
@@ -114,17 +98,22 @@ ExploreRanking rank_for_explore(const IndexSnapshot& snap, std::string_view quer
     constexpr std::size_t max_answers = 5;
     // Of a path that is several files', a directory's: more say where, not what.
     constexpr std::size_t max_files_shown = 8;
+    // Of a file that is named: its definitions that write the most of the rest.
+    constexpr std::size_t max_file_answers = 3;
     constexpr float answer_share = 0.5F;
-    constexpr double restart = 0.5;
-    constexpr int walk_steps = 3;
-    constexpr std::size_t max_spread_edges = 64;
     constexpr double named_bonus = 10.0;
     // What stands beside the code (a heading, a config key) when code answers too: less
     // than the least of its answers.
     constexpr double beside_weight = 0.25;
 
     ExploreRanking out;
-    const auto asked = snap.search().read(query);
+    auto asked = snap.search().read(query);
+    auto of_files = asked_files(snap, root, query, asked.question);
+    if (of_files.query != query) { // `./src//till.py`, `"src/my till.py"`
+        query = of_files.query;
+        asked = snap.search().read(query);
+    }
+    out.absent = std::move(of_files.absent);
     const auto lower = ranked_lower(snap);
     // `Session Manager` is SessionManager, before anything called Session or Manager.
     auto joined = snap.search().joined(asked, lower);
@@ -143,6 +132,7 @@ ExploreRanking rank_for_explore(const IndexSnapshot& snap, std::string_view quer
     std::unordered_map<Row, Named> named;
     std::set<Row> exactly;         // a handle or `server.port` means that very thing, code or not
     std::set<std::uint32_t> files; // named by their path
+    std::vector<std::string> spelled; // what the query calls those
     const auto seed = [&](std::uint32_t node, double weight) {
         if (node != kNoIndex) {
             seeds[node] += weight;
@@ -151,18 +141,21 @@ ExploreRanking rank_for_explore(const IndexSnapshot& snap, std::string_view quer
     const auto seed_file = [&](std::uint32_t file) {
         seed(snap.file_node(file), 0.3);
         for (const Row r : snap.rows_of_file(file)) {
-            if (t.parent[r] == analysis::index::SymbolTable::kNoRow) {
-                seed(snap.row_node(r), 0.6);
+            if (at_top(t, r)) {
+                seed(snap.row_node(r), container(t, r) ? 0.1 : 0.6);
             }
         }
     };
     const auto seed_files = [&](std::string_view path) {
-        const auto called = files_called(snap, path);
-        files.insert(called.begin(), called.end());
-        for (const auto file : called | std::views::take(max_files_shown)) {
+        const auto found = files_called(snap, path);
+        files.insert(found.begin(), found.end());
+        for (const auto file : found | std::views::take(max_files_shown)) {
             seed_file(file);
         }
-        return !called.empty();
+        if (!found.empty()) {
+            spelled.emplace_back(path);
+        }
+        return !found.empty();
     };
     // Before the terms: their lookups then use the names of the search this
     // loads, not a second copy of them.
@@ -209,6 +202,9 @@ ExploreRanking rank_for_explore(const IndexSnapshot& snap, std::string_view quer
         bool as_code = false; // written as code is
     };
 
+    for (const std::string& path : of_files.spaced) {
+        seed_files(path);
+    }
     std::vector<Resolved> resolved_terms;
     for (const QueryTerm& term : out.terms) {
         if (term.kind == QueryTerm::Kind::path) {
@@ -255,6 +251,62 @@ ExploreRanking rank_for_explore(const IndexSnapshot& snap, std::string_view quer
         }
         resolved_terms.push_back({std::move(rows), term.kind != QueryTerm::Kind::name, as_code});
     }
+    out.files.assign(files.begin(), files.end());
+    if (!out.absent.empty() && !out.question && files.empty() && resolved_terms.empty() &&
+        joined.empty()) {
+        return out; // the words of its path are no names to look for
+    }
+    // Of a file that is named the text is read too, but where a name was all that was asked of
+    // it, and it is there.
+    std::optional<FileAnswers> text;
+    const auto read_text = [&](const std::vector<std::uint32_t>& of) {
+        auto what = asked_text(query, spelled, out.question);
+        if (!what.exact.empty() || !what.words.empty()) {
+            text.emplace(snap, root, of, std::move(what));
+            out.unsearched = text->unsearched();
+        }
+        return text.has_value();
+    };
+    const auto say_where_written = [&] {
+        for (const std::string& name : std::exchange(out.unmatched, {})) {
+            if (const auto at = text ? text->first(name) : std::nullopt) {
+                out.written.push_back({name, at->file, at->line});
+            } else {
+                out.unmatched.push_back(name);
+            }
+        }
+    };
+    // What no symbol is called may stand in any of the files, however many they are: those that are
+    // not read for it are `unsearched`.
+    const bool few = files.size() <= max_files_shown;
+    if (!files.empty() && resolved_terms.empty() &&
+        std::ranges::all_of(files, [&](auto file) { return snap.rows_of_file(file).empty(); })) {
+        if ((out.question || !out.unmatched.empty()) && read_text(out.files)) {
+            say_where_written();
+            for (const QueryTerm& term : out.terms) {
+                if (const auto at = text->said_at(term.text)) {
+                    out.said.push_back({term.text, at->file, at->line});
+                }
+            }
+        }
+        return out; // asked for what is in files, and there is nothing in them to rank
+    }
+    const bool defined_there = std::ranges::any_of(resolved_terms, [&](const Resolved& term) {
+        return std::ranges::any_of(term.rows,
+                                   [&](Row r) { return files.contains(snap.row_file(r)); });
+    });
+    std::vector<FileAnswers::Answer> answers;
+    if (!files.empty() && ((few && (out.question || !defined_there)) || !out.unmatched.empty()) &&
+        read_text(out.files)) {
+        answers = text->best(max_file_answers);
+    }
+    if (!answers.empty()) { // two words of the question that make a name somewhere else
+        for (const auto& [row, whole] : joined) {
+            if (!files.contains(snap.row_file(row))) {
+                named.erase(row);
+            }
+        }
+    }
     const bool any_as_code = std::ranges::any_of(resolved_terms, &Resolved::as_code);
     for (auto& [rows, exact, as_code] : resolved_terms) {
         // `lib/till.py open`: the one there. Others of the name are other things.
@@ -280,99 +332,67 @@ ExploreRanking rank_for_explore(const IndexSnapshot& snap, std::string_view quer
         }
         code_named = code_named || exact || !beside(rows.front());
     }
+    for (const auto& [row, share] : answers) {
+        constexpr double beside_a_name = 0.9; // that was typed, and is what the file is asked about
+        auto& it = named[row];
+        if (it.weight < beside_a_name * share) {
+            it = Named{beside_a_name * share, 1, 0.0};
+            seed(snap.row_node(row), it.weight);
+        }
+        exactly.insert(row);
+    }
     const bool resolved = !seeds.empty(); // a term is a name, a path or a handle here
     const float top = hits.empty() ? 1.0F : std::max(hits.front().score, 1e-6F);
     // A question that names no code, a name spelled wrong, or one only headings and config
     // keys have (`authentication`): the best the search found, the code among it first.
     const bool only_beside = !named.empty();
-    if (!code_named && (out.question || !resolved || only_beside)) {
-        std::set<std::uint32_t> answers; // a C/C++ function's declarations are one
+    if (answers.empty() && !code_named && (out.question || !resolved || only_beside)) {
+        std::set<std::uint32_t> found; // a C/C++ function's declarations are one
+        // The module that every file of a library opens is no answer beside what is in them.
+        const auto shows = [&](const SearchHit& hit) {
+            return !container(t, hit.row) || whole_symbol(snap, {hit.row}).size() == 1;
+        };
+        const auto best = std::ranges::find_if(hits, shows);
+        const float most = best == hits.end() ? top : std::max(best->score, 1e-6F);
         for (const auto& hit : hits) {
-            if (hit.score < answer_share * top || answers.size() == max_answers) {
+            if (best != hits.end() && !shows(hit)) {
+                continue;
+            }
+            if (hit.score < answer_share * most || found.size() == max_answers) {
                 break;
             }
-            if (answers.insert(snap.graph().canonical(snap.row_node(hit.row))).second) {
-                const auto share = static_cast<double>(hit.score / top);
+            if (found.insert(snap.graph().canonical(snap.row_node(hit.row))).second) {
+                const auto share = static_cast<double>(hit.score / most);
                 auto& weight = named[hit.row].weight;
                 weight = std::max(weight, beside(hit.row) ? beside_weight * share : share);
             }
         }
     }
+    if (files.empty() && (out.question || !out.unmatched.empty())) {
+        std::set<std::uint32_t> long_ones; // are shown where they have what is asked
+        for (const auto& [row, how] : named) {
+            if (t.end_line[row] - t.start_line[row] >= whole_body_lines) {
+                long_ones.insert(snap.row_file(row));
+            }
+        }
+        if (!long_ones.empty() && long_ones.size() <= max_files_shown) {
+            read_text({long_ones.begin(), long_ones.end()});
+        }
+    }
+    say_where_written();
     const auto unknown = snap.search().unknown(asked);
     out.unknown = unknown.words;
-    std::erase_if(out.unknown, is_filler); // `what calls serve`: nobody looks for `calls`
+    std::erase_if(out.unknown, [&](const std::string& word) {
+        return is_filler(word) || // `what calls serve`: nobody looks for `calls`
+               (text && text->said_at(word));
+    });
     out.found = resolved || !unknown.all;
     for (const auto& hit : hits) {
         seed(snap.row_node(hit.row), 0.5 * static_cast<double>(hit.score / top));
     }
 
-    // Random walk with restart, sparse: three steps stay local to the seeds.
-    double total = 0;
-    for (const auto& [node, w] : seeds) {
-        total += w;
-    }
-    std::unordered_map<std::uint32_t, double> restart_mass;
-    for (const auto& [node, w] : seeds) {
-        restart_mass[node] = w / std::max(total, 1e-9);
-    }
-    std::unordered_map<std::uint32_t, double> x = restart_mass;
-    const QueryGraph& g = snap.graph();
-    // A namespace, a module or a file contains everything in it: mass that
-    // reaches one would spread to unrelated symbols, so it stops there.
-    const auto container = [&](std::uint32_t node) {
-        const NodeRef& ref = g.ref(node);
-        if (ref.row == kNoIndex) {
-            return true;
-        }
-        return t.kind[ref.row] == analysis::graph::NodeKind::module;
-    };
-    // (node, weight): a candidate edge (`x.size()` → one of 30 `size`s) is
-    // worth 1/candidates of a resolved one.
-    std::vector<std::pair<std::uint32_t, double>> neighbours; // per-call scratch
-    const auto collect = [&](const QueryEdges& edges) {
-        for (const QueryEdge& e : edges) {
-            if (neighbours.size() == max_spread_edges) {
-                return;
-            }
-            if (dependency_or_structure(e.kind) && !container(e.node)) {
-                neighbours.emplace_back(
-                    e.node, e.candidates > 1 ? 1.0 / static_cast<double>(e.candidates) : 1.0);
-            }
-        }
-    };
-    for (int step = 0; step < walk_steps; ++step) {
-        std::unordered_map<std::uint32_t, double> next;
-        for (const auto& entry : restart_mass) {
-            next[entry.first] += (1.0 - restart) * entry.second;
-        }
-        for (const auto& entry : x) {
-            neighbours.clear();
-            if (!container(entry.first)) {
-                collect(g.out(entry.first));
-                if (neighbours.size() < max_spread_edges) {
-                    collect(g.in(entry.first));
-                }
-            }
-            double total_weight = 0;
-            for (const auto& [other, w] : neighbours) {
-                total_weight += w;
-            }
-            if (neighbours.empty()) {
-                next[entry.first] += restart * entry.second;
-                continue;
-            }
-            // Mass a guess does not carry stays where it is.
-            const double unit = restart * entry.second / static_cast<double>(neighbours.size());
-            for (const auto& [other, w] : neighbours) {
-                next[other] += unit * w;
-            }
-            next[entry.first] += unit * (static_cast<double>(neighbours.size()) - total_weight);
-        }
-        x = std::move(next);
-    }
-
-    for (const auto& [node, mass] : x) {
-        const NodeRef& ref = g.ref(node);
+    for (const auto& [node, mass] : walk_from(snap, seeds)) {
+        const NodeRef& ref = snap.graph().ref(node);
         if (ref.row == kNoIndex) {
             continue;
         }
@@ -388,7 +408,8 @@ ExploreRanking rank_for_explore(const IndexSnapshot& snap, std::string_view quer
                                  ? mass * static_cast<double>(analysis::rank::kLoweredAnswer)
                                  : mass;
         out.symbols.push_back(
-            {ref.row, score, is_named, beside(ref.row) && !exactly.contains(ref.row)});
+            {ref.row, score, is_named, beside(ref.row) && !exactly.contains(ref.row),
+             is_named && text ? text->lines_of(ref.row) : std::vector<std::uint32_t>{}});
     }
     std::sort(out.symbols.begin(), out.symbols.end(),
               [&](const RankedSymbol& a, const RankedSymbol& b) {

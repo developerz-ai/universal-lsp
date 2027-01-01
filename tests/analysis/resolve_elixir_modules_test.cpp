@@ -6,6 +6,7 @@
 
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -79,6 +80,43 @@ TEST(ElixirModuleCalls, InAMacroTheModuleIsNotKnown) {
     EXPECT_EQ(quoted("Base.f(1)"), "Base.__using__.go>Base.f");
 }
 
+/// Who calls a function of a module uses the module, by whatever name it has there. A use of it is
+/// no use of another whose name ends the same.
+TEST(ElixirModuleCalls, AreUsesOfTheModule) {
+    const auto used = [](const std::string& directive, const std::string& body) {
+        std::string out;
+        std::istringstream lines(
+            test::edges_of({{"desk.ex", "defmodule Shop.Desk.Till do\n  def open(x), do: x\nend\n"},
+                            {"till.ex", "defmodule Till do\n  def open(x), do: x\nend\n"},
+                            {"use.ex", "defmodule Use do\n  " + directive + "\n  def go do\n    " +
+                                           body + "\n  end\nend\n"}}));
+        for (std::string line; std::getline(lines, line);) {
+            if (const auto reads = line.find("use.ex:Use.go -reads"); reads != std::string::npos) {
+                out += line.substr(line.find('[')) + "\n";
+            }
+        }
+        return out;
+    };
+    const std::string its = "[resolved]-> desk.ex:Shop.Desk.Till\n";
+    for (const auto& [directive, body] : std::vector<std::pair<std::string, std::string>>{
+             {"alias Shop.Desk.Till", "Till.open(1)"},
+             {"alias Shop.Desk.{Low, Till}", "Till.open(1)"},
+             {"alias Shop.Desk.Till, as: Other", "Other.open(1)"},
+             {"alias Shop.Desk", "Desk.Till.open(1)"},
+             {"alias Elixir.Shop.Desk.Till", "Till.open(1)"},
+             {"alias Elixir.Shop.Desk.{Low, Till}", "Till.open(1)"},
+             {"alias Other, as: Shop", "Elixir.Shop.Desk.Till.open(1)"},
+             {"alias Shop.Desk", "1 |> Desk.Till.open()"},
+             {"alias Shop.Desk", "Enum.map([1], &Desk.Till.open/1)"},
+             {"@doc false", "Shop.Desk.Till.open(1)"},
+             {"require Shop.Desk.Till", "Shop.Desk.Till.none(1)"}, // a macro may have made it
+         }) {
+        EXPECT_EQ(used(directive, body), its) << directive << "; " << body;
+    }
+    EXPECT_EQ(used("@doc false", "Till.open(1)"), "[resolved]-> till.ex:Till\n");
+    EXPECT_EQ(used("@doc false", "Desk.Till.open(1)"), "") << "no alias says which";
+}
+
 TEST(ElixirOverrides, WhatABehaviourAsksFor) {
     const std::string port = "defmodule Port do\n  @callback step(x :: integer) :: integer\n"
                              "  @callback stop() :: :ok when x: term()\n"
@@ -121,6 +159,12 @@ TEST(ElixirOverrides, WhatAProtocolAsksFor) {
          "Shop.Size.List.of>Shop.Size.of"},
         {"for several", by("defimpl Shop.Size, for: [List, Map] do\n  def name(_), do: :n\nend\n"),
          "Shop.Size.List.name>Shop.Size.name Shop.Size.Map.name>Shop.Size.name"},
+        {"on a line of its own",
+         by("defimpl Shop.Size,\n  for:\n    List do\n  def of(x), do: length(x)\nend\n"),
+         "Shop.Size.List.of>Shop.Size.of"},
+        {"each of several there",
+         by("defimpl Shop.Size,\n  for:\n    [List] do\n  def name(_), do: :n\nend\n"),
+         "Shop.Size.List.name>Shop.Size.name"},
         {"in the type's module, by an alias",
          by("defmodule Box do\n  alias Shop.Size\n  defimpl Size do\n"
             "    def name(_), do: :box\n    def help(x), do: x\n    defp of(x), do: x\n"

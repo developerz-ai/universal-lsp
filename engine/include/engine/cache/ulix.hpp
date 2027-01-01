@@ -29,6 +29,10 @@
 
 namespace ulsp::cache {
 
+/// 40: index.ulix has TRUSTED_REFS: which certain uses of a member rest on no unknown object being
+///     written so, which a rename asks about. Refs::mixin tells how many types a call of C# or
+///     Kotlin writes, whether a base of TypeScript is a value and what a read is checked against;
+///     defs.parameters what a Swift function's labels and a C# `partial` type's own are.
 /// 39: no layout change. Rebuild the checkpoint rather than reuse Kotlin expect ties or PHP
 ///     trait override prefixes that were stored as certain.
 /// 38: index.ulix has PROVEN_REFS: which references of a name in a function are proven, where not
@@ -98,7 +102,7 @@ namespace ulsp::cache {
 /// 18: the C++ scope columns of FACTS entries, plus the namespace alias columns
 /// that #223 added without a bump. A format 16 or 17 cache may therefore hold
 /// either layout; nothing but this number tells them apart.
-inline constexpr std::uint32_t ulix_format = 39;
+inline constexpr std::uint32_t ulix_format = 40;
 
 /// Called before each step of an atomic write with the step's name; a test
 /// throws from it to simulate a crash at that point.

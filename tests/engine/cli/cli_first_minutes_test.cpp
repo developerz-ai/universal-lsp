@@ -273,5 +273,40 @@ TEST_F(CliFirstMinutes, AnExportIsTextWhateverIsInTheFiles) {
     }
 }
 
+#if !defined(_WIN32)
+// What a container wrote into the checkout as another user, a disk with a bad sector: `init` said
+// how many files it had, that the index is fresh, and nothing of the directory it had not read.
+TEST_F(CliFirstMinutes, ADirectoryThatCannotBeReadIsNamed) {
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "root reads every directory";
+    }
+    const auto shut = repo() / "shut";
+    fs::create_directories(shut);
+    spit(shut / "till.ts", "export function till() {}\n");
+    fs::permissions(shut, fs::perms::none);
+    const auto text = run({"init"});
+    const auto json = run({"sync", "--json"});
+    const auto status = run({"status"});
+    const auto relations = run({"relations", "parseConfig"});
+    const auto told = run({"relations", "parseConfig", "--json"});
+    const auto affected = run({"affected", "src/config.ts"});
+    fs::permissions(shut, fs::perms::owner_all);
+    EXPECT_EQ(text.exit, Exit::ok);
+    EXPECT_TRUE(has(text.out, "note: shut/: cannot open directory 'shut/'")) << text.out;
+    const auto problems = json.json().root().require("data").require("problems").elements();
+    ASSERT_EQ(problems.size(), 1U) << json.out;
+    EXPECT_TRUE(has(problems.front().as_string(), "'shut/'")) << json.out;
+    EXPECT_TRUE(has(status.out, "note: shut/: cannot open directory 'shut/'")) << status.out;
+    const std::string note = "note: 1 path could not be read: shut/ (`ulsp status` says why)\n";
+    EXPECT_TRUE(relations.out.ends_with(note)) << relations.out;
+    // A script reads the summary, and took a list that lacks callers for all there are.
+    EXPECT_TRUE(told.json().root().require("summary").as_string().ends_with(
+        "; 1 path could not be read: shut/ (`ulsp status` says why)"))
+        << told.out;
+    EXPECT_EQ(affected.exit, Exit::verdict_false) << "a test in there is not listed";
+    EXPECT_TRUE(has(affected.err, note)) << affected.err;
+}
+#endif
+
 } // namespace
 } // namespace ulsp::test

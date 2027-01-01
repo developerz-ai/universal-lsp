@@ -3,6 +3,7 @@
 #include "engine/index/name_uses.hpp"
 
 #include "engine/core/helpers.hpp"
+#include "engine/core/path_encoding.hpp"
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/scan_progress.hpp"
@@ -14,6 +15,7 @@
 #include "index/known_words.hpp"
 #include "index/name_pages.hpp"
 #include "index/name_verdict.hpp"
+#include "index/other_case.hpp"
 #include "index/scan_misses.hpp"
 #include "index/scanned_files.hpp"
 #include "index/text_lines.hpp"
@@ -21,11 +23,14 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <deque>
+#include <filesystem>
 #include <iterator>
 #include <map>
 #include <numeric>
 #include <set>
+#include <system_error>
 #include <tuple>
 #include <unordered_map>
 #include <utility>
@@ -97,7 +102,7 @@ void find_aliases(const IndexSnapshot& snap, const NameScan& scan, WorkspaceWord
     std::vector<std::pair<NameUses*, std::vector<std::string>>> exported;
     {
         const analysis::parse::TimeLimit limit(kNamesTime);
-        FileNames names(snap, file, held.view(), workspace, scan.stop);
+        FileNames names(snap, file, held.view(), workspace, scan);
         for (const auto& [symbol, subject, uses] : asking) {
             auto as = names.in_time(std::vector<std::string>{},
                                     [&] { return names.exported_as(*subject); });
@@ -125,7 +130,7 @@ void find_aliases(const IndexSnapshot& snap, const NameScan& scan, WorkspaceWord
             continue;
         }
         const analysis::parse::TimeLimit limit(kNamesTime);
-        FileNames names(snap, importer, text.view(), workspace, scan.stop);
+        FileNames names(snap, importer, text.view(), workspace, scan);
         Lines lines(text.view());
         for (const auto& each : exported) {
             auto& aliases = each.first->aliases;
@@ -178,6 +183,50 @@ std::vector<std::optional<NameSubject>> subjects_of(const IndexSnapshot& snap,
     return out;
 }
 
+/// Whether code of another file than its own can name it.
+bool seen_in_other_files(const NameSubject& subject) {
+    constexpr auto none = analysis::index::SymbolTable::kNoRow;
+    return !subject.file_only && subject.enclosing == none && subject.blocked == none &&
+           subject.quoted == none && subject.grouped == none;
+}
+
+/// NameUses::passed_over by the source that is over the size limit.
+void pass_over_large(const IndexSnapshot& snap, const NameScan& scan, const Pass& pass,
+                     const FileJudge& judge, std::span<const std::size_t> members, ScanTime& time,
+                     ScanMisses& misses, std::vector<NameUses>& out) {
+    constexpr std::uintmax_t most_searched = std::uintmax_t{64}
+                                             << 20; // else it is told unlooked at
+    const auto& large = snap.status().too_large;
+    if (large == nullptr || scan.only) {
+        return;
+    }
+    for (const UnreadFile& file : *large) {
+        if (!reads(file.language, pass)) {
+            continue;
+        }
+        if (time.over()) {
+            misses.late(kNoIndex);
+            continue;
+        }
+        std::error_code failed;
+        const auto size =
+            std::filesystem::file_size(scan.root / core::path_from_utf8(file.path), failed);
+        if (failed == std::errc::no_such_file_or_directory ||
+            failed == std::errc::not_a_directory) {
+            continue; // gone since
+        }
+        std::optional<std::vector<std::size_t>> named; // of one that cannot be read nobody knows
+        if (!failed && size <= most_searched) {
+            if (const FileText text(scan, file.path); text.present()) {
+                named = judge.writers(text.view());
+            }
+        }
+        for (const auto i : named ? std::span<const std::size_t>(*named) : members) {
+            out[i].passed_over.push_back(file);
+        }
+    }
+}
+
 } // namespace
 
 std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
@@ -187,13 +236,13 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
     // the names they can use bare.
     std::map<Pass, std::vector<std::size_t>> passes;
     std::vector<bool> first(nodes.size()); // of the definitions of one symbol
-    ThroughBases through(snap);
+    ScanTime time(scan);
+    ThroughBases through(snap, scan, time);
     std::set<const void*> families;
     const ScannedFiles files(snap, scan);
     ParseBudget budget(scan.most_parsed);
     // A budget goes to the files in their order: each has to know what those before it took.
     core::Helpers helpers(budget.endless() ? scan.threads : 1);
-    ScanTime time(scan);
     ResumedScan resumed(snap, nodes, scan);
     std::map<std::string_view, std::size_t> all; // the files of a group
     const auto files_of = [&](std::string_view group) {
@@ -246,7 +295,9 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
             if (!subjects[i]->attribute.empty()) {
                 spellings.push_back(subjects[i]->attribute);
             }
-            if (!pass.abroad) {
+            const bool told =
+                scan.modules_told && !subjects[i]->member && subjects[i]->language == "elixir";
+            if (!pass.abroad && !told) {
                 std::ranges::copy(run_words(snap, *subjects[i]), std::back_inserter(spellings));
             }
             return spellings;
@@ -303,6 +354,10 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
             std::ranges::for_each(judged.found, [&](const auto& found) { add(found, true); });
             for (const auto i : judged.left) {
                 misses.left(i, judged.file);
+            }
+            for (const auto i : judged.passed) {
+                const auto& record = *snap.files()[judged.file];
+                out[i].passed_over.push_back({record.path, why_unread(record)});
             }
             if (judged.late) {
                 misses.late(judged.file);
@@ -370,6 +425,14 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
                 misses.late(files[at]);
             }
         }
+        pass_over_large(snap, scan, pass, judge, members, time, misses, out);
+        if (const auto shut = unreadable_for(snap, pass); !shut.empty()) {
+            for (const auto i : members) {
+                if (seen_in_other_files(*subjects[i])) {
+                    out[i].unreadable = shut;
+                }
+            }
+        }
         std::map<std::uint32_t, std::vector<Asking>> by_file;
         for (const auto i : members) {
             const NameSubject& subject = *subjects[i];
@@ -406,14 +469,21 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
                std::tie(snap.files()[b.file]->path, b.begin);
     };
     uses_elsewhere(snap, nodes, scan, out);
+    if (scan.again) { // whoever writes
+        uses_in_another_case(snap, nodes, scan, out);
+    }
     for (auto& uses : out) {
         std::ranges::sort(uses.elsewhere, by_place);
         std::ranges::sort(uses.unexplained, by_place);
         std::ranges::sort(uses.quoted, by_place);
         std::ranges::sort(uses.along, by_place);
         std::ranges::sort(uses.again, by_place);
+        std::ranges::sort(uses.presumed, by_place);
         std::ranges::sort(uses.taken, by_place);
         std::ranges::sort(uses.aliases, by_place);
+        std::ranges::sort(uses.passed_over, {}, &UnreadFile::path);
+        const auto again = std::ranges::unique(uses.passed_over, {}, &UnreadFile::path);
+        uses.passed_over.erase(again.begin(), again.end()); // one writes both names of a symbol
     }
     return out;
 }

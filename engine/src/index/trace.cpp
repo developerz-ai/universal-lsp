@@ -1,11 +1,16 @@
 #include "engine/index/trace.hpp"
 
+#include "analysis/graph/vocabulary.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/render/source_block.hpp"
 #include "engine/text/position.hpp"
+#include "index/name_subject.hpp"
+#include "index/name_syntax.hpp"
 #include "index/trace_path_win.hpp"
+#include "index/workspace_words.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <ranges>
 #include <system_error>
@@ -191,6 +196,90 @@ std::optional<std::uint32_t> frame_byte(const render::SourceFile& source, const 
                   : std::nullopt;
 }
 
+/// `#go` is the private `go` of a class, which V8 calls either. Where a frame has the mark no other
+/// is meant.
+bool is_called(const IndexSnapshot& snap, Row row, std::string_view name) {
+    const auto own = snap.symbols().name(row);
+    return own == name || (own.starts_with('#') && own.substr(1) == name);
+}
+
+/// Holds what is at the line of `r`, which is in `file`, against the function that the trace names.
+void hold_to_name(const IndexSnapshot& snap, std::uint32_t file, ResolvedFrame& r) {
+    const auto& t = snap.symbols();
+    const std::string_view name = r.frame.function;
+    const std::string_view compiled = r.frame.compiled;
+    const auto has_compiled = [&](Row row) {
+        return !compiled.empty() && is_called(snap, row, compiled);
+    };
+    // `get_Total` is of a property `Total`, and never of a method that is called so.
+    const auto has_name = [&](Row row) {
+        return is_called(snap, row, name) &&
+               (compiled.empty() || !analysis::graph::callable(t.kind[row]));
+    };
+    // Where the trace names what one of them is in, no other is meant: `Desk.get_Total` is not that
+    // of `Vault`. Any part of the name will do, for `Till.IDesk.Open` is in `Till`.
+    const auto rows = snap.rows_of_file(file);
+    const auto held = [&](Row row) {
+        const auto owner = owner_part(t.qualified_name(row));
+        return !owner.empty() && has_word(r.frame.holder, owner);
+    };
+    const bool by_holder = std::ranges::any_of(rows, [&](Row row) {
+        return t.live(row) && (has_name(row) || has_compiled(row)) && held(row);
+    });
+    const auto meant = [&](Row row) { return t.live(row) && (!by_holder || held(row)); };
+    for (Row row = r.symbol.value_or(kNoIndex); row != kNoIndex; row = t.parent[row]) {
+        if (meant(row) && (has_name(row) || has_compiled(row))) {
+            return; // `new Till()` is in its constructor, a callback in who has it
+        }
+    }
+    const auto line = std::int64_t{r.frame.line} - 1;
+    const auto nearest_of = [&](const auto& is_it) {
+        std::optional<Row> nearest;
+        for (const Row row : rows) {
+            const auto away = [&](Row of) {
+                return std::abs(std::int64_t{t.start_line[of]} - line);
+            };
+            if (meant(row) && is_it(row) && (!nearest || away(row) < away(*nearest))) {
+                nearest = row;
+            }
+        }
+        return nearest;
+    };
+    // A method that is called `get_Total` itself is what the trace says, before a property.
+    auto nearest = nearest_of(has_compiled);
+    if (nearest) {
+        r.frame.function = r.frame.compiled;
+    } else {
+        nearest = nearest_of(has_name);
+    }
+    const bool there = nearest && !r.frame.v8_column && // whose column says which is meant
+                       t.start_line[*nearest] <= line && line <= t.end_line[*nearest];
+    if (there) {
+        r.symbol = nearest; // of several on one line: `def b; raise; end; def a; b; end`
+    } else if (nearest) {
+        r.named = ResolvedFrame::Named::elsewhere;
+        r.at_line = std::exchange(r.symbol, nearest);
+    } else if (!r.frame.v8_column) { // V8 calls `setTimeout`'s callback `_onTimeout`
+        r.named = ResolvedFrame::Named::nowhere;
+    }
+}
+
+/// The innermost of the definitions at the line of `frame` that is called what it says: of several
+/// methods on one line, `def b; raise; end; def a; b; end`, the one that is meant.
+std::optional<Row> called_there(const IndexSnapshot& snap, std::uint32_t file,
+                                const TraceFrame& frame) {
+    const auto& t = snap.symbols();
+    std::optional<Row> best;
+    for (const Row row : snap.rows_of_file(file)) {
+        if (t.live(row) && t.start_line[row] < frame.line && frame.line <= t.end_line[row] + 1 &&
+            is_called(snap, row, frame.function) &&
+            (!best || t.start_byte[row] >= t.start_byte[*best])) {
+            best = row;
+        }
+    }
+    return best;
+}
+
 } // namespace
 
 std::vector<ResolvedFrame> resolve_trace(const IndexSnapshot& snap,
@@ -203,11 +292,13 @@ std::vector<ResolvedFrame> resolve_trace(const IndexSnapshot& snap,
     }
     std::vector<ResolvedFrame> out;
     std::unordered_map<std::uint32_t, render::SourceFile> sources;
-    for (const TraceFrame& frame : frames) {
+    for (std::size_t i = 0; i < frames.size(); ++i) {
+        const TraceFrame& frame = frames[i];
         if (expired && expired()) {
             break; // the caller's deadline: the frames so far are the answer
         }
-        ResolvedFrame r{frame, std::nullopt, false, false, std::nullopt, false};
+        ResolvedFrame r;
+        r.frame = frame;
         const auto [path, inside] = written_in(frame, root, [&](const std::string& file) {
             return snap.file_index(file).has_value();
         });
@@ -226,16 +317,43 @@ std::vector<ResolvedFrame> resolve_trace(const IndexSnapshot& snap,
         r.unindexed = inside && !r.file;
         if (r.file && !r.ambiguous) {
             const auto file = *r.file;
-            std::optional<std::uint32_t> byte;
-            if (frame.v8_column && frame.column > 0 && !root.empty()) {
+            const auto source = [&]() -> const render::SourceFile& {
                 auto it = sources.find(file);
                 if (it == sources.end()) {
                     it = sources.emplace(file, render::SourceFile::read(root, *snap.files()[file]))
                              .first;
                 }
-                byte = frame_byte(it->second, frame);
+                return it->second;
+            };
+            std::optional<std::uint32_t> byte;
+            if (frame.v8_column && frame.column > 0 && !root.empty()) {
+                byte = frame_byte(source(), frame);
             }
             r.symbol = enclosing_definition(snap, file, frame.line - 1, byte);
+            if (!r.symbol && !root.empty() &&
+                source().state() == render::SourceFile::State::fresh &&
+                frame.line > source().line_count()) {
+                r.lines = source().line_count();
+            }
+            // Ruby gives a method of its own (`each`) the place that calls it, the next frame's:
+            // one of that name elsewhere in the file is another. In any other language two frames
+            // of one line are two functions of the file. Of a trace that is cut before that frame
+            // the line says it, which calls the method.
+            const auto called_at_its_line = [&] {
+                return i + 1 == frames.size()
+                           ? !root.empty() &&
+                                 source().state() == render::SourceFile::State::fresh &&
+                                 has_word(source().line(frame.line), frame.function)
+                           : frames[i + 1].path == frame.path && frames[i + 1].line == frame.line;
+            };
+            const bool runtime =
+                speech(snap.files()[file]->language()) == speech("ruby") && called_at_its_line();
+            if (!frame.function.empty() && runtime) {
+                const auto own = called_there(snap, file, frame);
+                r.symbol = own ? own : r.symbol;
+            } else if (!frame.function.empty()) {
+                hold_to_name(snap, file, r);
+            }
         }
         out.push_back(std::move(r));
     }

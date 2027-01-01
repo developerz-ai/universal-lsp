@@ -152,7 +152,7 @@ TEST(EngineAtomicWrite, ATakenStagingNameIsLeftAloneAndAnotherTried) {
     fs::create_directory_symlink(victim, dir.path() / "planted");
     std::vector<std::string> names{"leftover", "planted", "free"};
     {
-        const ulsp::edit::detail::StagingDir staging(dir.path(), [&] {
+        const ulsp::edit::detail::StagingDir staging({}, dir.path(), [&] {
             const std::string name = names.front();
             names.erase(names.begin());
             return name;
@@ -164,7 +164,7 @@ TEST(EngineAtomicWrite, ATakenStagingNameIsLeftAloneAndAnotherTried) {
     EXPECT_EQ(slurp(dir.path() / "leftover/a.py"), "crashed");
     EXPECT_TRUE(fs::is_symlink(dir.path() / "planted"));
     EXPECT_TRUE(fs::is_empty(victim));
-    EXPECT_THROW(ulsp::edit::detail::StagingDir(dir.path(), [] { return "planted"; }),
+    EXPECT_THROW(ulsp::edit::detail::StagingDir({}, dir.path(), [] { return "planted"; }),
                  ulsp::core::IoError);
 }
 

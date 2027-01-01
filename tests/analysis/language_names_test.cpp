@@ -202,7 +202,7 @@ TEST(ElixirNames, APrivateFunctionHasNoRemoteCaller) {
     g.settle();
     expect(test::reference_edges(g),
            "repo.ex:Shop.Repo.open -calls[resolved]-> repo.ex:Shop.Repo.secret");
-    expect_no(test::reference_edges(g), "U.go");
+    expect_no(test::reference_edges(g), "U.go -calls"); // it names the module all the same
 }
 
 // ---- PHP

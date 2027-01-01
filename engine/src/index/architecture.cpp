@@ -6,6 +6,7 @@
 #include "engine/index/path_scope.hpp"
 #include "engine/index/reference_sites.hpp"
 #include "index/entrypoints.hpp"
+#include "index/own_blocks.hpp"
 #include "index/program_starts.hpp"
 #include "index/test_files.hpp"
 
@@ -125,11 +126,14 @@ std::vector<Row> unreferenced(const IndexSnapshot& snap,
     // Any incoming dependency counts, certain or not (unlike impact and
     // relations, which follow certain edges by default): a heuristic
     // reference means "maybe used", and a dead-code list must not guess.
+    // `impl Till {}` is a part of Till and uses it no more than its fields do.
+    OwnBlocks blocks(snap);
     std::vector<bool> used(g.size(), false);
     for (std::uint32_t v = 0; v < g.size(); ++v) {
         const auto in = g.in(v);
-        if (std::any_of(in.begin(), in.end(),
-                        [](const QueryEdge& e) { return is_dependency(e.kind); })) {
+        if (std::any_of(in.begin(), in.end(), [&](const QueryEdge& e) {
+                return is_dependency(e.kind) && !blocks.only(v, e);
+            })) {
             used[g.canonical(v)] = true;
         }
     }

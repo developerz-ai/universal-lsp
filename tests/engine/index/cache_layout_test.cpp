@@ -143,6 +143,7 @@ cache::CheckpointState sample_state() {
     record->def_nodes = {2, 3};
     record->resolved.keyword_targets = {{1, 2, 0}};
     record->resolved.proven_refs = {{0, 2}, {1, 0}};
+    record->resolved.trusted_refs = {1};
     auto config = std::make_shared<indexer::FileRecord>();
     config->path = "tsconfig.json";
     config->content = {16, 17};
@@ -179,7 +180,7 @@ cache::CheckpointState sample_state() {
     cache::CheckpointState state;
     state.meta = {"0.0.0", "/root", 7, 8, 3, true, ""};
     state.languages = {{"cpp", 13}};
-    state.files = {{"src/run.cpp", {18, 19, 20, 22}, content, 21, 0, "cpp"}};
+    state.files = {{"src/run.cpp", {18, 19, 20, 22}, content, 21, "cpp"}};
     state.resolutions = encoder.finish();
     state.search = cache::encode_cold_block(analysis::search::SymbolSearch::save(model->table));
     state.model = std::move(model);
@@ -224,6 +225,7 @@ TEST(CacheLayout, ChangesOnlyWithItsFormatNumber) {
         {37, 15498685826457902244ULL},
         {38, 4784659760585068818ULL},
         {39, 17630407702190788487ULL},
+        {40, 14237458504292015135ULL},
     };
     const TempDir dir;
     cache::write_checkpoint(dir.path(), sample_state(), {});

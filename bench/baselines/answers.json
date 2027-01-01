@@ -1,10 +1,27 @@
 {
   "corpus": "answers",
-  "box": "GitHub ubuntu-latest, release preset, run 52630668912 (of 10e8e51d, by bin/dev remote: the runner image, compiler and flags of ci.yml's release job)",
+  "box": "GitHub ubuntu-latest, release preset, run 52899378506",
   "toolchain": "gcc 15.2.0",
   "metrics": {
-    "impact Searcher": { "value": 105911225, "tolerance": 0.1, "better": "lower" },
-    "relations GlobSet": { "value": 71490420, "tolerance": 0.1, "better": "lower" },
-    "explore DecompressionMatcher": { "value": 57769294, "tolerance": 0.1, "better": "lower" }
+    "init": {
+      "value": 8528841503,
+      "tolerance": 0.05,
+      "better": "lower"
+    },
+    "impact Searcher": {
+      "value": 121372930,
+      "tolerance": 0.1,
+      "better": "lower"
+    },
+    "relations GlobSet": {
+      "value": 72224397,
+      "tolerance": 0.1,
+      "better": "lower"
+    },
+    "explore DecompressionMatcher": {
+      "value": 60839979,
+      "tolerance": 0.1,
+      "better": "lower"
+    }
   }
 }

@@ -8,7 +8,10 @@
 #include "engine/session/cache_writer.hpp"
 #include "engine/version.h"
 
+#include <algorithm>
 #include <chrono>
+#include <cstddef>
+#include <memory>
 #include <set>
 
 namespace ulsp::test {
@@ -41,6 +44,76 @@ TEST_F(CliCacheTest, SnapshotCopiesDoNotCreateLocksInTheirSource) {
     EXPECT_NO_THROW(static_cast<void>(cache::export_snapshot(source, dest, {})));
     EXPECT_TRUE(fs::exists(dest / cache::index_file));
     EXPECT_FALSE(fs::exists(source / "lock"));
+}
+
+/// Spoils the second half of each pack of `cache`, as a disk or a file server does.
+void damage(const fs::path& cache) {
+    for (const auto& file : fs::directory_iterator(cache)) {
+        if (file.path().filename().string().starts_with("pack-")) {
+            auto bytes = slurp(file.path());
+            std::fill(bytes.begin() + static_cast<std::ptrdiff_t>(bytes.size() / 2), bytes.end(),
+                      'x');
+            spit(file.path(), bytes);
+        }
+    }
+}
+
+// What was damaged was found after the files were looked at, and none had changed: `init` said
+// "indexed 0 files" with exit 0, and left no index at all.
+TEST_F(CliCacheTest, InitBuildsADamagedIndexAnew) {
+    ASSERT_EQ(run({"init"}).exit, cli::Exit::ok);
+    damage(cache_dir());
+    const auto anew = run({"init"});
+    EXPECT_EQ(anew.exit, cli::Exit::ok) << anew.err;
+    EXPECT_EQ(anew.out.find("indexed 0 files"), std::string::npos) << anew.out;
+    const auto answer = run({"relations", "parseConfig"});
+    EXPECT_EQ(answer.exit, cli::Exit::ok) << answer.err;
+}
+
+// As one does that a full disk ends half way: what was there took the space, and the next try found
+// a directory that is not empty.
+TEST_F(CliCacheTest, ASnapshotThatFailsLeavesNothingInItsDirectory) {
+    ASSERT_EQ(run({"init"}).exit, cli::Exit::ok);
+    damage(cache_dir());
+    const auto to = scratch_.path() / "snapshot";
+    EXPECT_EQ(run({"index", "snapshot", to.string()}).exit, cli::Exit::unusable);
+    EXPECT_TRUE(!fs::exists(to) || fs::is_empty(to));
+    ASSERT_EQ(run({"init"}).exit, cli::Exit::ok);
+    const auto again = run({"index", "snapshot", to.string()});
+    EXPECT_EQ(again.exit, cli::Exit::ok) << again.err;
+}
+
+// It was empty when the export began, and whatever was in it at the end went.
+TEST_F(CliCacheTest, WhatSomebodySavesBesideASnapshotThatFailsStays) {
+    // The index of a worktree asks the main one for facts while it is read: somebody saves then.
+    fs::create_directories(repo() / ".git" / "worktrees" / "wt");
+    spit(repo() / ".git" / "HEAD", "ref: refs/heads/main\n");
+    spit(repo() / ".git" / "worktrees" / "wt" / "commondir", "../..\n");
+    const fs::path tree = scratch_.path() / "wt";
+    copy_tree(ULSP_POLYGLOT_FIXTURE, tree);
+    spit(tree / ".git", "gitdir: " + (repo() / ".git" / "worktrees" / "wt").string() + "\n");
+    ASSERT_EQ(run({"init"}).exit, cli::Exit::ok);
+    ASSERT_EQ(run({"init", tree.string()}).exit, cli::Exit::ok);
+
+    const auto to = scratch_.path() / "snapshot";
+    // One whose facts nobody has is of no use to who starts from it.
+    const auto nobody = [](const analysis::extract::FactsKey&) {
+        return std::shared_ptr<const indexer::Extracted>();
+    };
+    EXPECT_THROW(static_cast<void>(
+                     cache::export_snapshot(cache::cache_dir_for(tree, cache_env()), to, nobody)),
+                 cache::CacheRejected);
+    EXPECT_TRUE(fs::is_empty(to));
+    const auto save_and_fail =
+        [&](const analysis::extract::FactsKey&) -> std::shared_ptr<const indexer::Extracted> {
+        spit(to / "notes.txt", "mine");
+        throw core::IoError("test", "the main index is gone", "none");
+    };
+    EXPECT_THROW(static_cast<void>(cache::export_snapshot(cache::cache_dir_for(tree, cache_env()),
+                                                          to, save_and_fail)),
+                 core::IoError);
+    EXPECT_EQ(slurp(to / "notes.txt"), "mine");
+    EXPECT_FALSE(fs::exists(to / cache::index_file));
 }
 
 TEST_F(CliCacheTest, LsWithNoCacheSaysSo) {

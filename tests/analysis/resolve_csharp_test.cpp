@@ -1,4 +1,5 @@
 // C# namespaces (resolve/imports_csharp.cpp): which type a short name is.
+#include "one_save.hpp"
 #include "project.hpp"
 
 #include <gtest/gtest.h>
@@ -114,6 +115,53 @@ TEST(CSharpNamespaces, ANewObjectsMethodIsItsTypes) {
     const auto found = edges({{"s.cs", lib}, {"u.cs", user}});
     expect(found, "u.cs:App.User.Go -calls[resolved]-> s.cs:Shop.Store.Find");
     expect(found, "u.cs:App.User.Go -calls[resolved]-> s.cs:Shop.Store.Open");
+}
+
+// `using A = C;` in the namespace around the use is nearer than the namespace `A` at the root.
+TEST(CSharpNamespaces, APathThatStartsWithAnAliasIsNotProvenByTheNamespaceOfThatName) {
+    const std::string desk = "{ public class Desk {\n  public void Open() {}\n"
+                             "  public static void Shut() {}\n} }\n";
+    const auto of = [&](const std::string& alias) {
+        return edges({{"a.cs", "namespace A " + desk + "namespace C " + desk},
+                      {"u.cs", "namespace App {\n" + alias +
+                                   "  class User {\n    void Given(A.Desk d) { d.Open(); }\n"
+                                   "    void Made() { new A.Desk().Open(); }\n"
+                                   "    void Named() { A.Desk.Shut(); }\n  }\n}\n"}});
+    };
+    const auto plain = of("");
+    const auto aliased = of("  using A = C;\n");
+    const auto elsewhere = of("}\nnamespace Far {\n  using A = C;\n}\nnamespace App {\n");
+    for (const std::string use :
+         {"Given -calls[resolved]-> a.cs:A.Desk.Open", "Made -calls[resolved]-> a.cs:A.Desk.Open",
+          "Named -calls[resolved]-> a.cs:A.Desk.Shut"}) {
+        expect(plain, "u.cs:App.User." + use);
+        EXPECT_EQ(aliased.find("u.cs:App.User." + use), std::string::npos) << aliased;
+    }
+    // Of an object the type is asked for in each place that writes `A`, the alias's too
+    // (types/places.hpp), and is a guess where they differ.
+    expect(elsewhere, "u.cs:App.User.Named -calls[resolved]-> a.cs:A.Desk.Shut");
+    expect(elsewhere, "u.cs:App.User.Given -calls[heuristic]-> a.cs:A.Desk.Open");
+}
+
+// The path stands in b.cs, and so does the alias that comes: u.cs, which asks through it, says
+// no word of either.
+TEST(CSharpNamespaces, AnAliasThatComesReachesWhoAskedThroughItsFile) {
+    const auto held = [](const std::string& alias) {
+        return "namespace App {\n" + alias +
+               "  public class Maker { public A.Inner.Desk Make() { return null; } }\n"
+               "  public class Till : A.Inner.Desk { }\n}\n";
+    };
+    const std::string desk = ".Inner { public class Desk { public void Open() {} } }\n";
+    for (const std::string use :
+         {"void Go(Maker maker) { maker.Make().Open(); }", "void Go(Till till) { till.Open(); }"}) {
+        const test::Save save{"an alias comes",
+                              {{"a.cs", "namespace A" + desk + "namespace C" + desk},
+                               {"b.cs", held("")},
+                               {"u.cs", "namespace App { class User { " + use + " } }\n"}},
+                              {{"b.cs", held("  using A = C;\n")}}};
+        test::leaves_what_a_fresh_graph_says(save, test::Start::extracted);
+        test::leaves_what_a_fresh_graph_says(save, test::Start::restored);
+    }
 }
 
 TEST(CSharpNamespaces, ATypeNothingShowsIsNotGuessed) {

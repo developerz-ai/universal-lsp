@@ -23,18 +23,32 @@ foreach(suite contract header_language locals navigation syntax positions increm
 endforeach()
 target_sources(engine_lsp_locals_test PRIVATE
     lsp_label_rename_test.cpp lsp_local_rename_test.cpp lsp_type_constant_rename_test.cpp
-    lsp_type_rename_test.cpp)
+    lsp_type_rename_test.cpp lsp_unsaved_labels_test.cpp)
 target_sources(engine_lsp_navigation_test PRIVATE
-    lsp_completion_scope_test.cpp lsp_constructor_test.cpp lsp_hover_docs_test.cpp
-    lsp_import_definition_test.cpp
-    lsp_impact_test.cpp lsp_member_completion_test.cpp lsp_pattern_definition_test.cpp
+    lsp_block_heads_test.cpp lsp_class_body_test.cpp lsp_completion_scope_test.cpp lsp_constructor_test.cpp
+    lsp_file_rename_test.cpp lsp_fixed_name_test.cpp
+    lsp_hover_docs_test.cpp
+    lsp_import_definition_test.cpp lsp_in_sight_test.cpp
+    lsp_impact_test.cpp lsp_member_completion_test.cpp lsp_module_rename_test.cpp
+    lsp_moved_definition_test.cpp
+    lsp_never_saved_test.cpp lsp_out_of_step_test.cpp lsp_own_file_test.cpp
+    lsp_pattern_definition_test.cpp lsp_plain_rename_test.cpp
     lsp_python_navigation_test.cpp lsp_python_star_test.cpp lsp_rename_symmetry_test.cpp
     lsp_same_name_test.cpp
-    lsp_type_definition_test.cpp lsp_typescript_navigation_test.cpp lsp_unsaved_test.cpp)
+    lsp_trusted_rename_test.cpp
+    lsp_type_definition_test.cpp lsp_typescript_navigation_test.cpp lsp_unsaved_test.cpp
+    lsp_unopened_file_test.cpp lsp_unreadable_test.cpp lsp_unsaved_aliases_test.cpp
+    lsp_unsaved_edges_test.cpp lsp_unsaved_kin_test.cpp lsp_unsaved_members_test.cpp
+    lsp_edited_shapes_test.cpp lsp_unsaved_matches_test.cpp
+    lsp_unsaved_modules_test.cpp lsp_unsaved_objects_test.cpp
+    lsp_unsaved_rename_test.cpp
+    lsp_workspace_symbol_test.cpp)
 target_compile_definitions(engine_lsp_navigation_test PRIVATE
     ULSP_PLUGIN_SAMPLES="${PROJECT_SOURCE_DIR}/tests/plugins"
     ULSP_ANALYSIS_FIXTURES="${PROJECT_SOURCE_DIR}/tests/analysis/fixtures")
+target_include_directories(engine_lsp_navigation_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_sources(engine_lsp_syntax_test PRIVATE lsp_kinds_test.cpp)
+target_sources(engine_lsp_diagnostics_test PRIVATE lsp_pull_diagnostics_test.cpp)
 target_include_directories(engine_lsp_order_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_include_directories(engine_lsp_diagnostics_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_include_directories(engine_lsp_unfinished_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)

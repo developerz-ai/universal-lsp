@@ -12,6 +12,7 @@
 #include "index/made_by_name.hpp"
 #include "index/program_starts.hpp"
 #include "index/same_name.hpp"
+#include "index/shapes.hpp"
 #include "index/test_files.hpp"
 
 #include <cstddef>
@@ -22,6 +23,7 @@
 #include <mutex>
 #include <optional>
 #include <set>
+#include <string>
 #include <vector>
 
 namespace ulsp::indexer {
@@ -36,13 +38,16 @@ class AffectedWalk {
 public:
     using Row = analysis::index::Row;
 
-    /// `tests`, `starts` and `ask` have to outlive it. Once AffectedAsk::expired, no more names are
-    /// read, and that is `unread`.
+    /// `snap`, `tests`, `starts` and `ask` have to outlive it. Once AffectedAsk::expired, no more
+    /// names are read, and that is `unread`.
     AffectedWalk(const IndexSnapshot& snap, const std::filesystem::path& root,
                  const TestFiles& tests, ProgramStarts& starts, const AffectedAsk& ask);
 
     /// `node` was changed, and what overrides it has to change along.
     void start(std::uint32_t node);
+
+    /// The change takes `gone` away: who writes its name is one hop from that.
+    void start(const GoneDefinition& gone);
 
     /// The edges of everything reached, to their end.
     void follow();
@@ -86,14 +91,18 @@ public:
     /// Whether something of another file uses the file.
     bool left(std::uint32_t file) const { return left_[file]; }
 
-    /// Whether a place outside the changed `file`, reached or not, may use a member of it.
-    bool leaves(std::uint32_t file) const;
+    /// Whether a place outside the changed `file`, reached or not, may use a member of it. nullopt:
+    /// none was found, and not every place was looked at.
+    std::optional<bool> leaves(std::uint32_t file) const;
 
     /// Whether more depends on the change, past the depth asked for.
     bool deeper() const noexcept { return deeper_; }
 
     /// The names whose places were not all read (DoubtKind::unread_uses): one of a file says it.
     const std::vector<Doubt>& unread() const noexcept { return unread_names_; }
+
+    /// The files of no index that write the name of something reached (AffectedTests::too_large).
+    const std::set<std::string>& too_large() const noexcept { return too_large_; }
 
     /// Whether `node` is `around`, or in it.
     bool inside(std::uint32_t node, std::uint32_t around) const;
@@ -107,6 +116,8 @@ private:
     void mark(std::uint32_t node, std::uint32_t depth, std::uint32_t guessed);
     void used_by(std::uint32_t node, std::uint32_t user, std::uint32_t depth, bool proven = false);
     void held_by(std::uint32_t node, std::uint32_t depth, bool proven);
+    void used_by_shape(std::uint32_t node);
+    void not_all_read(std::uint32_t node);
     void look(const std::vector<std::uint32_t>& asked,
               const std::function<bool(std::uint32_t, std::uint32_t)>& settled);
     void used_at(std::uint32_t node, const std::vector<NameUse>& places);
@@ -120,14 +131,19 @@ private:
     const IndexSnapshot& snap_;
     const QueryGraph& g_;
     const analysis::index::SymbolTable& t_;
-    const std::filesystem::path& root_;
     const TestFiles& tests_;
     ProgramStarts& starts_;
     const AffectedAsk& ask_;
     UsesWalk uses_;
     SameNames names_;
     MadeByName made_;
+    NameScan disk_;
+    ScanTime time_{disk_};
+    Shapes shapes_;
+    /// owner_of(), which looks for the type by its name and is asked of a node at each step.
+    mutable analysis::FlatMap<Row, Row> owners_;
     std::vector<std::uint32_t> seen_;    // by node: how far from the change
+    std::vector<bool> followed_;         // by node: follow() had it, or a twin of it
     std::vector<std::uint32_t> guessed_; // by node reached: Doubt::guessed
     std::vector<bool> used_;             // by node reached: something but itself uses it
     std::vector<bool> proven_;           // of those, by a certain edge
@@ -143,6 +159,7 @@ private:
     std::size_t read_ = 0;           // of those, whose name was looked for
     std::set<std::uint32_t> unread_; // the files with a name whose places were not all read
     std::vector<Doubt> unread_names_;
+    std::set<std::string> too_large_;
     bool deeper_ = false;
 };
 

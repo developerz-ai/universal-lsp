@@ -2,6 +2,7 @@
 // syntax skipped per file, nothing written when a file cannot be replaced, and
 // a failure midway reported file by file. And plain `sg` with the relational
 // rules a rewrite does not take.
+#include "../edit/stopped_calls.hpp"
 #include "cli/verbs.hpp"
 #include "cli_fixture.hpp"
 
@@ -9,6 +10,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #if !defined(_WIN32)
@@ -91,13 +93,39 @@ TEST_F(CliRewrite, NextOfADryRunWritesWhatItShowed) {
     EXPECT_EQ(slurp(repo() / "other/b.ts"), "f(2);\n");
 }
 
-TEST_F(CliRewrite, SgRewriteThatFailsMidwayNamesWhatItWrote) {
+// On a disk that cannot swap two files nothing has the name of one for a moment, and a call was
+// killed then.
+TEST_F(CliRewrite, SgRewriteGivesAFileBackThatHasNoNameFirst) {
+    spit(repo() / "rw/a.ts", "f(1);\n");
+    spit(repo() / "rw/b.ts", "f(2);\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto dir = repo() / "rw" / staging_name('w', "f(2);\n", "g(2);\n", "b.ts");
+    fs::create_directory(dir);
+    fs::rename(repo() / "rw/b.ts", dir / "b.ts");
+    spit(dir / edit::detail::staged_name, "g(2);\n");
+    const std::vector<std::string_view> rewrite{"sg",         "f($X)",     "rw",   "--lang",
+                                                "typescript", "--rewrite", "h($X)"};
+    auto dry = rewrite;
+    dry.emplace_back("--dry-run");
+    static_cast<void>(run(dry));
+    EXPECT_FALSE(fs::exists(repo() / "rw/b.ts")) << "a dry run writes nothing";
+    const auto r = run(rewrite);
+    EXPECT_EQ(r.exit, Exit::ok) << r.out << r.err;
+    EXPECT_NE(r.out.find("put back: rw/b.ts"), std::string::npos) << r.out;
+    EXPECT_EQ(slurp(repo() / "rw/a.ts"), "h(1);\n");
+    EXPECT_EQ(slurp(repo() / "rw/b.ts"), "h(2);\n");
+    EXPECT_FALSE(fs::exists(dir));
+}
+
+// `whole`: what was written goes back. Else a.ts cannot, and is named.
+TEST_F(CliRewrite, SgRewriteThatFailsMidwayPutsBackWhatItWroteOrNamesIt) {
     const std::vector<std::string> files{"rw/a.ts", "rw/b.ts", "rw/c.ts"};
     for (const auto& file : files) {
         spit(repo() / file, "f(1);\n");
     }
     ASSERT_EQ(run({"init", "--no-marker"}).exit, Exit::ok);
-    for (const bool json : {false, true}) {
+    for (const auto& [whole, json] : {std::pair{true, false}, std::pair{true, true},
+                                      std::pair{false, false}, std::pair{false, true}}) {
         for (const auto& file : files) {
             spit(repo() / file, "f(1);\n");
         }
@@ -117,28 +145,55 @@ TEST_F(CliRewrite, SgRewriteThatFailsMidwayNamesWhatItWrote) {
         params.pattern = "f($X)";
         params.lang = "typescript";
         params.paths = {"rw"};
-        const auto exit =
-            session.emit(cli::sg_rewrite(session, params, "h($X)", [](const fs::path& path) {
-                if (path.filename() == "b.ts") {
-                    throw core::IoError("test", "cannot replace b.ts", "injected");
-                }
-            }));
+        bool stopped = false;
+        const auto fault = [&, all = whole](const fs::path& path) {
+            stopped = stopped || path.filename() == "b.ts";
+            if (path.filename() == "b.ts" || (stopped && !all)) {
+                throw core::IoError("test", "cannot replace " + path.filename().string(),
+                                    "injected");
+            }
+        };
+        const auto exit = session.emit(cli::sg_rewrite(session, params, "h($X)", fault));
         EXPECT_EQ(exit, Exit::internal);
-        EXPECT_EQ(slurp(repo() / files[0]), "h(1);\n");
+        EXPECT_EQ(slurp(repo() / files[0]), whole ? "f(1);\n" : "h(1);\n");
         EXPECT_EQ(slurp(repo() / files[1]), "f(1);\n");
         EXPECT_EQ(slurp(repo() / files[2]), "f(1);\n");
         if (!json) {
-            EXPECT_NE(out.str().find("written: rw/a.ts\nnot written: rw/b.ts\n"
-                                     "not written: rw/c.ts\nwrote 1 of 3 files, then cannot "
-                                     "replace b.ts (fix: injected)\n"),
-                      std::string::npos)
-                << out.str();
+#if defined(_WIN32)
+            const std::string kept = "/old"; // which ReplaceFileW was given to put the old text in
+#else
+            const std::string kept = "/a.ts";
+#endif
+            const std::vector<std::string> said =
+                whole
+                    ? std::vector<std::string>{"refused: rw/b.ts (cannot replace b.ts; fix: "
+                                               "injected)\nnothing was written: cannot replace "
+                                               "b.ts (fix: injected)\n"}
+                    : std::vector<std::string>{
+                          "written: rw/a.ts (cannot replace a.ts; a copy is kept in ",
+                          kept + ")\nnot written: rw/b.ts\nnot written: rw/c.ts\nstopped half way, "
+                                 "and 1 of 3 files could not be put back: cannot replace b.ts "
+                                 "(fix: injected)\n"};
+            for (const auto& each : said) {
+                EXPECT_NE(out.str().find(each), std::string::npos) << out.str();
+            }
             continue;
         }
         const auto doc = rpc::JsonDoc::parse(out.str());
         EXPECT_EQ(doc.root().require("status").as_string(), "error");
         const auto data = doc.root().require("data");
-        EXPECT_EQ(data.require("replaced").as_int(), 1);
+        EXPECT_EQ(data.require("replaced").as_int(), whole ? 0 : 1);
+        if (whole) {
+            EXPECT_TRUE(data.require("files").elements().empty());
+            ASSERT_EQ(data.require("refused").elements().size(), 1U);
+            EXPECT_EQ(data.require("refused").elements()[0].require("path").as_string(), "rw/b.ts");
+            std::vector<std::string> left; // as in 1.6: what a script still has to do
+            for (const auto& each : data.require("not_written").elements()) {
+                left.emplace_back(each.as_string());
+            }
+            EXPECT_EQ(left, files);
+            continue;
+        }
         EXPECT_EQ(data.require("refused").elements().size(), 0U);
         ASSERT_EQ(data.require("files").elements().size(), 1U);
         EXPECT_EQ(data.require("files").elements()[0].as_string(), "rw/a.ts");
@@ -146,6 +201,49 @@ TEST_F(CliRewrite, SgRewriteThatFailsMidwayNamesWhatItWrote) {
         EXPECT_EQ(data.require("not_written").elements()[0].as_string(), "rw/b.ts");
         EXPECT_EQ(data.require("not_written").elements()[1].as_string(), "rw/c.ts");
     }
+}
+
+// Of four, the third stops it and the first cannot go back. A script that goes on from
+// `not_written` finds there what it did in 1.6: every file without the new text.
+TEST_F(CliRewrite, SgRewriteThatFailsMidwayTellsWhatIsLeftAndWhatOfThatItPutBack) {
+    for (const std::string file : {"a", "b", "c", "d"}) {
+        spit(repo() / ("rw/" + file + ".ts"), "f(1);\n");
+    }
+    ASSERT_EQ(run({"init", "--no-marker"}).exit, Exit::ok);
+    std::istringstream in;
+    std::ostringstream out;
+    std::ostringstream err;
+    const cli::CliEnv env{repo(), cache_env(), in, out, err, clock_};
+    const std::vector<std::string_view> args{"sg",        "f($X)", "--lang", "typescript",
+                                             "--rewrite", "h($X)", "--json"};
+    const auto parsed = cli::parse(args);
+    cli::Session session(parsed, env);
+    mcp::StructuralParams params;
+    params.pattern = "f($X)";
+    params.lang = "typescript";
+    params.paths = {"rw"};
+    bool stopped = false;
+    const auto fault = [&](const fs::path& path) {
+        stopped = stopped || path.filename() == "c.ts";
+        if (stopped && path.filename() != "b.ts") {
+            throw core::IoError("test", "cannot replace " + path.filename().string(), "injected");
+        }
+    };
+    EXPECT_EQ(session.emit(cli::sg_rewrite(session, params, "h($X)", fault)), Exit::internal);
+    const auto doc = rpc::JsonDoc::parse(out.str());
+    const auto data = doc.root().require("data");
+    const auto paths = [&](std::string_view field) {
+        std::vector<std::string> all;
+        for (const auto& each : data.require(field).elements()) {
+            all.emplace_back(each.as_string());
+        }
+        return all;
+    };
+    using Paths = std::vector<std::string>;
+    EXPECT_EQ(paths("files"), (Paths{"rw/a.ts"}));
+    EXPECT_EQ(paths("not_written"), (Paths{"rw/b.ts", "rw/c.ts", "rw/d.ts"}));
+    EXPECT_EQ(paths("restored"), (Paths{"rw/b.ts"}));
+    EXPECT_EQ(slurp(repo() / "rw/b.ts"), "f(1);\n");
 }
 
 TEST_F(CliRewrite, SgRewriteDryRunThenWrite) {

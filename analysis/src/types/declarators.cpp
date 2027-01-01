@@ -3,6 +3,8 @@
 // the outside in, as C means them: `int *a[3]` is an array of pointers to int.
 #include "generator.hpp"
 
+#include <algorithm>
+
 namespace ulsp::analysis::types::detail {
 
 TSNode Generator::named_by(TSNode d) const {
@@ -63,6 +65,8 @@ void Generator::declarations(TSNode n, const NodeRule& r, int depth) {
         klass(note, *type, depth + 1);
     }
     const auto base = ts_node_is_null(note) ? store_.unknown() : annotation(note, depth + 1);
+    // C23's `auto`: no annotation, the value's type is the name's.
+    const bool opaque = std::ranges::find(rules_.opaque, text(note)) != rules_.opaque.end();
     for (const auto d : fields(n, r.name)) {
         const auto got = declared(d, base);
         const auto* nr = ts_node_is_null(got.name) ? nullptr : rule(got.name);
@@ -80,14 +84,23 @@ void Generator::declarations(TSNode n, const NodeRule& r, int depth) {
             continue;
         }
         const auto value = ts_node_is_null(got.value) ? kNoId : expr(got.value, depth + 1);
-        (void)bind_target(got.name, value, got.type, true, false, depth + 1);
+        const auto annotated = opaque && value != kNoId ? kNoId : got.type;
+        (void)bind_target(got.name, value, annotated, true, false, depth + 1);
     }
 }
 
-void Generator::declarator_members(TSNode m, const NodeRule& r, Sym klass, int depth) {
+void Generator::declarator_members(TSNode m, const NodeRule& r, Sym klass, TermId self, int depth) {
     const auto note = field(m, r.annotation);
+    const auto names = fields(m, r.name);
+    if (names.empty() && unnamed_.untagged(note) && !too_deep(depth)) {
+        // `union { int n; char c; };`: its members are the struct's own.
+        for (const auto inner : named(field(note, rule(note)->body))) {
+            class_member(inner, klass, self, depth + 1);
+        }
+        return;
+    }
     const auto base = ts_node_is_null(note) ? store_.unknown() : annotation(note, depth + 1);
-    for (const auto d : fields(m, r.name)) {
+    for (const auto d : names) {
         const auto got = declared(d, base);
         if (ts_node_is_null(got.name)) {
             continue; // a bit-field's padding, `int : 3;`

@@ -43,6 +43,9 @@ ExtractionTable extraction(const Table& root, std::string_view source) {
     if (const std::string* suffix = string_at(*table, "setter_suffix")) {
         out.setter_suffix = *suffix;
     }
+    if (const std::string* suffix = string_at(*table, "attribute_suffix")) {
+        out.attribute_suffix = *suffix;
+    }
     const auto keywords = tables_at(*table, "keywords");
     for (std::size_t i = 0; i < keywords.size(); ++i) {
         KeywordToken k{
@@ -124,6 +127,19 @@ std::uint8_t mask_of(const std::array<std::string_view, N>& names,
     return out;
 }
 
+std::vector<Contract> contracts(const Table& receivers, std::string_view source) {
+    std::vector<Contract> out;
+    for (const Table* t : tables_at(receivers, "contracts")) {
+        out.push_back({.of = *string_at(*t, "of"), .members = strings_at(*t, "members")});
+        if (out.back().members.empty()) {
+            fail_at(source, item_key("receivers.contracts", out.size() - 1) + ".members",
+                    "is empty: every type has all of none",
+                    R"(name them, e.g. { "Less" }, or remove the contract)");
+        }
+    }
+    return out;
+}
+
 Elsewhere elsewhere(const Table& receivers, std::string_view source) {
     Elsewhere out;
     const Table* table = table_at(receivers, "elsewhere");
@@ -164,6 +180,7 @@ ReceiverTable receivers(const Table& root, std::string_view source) {
                 "add \"literal\": any_case_literal only widens which names a literal accepts");
     }
     out.constructors = strings_at(*table, "constructors");
+    out.contracts = contracts(*table, source);
     if (const std::string* separator = string_at(*table, "instance_separator")) {
         out.instance_separator = *separator;
     }

@@ -1,35 +1,19 @@
 name: Release PR
 
-# Every push to main: open or refresh one release PR per product (the engine,
-# graph-lite) from the conventional commits since its last release, and, when the
-# push IS a merged release PR, tag it and open its GitHub release as a draft.
-# Config: release-please-config.json. Runbook: docs/engine/releasing.md.
-#
-# No stored credential: release-please acts with this run's GITHUB_TOKEN, which
-# expires with the job and is never rotated by anyone. GitHub starts no workflow
-# for a tag that token creates, so the `dispatch` job starts release.yml at each
-# tag itself with `gh workflow run`, the documented exception; it builds, signs,
-# fills the draft and publishes it. A release PR that token opens or refreshes
-# does get its pull_request runs, held as `action_required` with no jobs until
-# approved; the `approve` job approves them. A dispatched CI run would never
-# join the PR's checks, so the required "Aggregate CI" can only come from there.
+# The release PRs, the tag and the draft of a release are made by an account, with `bin/release`, and
+# by no workflow: GitHub would name `github-actions[bot]` as the author of each. This reads alone. What
+# the PRs say is configured in release-please-config.json. Runbook: docs/engine/releasing.md.
 on:
   push:
     branches: [main]
 
-# Workflow-wide: read only. Each job below asks for exactly what it does.
 permissions:
   contents: read
 
-concurrency:
-  group: release-please
-  cancel-in-progress: false
-
 jobs:
-  # A `release-as` pin is not consumed by the release it produced. Left in the
-  # config it makes the next release PR propose the same version; stop here, with
-  # the line to delete, before that PR is opened. Runs the tree's code, so it
-  # holds no write token.
+  # A `release-as` pin is not consumed by the release it produced. Left in the config it makes the
+  # next release PR propose the same version. `bin/release pr` refuses it too; here it is red at
+  # the next merge, when somebody can still delete the line in peace.
   check:
     name: No stale release-as pin
     runs-on: ubuntu-latest
@@ -49,160 +33,3 @@ jobs:
           set -euo pipefail
           gh api "repos/${REPO}/tags" --paginate --jq '.[].name' > "$RUNNER_TEMP/tags.txt"
           bun run scripts/release/release-as-check.ts --tags "$RUNNER_TEMP/tags.txt"
-
-  # Writes the release PRs, their labels, the tags and the draft releases. Checks
-  # out nothing: the action reads the config and the history through the API.
-  release-please:
-    name: Open, refresh or tag the release PRs
-    needs: check
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write
-      pull-requests: write
-      issues: write
-    outputs:
-      prs: ${{ steps.release.outputs.prs }}
-      ulsp_tag: ${{ steps.release.outputs.release_created && steps.release.outputs.tag_name || '' }}
-      graph_lite_tag: ${{ steps.release.outputs['graph-lite--release_created'] && steps.release.outputs['graph-lite--tag_name'] || '' }}
-    steps:
-      # It runs its dist/index.js, which holds release-please 17.6.1, though its package.json asks
-      # for 17.12.0. scripts/release/commit-message.ts ports the commit parsing of that file: a
-      # bump re-reads `splitMessages` and `parseConventionalCommits` there against it.
-      - uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
-        id: release
-        with:
-          token: ${{ github.token }}
-          config-file: release-please-config.json
-          manifest-file: .release-please-manifest.json
-
-  # A release PR's pull_request runs are held for approval; this approves exactly those.
-  # Its own job: a PR it cannot help never stops `dispatch` from starting a tagged release.
-  # No checkout: `gh`, `jq` and the values the job above handed it.
-  approve:
-    name: Approve the release PRs' held runs
-    needs: release-please
-    if: needs.release-please.outputs.prs != '' && needs.release-please.outputs.prs != '[]'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      actions: write
-      pull-requests: read
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      PRS: ${{ needs.release-please.outputs.prs }}
-    steps:
-      # Per PR: wait, up to 5 minutes, for a run of EACH expected workflow at the head
-      # (GitHub registers them seconds apart), then approve the held ones. A run counts only
-      # when it is of the PR's own branch and repository, of an expected workflow, and names
-      # this PR and no other: a fork can push the same commit, one branch can head PRs into
-      # two bases, and a run that names several proves no one of them. A failed API call is
-      # retried within the 5 minutes. Whatever goes wrong for one PR is reported and the next
-      # PR is still tried; the job fails at the end.
-      - name: Approve each release PR's held runs
-        run: |
-          set -euo pipefail
-          # Every workflow a release PR starts: another one would stay held, a red run with no job.
-          # Guard: scripts/workflow-triggers.test.ts.
-          expected='ci.yml pr-title.yml'
-          failed=0
-          fail() {
-            echo "::error::release PR #$1: $2"
-            failed=1
-          }
-          for number in $(jq -r '.[]?.number' <<< "${PRS:-[]}"); do
-            if ! pull="$(gh api "repos/${GH_REPO}/pulls/${number}")"; then
-              fail "$number" "cannot read the pull request: nothing approved. Re-run this job."
-              continue
-            fi
-            sha="$(jq -r .head.sha <<< "$pull")"
-            branch="$(jq -r .head.ref <<< "$pull")"
-            repo="$(jq -r .head.repo.id <<< "$pull")"
-            if [ "$repo" != "$(jq -r .base.repo.id <<< "$pull")" ]; then
-              fail "$number" "not from a branch of this repository: nothing approved."
-              continue
-            fi
-            listing=''
-            for _ in $(seq 30); do
-              if answer="$(gh api "repos/${GH_REPO}/actions/runs?event=pull_request&head_sha=${sha}&per_page=100")"; then
-                listing="$(jq --arg branch "$branch" --argjson repo "$repo" --arg expected "$expected" '
-                  [.workflow_runs[]
-                   | select(.head_branch == $branch and .head_repository.id == $repo)
-                   | select(.path | ltrimstr(".github/workflows/") | IN($expected | split(" ")[]))]' <<< "$answer")"
-                runs="$(jq --argjson number "$number" '[.[] | select((.pull_requests | length) == 1 and .pull_requests[0].number == $number)]' <<< "$listing")"
-                missing=''
-                for file in $expected; do
-                  jq -e --arg path ".github/workflows/${file}" 'any(.[]; .path == $path)' <<< "$runs" > /dev/null ||
-                    missing="${missing} ${file}"
-                done
-                [ -z "$missing" ] && break
-              fi
-              sleep 10
-            done
-            if [ -z "$listing" ]; then
-              fail "$number" "the runs API did not answer in 5 minutes: nothing approved. Re-run this job."
-              continue
-            fi
-            for id in $(jq -r --argjson number "$number" '.[] | select((.pull_requests | length) > 1 and any(.pull_requests[]; .number == $number)) | .id' <<< "$listing"); do
-              fail "$number" "run ${id} names several pull requests, so which one it is for is unproven: not approved. Read it, then approve it by hand."
-            done
-            for file in $missing; do
-              fail "$number" "no ${file} run at ${sha} after 5 minutes, so its required check is absent. Start one: close and reopen the PR."
-            done
-            for id in $(jq -r '.[] | select(.conclusion == "action_required") | .id' <<< "$runs"); do
-              if gh api -X POST "repos/${GH_REPO}/actions/runs/${id}/approve"; then
-                echo "approved run ${id} of release PR #${number}"
-              else
-                fail "$number" "could not approve run ${id}. Approve it by hand: Approve workflows to run on the PR, or gh api -X POST repos/${GH_REPO}/actions/runs/${id}/approve"
-              fi
-            done
-          done
-          exit "$failed"
-
-  # The only job that may start workflows. No checkout: `gh` and the values the
-  # job above handed it.
-  dispatch:
-    name: Start the release at each new tag
-    needs: release-please
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      actions: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      ULSP_TAG: ${{ needs.release-please.outputs.ulsp_tag }}
-      GRAPH_LITE_TAG: ${{ needs.release-please.outputs.graph_lite_tag }}
-    steps:
-      - name: release.yml at each new tag
-        run: |
-          set -euo pipefail
-          # First: release.yml waits for its check and signs nothing without it.
-          if [ -n "$ULSP_TAG" ]; then
-            gh workflow run rust-truth.yml --ref "$ULSP_TAG" || {
-              echo "::error::${ULSP_TAG} has no Rust ground truth run. Start it and the release by hand: gh workflow run rust-truth.yml --ref ${ULSP_TAG} && gh workflow run release.yml --ref ${ULSP_TAG} -f tag=${ULSP_TAG}"
-              exit 1
-            }
-            echo "started rust-truth.yml at ${ULSP_TAG}"
-          fi
-          for tag in $ULSP_TAG $GRAPH_LITE_TAG; do
-            gh workflow run release.yml --ref "$tag" -f tag="$tag" || {
-              echo "::error::${tag} is tagged and drafted but release.yml was not started. Start it by hand: gh workflow run release.yml --ref ${tag} -f tag=${tag}"
-              exit 1
-            }
-            echo "started release.yml at ${tag}"
-          done
-      # The benches of the tagged engine: every micro kernel, and the macro numbers the
-      # release trend is made of. Reports beside the release, which does not wait for them.
-      - name: The benches at each new engine tag
-        if: env.ULSP_TAG != ''
-        run: |
-          set -euo pipefail
-          for bench in micro.yml perf.yml; do
-            gh workflow run "$bench" --ref "$ULSP_TAG" || {
-              echo "::error::${ULSP_TAG} has no ${bench} run. Start it by hand: gh workflow run ${bench} --ref ${ULSP_TAG}"
-              exit 1
-            }
-            echo "started ${bench} at ${ULSP_TAG}"
-          done

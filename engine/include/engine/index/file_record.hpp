@@ -25,6 +25,8 @@ namespace ulsp::indexer {
 
 /// The hashes of a definition's text: what two versions of it are compared by.
 struct DefDigest {
+    /// Of the definition with the decorators and attributes before it, wherever its grammar has
+    /// them; its comments are not in it.
     std::uint64_t body = 0;
     std::uint64_t signature = 0;
     /// The body hash with the definition's own name left out (def_shape.hpp);
@@ -228,6 +230,9 @@ struct ResolvedTables {
     /// By reference row: all of a name in a scope, or none. Of those with none here the edges of
     /// the scope say what they mean (reference_sites.hpp).
     std::vector<ProvenRef> proven_refs;
+    /// Reference rows, ascending: whose certain edge holds as long as what is written on an object
+    /// of no known class is no such object (analysis::resolve::Resolver::trusted_refs).
+    std::vector<std::uint32_t> trusted_refs;
 
     friend bool operator==(const ResolvedTables&, const ResolvedTables&) = default;
 };

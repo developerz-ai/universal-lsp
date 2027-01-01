@@ -13,10 +13,15 @@ ulsp_add_test(engine_micro_kernels_test
     SOURCES micro_kernels_test.cpp counted_alloc.cpp
     LINK    ulsp_micro_kernels)
 
+ulsp_add_test(engine_import_allocations_test
+    SOURCES import_allocations_test.cpp counted_alloc.cpp
+    LINK    ulsp::analysis)
+
 if(ULSP_COUNT_STEPS)
     ulsp_add_test(engine_steps_test
-        SOURCES steps_test.cpp explore_steps_test.cpp name_steps_test.cpp walk_steps_test.cpp
-                place_steps_test.cpp rust_steps_test.cpp
+        SOURCES steps_test.cpp explore_steps_test.cpp long_file_steps_test.cpp name_steps_test.cpp
+                walk_steps_test.cpp place_steps_test.cpp rust_steps_test.cpp lsp_steps_test.cpp
+                move_steps_test.cpp kept_steps_test.cpp rename_steps_test.cpp
         LINK    ulsp::index)
     target_compile_definitions(engine_steps_test PRIVATE
         ULSP_POLYGLOT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot")
@@ -24,4 +29,8 @@ if(ULSP_COUNT_STEPS)
     ulsp_count_steps(engine_steps_test ulsp_index)
     ulsp_count_steps(engine_steps_test ulsp_analysis)
     ulsp_count_steps(engine_steps_test vendor_tree_sitter)
+    ulsp_add_test(engine_config_steps_test
+        SOURCES config_steps_test.cpp
+        LINK    ulsp::engine)
+    ulsp_count_steps(engine_config_steps_test ulsp_engine)
 endif()

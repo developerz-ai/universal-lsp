@@ -374,3 +374,12 @@ void CppArities::finish(FileFacts& facts) {
 }
 
 } // namespace ulsp::analysis::extract::detail
+
+namespace ulsp::analysis::extract {
+
+CppTypes cpp_no_parameters() noexcept {
+    const auto none = detail::types_hash("");
+    return CppTypes{none} << 32U | none;
+}
+
+} // namespace ulsp::analysis::extract

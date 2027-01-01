@@ -36,10 +36,10 @@ the behaviour changes, so that change updates it and this page.
   asks where a `Cube` has it from is led to the assignment in `Cube`. No use in `Cube` is proven to be
   one of `Box.side` then, nor one in a class that assigns it below a base that is not indexed. In
   Python a rename of either writes both, and `impact` of `Box.side` reaches who reads `Cube`'s
-  (`indexer::attribute_above`). Not so for `side = 1` in the body of both classes, for two bases that
-  both assign it below no class that does, or for a mixin that only reads it. Of these the first
-  refuses the rename, and the others are not told of. Pinned: `PythonAttributes`,
-  `LspRenameSymmetry`.
+  (`indexer::attribute_above`). `side = 1` in the body of both classes is renamed so too
+  (`index/name_kin.hpp`), and `impact` does not reach it. Not so for two bases that both assign it
+  below no class that does, or for a mixin that only reads it: a rename does not tell of those.
+  Pinned: `PythonAttributes`, `LspRenameSymmetry`, `EngineMcpGivenAnew`.
 - **Python: with more attributes known, more uses are guesses.** `box.side`, where nothing says what
   `box` is, may be any `side` there is. On django the guessed reads and writes of a field went from
   93,145 in 1.4.0 to 124,192, beside 6,583 more proven edges. `relations`, `impact` and `explore`
@@ -90,6 +90,16 @@ the behaviour changes, so that change updates it and this page.
   arguments is seen (`int n GUARDED_BY(mu);`), and so is one behind a function's parameters.
   One in redis, neovim and godot together. Pinned:
   `PinnedABareMacroBehindAVariableIsTakenForIt`, `resolve_c_misread_test.cpp`.
+- **C and C++: a function that two programs have, by what no `#include` says.** Two bodies are joined
+  to no declaration, so `relations` and `impact` of the one in the header do not lead on to the code.
+  A rename takes the code whose file includes the header for certain (`EngineMcpCodeHalves`); one that
+  declares it for itself, or includes it by a name that two headers have, is left behind.
+- **C++: a `.h` is read as C until something in it can be nothing else** (`content_markers` in
+  `plugins/cpp/plugin.lua`). `struct Till { int open(int n); };` alone is not: its method is a
+  field of no known type, and a rename of `Till::open` asks about each use. `virtual int`, a
+  `const` behind the parameters, `= default` or a reference in the file is enough. `noexcept` and
+  `override` are not: a header may define them away for C. With `[languages]` in `ulsp.toml` a
+  repository says that its `.h` are C++.
 - **C++: a name between `LIB_BEGIN` and `LIB_END` is called without its `lib::`**, in every
   answer. `lib::f()` finds it; a bare `f()` in a file outside `lib` does too, as if it were in no
   namespace.
@@ -146,7 +156,7 @@ the behaviour changes, so that change updates it and this page.
   What stands behind them on the line may be lost. `import("./a").Item[]` is read
   (`parse/ts_unread.hpp`).
 - **Scala, Dart, Haskell, Perl, Julia and Erlang: a name written behind its package, module or
-  prefix often has no edge.** `class Ext extends p1.Base`, Dart's `p1.Base` after
+  prefix often has no edge.** Scala's `val f: p1.Base` (`extends p1.Base` has one), Dart's `p1.Base` after
   `import 'base.dart' as p1`, Haskell's `P1.Base.top`, Julia's `x::P1.Base`, Erlang's
   `fun base:top/0`. The use is listed as unexplained, never as none, and a rename refuses. Java,
   Kotlin, C#, PHP, Swift, Go, Rust, Python, TypeScript, C++, Ruby and Elixir have the edge, but
@@ -183,11 +193,19 @@ the behaviour changes, so that change updates it and this page.
   of `new Base() { }` and of `object : Base() { }`, `Kit` means `Base.Kit`; here it is the `Kit` that
   the class around it sees, and the reference to it is certain and wrong where both exist, in Kotlin
   a call on a value of it as well. Pinned: `PinnedTheyAreNotSeenInItsBody`.
-- **Swift: an edge goes to the nearest method of a name**, whatever labels the call gives. Where `Big`
-  has `open(by:)` and its base `open(with:)`, `big.open(with: "x")` has a certain edge to the first.
-  A rename reads the labels, and leaves that call out of the first and asks of it for the second.
-  With the same labels, `open(_: Int)` and `open(_: String)`, a rename of the first writes
-  `big.open("x")` too: types are not compared. Pinned: `PassedOver`, `EngineMcpPassedOver`.
+- **PHP: `$user->posts` is a guess of the method `posts()`** but on what is built on Laravel's Eloquent
+  `Model`, by its whole name, here or in the library, and in its collections: their `__get` runs the
+  method of the name. A class or a trait here that stands in front of it with a `__get` of its own
+  makes it a guess, also where that calls `parent::__get($name)`: what one does no declaration says.
+  So does a stub of `Model` or of a collection here that has none. In a trait `$this->posts` is one
+  always, for a class that uses it may declare the property. Not seen is the `__get` of a library's
+  trait (`use Lib\Magic;`). Pinned: `PhpMagic`.
+- **Swift: two methods whose labels are the same are told apart by nothing.** `big.open("x")` is a
+  guess where `Big` has `open(_: Int)` and its base, or an extension, `open(_: String)`: types are not
+  compared. So is a call that leaves out what only one of the two has a default for, one of a
+  method whose parameters take more than 512 bytes to write, and `Till.open(n)` of a `Till` with an
+  `open(_:)` and an `open(at:)`: that may be the method of the value `n`, whose arguments come later. `self.init(by: 1)` has no edge. Pinned:
+  `SwiftLabels`, `PassedOver`, `EngineMcpPassedOver`.
 - **TypeScript, JavaScript: `this` in a member without a name is of either side.** `[Symbol.iterator]()
   { this.open(); }` is of an instance and `static { this.open(); }` of the class, and the index has
   neither. Where a class has an `open` on each side, or inherits one, both are guesses; where one side
@@ -255,30 +273,47 @@ the behaviour changes, so that change updates it and this page.
 ## TypeScript: certain and wrong
 
 Found by asking TypeScript's own checker about four projects
-([the count](../engine/real-projects.md#typescripts-own-checker)). No test pins these yet. The uses in
-brackets are those of three folders of VS Code, unless another project is named.
+([the count](../engine/real-projects.md#typescripts-own-checker)): what is left of it. Each names the
+suite that pins it.
 
-- **A name that one place alone sees answers for the whole file**, where nothing else there declares
-  it: the own name of a function expression (`(async function ring() { })()`, 148 uses), and a `const`
-  of a callback that holds a function (`const ring = (x) => x`, 44). All 192 are the `test` of a test
-  runner. A `function`, `class` or `type` of a callback is not taken so.
-- **What one package declares for all is every package's.** `declare global { type TextEncoder = ... }`
-  in one is what `new TextEncoder()` in another leads to (319): which files a tsconfig takes together
-  (`include`, `files`) is not read. So is a member of `window`, where one part of `Window` has it. One
-  that two parts have is a guess, and `globalThis.x`, `self.x` and a global `var` on `window` are not
-  followed. Of all that a script may say is there, `declare const window: Desk` alone is a definition
-  here: every `window` is that one then, and a guess. Pinned: `GlobalTypes`.
-- **A library's type behind a namespace of its name.** In a file that imports a `namespace Iterable`
-  with functions alone, `Iterable<T>` is the library's type, and here that namespace (95).
-- **A base is not told a value from a type.** Beside a function's own `interface Till {}`, and an
-  imported class `Till`, `class Desk extends Till` is built on the interface, as with `implements`.
-  After `const till = new Till()` there, `till.open()` is a guess. Pinned: `BlockItems`.
-- **A type guard does not narrow.** After `if (!desk.hasTill()) return;`, with
-  `hasTill(): this is OpenDesk`, `desk.till()` is the one of `Desk`, though `OpenDesk` declares it
-  again (234).
-- **An interface and a constant of one name.** With `interface Money extends Coin` beside
-  `const Money = make({ min() { } })`, `min` of a value of the type `Money` is the constant's, where the
-  checker names `Coin.min` (24 more in zod than in 1.4.0).
+- **What is declared for all files is certain in one project alone**: that of the nearest
+  `tsconfig.json` that takes the file, by its `files`, `include` and `exclude` (without an `exclude` its
+  `outDir` and `declarationDir` are left out), and without one that of
+  the nearest `package.json`. What another project declares is a guess, also where the program has it by
+  an import of that one (`import "@app/till"`), by `references` or by a `tsconfig.test.json`: none of
+  those is read. A member of `window` that two parts of `Window` have is a guess, and `globalThis.x`,
+  `self.x` and a global `var` on `window` are not followed. What a script says is there,
+  `declare const window: Desk`, `declare const NAME: string`, is certain in its own file and a guess in
+  every other. Pinned: `GlobalTypes`, `ProjectConfig`, `DeclaredConstants`.
+- **A tsconfig by another name is not read.** The config of a directory is its `tsconfig.json` or
+  `jsconfig.json`, the first where it has both. `extends` is followed to the one of them that it names,
+  so not to `./tsconfig.base.json` or to a package's, and `references` not at all. `paths` that stand there alone
+  are unknown, and an import of `@/till` then leads nowhere. A move of the file names such an import
+  and stops ([mcp.md](../engine/mcp.md#moving-a-file)). `files`, `include` or `exclude` that stand there
+  alone are taken for unsaid, so the project is all below its `tsconfig.json`: of the 70 configs in
+  four large projects that extend one by another name none extends one that says any. Pinned:
+  `ProjectConfig`.
+- **A type guard makes a guess, it does not narrow.** Behind `if (!desk.hasTill()) return;`, with
+  `hasTill(): this is OpenDesk`, behind a call of `isOpen(desk)`, with `d is OpenDesk`, and behind
+  `desk instanceof OpenDesk`, `desk.till()` is of `Desk` or of `OpenDesk` where that declares it
+  again, in the whole rest of the function and in its `else`: the flow is not read. Of a call's
+  argument and of `instanceof` it is not kept which value was checked, so it holds for every `Desk`
+  there. A callback without a name is no function of its own here: a check in ``test(`opens ${name}`, ...)``
+  holds for the rest of the file. An object that is written out, `{ till: 1 }`, is none that was
+  checked. And where `OpenDesk` has the shape of a `Desk` and does not say that it extends one, `till`
+  stays the one of `Desk`, certain and wrong. So it does for a value that is taken over,
+  `const open = isOpen(desk) ? desk : other`, and for `typeof`, `in` and a compared `kind`. More than
+  64 checks in one function: every member of a value there is a guess. Pinned: `TypeGuards`.
+- **A class that extends a constant** has a base that is not known, and what it inherits is a guess:
+  `const Base = mixin(Till)`, `const Base = Till`. Where the constant's type is written and an
+  interface has its name, `declare const Row: { new (): Row }`, that interface is the base, by
+  convention: the type's `new` is not read. Of 2,735 such constants in vscode, bun and TypeScript's own
+  tests and library 2,707 make what is called so; the others are what a test is about, `Array` and
+  bun's `CString`, which makes a `string`. A constant of a plain type, `const Row: number`, makes
+  nothing. Pinned: `DeclaredConstants`.
+- **What `new Till()` makes beside an interface of that name**: where a function or a callback has its
+  own `interface Till {}` and the class is imported, `till.open()` after `const till = new Till()` is a
+  guess: the type is looked up by its name, and that is the interface's there. Pinned: `BlockItems`.
 
 ## Bases
 
@@ -290,7 +325,11 @@ brackets are those of three folders of VS Code, unless another project is named.
 - **A base that is computed is not seen**: Python's `class A(make_base(B))` and
   `class A(*bases)`, a mixin applied by a call in JavaScript, `type("A", (B,), {})`. `super().f()`
   in such a class is a guess; behind another base that is written out, the other's. The variable in
-  `Base = make_base(B)` is read by each `class A(Base)`, and is no base of it.
+  `Base = make_base(B)` is read by each `class A(Base)`, and is no base of it. A rename of a method of
+  `B` asks about those of `A` all the same (`index/base_names.hpp`), but not where the class's own
+  head has the call, `class A(make_base(B))`, nor for PHP's `class_alias()`.
+- **A Ruby class that a subclass declares anew** (`Files::Error`, `Yours::Error`): a rename of the one
+  asks about `self.class::Error`, which may read either, and does not name the other declaration.
 
 ## What overrides what
 
@@ -324,7 +363,7 @@ a rename of one neither takes the other along nor refuses for it:
   what names the protocol in the type's own file counts.
 - **A C# class or base in `partial` parts, and a type parameter's method** (`Save(T)` and
   `Save(User)` without `override`) are guesses. Which `T` stands for what is not worked out.
-- **PHP's names in another case** (`function STEP()`), a Go interface among more than 256 that ask
+- **PHP's names in another case** (`function STEP()`), about which a rename asks, a Go interface among more than 256 that ask
   for the method, and Dart's `_name` across the files of one library.
 
 A base that is not indexed and may declare the method stops a rename that would be right, too: of
@@ -363,15 +402,12 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
 
 - **TypeScript: a callback's parameter that only the call decides.** `c` of
   `app.get("/", (c) => c.req.header("x"))` is what `get` says it calls the function with. Of several
-  signatures each has a say, for which of them a call means depends on the types of all it is given:
-  where two of those that have the place say two things, or one says nothing that a name says, `c`
-  has no type. So has `x` of `each(rows, (x) => x.id)` where `each<T>` is what the call makes of it,
+  signatures each that the call may mean has a say
+  ([which](#typescript-several-signatures)), here by what is written alone: where two of them say
+  two things, or one says nothing that a name says, `c` has no type. So has `x` of `each(rows, (x) => x.id)` where `each<T>` is what the call makes of it,
   that of a function given behind a spread argument, one whose type is a member's in the list itself
   (`(cb: (x: Row["owner"]) => void)`), and one written for a union of the same file by its name (`type H = A | B; const h: H = (c) => ..`).
   In JavaScript nothing says what a function is called with. Pinned: `Callbacks`, `Handed`.
-- **TypeScript and JavaScript: `new shop.Till()` is a `reads` of `Till`, no `instantiates`.** So it
-  is no caller of the constructor, and `definition` goes to the class alone. `new Till()` is both.
-  Pinned: `LspImportDefinition`.
 - **Ruby: a `delegate` whose object has no known type is a guess.** `delegate :total, to: :cart` is a
   proven call of `Cart#total` where `belongs_to :cart`, `has_one :cart`, an instance variable or a
   method with one result says what `cart` is; behind an `attr_reader`, in a module, or `to: "cart.items"`
@@ -399,10 +435,19 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
   answer about its uses says that nothing looked for them
   ([mcp.md](../engine/mcp.md#what-a-zero-says)). C++'s `a.operator==(b)` has none either, but writes
   the name: it is `unexplained`.
-- **`map` with `mode: unreferenced` lists what five languages run without its name**: OCaml's
-  `let ( <+> )`, Objective-C's `dealloc`, Perl's `DESTROY`, R's `` `%+%` `` and GDScript's `_init`. Their
-  plugins do not mark them (`@definition.implicit`). TypeScript's `[Symbol.iterator]()` and R's
-  `"+.money" <- function` are no definitions.
+- **`map` with `mode: unreferenced` lists what two languages run without its name**: OCaml's
+  `let ( <+> )` and R's `` `%+%` ``. Their plugins do not mark them (`@definition.implicit`).
+  TypeScript's `[Symbol.iterator]()` and R's `"+.money" <- function` are no definitions.
+- **A `main` that no program starts with is refused to a rename as one that does** where the text says
+  neither: Zig's `pub fn main` of a file that another one imports and calls. Which file is the root of
+  a program only `build.zig` or the command line says, and that is not read. The same is so of Dart's
+  `main` and of a static `main()` in an `extension` of Swift.
+- **A name that a framework calls is renamed as any other**, but for those that a rename knows and
+  refuses ([mcp.md](../engine/mcp.md), "What no list of uses shows"): `_ready` of Godot and not
+  `_process`, two callbacks of a GenServer and none of another behaviour, `description` of a Swift type
+  with a base and no other property that a protocol asks for. Of Go's interfaces only those are asked
+  about that the library looks for in a value of any type (`receivers.contracts`): where `io.Closer` is
+  what a function takes, the compiler tells.
 - **JavaScript with Flow types that TypeScript does not have can lose what stands around them.** Such a
   file is read with the TSX grammar, which knows most of Flow. At `?any` or `?() => ?Item` it goes on
   where it can: in React's `ReactSymbols.js` one exported constant behind such a function is missing.
@@ -429,6 +474,10 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
   is read as one. A package's variable or constant alone between the parentheses is an unexplained
   use. A package that declares a `new` of its own in another file than the call has no edge to it.
 
+- **The head of a block that adds to a type, where no plugin says it is one**: Dart's `extension X on
+  Till`, GraphQL's `extend type Till`, Clojure's `extend-type Till`, and C++'s `template <> struct
+  Till<int>`. A rename of `Till` is refused and names them. Rust, Swift, Go, Kotlin and Elixir have
+  theirs.
 - **C from another language is a word, not an edge.** A Swift, Lua or Python file that writes the
   name of a C function is listed as a possible use, and one that writes it for something of its own
   is too, but for what that file or its imports define. Not found: a name the other language makes
@@ -488,6 +537,12 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
   `jsxFactory`, is found by its import. Test: `CliAffectedImplied`.
 - **A test that reads a Markdown file is not found when that file changes.** A line on stderr says
   that it was not looked for.
+- **Of several definitions that are one name to the language, one that a diff takes away is a change
+  of the name, and not gone**: a signature of a TypeScript function, the setter beside Python's
+  `@property`, one of two `impl From<..>` of a Rust type. Who used that one alone is a dependent of
+  the others. An overload of C++, Java, C#, Kotlin, Scala or Swift may be gone, with all who call the
+  name: by their arguments they are not told apart. And what a deleted file defined is not looked for
+  where only `[languages]` said what it was written in. Tests: `CliGone`.
 - **`impact` and `explore` do not look for the names of what depends on a change**: a test that
   writes the name of a caller, where no edge says what it means, is none of their possible tests.
   `affected` follows it.
@@ -532,8 +587,12 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   Of 691 sheets of six repositories 75 have one of these or another error; with the grammar
   before, which had no `@use ... as`, 457 did. Pinned: `PinnedAMediaRangeWithACallIsAnError`.
   `@import "a", "b"` is one too, the grammar having no list there, but each of the two is an import.
-- **SCSS: `@use 'tokens'` for `_tokens.scss`** names no file, a partial's `_` being no suffix a
-  plugin can declare: what is used through it is a candidate or an unexplained use.
+- **Astro and Svelte: a regex with a lone quote or brace in it, behind a parenthesis or a sign of
+  arithmetic**: `if (a) /'/.test(b)`, `1 + /}/.exec(a)`. There the `/` is taken to divide and the quote
+  to open a string, and what stands behind it in the file may be lost: in the text of an element,
+  `<b>- / {all}</b>`, it is no regex. Behind `(`, `=`, `=>`, `,`, `&&`, `?` and their like, and behind
+  a word as `return`, a regex is read as one. A `<script>` of either is read by its own grammar, which
+  knows.
 - **A template no plugin reads**: Haml, Slim, Twig, Handlebars, Razor, JSP, EJS. Such a file is not
   in the index, so "none found in the indexed files" is not about it.
 - **A name in a data file**: `handler: src/index.run` in YAML names a function. It is not looked for.
@@ -543,10 +602,12 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
 
 ## Reads
 
-- **Python: an attribute is declared by an assignment to `self` alone.** `self.side = 1`,
-  `self.a, self.b = pair`, `for self.side in all` and `with far() as self.side` declare one, at the
-  first in `__init__`, else at the first. `setattr(self, "side", 1)`, `cls.side = 1` and what
-  another object is given (`box.side = 1`) declare none.
+- **Python: an attribute is declared by an assignment to `self`, or to the `cls` that a method is
+  called on.** `self.side = 1`, `self.a, self.b = pair`, `for self.side in all` and `with far() as
+  self.side` declare one, at the first in `__init__`, else at the first, and so does `cls.side = 1`
+  in a method whose first parameter is `cls` (Django's `setUpTestData`). `setattr(self, "side", 1)`
+  and what another object is given (`box.side = 1`, the `cls` of `contribute_to_class(self, cls,
+  name)`) declare none.
 - **Python: a keyword that fills a field is no use of it.** `Till(limit=3)` leads to the `limit` of
   `Till.__init__`, or of the nearest base's. Where a dataclass, pydantic or an ORM makes the
   constructor out of `limit: int`, it has no edge, and a rename of the field lists the call. One is
@@ -584,6 +645,12 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   writes nothing. So it does for a key whose module the file names in more than one way
   (a nested `defmodule Till` beside `alias Shop.Till`). Pinned: `ElixirStructs`,
   `EngineMcpStructKeyDoubt`.
+- **Elixir: a name of a module that is put together is not seen.** `Module.concat(Shop, Till)`,
+  `:"Elixir.Shop.Till"` and `Till` in a string or a doctest are no uses of `Shop.Till`, a rename does
+  not write them, and only the whole name in a string is told. An `alias` that a macro of a library
+  brings is not known, nor is one that a macro writes of its arguments: `Till` below it is taken for
+  a module of that name. Of `alias Shop.Till, as: Box` the statement is told of, and each use that has
+  an edge (`Box.open(1)`); `Box.t()` in a `@spec` is not. Pinned: `EngineMcpModuleRename`, `NameModules`.
 - **Elixir: a behaviour that only `use` brings is a guess.** `Fake.step/1` overrides
   `@callback step(x)` for certain where its module says `@behaviour Port`. With `use Port`
   alone, whose macro may say it, the edge is `heuristic`, and with `import Port` or
@@ -592,28 +659,105 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
 - **Elixir, Erlang: a call that does not say how many arguments it passes is a guess**, where
   the name has functions that differ in that: `apply(Shop, :load, all)`, `{Shop, :load, [1]}`,
   which something may put more before, an operator of a library (`x ~> load(1)`). Erlang's
-  `fun load/2` and `-export([load/2])` are no uses. Pinned: `FunctionArity`.
-- **Lua and Luau: a module's table without the function, called by it, is another one's of its name.**
-  `local Kit = require("kit")`, then `Kit.far()`, which kit.lua does not have: certainly the
-  `Kit.far` of a file beside it that calls its table `Kit` too. A module that returns another one's
-  table, `return require("./pkg/real")`, is found that way alone, and is right.
-- **Lua: a module's table under another name is a guess**, but for a call of the only function
-  of the name in the module's file. After `local data = require 'a'`, `data.go()` finds `d.go` and
-  `g.go` of a.lua as candidates, and `data.size` a lone `d.size`: the facts hold no `return d`,
-  which would say that the table is `d`. Under its own name it is certain. Pinned: `LuaTables`,
-  `resolve_reads_more_test.cpp`.
+  `fun load/2` and `-export([load/2])` are no uses. A call that passes more than 254 is
+  a guess as well. Pinned: `FunctionArity`.
+- **Elixir: what a rename of a function still asks about.** Its clauses, `@spec` and delegates go
+  along; a bare `open(1)` below `import Till` is a candidate, as is a clause under an `if` of the
+  module, and `[open: 1]` that no `import`, `defoverridable`, `@compile` or `@dialyzer` holds is
+  listed. A `defdelegate` to a module that is not indexed is refused: it would call a name that is
+  not there. Pinned: `EngineMcpElixirClauses`, `EngineMcpElixirDoubt`, `SymbolPartsOf`. What it says
+  is read off its text: a `to:` or an `as:` in a string of its head is taken for the option.
+- **Elixir: an `alias` of the file goes before one that a macro gives.** Below `alias Other.Till`, and
+  then a `use Kit` whose `quote` has `alias Shop.Till`, `Till` is taken for `Other.Till`: a rename of
+  `Shop.Till` says nothing of it. With the `use` above the `alias` that is right.
+- **Lua and Luau: what a module gives is known where its last line returns a name or a module.**
+  `return d`, `return setmetatable(d, ..)` and `return require("real")` say whose functions
+  `data.go()` means after `local data = require 'a'`. Of a module that returns anything else
+  (`return make(d)`, one of two in an `if`) or nothing, each function of a table is a guess, that of the
+  table called as the variable is before others. So is it of a module that gives the variable it
+  returns a second value (`d = make(d)`, not `d = setmetatable(d, ..)` or `d = d or {}`). A function
+  or a value of no table is certain where its file puts it under its own name into the table that it
+  returns (`return { go = go }`, `d.go = go`), or is a global of a file whose `_ENV` that is, by a
+  statement of its own above it, in no function or `do`, or that calls `module(...)` above it and
+  returns nothing.
+  Any other is a guess, and so is one given among several (`d.go, d.stop = go, stop`). All 213 such
+  uses in neovim and 1,959 in nmap's library are of the certain two. What an `if` of the file returns
+  before its end is not read: after `if x then return a end` and `return b`, `data.go()` is `b.go`,
+  certain and wrong where `x` is set. Each such `return` of a name in those two projects is of the
+  table that the file ends with.
+- **Lua and Luau: a function that a third file adds to a module's table is certain only where the
+  file that calls it requires that one too**, in view of the call. That another module it requires
+  does so is not looked at, nor in which function or `if` a `require("more")` stands that binds no
+  name: such a call is a guess, as is one of a function that only another table of the name has.
+  neovim has neither. Pinned, both: `HandedTables`, `resolve_lua_modules_test.cpp`.
+- **Lua and Luau: a `require` that something else calls is no import.** `require("a")` is one wherever
+  a value may stand, and `pcall(require, "a")`, but not `xpcall(require, f, "a")`, `local r = require`
+  with `r("a")`, `package.loaded["a"]`, or a name that is put together (`require("app." .. name)`). Nor
+  is what the module gives known where no `local` has it: of `require("a").open()` and
+  `local ok, a = pcall(require, "a")` the file is imported, and `open()` is a guess. A move names each
+  such place that writes the module's name. Pinned: `LuaRequires`, `EngineMcpMoveTold`.
+- **JavaScript, TypeScript: a `require` that the top level of a file declares or imports is Node's.**
+  `const require = createRequire(import.meta.url)` is, and stands in 302 files of five projects; one
+  of bun's tests imports such a one. What `function require(x)` or `const require = x => x` gives is
+  told from it by nothing that the rules read: `const a = require("./x")` below it imports `./x`. One
+  that a function has, or that a `var` in a block of the file may give, is the file's own. Pinned:
+  `DestructuredModules`.
 - **JavaScript, TypeScript, Zig: a list of modules that is taken apart binds no name.** After
   `const [a, b] = await Promise.all([import("./a"), import("./b")])`, or `[require("./a"), ...]`, both
   files are imported and `b.f()` is a guess, at every `f`; Zig's `const a, const b = .{ @import("a.zig"),
   @import("b.zig") }` imports neither. Pinned: `SeveralModules`.
 
-- **C: a name read through a field of a struct with no tag, or through an array field of
-  another file, is a candidate.** `q->i->n` with `typedef struct { struct in *i; } out_t;`:
-  Tier 3 declares no struct it cannot name. `q->v[1].n` with `struct in v[2];` in a header:
-  a definition's type is a name, and an array has none; in one file the read is certain, a
-  designator (`{.v[1].n = 3}`) is a candidate there too. Pinned:
-  `AStructAnotherHeaderCompletesIsFound`, `resolve_c_receivers_test.cpp`, and
-  `EveryNameOfADesignatorIsAUse`, `resolve_c_doubt_test.cpp`.
+- **C: a name read through an element of a pointer, through an array field of another file, or
+  through another file's typedef of a pointer to a struct with no tag, is a candidate.**
+  `rows[1]->n` with `struct row **rows`: which types an index leaves is told of arrays alone.
+  `q->v[1].n` with `struct in v[2];` in a header: a definition's type is a name, and an array has
+  none; in one file the read is certain, a designator (`{.v[1].n = 3}`) is a candidate there too.
+  `r->n` with `typedef struct { int n; } *ref;` in a header: no name leads to the struct. Pinned:
+  `WhatNoFactSaysIsAGuess`, `resolve_c_receivers_test.cpp`, and `EveryNameOfADesignatorIsAUse`,
+  `resolve_c_doubt_test.cpp`.
+- **C++: a member of a struct that is written in place is a guess.** `chan->stream.uv` with
+  `union { Proc proc; int uv; } stream;` in `Chan`: what has no name is no type there, and a
+  `struct stream` with an `uv` is a candidate as well. In C it is the field's own. So is a member of
+  a variable that is called as a class and is of another one (`T box;` beside `struct box`): the
+  grammar reads `class API Box;` as such a variable, which means the class. Pinned:
+  `AVariableDeclaredWithItsClassIsOfIt`, `resolve_cpp_value_names_test.cpp`.
+- **C: a variable that only a macro declares is not known.** In `EACH(it, all) { it->port; }` `it` is
+  taken for the variable that the file or a header calls so, wrongly, where there is one. So is the
+  `it` of `auto it UNUSED = get();`, where the grammar reads a variable `UNUSED` of a type `it`, and of
+  K&R's `static it = get();`, with no type. C23's `auto it = get();` is read (`parse/c_auto.hpp`).
+  Pinned: `ANameThatTheFunctionBindsIsNoVariableOfTheFile`, `resolve_c_receivers_test.cpp`.
+- **C: a type of a header that no include finds is the one type of the workspace that is called so**,
+  for certain, where one header of the name has it: `struct tnfa` of `lib/internal.h` for `#include
+  "internal.h"` in `tests/main.c`, with the `-I` in a Makefile. Another library's header of that name,
+  with a type of that name, would be taken for it. In redis 1,166 types and 486 fields are known by
+  it, of hiredis, Lua and its own modules' API, and each is right by its header. A file with a compile command of its
+  own says where it looks: there it is a guess. Pinned: `AHeaderNobodyFoundHasTheTypeThatNoOtherFileHas`,
+  `ATypeOfAHeaderThatACompileCommandLeadsElsewhereIsAGuess`.
+- **C and C++: a compile command with a response file counts for nothing, its own `-I` neither.**
+  `cc -Iinc @flags.rsp` may name more directories in the file, which is not read, so the ones of every
+  command are looked in, in the order of `compile_commands.json`. Where another file's `-Ialt` comes first
+  and both have a `till.h`, that one is taken, for certain and wrongly. Pinned:
+  `ACommandWithAResponseFileIsNotWhole`.
+- **C and C++: a header outside of the workspace is not seen where it comes first.** With
+  `cc -I/opt/sdk/include -Iinc` and a `till.h` in both, `#include <till.h>` is the one of the SDK, and the
+  edge to `inc/till.h` is there all the same, for certain: no file outside is read, and to doubt each include
+  that is found behind such a directory would take its edge. A move of the file asks the
+  disk, and stops. Pinned: `OfAnIncludeAreNotInADirectoryOutsideOfTheWorkspace`,
+  `AHeaderThatACompilerFindsOutsideOfTheWorkspaceFirst`.
+- **C: a variable of a header with more blanks behind it than its name is long is not followed.**
+  `it    ->port`: the facts have no use of a variable of the function, so an `it` that far in front
+  may be another one, `use(it); { void *it; it->port; }`. The field is a guess, or an unexplained
+  use; so is that of a chain with blanks inside it, `it . unit->port`. redis and neovim have two
+  such uses among 120,000, neither of a variable of a header. Pinned:
+  `BlanksAroundADotLeaveTheVariable`, `resolve_c_receivers_test.cpp`.
+- **C: a function that has half a block in an `#ifdef` is not read.** neovim's `flush_stream` opens
+  an `if` in each branch and closes one: the parser gives up on the function, what is in it stands
+  in the file, and a member of its parameter is a guess, from the file.
+- **Go, Kotlin, Rust, Swift: past some thirty `else if` in a row a value has no type**, and a method
+  called on one there is a guess: a branch opens a scope there, each is read inside of the one in
+  front of it, and the walk goes no deeper than `types/walk_limits.hpp` says. In C, C#, Java,
+  JavaScript and TypeScript the last branch is read like the first. Pinned:
+  `AnElseIfIsNoDeeperThanTheIf`, `types/limits_test.cpp`.
 
 - **A constructor among several that take as many arguments is a candidate.** `super(1)` with
   `Base(int)` and `Base(String)` leads to both, and is proven of the two together (`any of its 2`):
@@ -623,6 +767,63 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   a class built on a library's type they may as well mean that one's `load(int)`, so `rows.next()`
   is a candidate for a `next(int max)` beside `Iterator`'s. Pinned: `Overloads`,
   `resolve_overloads_test.cpp`.
+- **C#: a call that leaves out the only argument that says a `T`** (`Get(1)` of
+  `Get<T>(int n, T value = default)`) is not one of that method for C#, and is offered here: which
+  parameter names which type is not kept. Beside a `Get(int n)` of the class it is one of two; where
+  only the base has that one, it is taken for the class's, wrongly. A call without any argument is told
+  (`TypeCounts`).
+- **What one of several functions of a name gives is told where all of them give one type.** In
+  `u.kit(1).read()` nothing says how many arguments `kit` was passed, but in TypeScript
+  ([there](#typescript-several-signatures)): `read` is a guess where `kit()` and `kit(int)` give two
+  types, though the count of the call would tell them apart. Those that a class inherits beside its
+  own are asked too (Java, C#, Kotlin, Swift), but not one of a base that is not in the index, nor,
+  in the file of the class, one of a base in another file: its own is taken there. So is a class's
+  only method in Kotlin, `kit(Int)`, where a call `kit()` of the file goes on to a function outside
+  the class, of another type: the types engine looks no further. What `fun held() = kit(1)` hands on
+  is told to other files, and in its own where the reader sees the same functions `kit`:
+  `u.held().read()` in another class of that file is a guess. Pinned: `OverloadsGive`,
+  `OverloadsOfABase`, `resolve_overloads_give_test.cpp`, `WhoseFunction`,
+  `resolve_hidden_functions_test.cpp`.
+- **A class called like one of another file.** A bare `open()` in a class `Till` whose base is not
+  here is at most a guess at the `open` of another file's `Till`; it was certain before 1.7. Ruby opens a
+  class again, a `partial` class of C# and a Swift extension are parts of one, and those stay
+  certain. Parts of C# have the same type parameters: `Till<T>` is no part of `Till`, and one that has
+  a primary constructor as well, `partial class Till<T>(int n)`, is taken for none of the others.
+  Pinned: `Namesakes`, `PartsOfAClass`, `resolve_namesake_classes_test.cpp`, `TypeCounts`.
+- **C#: `Till` and `Till<T>` are told apart behind a `:` alone.** No fact says how many types a name is
+  given. `class Till<T> : Till` is built on the other one, for no class is its own base; where a third
+  is in view, `Till<K, V>`, that base is a guess, whichever is nearer. What is called on it is certain
+  where one of them alone has it and none of the others may inherit it. Where the third is a library's,
+  which nothing here shows, the plain one of this workspace is taken for it, wrongly. Elsewhere a `Till` is the nearest one, by its file or
+  its project: in the body of `Till<T>`, and in a file or a project with a `Till<T>` alone, it is taken
+  for that, wrongly. Where both are as near it is a guess at each. Pinned: `BuiltOnANamesake`, `NamesakeBases`, `resolve_namesake_classes_test.cpp`.
+- **Swift outside of a package.** Where no `Package.swift` says which files are one module, as in a
+  project of Xcode, a class named in another file is most likely the one of that name and no more: an
+  `extends` edge is a guess. What such a base has beside a method of the class makes a call of both
+  a guess too, but a method that only it has is not found by the bare name: `open(file:)` in a class
+  that has an `open(url:)` leads to that as a guess, and in one that has none nowhere. Nor is it
+  told what one of several overloads in another file gives, also where both say `-> Kot`: that the
+  `Kot` of one file is the one of the other is a guess as well. Pinned: `SwiftLabels`,
+  `OverloadsOfABase`.
+- **Dart: the class that a mixin is `on`** is no base of it: `shut()` in `mixin Mix on Till` is a guess
+  at the `shut` of `Till`, or nothing where many are called so.
+- **Kotlin: a base that is not in the index hides what the others have.** Which of the names behind
+  the `:` is the class and which an interface is not read, so `shut()` in `class Till : Gone(), Mix`
+  is a guess at the `shut` of `Mix` also where `Gone` is an interface, and two of them would be an
+  error. Pinned: `BaseOrder`, `resolve_base_order_test.cpp`.
+- **Scala: a trait that is not in the index may have the member of a class here again**, and stands in
+  front of it. With `trait Act extends Actor { override def stop() }` and `class Till extends Act with
+  Stash`, `stop()` is a `Stash`'s where that overrides the `Actor`'s as well. What `super.stop()` finds
+  is a guess for it; a bare `stop()` is taken for the one of `Act`. In Spark 4,660 of 216,311 certain
+  uses are such ones, nearly all `test("..")` of a suite with a trait of scalatest that has no `test`,
+  and none of them is wrong; `super` asks for 81. A method that does not say `override` is taken for
+  one that no library has. Pinned: `BaseOrder`, `resolve_base_order_test.cpp`.
+- **C and C++: a value called as a class, whose type nothing says, is a guess at that class.**
+  `auto box = open(); box.shut()` leads to the `shut` of a class `box`, which it may be. Where its
+  type is told it is of that alone: `node *node`, `struct config { .. } config;`. In C the
+  declaration of a variable says it in whichever header it is, and so does a typedef that one file
+  alone has, where an `#include` names that header and no directory is known to hold it. Pinned:
+  `CppValueNames`, `resolve_cpp_value_names_test.cpp`, `CReceivers`.
 - **C#, Swift, Kotlin: a local called like a type, whose own type nothing says, is taken for the
   type.** `var tools = d; tools.Pick(1);` beside a class `tools` with a static `Pick` is a certain
   call of that. Go, Java and Scala ask first (`Collector::hide_untyped_locals`); Kotlin's facts say
@@ -691,12 +892,46 @@ What a request about one place leaves out. Each answers less and nothing wrong, 
   where another file reopens it, a Rust `impl` or a Swift extension in another
   file than the type, and extension functions (`fun Store.size()`). Nothing is
   listed for a receiver whose type Tier 3 does not know and no declaration spells.
-  Nor behind a name that the file imports and, as it is saved, does not use yet (`new Shop().`
-  typed first, in TypeScript): what a name means is asked of the index.
   No fact says that Python's `self.repo = ...` makes a field, in a class with no base.
   Behind a call of a method that gives what a type of another file gives, `make() { return
   this.repo.find(); }` with an imported `Repo`, it lists the members of the first type, `Repo`, and
   not of what `find` returns. That one is wrong, and definition and references of it are right.
+- **In a buffer that is not saved, an import that was typed since is followed in TypeScript,
+  JavaScript and Python**, and in Java, Kotlin, Scala, C#, PHP and Elixir, whose imports say whole
+  names. In another language the hierarchies and completion have what it brings once it is saved, and
+  document links go by the imports that the saved text has too, so a file that was never saved has
+  none.
+- **Who calls a function through a module that is changed and not saved is told for the open texts
+  alone.** `bridge.ts` takes `open` from another file by now, in a buffer: the call hierarchy lists the
+  callers in saved files behind it as they were indexed, until the save. `references`, `rename` and the
+  type hierarchy ask those files again.
+- **An alias of Kotlin's, `import quay.Berth as B`, that was typed and not saved** leads nowhere: no
+  jump, no caller and no subtype by `B` until the save.
+- **A default that is handed on by a variable**, `import Q from "./quay"; export default Q`, gives its
+  importer no other name for `Quay` in a buffer that is not saved.
+- **A document that is opened with a text that ulsp does not read as source** (over 4 MiB, minified, a
+  NUL in it) beside an indexed file of another text: until the save `references` and the call hierarchy
+  have the places of the indexed text, which are other places of this one, and a rename is refused.
+- **In a file that was never saved an overload is told by how many arguments a call passes** (Java,
+  Kotlin, C#, Scala), and not by their types. Of two that take as many the jump offers both, the
+  hierarchy lists the call for neither, and a rename of either is refused until the save. One method in
+  ten shares its name and number with another of its file in spark, spring-boot and aspnetcore.
+- **C#'s `[Audit]` in a file that was never saved means the `AuditAttribute` of the workspace where it
+  has one**: of two, which `using` brings which is not asked, and the rename is refused until the save.
+  In a file that was edited it is renamed where it stands as it was indexed, below the same `using`s; one
+  that was typed since stops the rename.
+- **C#: a type that is given the short name of another attribute.** `AuditAttribute` called `Trace`, beside
+  a `TraceAttribute`: `[Trace]` is an error to the compiler then, and nothing asks. The other way round,
+  `TraceAttribute` beside a `Trace`, the attribute is written whole.
+- **A label of a Python call that was typed since has no definition until the save**, `rope` in
+  `tow(rope=1)`. In a call that stands as it was indexed it has, wherever in the file that is by now.
+- **A call that only its name speaks for is in no call hierarchy until the save**: `other.moor()` on a
+  value whose type no declaration spells. The jump at it offers what is called so.
+- **`codeLens` counts what the index has, by its edges**: in a buffer that is not saved, and where one
+  function writes two things of one name, the number may be another than `references` lists.
+- **A new type of a language with packages (Java, Kotlin, C#, Go) that two open files share before
+  either is saved** is known in its own. A rename of it names the uses in the other and is refused until
+  the save.
 - **Go's `implementation` and `typeHierarchy` of a type follow what it names**: an
   embedded struct or interface. A type that satisfies an interface by its methods
   alone has no edge to it, so an interface nothing embeds answers nothing. Of a method
@@ -715,10 +950,66 @@ What a request about one place leaves out. Each answers less and nothing wrong, 
 
 Each of these breaks the program, and nothing in the answer says so.
 
+- **A lone carriage return ends no comment.** In a file whose lines end so (Mac OS 9), all that follows
+  a comment in Python or Ruby is in it to the grammar: a definition there is found, its uses behind the
+  comment are not, and a rename leaves them.
+- **A file over 4 MiB is in no index**: `references` and `rename` leave out what it uses, open or not.
+  The MCP `rename` names such a file (`passed_over`), an editor's does not.
+- **A file of another workspace folder that uses a name with no import that says so** (Ruby's autoload,
+  C#'s namespaces) does not stop a rename, which is of one folder.
 - **C and C++: a macro of a header outside the workspace** whose text names a local of the function
   that uses it. A macro of the workspace stops the rename (`lsp/rename_macros.cpp`).
 - **C#: a table of labels.** Arguments given by reflection (`Activator.CreateInstance`) name no
-  parameter. In Python, Ruby and PHP a call that hands on a table (`total(**opts)`) stops the rename.
+  parameter. In Python, Ruby and PHP a call that hands on a table (`total(**opts)`) stops the rename. Not
+  where the file calls the function by a variable of another one, `f = total` there and `f(**opts)` here: that
+  file names neither the function nor the parameter.
+- **Ruby: a label in quotes**, `area('w': 1)`, where the parameter `w:` is renamed. Of `area(w: 1)`,
+  `area(:w => 1)` and `area(w:)` each is written or asked about.
+- **Python: a class that a call makes**, `type("Small", (Shape,), {"area": area})`. Its `area` is the
+  text of a key.
+- **C#: `var pair = (till.Level, 1)`** calls the first of the two `Level`. A rename writes
+  `(till.Drawer, 1)`, and `pair.Level` finds none. `new { till.Level }` keeps its member, as
+  `new { Level = till.Drawer }`.
+- **GDScript: a function that a script gives anew** below `extends Till`, by the name of a class. Below
+  `extends "res://till.gd"` the rename is refused.
+- **What a doc comment says of the name**: `@param {import('./a').Till}`, `{@link Till#open()}`, `>>> area(3)`
+  in a docstring. A rename writes none of them and lists none. Where a tool reads them, `checkJs` of
+  TypeScript or doctest, it fails from then on.
+- **A method that an object is given from outside, when that one is renamed.** `t.open = () => 5` of a script
+  or Lua, `def s.area` of Ruby: the method of the class that it runs in place of stays, and `t.open()` with
+  it. The other way round, from the method of the class, a rename asks (`GivenFromOutside`).
+- **JavaScript: a second function for an object whose class is a function.** `Till.prototype.open =
+  function () {}` is no method to the index, and `t.open = () => 5` in another file is not told when that
+  one is renamed. Of a `class Till` it is asked about, as Ruby's and Lua's are.
+- **TypeScript: a member that `declare global` gives a library's type**, on a value of another type of a
+  library that is built on it.
+- **The new name taken in another file**: by a top-level method of Ruby, a function of a header of C, a
+  `from tills import *`. A compiler tells of the second. What uses the new name of a library in another
+  file is told where that file sees the definition for certain (docs/engine/mcp.md): not of Swift, whose
+  files are one module for the directory of a target, nor of a script of JavaScript that is no module, a
+  namespace of C# below the one that is asked about, or a function of C that a program links in place of the
+  library's. In Dart, GDScript, Luau, Bash and the others without a query of their scopes
+  (`queries/locals.scm`) a variable of the new name is not seen either. And `textDocument/rename` says
+  nothing of any name that is taken, but for a variable's.
+- **The new name in a block of Kotlin that runs on another object** (`with(till) { load() }`), where that has
+  a member of it: the member would win, and the type of what the block runs on is not looked at.
+- **TypeScript: a class that is given where another class is wanted** (`go(r: Runs)` with `go(new Job())`,
+  each with a `run()` of its own and no private member), and **a hook that is a field** of a type all of
+  whose members may be missing, `run?: () => void`. A rename of `Job.run` asks about neither; `relations`
+  says of both that something may be called through them.
+- **PHP: `new namespace\Sub\TILL`**, in another case than the class: `TILL` behind the word `namespace` is no
+  reference. In the case of the class it is asked about.
+- **What a name says to code that reads it at run time**: a field of Go that begins with a small letter from
+  then on is left out of its JSON, `from till import *` of Python takes no `_open`, and Rust's
+  `#[derive(Serialize)]` writes the new name. No answer says so.
+- **Rust: one of two files that are built under two conditions** (`#[cfg(unix)] mod unix;`, and `use
+  unix as sys;`): the function of the name in the other one is another function, for all that is read
+  here. Of two modules that are written out in one file, under a `#[cfg]` each, a rename asks.
+- **TypeScript, JavaScript: a declaration file that is not beside the code** (`types/till.d.ts` of
+  `lib/till.js`). Where it is, each of the two asks for the other.
+- **A module that is found by its file**, of Haskell, Elm, OCaml or Perl, when it gets another name: the
+  file stays, and no answer says so. Of a public class of Java the MCP `rename` moves the file, and
+  `textDocument/rename` does not.
 - **Rails: the table of a model**, and what else is named after it by convention: the directory of a
   module, a fixture, a partial. The file of the model the MCP `rename` names, in the roots that Rails
   sets by itself; `textDocument/rename` says nothing of it. An association (`belongs_to :customer`)
@@ -729,12 +1020,14 @@ Each of these breaks the program, and nothing in the answer says so.
 A value nothing types has no type, whatever its name is given later (`types/doubts.hpp`). In Python,
 JavaScript, Lua and Ruby a member that nothing declares has a type for certain only while no other
 file, and no class that may share an object with its own, writes one of that name
-(`resolve/member_writes.hpp`). A list's element has one only while the list is just read by index.
-Then:
+(`resolve/member_writes.hpp`); in Python what is written on an object that nobody knows the class of
+does not count against what a method gives its own. A list's element has one only while the list is
+just read by index. Then:
 
-- **More is uncertain than has to be.** A `None` or a test's fake written into `box.api` makes every
-  `box.api.run()` a guess. Declare the field (`api: Store`) and it is certain again. In Lua a
-  `local api = make()` of another file counts as a write of the global `api`.
+- **More is uncertain than has to be.** A `None` or a test's fake written into `box.api`, where `box`
+  is known to be a Box, and in the other three languages where it is not, makes every
+  `box.api.run()` a guess. Declare the field (`api: Store`) and it is certain again. In Lua a `local api = make()` of another
+  file counts as a write of the global `api`.
 - **Python: an object is taken for no module unless something says so.** A module's variable
   (`apps = Apps()`) is written from outside by a name that an import binds (`registry.apps = x`), by
   `import_module()` or by `sys.modules`, and the module goes by its own name. `config.apps = x` on a
@@ -749,39 +1042,68 @@ Then:
   `__init__` by `super()`, others by `cls(**kwargs)` or under a second name, and none of those is
   seen. Write `query: Query | None = None` and it is certain. Untyped as well: what an unannotated
   function yields, to a `for` or by `@contextmanager` to a `with`.
-- **Python: a class held in an attribute makes nothing.** After `kind = Store` in a class's body, with
-  an imported `Store`, `self.kind()` has no type. Django's `self.client.force_login(user)` is the
-  common case (`client_class = Client`, `cls.client = cls.client_class()`), a guess in 193 places, and
-  the class alone would prove none of them. These stand in the way as well (measured by writing them
-  out of the source, some of them together): `cls.client = ...` declares no attribute; `response.client = self` and `issue.client = user` are writes to an object
-  that nothing types, the second one's class being imported; four test classes give `self.client`
-  another client, which makes it a guess in every other class too; and `SimpleTestCase` has 2,200
-  classes below it, more than the 512 that are looked through (`Relations::reached`), so whatever
-  else has a `client`, a method of the autoreloader too, counts as one of them. With all of them out
-  of the way 165 are certain.
+- **Python: who writes an attribute behind the back of its class is not seen.** After `self.client =
+  Client()` in a method, `self.client` is a Client for certain, though another file has
+  `response.client = self` with a `response` of no known type. Type checkers take it so as well: the
+  class says what its objects hold ([README](README.md), "What an object is given"). It is wrong where
+  such an object is one of the class and is given something else, a test's fake most likely. Django,
+  Spark and Home Assistant have 1,190 such writes to an attribute that some class gives itself. Of 97
+  that were read none was wrong: 91 are to an object of another class or to a mock, four give the
+  object what it has, and two, a mock for what a function of the file makes, say whose object it is
+  and count. In the file of the class they all count, as they do for what its body has (`till =
+  Till()`), where a framework may put another thing into each object, and for a name that more than 64
+  classes write (`few_have`). A write by the class of an object (`type(box).api = x`) in the file of
+  the class is not seen. Nor is one on a parameter whose annotation is a type variable or an alias of
+  another module (`from kinds import T`): the name is taken for a class of its own.
+- **Python: an annotation in a class is read once the class is whole, where it names a type.** `def
+  row(self) -> Row` above a `class Row` of the same body means that one, as from Python 3.14 on and
+  with `from __future__ import annotations`; an older Python without it finds the module's `Row`. An
+  attribute of the class is what an annotation means only below it. In Django, Home Assistant and
+  Spark no annotation stands above a class of its body that the module has as well (2026-12-31).
+- **Python: `self` is the object of the class around it, whatever a method assigns to it.** After
+  `self = other` a `self.run()` still is the class's own `run`. Of 99,421 methods in Django, Home
+  Assistant and Spark six do so, and each gives it another object of its class (`self =
+  self.coalesce(1)`). Three have a `lambda self:` in them, whose `self` is taken for the method's. A
+  `cls` that is given anew is a guess (`extract/called_on.hpp`). A static method is known by
+  `@staticmethod` and `@abc.abstractstaticmethod` alone: below `from builtins import staticmethod as
+  detached` its `cls` counts as the class.
+- **Python: a class held in an attribute is one class only while nobody below holds another.**
+  `client_class = Client` and `self.client_class()` make a Client, also for a class below in another
+  file, whatever a class beside that one holds. In the class that has the attribute it is a guess once
+  one below has its own, or once there are more than 512 of them (`Relations::reached`): `self.client`
+  of Django is a guess in `SimpleTestCase` itself, and certain in a test class with few below it. What
+  an object gives that is called (`till()` with a `Till.__call__`) has no type.
 - **Python: `Child().me().run()` is `Child.run`, where `Base.me` returns `self`**; but where it
   returns `[self]`, a list of whichever, `run` of the element is a guess in another file.
 - **TypeScript, JavaScript: `this` in an object or a function that a member gives** (`{ it: this }`,
   `() => this`) is the object it is read of in the same file, and a guess in another. A
   `static make() { return new this(); }` gives no type.
-- **TypeScript, JavaScript: what an imported value gives.** After `import { repo } from "./repo"`,
-  where `export const repo = new Repo()`, `repo.find()` is certain and `repo.find().run()` a guess,
-  as is `run` of a variable that holds it (`const row = repo.find()`, `const { row } = repo`): the
-  file that imports the name does not know that it holds an object. Of an imported function
-  (`make().run()`) and an imported class it does.
+- **TypeScript, JavaScript: what an imported value gives** is followed where the file that writes it
+  says what it is (`export const repo = new Repo()`, `repo: Repo`), and is a guess where that is told
+  by more than a name: a property of an object that is written out (`api.repo.find()` of
+  `export const api = { repo: new Repo() }`, whose functions alone have a name here), what a library
+  makes (`z.object({ .. })`), a `let own = repo`, which may be given another, and JavaScript's
+  `export let repo`. Pinned: `ImportedChains`.
 - **TypeScript, JavaScript: a base named by a path of two names.** What `class A extends z.iso.Day`
   inherits is a guess, whether `iso` is a module that z's hands on or a `namespace` in it. The class
   itself is certain, and so are the members of an `extends z.Day`.
 - **TypeScript, JavaScript: a function expression called as what holds it.** A rename of `open` in
   `const open = function open() { open(); }` writes the call in it, and not the name behind
   `function`, which that call means; nothing is asked. Rename that name by hand.
-- **TypeScript: what an overloaded function gives.** In `z.string().min(5)`, where `string` has two
-  signatures, `min` is a guess, also where both give one type. The hint says `string()`, not how
-  many arguments the call passes, which is what chooses between them. In one file those are told
-  apart by their number; two that take as many are not, so `found` of `const found = await
-  detect(at, on)` has no type where one gives a `Found` and the other a promise of it. That needs
-  every signature kept with the types of its parameters, and the arguments compared with them.
-  1.5.2 took the first, right or wrong. Pinned: `KeptTypes`.
+- <a id="typescript-several-signatures"></a>**TypeScript: what a function with several signatures
+  gives, where what is written does not say which is meant.** `find('a').run()` goes by the first
+  signature that takes a text, one that takes `'a'` alone before it, and by the number of arguments. An
+  argument is told by how it is written, or as a `string`, a `number`, a `boolean`, a list or a
+  function by its type. A guess stays: one of a named type (`find(row)` beside `find(at: Desk)`), or
+  one that may be null, where another signature is left that gives something else; `find(on)` of `on?:
+  false` and `on?: boolean`; one of an interface that has another member between two signatures of one
+  name; `find(1)` of `at: 1` and `at: number`, for a number is told as one and not as which; a call with its own type arguments (`find<Row>()`) or a `...list`; a type with several call
+  signatures and no name for them (`interface Find { (at: string): Row; (at: number): Desk }`); and the
+  signatures of two interfaces of one name, of which no order is known. In a JavaScript file no call
+  tells what it passes. The call itself is a candidate of each signature. In a buffer that is not
+  saved, an edit of a word that a call passes (`const one = find('row')`) is one of what `one` is:
+  until the save the editor reads the names of the file from its text, as after an edit of an import.
+  Pinned: `SeveralSignatures`, `SeveralSignaturesInJavaScript`, `KeptTypes`.
 - **TypeScript, JavaScript: a value beside another kind of value in a list.** After `[far(), row]`
   nothing knows `row.run()` where `row` is `const row = new Row()`, nor `this.row.run()` in any
   method of the class: a guess, by the name. A parameter or a variable whose type is written keeps
@@ -794,18 +1116,54 @@ Then:
   `globals()[name] = ..`, `setattr` on a module, and what a module's `__getattr__` gives. `run =
   None` under an `if` or a `try` is left out on purpose: nobody calls it. A `lambda` at the top
   counts as code that runs where it stands, and so its name is what was bound above it. A name that
-  a star brings and a builtin has (`open`) takes the builtin's place. Nor is it seen that an
-  `__all__` is changed by another name (`names = __all__`) or by a function that is handed it.
-- **Python: what is called on a parameter goes by the module's last binding of its type.** After
-  `def go(till: Till)` between an import of `Till` and a `class Till`, `till.open()` is the class's,
-  for certain, though Python before 3.14 reads the annotation as the import's; the annotation itself
-  is a guess between the two. Pinned: `PythonNames`, `PythonAnnotations`.
+  a star brings and a builtin has (`open`) takes the builtin's place. Nor is it seen that another
+  module changes an `__all__` (`kit.__all__.append("run")`).
+- **Python: a type that a module binds twice, with an annotation of it between, is either class.**
+  After `def go(till: Till)` between an import of `Till` and a `class Till`, or in a method of that
+  class, `till.open()` is of both, as Python before 3.14 reads the annotation as the import's. So is
+  `Till().open()` in any function of that file, which reads no annotation: nothing tells which of
+  them a type was read from. A star counts as an import of what its module has, and one of a library
+  of everything.
+  `from __future__ import annotations` settles it; the version that `pyproject.toml` asks for is not
+  read. Pinned: `PythonAnnotations`.
+- **Python: a type in quotes is read in an annotation alone.** `cast("Till", x)`, a `TypeVar` with
+  `bound="Till"` and `Kind: TypeAlias = "Till | None"` name nothing for it, nor does an annotation
+  whose text has an escape or a prefix, or is written in two strings. What stands in `Literal[..]` is a
+  value, also where an import gives that another name (`Literal as L`); by `L = typing.Literal` it is
+  read as a type. Pinned: `QuotedTypes`, `PythonQuoted`, `EngineMcpQuotedRename`.
+- **Python: an import of a module that is not there is a library's where nothing here is called as its
+  first name is.** `from app.till import alpha`, with an `app` that the file finds, is a use that is
+  told with `alpha`, for `till.py` was moved. `from till import alpha` is not, once no file and no
+  folder that it could be is there: a library of that name reads the same. Pinned: `LostModule`.
+- **Python: a module beside a file is a guess where the file may be run as a script or not.** In a
+  package `import aiohttp` beside an `aiohttp.py` is the library's where the file speaks of its
+  package anywhere (`from . import a`, `import shop.a` in `shop/`), and either in one that does not:
+  `script/countries.py` of Home Assistant, `from hassfest.serializer import ..`, is started by its path
+  and means the folder beside it. Of 296 such statements in Home Assistant, Django and Spark 9 are
+  guesses for it, each to the right one. A file that puts a folder on `sys.path` itself is not read
+  for that: three tests of Django do, and `from app1.models import ..` has no edge there. In a folder
+  without an `__init__.py` the file beside it is certain, but for a name of Python's library, a file
+  with a relative import, and a module that the root has too. Pinned: `PythonRoots`.
+- **Python: a module that the root of the workspace has is the root's for a project inside it.** With
+  an `app/models.py` at the root and in `backend/`, `from app.models import Row` in
+  `backend/tests/test_row.py` is for certain the root's, also where the tests are started in `backend`.
+  To take both would make a guess of each such import where the tests are in a folder that is called
+  as the package is, `shop` in `tests`. Of 91,500 imports that the root of Django or of Home Assistant
+  answers none has the choice.
+  Pinned: `PythonRoots`, "the root's own comes first".
+- **Python: a value that a class's body gives under a condition has no row.** Nothing is said of the
+  uses of `Row` below `if NEW: Row = int` in `Box`. Of a class or a method there it is a guess whether
+  that one is meant or the module's, where that has one of the name (`PythonUses::or_outside`), also
+  where both stand under the same condition. Pinned: `PythonClassScopes`.
 - **Python: a name that two statements may give is a guess**, also where the one that is meant is
   plain to a reader: `try: from lib import run`, `except ImportError: def run()` where the library
   is never there, `if NEW: class Field` with an `else: from lib import Field`, and a value under a
-  condition (`if fast: run = quick.run`). In ten projects (29,900 files) that is 333 of 1,074,000
-  uses that were proven before the rule was: 173 in Home Assistant, 82 in FastAPI, 71 in Django.
-  Pinned: `PythonNames`; held to Python by `bin/qa python-names`.
+  condition (`if fast: run = quick.run`). What stands in the same arm as the class means that one
+  (`extract::PythonArms`); what stands outside, or in a second `if NEW:` further down, either. An
+  arm in a loop, or of an `except*`, is not told apart. In ten projects (29,900 files) that was 333
+  of 1,074,000 uses that were proven before the rule was: 173 in Home Assistant, 82 in FastAPI, 71
+  in Django, 23 of FastAPI's in the arm itself. Pinned: `PythonNames`, `PythonArms`; held to Python
+  by `bin/qa python-names`.
 - **Python: what stands in for a library's object is a guess.** After `except ImportError: db =
   _Db()`, `db.open()` lists the `open` of the classes of the file; after `db = other()` it lists
   nothing, as whichever `open` the workspace has says nothing of it. Where the name is a value of
@@ -835,6 +1193,15 @@ Then:
 
 What needs macro expansion, or what cargo would evaluate, stays unknown or a candidate:
 
+- **`mod r#type;` has no file.** The module is indexed, and `type.rs` too, but nothing says that they
+  are one: what goes through `r#type::` has no edge into the file, and a rename of the module is refused,
+  for its file would have to go along. Pinned: `AModuleWithAnEscapedNameIsNotRenamedWithoutItsFile`.
+
+- **A `fn main()` at the top of a module is taken for a program's.** Which file is the root of a crate
+  no file says, and a rename of the one that starts a program breaks it. So a rename of
+  `cli::main` is refused, though the program calls it by that name: rename it by hand. Of three large
+  projects (rust-analyzer, tokio, bun) three functions are such; `main(args)`, which starts nothing, is
+  none. Pinned: `EntryPoints`.
 - **What a macro makes.** An item a macro writes (a `derive`'s `impl`, `bitflags!`' type) is no
   definition, so a use of it has no answer. In a macro the engine does not know, every use is a
   candidate: `select! { x = size() => x }` may call `size`. The macros it knows to take expressions
@@ -873,9 +1240,13 @@ What needs macro expansion, or what cargo would evaluate, stays unknown or a can
   differently (`&self` and `self`: which rustc tries first depends on the value), where the type's
   own is for some of its values (`impl Store<u8>`), under an `#[cfg]` or private to another module.
   Else the type's own is the answer, as for rustc. A trait implemented for `&Store` is not read.
-- **A `use` in a function that starts at another `use` of it** (`use crate::a; use a::f;`) is read by
-  the resolver from the module: what `a::f` is there is a candidate, and nothing where the module has
-  no `a`. A rename, which reads the blocks (`RustLinks`), knows the statement itself.
+- **A `use` in a function that starts at one of several of its block** (`#[cfg(unix)] use sys::a;
+  #[cfg(windows)] use win::a; use a::f;`) is read by the resolver from the module: what `a::f` is
+  there is a candidate, and nothing where the module has no `a`. So are both where no manifest says
+  which edition it is. An `a` that a glob of the block shows is found, but not where that glob starts
+  at what the block binds or shows itself (`use crate::*; use c::*; use a::f;`), nor where 16 other
+  globs stand nearer. Pinned: `RustStarts`, `resolve_rust_starts_test.cpp`. A rename, which
+  reads the blocks (`RustLinks`), knows the statement itself.
 
 ## Speed
 
@@ -917,9 +1288,14 @@ An answer is about the files indexed. What ulsp leaves out by itself is reported
 - **A repository inside the workspace is judged by names.** Its own `.git/index`, and a
   submodule's, is not read: a committed `deps/` in there is left out and reported with no
   tracked file.
-- **Reported as `unparsed`, without a list**: minified files (a mean line over 300 bytes). They
-  are file nodes; what they call is not known. A file over 4 MiB is not indexed at all, and
-  `ulsp status` names it.
+- **Reported as `unparsed`**: minified files ([config.md](../engine/config.md#gitindex)) and JSON over
+  64 KiB. They are file nodes; what they call is not known. `ulsp status` names the first of them, and
+  an answer about one says so; a "0 callers" of what only a bundle calls does not. A file over 4 MiB is
+  not indexed at all, and `ulsp status` names it.
+- **A name with a control character in it is indexed for no file and no directory** (a line end, an
+  ESC): `ulsp init` and `ulsp status` say so, and no answer repeats it, as it does for a path that
+  cannot be read. What is below such a directory may use a name that has "none found". None of 22 large
+  projects has one. Test: `EngineWalkerLinks.ANameWithControlCharactersIsReportedNotIndexed`.
 
 ## Recall
 

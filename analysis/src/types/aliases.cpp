@@ -15,6 +15,10 @@ bool Generator::alias(TSNode n, const NodeRule& r) {
     if (!r.field.empty() || (annotation_rule(body) == nullptr && !member)) {
         return false; // an object type: members, read like a class body
     }
+    if (rules_.style == Style::c && unnamed_.untagged(body) &&
+        ts_node_eq(raw_field(n, r.name), field(n, r.name))) {
+        return false; // `typedef struct { ... } point;`: the one name that the struct has
+    }
     if (rules_.style == Style::rust) {
         return true; // the resolver's to follow (alias_type): a module sees none around it
     }

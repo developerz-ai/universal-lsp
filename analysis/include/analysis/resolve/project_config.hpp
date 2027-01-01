@@ -1,7 +1,7 @@
 // Build-system files that steer import resolution, read as data: tsconfig.json
-// (`baseUrl`, `paths`, `customConditions`, `extends`), package.json (`name`, `exports`,
-// `imports`, `main`), composer.json (PSR-4 `autoload`) and compile_commands.json (include
-// directories).
+// (`baseUrl`, `paths`, `customConditions`, `extends`, `files`, `include`, `exclude`), package.json
+// (`name`, `type`, `exports`, `imports`, `main`), composer.json (PSR-4 `autoload`) and
+// compile_commands.json (include directories).
 // Never a compiler or a package manager invocation — the doctrine is no external
 // processes (docs/spec.md).
 //
@@ -14,8 +14,10 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -25,22 +27,56 @@ struct yyjson_val;
 
 namespace ulsp::analysis::resolve {
 
+/// `"@app/*": ["src/app/*"]`: a pattern, and where to look, each as ImportRules::place reads it.
+using PathMapping = std::pair<std::string, std::vector<std::string>>;
+
+inline constexpr std::string_view kJsConfig = "jsconfig.json";
+
 struct TsConfig {
-    /// `baseUrl`, workspace-relative; empty when unset (then `paths` are
-    /// relative to the tsconfig's directory).
-    std::string base_url;
+    std::string dir;
+    /// `baseUrl`, workspace-relative; nullopt when unset or outside of the workspace.
+    std::optional<std::string> base_url;
     bool has_base_url = false;
-    /// `"@app/*": ["src/app/*"]`, targets already workspace-relative.
-    std::vector<std::pair<std::string, std::vector<std::string>>> paths;
+    std::vector<PathMapping> paths;
     /// An empty one is said too: then nothing of the tsconfig that this one extends counts.
     bool has_paths = false;
     /// `customConditions`, sorted: those of a package's `exports` that this project has met.
     std::vector<std::string> conditions;
     bool has_conditions = false;
-    /// `extends`, workspace-relative; empty when none or outside the workspace.
+    /// `extends`, workspace-relative; empty when none, outside the workspace or of a file by
+    /// another name, `../tsconfig.base.json`, which is not read.
     std::string extends;
+    /// `files`, `include` and `exclude`, workspace-relative and without what is outside of it;
+    /// nullopt where the file does not say it. The last two are patterns, `src/**/*.ts`.
+    std::optional<std::vector<std::string>> files;
+    std::optional<std::vector<std::string>> include;
+    std::optional<std::vector<std::string>> exclude;
+    /// The directories that a project without an `exclude` leaves out: `outDir` and
+    /// `declarationDir`, one each; none where it is `null` or outside of the workspace.
+    std::optional<std::vector<std::string>> out_dir;
+    std::optional<std::vector<std::string>> declaration_dir;
+    /// Whether `moduleResolution` is one of Node's own, by which a path is taken as written, and
+    /// whether `module` is, which counts where no config of the chain has the other.
+    std::optional<bool> whole_paths;
+    std::optional<bool> whole_by_module;
 
     bool operator==(const TsConfig&) const = default;
+};
+
+/// What the tsconfig of a file says of its imports, with `extends` applied. Views into the
+/// ProjectConfig, for each import asks and there may be hundreds of paths.
+struct ImportRules {
+    /// Workspace-relative; nullopt when unset or outside of the workspace.
+    std::optional<std::string_view> base_url;
+    std::span<const PathMapping> paths;
+    /// What `paths` are relative to, as for TypeScript: `baseUrl` if a config of the chain has one,
+    /// else the directory of the config that has them. nullopt: it is outside of the workspace.
+    std::optional<std::string_view> paths_from;
+    std::span<const std::string> conditions;
+
+    /// Where a target of `paths` leads, workspace-relative, with the `/` at its end if it has one;
+    /// nullopt: out of the workspace.
+    std::optional<std::string> place(std::string_view target) const;
 };
 
 /// A value of a package.json's `exports` or `imports`, as it stands in the file.
@@ -83,11 +119,12 @@ struct Choice {
     std::ptrdiff_t unmet;
 };
 
-/// The files of `name` in the order in which a file of `project` tries them. First those that it
-/// takes with some set of the conditions nobody knows (`import`, `types`). Then guesses, for a
-/// checkout that has none of them: those under conditions of its own that it does not name, the
-/// fewest unmet first, but none behind a file that is taken without them. They point into `name`.
-std::vector<Choice> choices(const PackageName& name, const TsConfig& project);
+/// The files of `name` in the order in which a project of these `conditions` tries them. First
+/// those that it takes with some set of the conditions nobody knows (`import`, `types`). Then
+/// guesses, for a checkout that has none of them: those under conditions of its own that it does
+/// not name, the fewest unmet first, but none behind a file that is taken without them. They point
+/// into `name`.
+std::vector<Choice> choices(const PackageName& name, std::span<const std::string> conditions);
 
 struct PackageJson {
     std::string dir;
@@ -98,6 +135,10 @@ struct PackageJson {
     std::vector<PackageName> imports;
     /// `main` / `module` / `types`, first present, workspace-relative.
     std::string main;
+    /// `"type": "module"`: Node reads its `.js` files as modules, whose paths have their ending.
+    bool modules = false;
+    /// Names of `exports` and `imports` that stand for no file: `"./internal/*": null`.
+    std::vector<std::string> closed;
 
     bool operator==(const PackageJson&) const = default;
 };
@@ -111,11 +152,22 @@ struct Psr4 {
     bool operator==(const Psr4&) const = default;
 };
 
-/// One compile_commands.json: file -> its include directories, in its command's
-/// order, and every entry's, each once.
-struct CompileDb {
-    std::map<std::string, std::vector<std::string>, std::less<>> by_file;
+/// Include directories: `-iquote`'s, in which a compiler looks for `"till.h"` alone, `-I`'s and
+/// `-isystem`'s. One outside of the workspace keeps its place among them (is_outside): nothing in
+/// it is indexed, and a header there comes before that of a directory behind it.
+struct IncludeDirs {
     std::vector<std::string> all;
+    /// Those for `<till.h>`, where that is not all of them.
+    std::optional<std::vector<std::string>> angled;
+
+    bool operator==(const IncludeDirs&) const = default;
+};
+
+/// One compile_commands.json: file -> its include directories, in the order a compiler
+/// looks in them, and every entry's, each once.
+struct CompileDb {
+    std::map<std::string, IncludeDirs, std::less<>> by_file;
+    IncludeDirs all;
 
     bool operator==(const CompileDb&) const = default;
 };
@@ -135,10 +187,16 @@ public:
     /// file when it does not parse; the previous version is dropped either way.
     core::Result<bool> set(std::string_view path, std::string_view content);
     void remove(std::string_view path);
+    /// Has the include directories of each file under the path that `now` gives it.
+    void move_compiled(const std::function<std::string(std::string_view path)>& now);
 
-    /// The tsconfig governing `file`: the nearest one in an ancestor directory,
-    /// with `extends` applied.
-    TsConfig tsconfig_for(std::string_view file) const;
+    /// Of the tsconfig governing `file`: config_of().
+    ImportRules import_rules_for(std::string_view file) const;
+    /// Whether the TypeScript project of `file` takes `other` too: the nearest tsconfig above it
+    /// that takes the file itself. Of two files that no tsconfig is above: they are of one package.
+    bool one_project(std::string_view file, std::string_view other) const;
+    /// Whether TypeScript has the path of a module written with its ending in `file`, as Node has.
+    bool takes_whole_paths(std::string_view file) const;
     const PackageJson* package_named(std::string_view name) const;
     /// The nearest package.json above `file`, whose `imports` it may name.
     const PackageJson* package_around(std::string_view file) const;
@@ -148,23 +206,52 @@ public:
     /// Include directories for `file`: its own compile entry, else every
     /// entry's (a header has no entry of its own). The first `max_include_dirs`:
     /// every one is tried for every include that names no file otherwise.
-    const std::vector<std::string>& include_dirs_for(std::string_view file) const;
+    /// `angled`: of `<till.h>`, for which no compiler looks in those of `-iquote`.
+    const std::vector<std::string>& include_dirs_for(std::string_view file,
+                                                     bool angled = false) const;
+
+    /// Whether one of those is not in the workspace: it is absolute, and the others never are.
+    static bool is_outside(std::string_view dir) noexcept { return dir.starts_with('/'); }
+
+    /// Whether none that is in the workspace is known for `file`.
+    bool lacks_include_dirs(std::string_view file) const;
+
+    /// Whether a compile command of its own says all of them.
+    bool compiled(std::string_view file) const { return own_include_dirs(file) != nullptr; }
 
     static constexpr std::size_t max_include_dirs = 1024;
 
 private:
+    /// The configs of one directory. As for TypeScript, jsconfig.json counts where there is no
+    /// tsconfig.json; `extends` names either.
+    struct TsConfigs {
+        std::optional<TsConfig> ts;
+        std::optional<TsConfig> js;
+    };
+
+    /// The one that counts in `dir`, and the one that `config` extends; null: none (both in
+    /// tsconfig_files.cpp).
+    const TsConfig* config_in(std::string_view dir) const;
+    const TsConfig* extended_by(const TsConfig& config) const;
+    /// The one that counts for `file`: that of project_of().
+    const TsConfig* config_of(std::string_view file) const;
+    /// Whether the tsconfig in `dir` takes `file`.
+    bool takes(std::string_view dir, std::string_view file) const;
+    /// The directory of the tsconfig that `file` is of, else of the nearest; nullopt: none.
+    std::optional<std::string_view> project_of(std::string_view file) const;
     std::string relativize(std::string_view dir, std::string_view path) const;
     /// `path` (relative to `dir`, or absolute) as a workspace-relative
     /// directory; nullopt outside the workspace, "" for its root.
     std::optional<std::string> workspace_dir(std::string_view dir, std::string_view path) const;
     CompileDb read_compile_db(std::string_view dir, yyjson_val* root) const;
+    const IncludeDirs* own_include_dirs(std::string_view file) const;
     void merge_include_dirs();
 
     std::string root_;
-    std::map<std::string, TsConfig, std::less<>> tsconfigs_;
+    std::map<std::string, TsConfigs, std::less<>> tsconfigs_; // by directory, none without one
     std::map<std::string, PackageJson, std::less<>> packages_;
     std::map<std::string, CompileDb, std::less<>> compile_dbs_;
-    std::vector<std::string> all_include_dirs_; // of every compile_dbs_, each once
+    IncludeDirs all_include_dirs_; // of every compile_dbs_, each once
     std::map<std::string, std::vector<Psr4>, std::less<>> composer_;
 };
 

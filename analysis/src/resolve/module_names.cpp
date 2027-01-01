@@ -3,14 +3,16 @@
 // after `import * as api from "./api"`. One rule in every language where a file sees of
 // another only what it imports: the module's own export, then members of what that is.
 #include "ambient_modules.hpp"
-#include "analysis/extract/block_scopes.hpp"
 #include "analysis/types/rules.hpp"
+#include "imported_values.hpp"
 #include "imports.hpp"
 #include "lookup.hpp"
 #include "paths.hpp"
 #include "python_exports.hpp"
+#include "python_scopes.hpp"
 #include "python_uses.hpp"
 #include "records.hpp"
+#include "shared_packages.hpp"
 
 #include <algorithm>
 #include <iterator>
@@ -55,17 +57,67 @@ bool Lookup::unimported(SymRef target) const {
                std::ranges::none_of(self_.imports_by_name.find(there.def_name[top]), brings) &&
                std::ranges::none_of(self_.wildcard_imports, brings);
     }
-    if (self_.language != "lua" && self_.language != "luau") {
-        return sees_by_import();
+    if (self_.language != "lua") {
+        // A class in a file of GDScript is that file's; what every file sees is the file itself.
+        return sees_by_import() || self_.language == "gdscript";
     }
-    // `local M = {}`: its file's own table, whatever is called `M` here.
+    // `local M = {}`, `local M = require("m")`: its file's own table, whatever is called `M` here.
     const auto& there = rec(target.file);
     const auto& defs = there.surface().defs;
     const auto whole = there.surface().str(defs.qualified_name[target.def]);
     const auto table = ws_.strings.find(whole.substr(0, whole.find('.')));
-    return table && std::ranges::any_of(there.by_name.find(*table), [&](std::uint32_t row) {
-               return defs.visibility[row] == extract::Visibility::file;
-           });
+    return table && (!there.bound.find(*table).empty() ||
+                     std::ranges::any_of(there.by_name.find(*table), [&](std::uint32_t row) {
+                         return defs.visibility[row] == extract::Visibility::file;
+                     }));
+}
+
+/// `class C: from a import f` is seen in the body of C, not in its functions nor in
+/// the classes nested in it, nor where the code is `past` its names (python_past_class).
+static bool hidden_in_class(const extract::Defs& defs, extract::Span import,
+                            std::uint32_t enclosing, bool past) {
+    return python_class_skipped(defs, enclosing, past, [&](std::uint32_t p) {
+        const auto around = defs.range[p].bytes;
+        return around.begin < import.begin && import.end <= around.end;
+    });
+}
+
+std::span<const std::uint32_t> Lookup::imports_in_view(Sid name, std::uint32_t enclosing,
+                                                       std::vector<std::uint32_t>& held) const {
+    if (file_ != ws_.asking && self_.language != "python") {
+        ws_.names.reads.note(name, "imports_in_view");
+    }
+    if (self_.scoped_imports.empty()) {
+        return self_.imports_by_name.find(name);
+    }
+    extract::Span innermost;
+    const bool python = self_.language == "python";
+    const bool past = python && python_past_class(ws_, self_, at_, enclosing);
+    self_.scoped_imports.around(name, place(enclosing), [&](const auto& entry) {
+        const extract::Span span{entry.begin, entry.end};
+        if (!held.empty() && span != innermost) {
+            return false;
+        }
+        if (!python || !hidden_in_class(facts_.defs, span, enclosing, past)) {
+            innermost = span;
+            held.push_back(entry.row);
+        }
+        return true;
+    });
+    std::ranges::reverse(held);
+    return held;
+}
+
+/// `text` as a name that an import of this file binds; none where none does. Where another file
+/// asks, it is noted: that import may come, go or lead elsewhere, which resolves its own file
+/// alone. Who asks for one of Python's says of which module (binding_of).
+std::optional<Sid> Lookup::bound_here(std::string_view text) const {
+    if (file_ == ws_.asking || self_.language == "python") {
+        return ws_.strings.find(text);
+    }
+    const auto sid = ws_.strings.intern(text);
+    consulted_.insert(sid);
+    return sid;
 }
 
 bool Lookup::external_type(std::string_view type, std::uint32_t enclosing) {
@@ -89,8 +141,11 @@ bool Lookup::external_type(std::string_view type, std::uint32_t enclosing) {
     if (std::ranges::find(self_.globals, outer) != self_.globals.end()) {
         return !by_name(outer, extract::RefContext::read, enclosing).found(); // `declare global`
     }
-    const auto first = ws_.strings.find(outer.substr(0, outer.find('.')));
-    if (!sees_by_import() || !first || !self_.by_name.find(*first).empty()) {
+    if (!sees_by_import()) {
+        return false;
+    }
+    const auto first = bound_here(outer.substr(0, outer.find('.')));
+    if (!first || !self_.by_name.find(*first).empty()) {
         return false;
     }
     std::vector<std::uint32_t> seen;
@@ -113,13 +168,47 @@ bool Lookup::external_type(std::string_view type, std::uint32_t enclosing) {
     });
 }
 
+Outcome Lookup::same_module(Sid name, RefContext context) {
+    // A package is a directory in Go, and in the JVM languages where none is declared:
+    // its files share one namespace without importing each other.
+    if (!self_.directory_package) {
+        return {};
+    }
+    if (!self_.surface().package.empty() && self_.unseen_names == extract::UnseenNames::package) {
+        return jvm_package(name, context, std::span(&self_.package, 1), false);
+    }
+    const bool jvm = self_.unseen_names == extract::UnseenNames::package;
+    std::vector<SymRef> found;
+    for (const auto f : ws_.files.in_dir(paths::dirname(ws_.files.path(file_)))) {
+        const auto& r = rec(f);
+        if (f == file_ || !r.live || r.family != self_.family ||
+            (jvm && r.package != self_.package)) {
+            continue;
+        }
+        if (const auto rows = r.exports.find(name); !rows.empty()) {
+            for (const auto d : rows) {
+                ++ws_.candidates_examined;
+                const auto& defs = r.surface().defs;
+                if (accepts(context, defs.kind[d]) && !is_member(r.surface(), d) &&
+                    seen_bare(self_, r, d) &&
+                    !(jvm && defs.visibility[d] == extract::Visibility::private_)) {
+                    found.push_back({f, d});
+                }
+            }
+        }
+    }
+    return Outcome::of(std::move(found), Provenance::resolved);
+}
+
 Tri Lookup::behind_import(std::string_view path, std::uint32_t enclosing) const {
     if (!sees_by_import()) {
         return Tri::no;
     }
     // `import a.b` binds the whole of `a.b`.
-    for (auto end = path.find('.'); end != std::string_view::npos; end = path.find('.', end + 1)) {
-        const auto name = ws_.strings.find(path.substr(0, end));
+    const auto dot = path.find('.');
+    for (auto end = dot; end != std::string_view::npos; end = path.find('.', end + 1)) {
+        const auto bound = path.substr(0, end);
+        const auto name = end == dot ? bound_here(bound) : ws_.strings.find(bound);
         std::vector<std::uint32_t> seen;
         const auto rows =
             name ? imports_in_view(*name, enclosing, seen) : std::span<const std::uint32_t>{};
@@ -178,8 +267,7 @@ std::optional<SymRef> Lookup::type_at(std::string_view path, std::uint32_t enclo
 
 Outcome Lookup::module_member(std::string_view module, std::string_view name, RefContext context,
                               std::uint32_t enclosing) {
-    // Not consulted: only an import of this file binds such a name.
-    const auto bound = ws_.strings.find(module);
+    const auto bound = bound_here(module);
     auto o = bound ? imported_member(*bound, name, context, enclosing) : Outcome{};
     if (self_.language == "python") {
         o = PythonUses(*this).member(std::move(o), module, name, context, enclosing);
@@ -203,9 +291,12 @@ Outcome Lookup::module_member(std::string_view module, std::string_view name, Re
 std::vector<FileId> Lookup::modules_at(std::string_view path, std::uint32_t enclosing) {
     constexpr auto max_names = 16; // a module may hand on itself
     const auto dot = path.find('.');
-    const auto first = ws_.strings.find(path.substr(0, dot));
-    if (!first || std::ranges::count(path, '.') > max_names ||
+    if (std::ranges::count(path, '.') > max_names ||
         self_.unseen_names != extract::UnseenNames::es_module) {
+        return {};
+    }
+    const auto first = bound_here(path.substr(0, dot));
+    if (!first) {
         return {};
     }
     std::vector<std::uint32_t> held;
@@ -323,46 +414,20 @@ Outcome Lookup::held_member(const Outcome& value, std::string_view name, RefCont
     if (target.def == extract::kNone) {
         return {};
     }
-    const auto& there = rec(target.file);
-    const auto kind = there.surface().defs.kind[target.def];
-    // A function's type is what a call of it gives. JavaScript's `let` holds what it was given
-    // last, not what it is declared with.
-    if (!may_hold_function(kind) ||
-        (there.language == "javascript" && kind == extract::DefKind::variable)) {
-        return {};
+    const auto told = [](const Outcome& o) {
+        return o.certain() && o.provenance == Provenance::resolved;
+    };
+    ImportedValues values(*this);
+    if (const auto held = values.held(target)) {
+        Lookup in(ws_, held->file, rec(held->file).surface(), consulted_, stems_);
+        in.at_ = held->at;
+        in.walks_ = static_cast<std::uint8_t>(walks_ + 1);
+        if (auto o = in.member_of_type(*held, name, context); told(o)) {
+            return o;
+        }
     }
-    const auto held = type_of(target);
-    if (!held || held->type == extract::kSelfType) {
-        return {};
-    }
-    Lookup in(ws_, held->file, rec(held->file).surface(), consulted_, stems_);
-    in.at_ = held->at;
-    in.walks_ = static_cast<std::uint8_t>(walks_ + 1);
-    auto o = in.member_of_type(*held, name, context);
-    return o.certain() && o.provenance == Provenance::resolved ? o : Outcome{};
-}
-
-Outcome Lookup::of_made(std::span<const FileId> files, bool by_default, std::string_view name,
-                        RefContext context) {
-    consult(extract::kExports); // `default` is consulted where it is asked for
-    if (files.size() != 1 || rec(files.front()).made == extract::kNone || walks_ >= kMaxWalks) {
-        return {};
-    }
-    const auto file = files.front();
-    const auto& facts = rec(file).surface();
-    const auto& aliases = *facts.namespace_aliases;
-    const auto row = rec(file).made;
-    if (!by_default && facts.str(aliases.name[row]) != extract::kExports) {
-        return {}; // what `require` gives has it as its `default`
-    }
-    Lookup there(ws_, file, facts, consulted_, stems_);
-    there.at_ = aliases.statement[row].begin;
-    there.walks_ = static_cast<std::uint8_t>(walks_ + 1);
-    const auto type = extract::made_of(facts.str(aliases.target[row]));
-    auto o =
-        there.typed({.via = extract::TypeVia::type, .text = type}, name, context, extract::kNone);
-    const bool proven = o.closed || (o.certain() && o.provenance == Provenance::resolved);
-    return proven ? o : Outcome::park();
+    auto own = values.written_in(target, name, context);
+    return told(own) ? own : Outcome{};
 }
 
 } // namespace ulsp::analysis::resolve

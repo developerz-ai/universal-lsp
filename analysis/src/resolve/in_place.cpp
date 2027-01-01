@@ -39,7 +39,9 @@ Outcome member_in_place(const FileRecord& record, const TypeIn& in, Sid name,
          row != rows.end() && at(*row) < end; ++row) {
         const auto around = defs.parent[*row];
         const bool nested = around != extract::kNone && at(around) >= begin; // of a type in it
-        if (!nested && accepts(context, defs.kind[*row])) {
+        const auto kind = defs.kind[*row];
+        if (!nested &&
+            (record.members_only ? cpp_accepts(context, kind) : accepts(context, kind))) {
             found.push_back({in.file, *row});
         }
     }

@@ -88,6 +88,23 @@ std::vector<SymRef> csharp_alias_declarations(Workspace& ws, const FileRecord& i
     }
 }
 
+bool bound_by_import(Workspace& ws, FileId file, std::string_view path, std::uint32_t enclosing,
+                     FlatSet<Sid>& consulted) {
+    if (path.empty()) {
+        return false;
+    }
+    const auto first = ws.strings.intern(path.substr(0, path.find('.')));
+    if (file != ws.asking) { // else its own save asks again, and each new part of `Shop` need not
+        consulted.insert(first);
+    }
+    const auto& record = ws.records[file];
+    return std::ranges::any_of(record.imports_by_name.find(first), [&](std::uint32_t row) {
+        const auto scope =
+            record.import_scopes.empty() ? extract::kNone : record.import_scopes[row];
+        return scope == extract::kNone || encloses(record.surface(), scope, enclosing);
+    });
+}
+
 ImportResolution resolve_csharp_alias(Workspace& ws, const FileRecord& importer,
                                       std::uint32_t row) {
     ImportResolution out;
@@ -158,6 +175,65 @@ CSharpProjects::Kin csharp_kin(Workspace& ws, FileId file, FileId other) {
     return it->second;
 }
 
+bool in_parts(const FileRecord& r, std::uint32_t def) {
+    return r.language == "swift" || (r.language == "csharp" && (r.surface().defs.modifiers[def] &
+                                                                extract::modifier::partial) != 0);
+}
+
+bool parts_of_one(Workspace& ws, SymRef a, SymRef b) {
+    const auto& one = ws.records[a.file];
+    const auto& two = ws.records[b.file];
+    const auto words = one.surface().defs.modifiers[a.def] & two.surface().defs.modifiers[b.def];
+    if ((words & extract::modifier::partial) == 0 || one.language != two.language ||
+        one.def_qname[a.def] != two.def_qname[b.def] ||
+        one.surface().parameters_of(a.def) != two.surface().parameters_of(b.def)) {
+        return false;
+    }
+    const auto kin = csharp_kin(ws, a.file, b.file);
+    return kin != CSharpProjects::Kin::none && kin != CSharpProjects::Kin::linked;
+}
+
+bool of_another_class(Workspace& ws, SymRef cls, SymRef member, FlatSet<Sid>& consulted) {
+    const auto& here = ws.records[cls.file];
+    const auto& there = ws.records[member.file];
+    const auto in = there.surface().defs.parent[member.def];
+    if (here.language != "csharp" || in == extract::kNone || SymRef{member.file, in} == cls ||
+        !extract::names_type(here.surface().defs.kind[cls.def]) ||
+        there.def_qname[in] != here.def_qname[cls.def]) {
+        return false;
+    }
+    consulted.insert(here.def_name[cls.def]); // told when that one is a part of it, or no more
+    return !parts_of_one(ws, cls, {member.file, in});
+}
+
+bool csharp_either(Workspace& ws, FileId file, std::vector<SymRef>& found,
+                   FlatSet<Sid>& consulted) {
+    const auto own = std::ranges::find(found, file, &SymRef::file);
+    if (found.size() < 2 || own == found.end()) {
+        return false;
+    }
+    const auto& record = ws.records[file];
+    const auto of = record.surface().defs.parent[own->def];
+    const auto beside = [&](std::uint32_t row) {
+        return of_another_class(ws, {file, row}, *own, consulted);
+    };
+    if (of == extract::kNone ||
+        std::ranges::none_of(record.by_name.find(record.def_name[of]), beside)) {
+        return false;
+    }
+    const auto unrelated = [&](SymRef ref) {
+        return csharp_kin(ws, file, ref.file) == CSharpProjects::Kin::none;
+    };
+    const bool either = std::ranges::any_of(found, [&](SymRef ref) {
+        return ref.file != file && !unrelated(ref) &&
+               of_another_class(ws, {file, of}, ref, consulted);
+    });
+    if (either) {
+        std::erase_if(found, unrelated);
+    }
+    return either;
+}
+
 bool csharp_nearest(Workspace& ws, FileId file, std::vector<SymRef>& found) {
     using Kin = CSharpProjects::Kin;
     const auto spaceless = [&](SymRef ref) {
@@ -183,8 +259,29 @@ bool csharp_global(const extract::FileFacts& facts, std::uint32_t def) {
     return def == extract::kNone;
 }
 
+/// Of `all` that a base may name, each in a scope and a project of its own: the only one.
+static Outcome of_any_scope(Workspace& ws, FileId file, std::vector<SymRef> all) {
+    using Kin = CSharpProjects::Kin;
+    const auto kin = [&](SymRef ref) { return csharp_kin(ws, file, ref.file); };
+    if (std::ranges::any_of(all, [&](SymRef ref) { return kin(ref) >= Kin::linked; })) {
+        std::erase_if(all, [&](SymRef ref) { return kin(ref) == Kin::none; });
+    }
+    auto o = Outcome::of(std::move(all), graph::Provenance::resolved);
+    if (!o.certain()) {
+        return o;
+    }
+    auto one = o.targets;
+    if (csharp_nearest(ws, file, one)) {
+        return one.empty() ? Outcome{} : o;
+    }
+    o = Outcome::of(std::move(one), graph::Provenance::heuristic);
+    o.demote();
+    return o;
+}
+
 Outcome csharp_visible_type(Workspace& ws, FileId file, std::string_view name, RefContext context,
-                            std::uint32_t enclosing, std::optional<std::string_view> before) {
+                            std::uint32_t enclosing, std::optional<std::string_view> before,
+                            std::optional<SymRef> heir) {
     if (context == RefContext::call) {
         return {}; // `Foo()` calls a method; only `new Foo()` names a type
     }
@@ -196,27 +293,49 @@ Outcome csharp_visible_type(Workspace& ws, FileId file, std::string_view name, R
     }
     auto space =
         scope == extract::kNone ? std::string_view{} : facts.str(facts.defs.qualified_name[scope]);
+    const auto named = [&](std::string_view in) {
+        auto types = types_named(ws, importer, qualify(in, name), context);
+        std::erase_if(types, [&](SymRef type) {
+            return heir && (type == *heir || parts_of_one(ws, *heir, type));
+        });
+        return types;
+    };
+    const auto used = [&] { // by the usings of `space`
+        std::vector<SymRef> found;
+        for (const auto row : importer.wildcard_imports) {
+            const auto in = importer.import_scopes[row];
+            const bool here = in == extract::kNone
+                                  ? space.empty()
+                                  : facts.str(facts.defs.qualified_name[in]) == space &&
+                                        encloses(facts, in, enclosing);
+            if (here && !importer.imports[row].external) {
+                const auto types = named(importer.imports[row].original);
+                found.insert(found.end(), types.begin(), types.end());
+            }
+        }
+        return found;
+    };
+    if (heir) {
+        // Given as many types as the base is, which no fact says, none of a scope further out and
+        // of a referenced project is hidden.
+        std::vector<SymRef> all;
+        do {
+            for (const auto& types : {named(space), used()}) {
+                all.insert(all.end(), types.begin(), types.end());
+            }
+        } while (!std::exchange(space, parent_namespace(space)).empty());
+        return of_any_scope(ws, file, std::move(all));
+    }
     // Each enclosing namespace outward: its own types hide those of the
     // namespaces its using-directives name.
     while (space != before) {
-        auto found = types_named(ws, importer, qualify(space, name), context);
+        auto found = named(space);
         std::vector<SymRef> guess;
         if (!csharp_nearest(ws, file, found)) {
             guess = std::exchange(found, {}); // unless a using of this scope shows one
         }
         if (found.empty()) {
-            for (const auto row : importer.wildcard_imports) {
-                const auto in = importer.import_scopes[row];
-                const bool here = in == extract::kNone
-                                      ? space.empty()
-                                      : facts.str(facts.defs.qualified_name[in]) == space &&
-                                            encloses(facts, in, enclosing);
-                if (here && !importer.imports[row].external) {
-                    const auto types = types_named(
-                        ws, importer, qualify(importer.imports[row].original, name), context);
-                    found.insert(found.end(), types.begin(), types.end());
-                }
-            }
+            found = used();
             csharp_nearest(ws, file, found);
         }
         if (found.empty() && !guess.empty()) {

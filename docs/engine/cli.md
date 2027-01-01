@@ -159,6 +159,9 @@ It is listed, and `all` of `--json` is true, when
 | Why                                                                                                                              | `--json`                       |
 | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
 | a changed path is not in the index: deleted, excluded, a lockfile, a build file (`package.json`), of a language without a plugin | `not_indexed`                  |
+| the diff is cut short (below): what else changed is not known                                                                    | `cut`                          |
+| what the diff takes out of a file was not looked for: the file took too long to read                                             | `gone_unread`                  |
+| who still writes the names that the diff takes away was not asked of every file in time                                          | `gone_cut`                     |
 | nothing indexed uses a changed file: a configuration, a template                                                                 | `doubts[].why`: `unused_file`  |
 | the change reaches what is started from outside the code: a route, `main`, a class nothing names                                 | `doubts[].why`: `entry_point`  |
 | it reaches what helps the tests, no test names it, and no plugin says which tests get it                                         | `doubts[].why`: `test_support` |
@@ -175,12 +178,14 @@ A list that is not every test file and is over half of them, 20 or more, says so
 
 **Exit 1 says that the list may miss a test all the same**, and stderr which:
 
-| Why                                                                                                 | `--json`              |
-| --------------------------------------------------------------------------------------------------- | --------------------- |
-| files changed on disk since the last `ulsp sync`: one may be a test                                 | `index.pending_files` |
-| `--limit` cut the list; `--depth` stopped the walk                                                  | `truncated`, `deeper` |
-| a changed file that may be a test is not in the index: no plugin reads its language, it is excluded | `tests_not_indexed`   |
-| it should be every test file, and the index knows none                                              | `all`, `total` 0      |
+| Why                                                                                                          | `--json`              |
+| ------------------------------------------------------------------------------------------------------------ | --------------------- |
+| files changed on disk since the last `ulsp sync`: one may be a test                                          | `index.pending_files` |
+| `--limit` cut the list; `--depth` stopped the walk                                                           | `truncated`, `deeper` |
+| a changed file that may be a test is not in the index: no plugin reads its language, it is excluded          | `tests_not_indexed`   |
+| a file over the size limit, so in no index, has a name the change reaches or, with `all`, a test's path      | `too_large`           |
+| the diff is cut in a hunk, or in a head, of a hunk or a file (`\| head`, an output limit): lines are missing | `cut`                 |
+| it should be every test file, and the index knows none                                                       | `all`, `total` 0      |
 
 ### Which tests start the program
 
@@ -205,7 +210,23 @@ the test of what loads it would be missed. A commit in a large application often
 changes a file that is not indexed (a lockfile), and its list is every test file with the key too.
 `--sure` is the short list then.
 
-`impact --diff` has exit 1 for a path that is not indexed alone. Input that is no diff is exit 2. No
+The lines of a diff are looked for in the text that was indexed, whichever side of the diff that is:
+after `ulsp sync`, before it, or for a patch that is not applied. Of a file that does not have them
+every definition is taken as changed, and a line says so, of `affected` on stderr. The exit code stays,
+for the answer is about more than what changed and lacks nothing.
+
+A definition that the diff renames or deletes is in no index of the text after it, and who still
+calls it breaks for sure. So the text before the diff is put together again, and the name of what is
+gone from it looked for: a test that writes it is on the list, though not on the one of `--sure`, and
+`impact` says where (`gone: function Delta (till/till.go:7 before the diff), still written at
+till/delta_test.go:5`). A place that is proven to mean another definition of the name is none, nor is
+one whose import, package or type cannot be those of what is gone. The same holds of a file that the
+diff moves, for who imports it from where it was: the line says where it is now, and who has it by its
+package, or by no import at all, is not among them.
+
+`impact --diff` has exit 1 for a path that is not indexed, and for a diff that is cut short. One that
+is cut between two hunks, or two files, reads like a whole one: nothing in it says how many there
+were. Input that is no diff is exit 2. No
 change at all is exit 0 with nothing printed.
 
 `--diff` and `--stdin` read a path from the root of the index, wherever you run them: so does git
@@ -277,7 +298,7 @@ ever: `ulsp init` is how its owner asks for it. No `.ulsp/` marker is written ei
 not use one, and a match inside an earlier match waits for the next run. A file whose rewrite adds
 a parse error is refused and left alone (exit 1). When any other file cannot be replaced (access
 rules, a read-only directory) nothing is written and it is named; when that shows only half way,
-the files not reached are listed. `--dry-run` prints the same diff.
+each file that has not the new text is listed. `--dry-run` prints the same diff.
 
 A `--rules` file is TOML: each `[rule.<id>]` has `lang`, `pattern`, and optionally `message` and
 `paths`, relative to the root.
@@ -477,7 +498,7 @@ The change is the symbols named, a diff, or both.
   --root <dir>       the repository (default: the one this directory is in)
   --json             print the {status, summary, data, next} envelope
 
-exit 1: no such symbol, or a file of the diff is not indexed (named on stderr)
+exit 1: no such symbol, or a file of the diff is not indexed (named on stderr), or the diff is cut short
 MCP tool: impact
 
 examples:
@@ -508,7 +529,7 @@ ulsp.toml bounds a route and a `main`.
   --root <dir>   the repository (default: the one this directory is in)
   --json         print the {status, summary, data, next} envelope
 
-exit 1: a test may be missing from the list, stderr says which: files changed since the last sync, a cut by --limit or --depth, a changed test that is not indexed
+exit 1: a test may be missing from the list, stderr says which: files changed since the last sync, a cut by --limit or --depth, a changed test that is not indexed, a path that cannot be read, a diff that is cut short
 
 examples:
   git diff main... | ulsp affected --diff -

@@ -4,6 +4,7 @@
  * scripts/ctest.ts runs what it lists.
  */
 import { run } from './cmd.ts';
+import { endOfSet } from './ctest-regex.ts';
 import { REPO_ROOT } from './git.ts';
 
 export class CtestListError extends Error {
@@ -149,7 +150,7 @@ export function alternativesOf(regex: string): string[] {
   for (let i = 0; i < regex.length; i++) {
     const c = regex[i];
     if (c === '\\') i++;
-    else if (c === '[') i = Math.max(i, regex.indexOf(']', i + 2));
+    else if (c === '[') i = Math.max(i, endOfSet(regex, i));
     else if (c === '(') {
       open.push({ from: i + 1, bars: [], to: regex.length, within: open.at(-1) });
       groups.push(open.at(-1) as Group);

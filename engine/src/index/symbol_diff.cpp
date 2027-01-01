@@ -1,5 +1,7 @@
 #include "engine/index/symbol_diff.hpp"
 
+#include "index/name_subject.hpp"
+
 #include <algorithm>
 #include <map>
 #include <tuple>
@@ -245,7 +247,10 @@ std::vector<MovedPair> pair_moves(const std::vector<SymbolDelta>& deltas) {
         }
     }
     for (const auto& [shape, sides] : by_shape) {
-        if (sides.one_to_one() && !paired[sides.removed.first] && !paired[sides.added.first]) {
+        // By the same name only what stands before it is another: it was moved and changed.
+        if (sides.one_to_one() && !paired[sides.removed.first] && !paired[sides.added.first] &&
+            last_part(deltas[sides.removed.first].name) !=
+                last_part(deltas[sides.added.first].name)) {
             out.push_back({sides.removed.first, sides.added.first, true});
         }
     }

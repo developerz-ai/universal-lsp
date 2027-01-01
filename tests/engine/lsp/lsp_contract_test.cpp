@@ -266,6 +266,12 @@ TEST_P(LspCapabilities, EachOneAnnouncedAnswers) {
              EXPECT_FALSE(range.result().require("data").elements().empty());
          }},
         {"codeLensProvider", [&] { answered("textDocument/codeLens", document()); }},
+        {"diagnosticProvider",
+         [&] {
+             const auto report = answered("textDocument/diagnostic", document());
+             EXPECT_EQ(report.result().require("kind").as_string(), "full");
+             EXPECT_TRUE(report.result().require("items").elements().empty());
+         }},
         {"documentLinkProvider",
          [&] {
              const auto links = request("textDocument/documentLink", document());
@@ -341,6 +347,7 @@ TEST_P(LspTexts, PositionsAreRightInABufferTheDiskDoesNotHave) {
         request("textDocument/rename", R"({"textDocument":{"uri":")" + file + R"("},"position":)" +
                                            position(line + 1, column) + R"(,"newName":"sum"})");
     ASSERT_EQ(renamed.error(), 0) << renamed.message();
+    EXPECT_EQ(changed(renamed), std::set{file});
     std::vector<std::pair<std::uint32_t, std::uint32_t>> ends;
     for (const auto& edit : renamed.result().require("changes").require(file).elements()) {
         const auto end = edit.require("range").require("end");

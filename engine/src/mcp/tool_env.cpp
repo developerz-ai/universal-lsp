@@ -44,6 +44,25 @@ void SessionState::note_focus(const std::vector<std::string>& items) {
     }
 }
 
+void SessionState::note_preview(core::Hash128 call, core::Hash128 shown) {
+    const std::scoped_lock lock(mutex_);
+    const auto known = std::ranges::find(previews_, call, &Shown::call);
+    if (known == previews_.end()) {
+        previews_.push_back({call, shown});
+    } else {
+        known->edits = shown;
+    }
+}
+
+SessionState::Preview SessionState::preview_of(core::Hash128 call, core::Hash128 writes) const {
+    const std::scoped_lock lock(mutex_);
+    const auto known = std::ranges::find(previews_, call, &Shown::call);
+    if (known == previews_.end()) {
+        return resumed_ ? Preview::unknown : Preview::none;
+    }
+    return known->edits == writes ? Preview::same : Preview::other;
+}
+
 std::vector<std::string> SessionState::focus() const {
     const std::scoped_lock lock(mutex_);
     return focus_;

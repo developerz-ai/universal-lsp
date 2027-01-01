@@ -87,6 +87,22 @@ TEST_F(TestEvidence, APlaceInATestThatNoEdgeExplainsIsAPossibleTest) {
     EXPECT_EQ(tests.describe(), "none proven, 1 possible");
 }
 
+// The whole name of the module stands in none of them. An edge proves the call; a list has none.
+TEST_F(TestEvidence, ATestThatNamesAModuleByAPartOfItsNameIsTold) {
+    const auto told = [&](const std::string& body) {
+        load({{"mix.exs", "defmodule Shop.MixProject do\n  use Mix.Project\nend\n"},
+              {"lib/desk.ex", "defmodule Shop.Desk.Braces do\n  def open(x), do: x\nend\n"},
+              {"test/desk_test.exs", "defmodule Shop.DeskTest do\n  use ExUnit.Case\n"
+                                     "  alias Shop.Desk\n  test \"opens\" do\n    assert " +
+                                         body + "\n  end\nend\n"}});
+        return of({"Shop.Desk.Braces"});
+    };
+    EXPECT_EQ(told("Desk.Braces.open(1)").proven, Lines{"test/desk_test.exs"});
+    const auto listed = told("[Desk.Braces] != []");
+    EXPECT_TRUE(listed.proven.empty());
+    EXPECT_EQ(possible(listed), Lines{"test/desk_test.exs:5"});
+}
+
 // Nobody was found, which proves nothing: a test may name what depends on the change.
 TEST_F(TestEvidence, NoneFoundIsUnknownAndNeverNone) {
     load(crew("def test_other():\n    assert 1\n"), 40);
@@ -301,6 +317,21 @@ TEST_F(TestEvidence, ATestThatMakesWhatRunsItIsPossible) {
     const auto node = snap_->row_node(indexer::resolve_symbol(*snap_, "Cover.close").front());
     const auto each = indexer::test_evidence(*snap_, std::span(&node, 1), 3, {.root = repo()});
     EXPECT_EQ(possible(each.front()), Lines{"tests/test_logger.py instance"});
+}
+
+// Why a test may run the change is the same for every one of them, and was half of the list.
+TEST_F(TestEvidence, WhyATestIsPossibleIsSaidOnce) {
+    auto files = middleware();
+    files.emplace_back("tests/test_more.py",
+                       "from web.logger import Logger\nfrom tests.server import get\n\n\n"
+                       "def test_more():\n    assert get(Logger(None))\n");
+    load(files);
+    const auto tests = of({"Cover.close"});
+    EXPECT_EQ(possible(tests),
+              (Lines{"tests/test_logger.py instance", "tests/test_more.py instance"}));
+    EXPECT_EQ(render::test_lines(*snap_, tests, "- ", 20, ""),
+              "- possible: tests/test_logger.py (makes an instance of a class that leads there)\n"
+              "- possible: tests/test_more.py (as above)\n");
 }
 
 // Who calls a method that alone has its name the edges say: what makes an instance adds nothing.

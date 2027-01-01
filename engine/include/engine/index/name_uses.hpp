@@ -28,11 +28,13 @@
 
 #include "engine/index/index_snapshot.hpp"
 #include "engine/index/reference_sites.hpp"
+#include "engine/index/unread_files.hpp"
 
 #include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <span>
 #include <stop_token>
@@ -57,7 +59,8 @@ struct NameUse {
 };
 
 struct NameUses {
-    /// By path, then offset; at most NameScan::limit.
+    /// By path, then offset; at most NameScan::limit. The name stands there, but for an attribute
+    /// written without the end of it: C#'s `[Audit]` of an `AuditAttribute`.
     std::vector<NameUse> unexplained;
     /// Where another definition has the name of the type asked about: its constructors
     /// (`Gate(int n)`), its destructor, what makes one by its constructor's edge, and the
@@ -84,14 +87,30 @@ struct NameUses {
     /// The import statements proven to take it by its name where no edge says so, for their file
     /// does no more with it: `export { open } from './a'`, `from .a import open` of a package's
     /// __init__.py, and the name in its `__all__`. Uses, and a rename writes them. By path, then
-    /// offset; all of them.
+    /// offset; all of them. Where NameScan::again asks also `title` of Rust's `title::text()`.
     std::vector<NameUse> taken;
+    /// Members of a value that is taken not to have the symbol, for its type is another one's or
+    /// for a function is no member, where nothing proves it: `door.open()` of a `Door` that has no
+    /// `open`. One behind `if (door is Till)` is unexplained instead (index/name_checked.hpp). By
+    /// path, then offset; only where NameScan::again asks, which leaves them and has to say so.
+    std::vector<NameUse> presumed;
     /// Strings that spell the name (`"app.tasks.run"`), which a framework may
     /// look it up by. No use by themselves; at most NameScan::limit.
     std::vector<NameUse> quoted;
+    /// The files that may use the name and that nobody judged, by path: a bundle that writes it and
+    /// was not parsed, and source over the size limit, which is in no index. `rename` leaves them.
+    std::vector<UnreadFile> passed_over;
+    /// What cannot be read and may use it (IndexStatus::unreadable): every directory, and the
+    /// files of its languages; none for a name that only its own file sees. It stops what writes.
+    /// Of every name the same is true, so an answer says it once (render::freshness), and no name
+    /// is unused for that.
+    std::vector<UnreadFile> unreadable;
     /// The methods it overrides (overridden_by, callers.hpp), as dense nodes, and how many
     /// definitions and files use those: each may run this one, and none says so.
     std::vector<std::uint32_t> overridden;
+    /// How many of those, the last ones, it overrides by nothing but what its class has, where the
+    /// language takes that for the type (index/shapes.hpp).
+    std::size_t by_shape = 0;
     std::size_t through = 0;
     /// How many of `through` the answer has among its guesses (drop_guessed).
     std::size_t through_guessed = 0;
@@ -129,12 +148,16 @@ struct NameUses {
         return unexplained.empty() && aliases.empty() && elsewhere.empty() && !more;
     }
 
-    /// Nor does a file take it that no edge tells of, nor may anything run it through a method it
-    /// overrides, that no guess tells of, or without its name.
-    bool none() const noexcept {
-        return unnamed() && taken.empty() && through == through_guessed && !overrides_unseen &&
-               !implicit;
+    /// Nor may a file use it that was not read, does one take it that no edge tells of, or may
+    /// anything run it through a method it overrides, that no guess tells of, or without its name:
+    /// an answer has nothing to say of this name that it does not say of every one.
+    bool nothing_told() const noexcept {
+        return unnamed() && passed_over.empty() && taken.empty() && through == through_guessed &&
+               !overrides_unseen && !implicit;
     }
+
+    /// Nor may what cannot be read use it: as far as it was looked for (`complete`) it is unused.
+    bool none() const noexcept { return nothing_told() && unreadable.empty(); }
 };
 
 /// Whether code runs the definition `row` without its name (NameUses::implicit), which is the
@@ -148,7 +171,8 @@ struct NameScan {
     /// there is any looks no further.
     bool strings_count = false;
     /// How many threads judge the files, whoever asks among them. With more than one, `expired`,
-    /// `buffer` and `settled` are called from each of them. One where `most_parsed` is a limit.
+    /// `buffer`, `buffer_facts` and `settled` are called from each of them. One where `most_parsed`
+    /// is a limit.
     std::size_t threads = 1;
     /// Polled per file and per place; true stops the scan. Null never stops it.
     std::function<bool()> expired{};
@@ -156,23 +180,37 @@ struct NameScan {
     /// What a file holds instead of what is on disk (an editor's buffer);
     /// nullopt: the disk. Null: always the disk.
     std::function<std::optional<std::string>(std::string_view path)> buffer{};
+    /// What that buffer declares and imports, while it holds the text with the hash `content`.
+    /// Null, or an answer that is: nobody knows where the functions of such a text are.
+    std::function<std::shared_ptr<const analysis::extract::FileFacts>(std::string_view path,
+                                                                      const core::Hash128& content)>
+        buffer_facts{};
     /// A file is not opened when none of the code indexed of it has the name and a stat shows
     /// it is still that code (index/known_words.hpp). False reads them all, for what is
     /// written on the strength of the answer.
     bool indexed_words = false;
     /// An import of the name into a file where a certain edge says the symbol is used is none
-    /// unexplained: that use tells of it, and the file need not be parsed for it. False where
-    /// each place is written.
+    /// unexplained: that use tells of it, and the file need not be parsed for it. But for an
+    /// `alias` of Elixir, which binds the name that the use writes. False where each place is
+    /// written.
     bool imports_told = false;
+    /// Who asks renames an Elixir module and has module_spellings() (index/module_spellings.hpp),
+    /// which says of each place that names one by less than its whole name what is to stand there:
+    /// it is not looked for by a part of the name.
+    bool modules_told = false;
+    /// Who asks finds C#'s `[Audit]` of an `AuditAttribute` by itself in the `buffer`s that have
+    /// another text than was indexed (lsp/rename_short.hpp). Else the scan is not `complete` with
+    /// one.
+    bool short_told = false;
     /// How many bytes of files are parsed to tell what a place means, where the index does
     /// not. A file past it is left (NameUses::left), and smaller ones after it still read.
     /// For an answer that is about more than the zero. A file whose places are known (ReadPlaces)
     /// costs nothing of it, so the same question asked again reads what was left: a share of a
     /// deadline would make that a matter of the machine.
     std::size_t most_parsed = std::numeric_limits<std::size_t>::max();
-    /// NameUses::again is wanted, and all of it whatever `limit`: a rename writes it, and half
-    /// of it breaks the code. A module opened in thousands of files has as many for each of
-    /// its definitions asked about, so who does not read it does not ask.
+    /// NameUses::again and `presumed` are wanted, and all of both whatever `limit`: a write leaves
+    /// or changes them, and half of it breaks the code. A module opened in thousands of files has
+    /// as many for each of its definitions asked about, so who does not read it does not ask.
     bool again = false;
     /// True for a place that whoever asks learns nothing from: it is not judged, for any of the
     /// symbols of its name. Null: each is.
@@ -245,12 +283,20 @@ std::vector<std::vector<ReferenceSite>>
 settled_sites(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes, const NameScan& scan,
               bool guesses = true, std::span<const std::span<const std::uint32_t>> together = {});
 
+/// What a rename writes in place of a name.
+struct RenamedSpelling {
+    std::string text;
+    /// Where the old name goes as well, `run = `: in front of what C#'s `new { till.run }` reads,
+    /// whose member is called by that.
+    std::optional<std::uint32_t> kept{};
+};
+
 /// What renaming the symbol to `new_name` writes at each place: the name, or a pair where
 /// one word is a key and a value. `{ run }` keeps its key, `{ run: start }`; a member's
 /// becomes `{ start: run }`.
-std::vector<std::string> renamed_spellings(const IndexSnapshot& snap, std::uint32_t node,
-                                           std::span<const SitePlace> places,
-                                           const std::string& new_name, const NameScan& scan);
+std::vector<RenamedSpelling> renamed_spellings(const IndexSnapshot& snap, std::uint32_t node,
+                                               std::span<const SitePlace> places,
+                                               const std::string& new_name, const NameScan& scan);
 
 /// Which of `sites`, places of the symbol, write another name of it that is spelled like its own:
 /// `open()` behind a module that says `export { inner as open }`. Each is a use, and stays as it is

@@ -56,6 +56,22 @@ private:
     std::uint32_t line_ = 0;
 };
 
+/// What stands at `at` of `file`, whose text that is, with its line for a reader. For one place:
+/// Lines finds many.
+inline NameUse use_at(std::uint32_t file, std::string_view text, std::uint32_t at,
+                      std::size_t length) {
+    constexpr std::size_t longest = 160;
+    const auto before = text.substr(0, at);
+    const auto line = before.rfind('\n') + 1; // npos + 1 is 0
+    const auto from = std::min(text.find_first_not_of(" \t", line), text.size());
+    const auto code = text.substr(from, text.find('\n', at) - from);
+    return {.file = file,
+            .begin = at,
+            .end = at + static_cast<std::uint32_t>(length),
+            .line = static_cast<std::uint32_t>(std::ranges::count(before, '\n')),
+            .code = core::one_line(std::string(core::utf8::head(code, longest)))};
+}
+
 } // namespace ulsp::indexer
 
 #endif // ULSP_ENGINE_SRC_INDEX_TEXT_LINES_HPP

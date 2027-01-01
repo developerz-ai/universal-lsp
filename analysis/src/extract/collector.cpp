@@ -95,6 +95,7 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
     bool reexport = false;
     bool project = false;
     bool wildcard = false;
+    bool relative = false;
     TSNode spec{};
     bool extension = false;
     TSNode receiver{};
@@ -224,6 +225,9 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
             break;
         case RoleKind::import_source:
             spec = c.node;
+            break;
+        case RoleKind::import_relative:
+            relative = true;
             break;
         case RoleKind::import_prefix:
             spec_prefix = c.node;
@@ -439,8 +443,18 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
     }
     if (!ts_node_is_null(statement)) {
         (ts_node_is_null(names) ? imports_ : listed_imports_)
-            .push_back(
-                {statement, spec, names, spec_prefix, reexport, wildcard, {}, project, spec, part});
+            .push_back({statement,
+                        spec,
+                        names,
+                        spec_prefix,
+                        reexport,
+                        wildcard,
+                        {},
+                        project,
+                        spec,
+                        part,
+                        {},
+                        relative});
         for (const auto& c : match.captures) {
             if (roles[c.id].kind == RoleKind::import_name) {
                 const auto cut = query.cut(match.pattern, c.id, parse::node_text(c.node, source_));

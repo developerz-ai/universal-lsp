@@ -11,6 +11,8 @@
 // requests and keeps its slot from chunk to chunk until it is done or a request
 // is `wanted`ing one. A request waits on its client's thread, never on the host's,
 // holds no slot while it does, and stops waiting with its client.
+//
+// With one slot it is whose turn it is: to write files (WorkspaceHost::writers).
 #ifndef ULSP_ENGINE_SESSION_INDEX_SLOTS_HPP
 #define ULSP_ENGINE_SESSION_INDEX_SLOTS_HPP
 

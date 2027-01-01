@@ -17,6 +17,22 @@ bool has(const ToolCall& answer, std::string_view text) {
     return answer.text.find(text) != std::string::npos;
 }
 
+class EngineMcpLargeTest : public ulsp::test::McpFixture {};
+
+// It is in no index, so it is on no list. The summary said so, and the status that this is all.
+TEST_F(EngineMcpLargeTest, AListOfTestsThatLacksOneIsAPart) {
+    spit(repo() / "pkg/leaf.py", "def leaf():\n    return 1\n");
+    const std::string uses = "from pkg.leaf import leaf\n\n\ndef test_it():\n    assert leaf()\n";
+    spit(repo() / "tests/test_leaf.py", uses);
+    spit(repo() / "tests/test_large.py", uses + std::string(std::size_t{5} << 20, '\n'));
+    start();
+    const auto r = call("impact", R"({"handles":["leaf"],"list":"tests"})");
+    EXPECT_TRUE(r.text.starts_with("status: partial\n")) << r.text;
+    EXPECT_FALSE(has(r, "retry_after")) << "the same call has no more to say: " << r.text;
+    EXPECT_TRUE(has(r, "\n- tests/test_leaf.py\n")) << r.text;
+    EXPECT_TRUE(has(r, "\nnot listed: tests/test_large.py is over the size limit")) << r.text;
+}
+
 /// A method so many have by name that no edge records its uses: `lines` of the program's, and one
 /// of a test.
 class EngineMcpCrowdedName : public ulsp::test::McpFixture {
@@ -69,7 +85,7 @@ TEST_F(EngineMcpCrowdedName, AnAllowedRenameWritesEveryUseOrNone) {
 
     const auto r = call("rename", "{" + args +
                                       R"(,"apply":true,"allow_heuristic":true,)"
-                                      R"("keep":["app/many.py","app/late.py","test/"]})");
+                                      R"("keep":["app/late.py","test/"]})");
     EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text.substr(0, 400);
     for (int f = 0; f < files; ++f) {
         const auto path = "app/more" + std::to_string(f) + ".py";

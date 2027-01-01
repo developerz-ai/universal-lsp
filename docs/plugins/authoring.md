@@ -194,6 +194,11 @@ with the same token), the next is of one of the rest: a nesting of any depth one
 cannot spell (Swift's `self.cube[0][1][2] = l`; `self.make[0]()[0] = l` stops at the `()`).
 `(#not-has-parent? @c dotted_name)` looks one node up, `(#not-has-ancestor? @c dotted_name)` all the
 way: prefer the first on a pattern that matches every name of a file.
+"At the top level" is a pattern that starts at the root, `(program [(lexical_declaration ...) ...])`:
+those are run apart, and no deeper than they reach. One that starts at the declaration and asks
+`(#has-parent? @c program)` is tried at each declaration of the file, and holds a match for every
+alternative behind it open until the value comes
+([measured](../engine/performance.md#measured-what-17-asks-of-a-file-2026-12-30)).
 `(#has-field? @c source)` holds when the node has a child in that field. Ask it where the field
 comes after a list the pattern goes through: written as `source: (_)` behind the list, each entry
 leaves a match open until the node ends, and tree-sitter compares all open matches at every node.
@@ -253,7 +258,9 @@ These captures say what a shape alone does not:
   for Elixir's `age: `, one token with its colon. On `@import.name` it cuts the name an import
   binds: Elixir's `alias Shop.Repo` binds `Repo`. On a definition's first `@qualifier` it cuts
   the owner path: Ruby's `class ::A::B::C::D` captures `::A::B::C` as `@qualifier.absolute` and
-  strips `^::`.
+  strips `^::`. This regex and that of `#match?` are ECMAScript's; one that looks back at a
+  group (`\\1`) is asked of no text of more than 256 bytes: such a one passes neither `#match?`
+  nor `#not-match?`.
 - `@binding` with `@binding.type`: the variable declared at this name holds a value of that type,
   for as long as the plugin's `locals` query says that the name means it: Elixir's `%User{} =
   user`. A reference whose `@qualifier` is the variable is then of that type. For a language with
@@ -290,7 +297,9 @@ These captures say what a shape alone does not:
   by what stands after the names: JavaScript's `const { a, b } = load()` defines them,
   `const { a, b } = require("x")` imports them.
 - `@definition.implicit`, on the name of a definition that another pattern has: code runs it without
-  writing that name: an operator, Kotlin's `operator fun get`, Lua's `__index`. It is left out of the
+  writing that name: an operator, Kotlin's `operator fun get`, Lua's `__index`, the `main` that starts a
+  program. Mark only what the language means by the name, a `main` at the top level and not a method
+  of that name, and no constructor of `receivers.constructors`. It is left out of the
   list of what nothing uses, an answer about its uses says that such a run is not looked for, and
   `rename` refuses it. C++ operators, and the conversions and destructors of C++ and C#, have it on
   their own.
@@ -320,6 +329,9 @@ These captures say what a shape alone does not:
 - `@receiver.interface` on the name of what the block around a definition implements, `Size` of
   Elixir's `defimpl Size, for: List`: the definition is no extension, and overrides that one's of its
   name. **Provisional**: it may change in a minor release.
+- `@import.relative` beside `@import`: the source is a path from the file's own directory, and only
+  the resolvers of kind `relative` are asked: Ruby's `require_relative "dep"`, which a `dep.rb` on
+  the load path does not satisfy.
 - `@import.project` beside `@import`: the statement holds in every file of the project, not only
   its own: C#'s `global using Shop;`, and Rust's `extern crate`, which at the root names a crate
   in all of it.
@@ -387,7 +399,8 @@ plugin's query loads:
 - `@local.definition.assigned`: a definition only where no scope around has the name; there it
   writes that one. Ruby's `total = 1` in a block.
 - `@local.definition.outside`: the name of the scope it is written in, which the scope around that
-  one has: a function in a function (`def helper():`).
+  one has: a function in a function (`def helper():`). It is read there too:
+  the first `run` of `def run(run):` is not the parameter.
 - `@local.free` on a name: no definition, whatever else captures it as one. For a case told apart by
   what is missing: JavaScript's `export { a }` has no `source`, `export { a } from "x"` names an `a`
   of its own.
@@ -400,7 +413,8 @@ plugin's query loads:
 - `@local.hoisted` on a name or pattern: what it binds is visible in the whole
   `@local.scope.function` around it, whatever block it is in: JavaScript's `var`. Names bound in a
   scope inside the pattern stay there. With no such scope around, the file has it.
-- `@local.outside` on a part of a scope that is read before it is entered: a default value.
+- `@local.outside` on a part of a scope that is read before it is entered: a default value, the
+  bases of a class. What the body of a class around it binds is seen from there.
 - `@local.leak` with a `from`/`to` scope: past the end of the leak the names are the scope's around
   too. Swift's `guard let`.
 - `@local.outer`, `@local.file` on a name: in this scope it is the enclosing scope's, or the file's.
@@ -463,6 +477,7 @@ extraction = {
   qualifier = "::",                                   -- joins Outer::inner; default "."
   module_qualifier = "\\",                            -- PHP's App\Models\User::find; default: qualifier
   setter_suffix = "=",                                -- `x.level = v` calls `level=` (Ruby); default: no call
+  attribute_suffix = "Attribute",                     -- `[Audit]` names `AuditAttribute` (C#); default: `Audit`
   keywords = {                                        -- tokens before the name
     { token = "pub", visibility = "public" },
     { token = "async", modifiers = { "async" } },
@@ -641,6 +656,11 @@ receivers = {
                                    -- "new_method" `Foo.new`
   constructors = { "__init__" },   -- what `Foo(...)` runs: `initialize`, `constructor`, ...;
                                    -- "@type": the method named as its type (Java, C#, C++)
+  contracts = {                    -- what a library calls on a type that names no base for it: a
+                                   -- rename asks. Of a type that has all the members, each a name
+                                   -- or with the types it takes (in Go, and gives) behind it
+    { of = "fmt.Stringer", members = { "String()(string)" } },
+  },
   instance_separator = "#",        -- how people write an instance's method where `.` is the
                                    -- type's own: Ruby's `Publish#call` and `Publish.call`
   declarations = "type_name",      -- `Foo x` (Java, C#); "name_type": `x Foo` (Go)

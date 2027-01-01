@@ -57,7 +57,6 @@ std::vector<ExtractRequest> files_of(const fs::path& root, std::span<char* const
         request.path = path;
         request.content = ulsp::core::hash128(text);
         request.size = text.size();
-        request.node_only = ulsp::workspace::looks_minified(text);
         // Under valgrind a file takes fifty times as long, and one cut short has no facts.
         request.max_time = std::chrono::hours(1);
     }

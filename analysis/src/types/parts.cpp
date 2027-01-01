@@ -99,11 +99,15 @@ bool Generator::modified(TSNode m, const std::string& modifier) const {
     if (modifier.empty()) {
         return false;
     }
+    const auto its_name = [&](TSNode c) { // a script's `static() { }`
+        const auto* r = rule(m);
+        return r != nullptr && ts_node_eq(c, raw_field(m, r->name));
+    };
     for (const TSNode c : parse::children(m)) {
         if (ts_node_is_named(c) && rule(c) != nullptr) {
             continue; // PHP `function tag(): static`: a type
         }
-        if (text(c) == modifier) {
+        if (text(c) == modifier && !its_name(c)) {
             return true;
         }
         if (!ts_node_is_named(c)) {

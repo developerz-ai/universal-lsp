@@ -2,7 +2,7 @@
   "tools": [
     {
       "name": "explore",
-      "description": "Who calls X, is X used, how does Y work: one call answers it. Takes `Class.method`, names, paths, #handles or a question; returns every use as path:line, the tests and the source. A text search finds a name; this says which definition each use means, or that it is uncertain. What breaks if X changes: `impact`.",
+      "description": "Who calls X, is X used, how does Y work: one call answers it. Takes `Class.method`, names, #handles or a question, with the file if known: its text is read too. Returns every use as path:line, the tests and the source. Unlike a text search it says which definition each use means, or that it is uncertain. What breaks if X changes: `impact`.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -26,7 +26,7 @@
           "dedup": {
             "type": "boolean",
             "default": false,
-            "description": "Name source already sent this session instead of repeating it"
+            "description": "Source already sent this session is named, not repeated"
           },
           "projectPath": {
             "type": "string",
@@ -140,7 +140,7 @@
           "dedup": {
             "type": "boolean",
             "default": false,
-            "description": "Name source already sent this session instead of repeating it"
+            "description": "Source already sent this session is named, not repeated"
           },
           "federated": {
             "type": "boolean",
@@ -221,7 +221,7 @@
     },
     {
       "name": "impact",
-      "description": "What breaks if this changes, and which tests run it, through other files too. Takes #handles or names, a unified diff or file ranges; returns what depends on them, the tests and a risk class. Guessed edges are counted; allow_heuristic follows them.",
+      "description": "What breaks if this changes and which tests run it, directly or through others. Takes names, a git diff or file ranges; returns what depends on them, the tests and a risk class. Guessed edges are counted; allow_heuristic follows them.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -289,7 +289,7 @@
     },
     {
       "name": "path",
-      "description": "How does A reach B: the shortest route over calls, references and imports, with each hop's source line. k > 1 adds the next-best routes through other symbols. Guessed edges are left out unless allow_heuristic.",
+      "description": "How does A reach B: the shortest route over calls, references and imports, with the line that makes each hop. k > 1 adds the next-best routes through other symbols. Guessed edges are left out unless allow_heuristic.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -455,7 +455,7 @@
     },
     {
       "name": "status",
-      "description": "The engine's state: version, uptime, memory, and for each repository it serves: cold, indexing or warm, epoch, files pending, symbols per language, problems. Explains an answer that looks stale or incomplete.",
+      "description": "Explains an answer that looks stale or incomplete: for each repository its state (cold, indexing or warm), epoch, files pending, files not read and why, symbols per language, problems. Also version and memory.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -558,7 +558,7 @@
     },
     {
       "name": "rename",
-      "description": "Renames a symbol at its definition and at every use proved to be of it, a method with its overrides. A use that is not proven stops it and is listed: `keep` leaves it, allow_heuristic renames it. Returns the diff, and writes it only with apply:true. Refuses an edit that adds a parse error.",
+      "description": "Renames a symbol with every proven use of it, a method with its overrides; or moves a file or directory (`handle`, `new_name`: paths) with every proven import. An unproven use is listed and may stop it: `keep` leaves it, allow_heuristic renames it. Returns the diff; writes only with apply:true.",
       "inputSchema": {
         "type": "object",
         "properties": {

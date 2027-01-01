@@ -4,6 +4,7 @@
 #include "engine/core/hash.hpp"
 #include "file_record.hpp"
 #include "file_set.hpp"
+#include "imports.hpp"
 #include "outcome.hpp"
 #include "paths.hpp"
 
@@ -303,6 +304,20 @@ std::vector<CppNameEntry> cpp_name_set(StringPool& strings, const FileRecord& re
         }
     });
     std::ranges::sort(out);
+    return out;
+}
+
+std::vector<std::string> includes_not_here(const FileRecord& record, const FileSet& files) {
+    std::vector<std::string> out;
+    const auto& facts = record.surface();
+    for (const auto& written : facts.imports.spec) {
+        const auto spec = facts.str(written);
+        if (files.by_basename(paths::basename(spec)).empty()) {
+            out.emplace_back(detail::system_header(spec) ? "<>" : spec);
+        }
+    }
+    std::ranges::sort(out);
+    out.erase(std::ranges::unique(out).begin(), out.end());
     return out;
 }
 

@@ -19,6 +19,7 @@ namespace ulsp::indexer {
 using analysis::extract::DefKind;
 using analysis::extract::kNone;
 using analysis::parse::node_text;
+using analysis::parse::type_of;
 using syntax::becomes_module;
 using syntax::field;
 using syntax::handed_out;
@@ -57,6 +58,18 @@ bool encloses(std::string_view type) {
            type.ends_with("_declarator") || type.ends_with("_body") || type.ends_with("block") ||
            type.ends_with("_definition") || type.find("function") != std::string_view::npos ||
            type.find("class") != std::string_view::npos || type == "program" || type == "chunk";
+}
+
+/// Whether nobody takes what the call at bytes [begin, end) gives, `require('./store');` or `await
+/// import('./store');`: it is there for what the module runs.
+bool only_runs(NameSyntax& syntax, std::string_view text, std::uint32_t begin, std::uint32_t end) {
+    constexpr std::string_view await = "await";
+    const auto last = text.substr(0, begin).find_last_not_of(" \t\r\n") + 1; // npos + 1 is 0
+    if (text.substr(0, last).ends_with(await)) {
+        begin = static_cast<std::uint32_t>(last - await.size());
+    }
+    const auto above = syntax.node(begin, end).above;
+    return above == "expression_statement" || above == "chunk" || above == "block"; // Lua has two
 }
 
 } // namespace
@@ -142,6 +155,45 @@ std::optional<std::string> NameSyntax::read_export(std::uint32_t begin, std::uin
                               type.find("class") != std::string_view::npos);
         if (!defines && type != "assignment_expression" && encloses(type)) {
             return std::nullopt;
+        }
+    }
+    return std::nullopt;
+}
+
+bool NameSyntax::may_hand_out(std::uint32_t begin, std::uint32_t end) {
+    // From the root of the tree to a place takes as long as there are comments in the way.
+    if (const auto place = told(begin, end); place && place->kind == NamePlace::Kind::text) {
+        return false;
+    }
+    // `open(1)`, `= open`: a key stands behind a brace, a comma, an accessor or a word (`async`).
+    const auto code = code_before(begin);
+    const bool lua = speech(language_.id()) == speech("lua"); // `{ a = 1; open = 2 }`
+    return code != 0 && (lua || text_[code - 1] != ';') &&
+           std::string_view("()=+-|&?<>!~^%").find(text_[code - 1]) == std::string_view::npos;
+}
+
+std::optional<std::uint32_t> NameSyntax::key_beside(std::string_view name, std::uint32_t at) {
+    const Tree* tree = covering(at);
+    if (tree == nullptr || !tree->tree || !is_script(tree->language->id())) {
+        return std::nullopt;
+    }
+    TSNode own = analysis::parse::parent_of(
+        ts_node_descendant_for_byte_range(ts_tree_root_node(tree->tree.get()), at, at + 1));
+    if (!ts_node_is_null(own) && type_of(own) == "string") { // `{ 'load'() {} }`
+        own = analysis::parse::parent_of(own);
+    }
+    const TSNode object = ts_node_is_null(own) ? own : analysis::parse::parent_of(own);
+    if (ts_node_is_null(object) || type_of(object) != "object") {
+        return std::nullopt;
+    }
+    for (const TSNode each : analysis::parse::named_children(object)) {
+        const auto type = type_of(each);
+        const TSNode key = type == "pair"                ? field(each, "key")
+                           : type == "method_definition" ? field(each, "name")
+                                                         : each; // `{ load() {}, fetch }`
+        if (!ts_node_is_null(key) && !ts_node_eq(each, own) &&
+            unquoted(node_text(key, text_)) == name) {
+            return ts_node_start_byte(key);
         }
     }
     return std::nullopt;
@@ -250,16 +302,7 @@ std::optional<HandOut> NameSyntax::hand_out(std::uint32_t begin, std::uint32_t e
 }
 
 bool FileNames::has_its_own(const NameSubject& subject) const {
-    const auto& defs = facts_->defs;
-    for (std::uint32_t d = 0; d < defs.size() && !subject.in_file(file_); ++d) {
-        const auto kind = defs.kind[d];
-        if (defs.parent[d] == kNone && facts_->str(defs.name[d]) == subject.name &&
-            (analysis::extract::callable(kind) || analysis::extract::holds_value(kind) ||
-             kind == DefKind::class_)) {
-            return true;
-        }
-    }
-    return false;
+    return !subject.in_file(file_) && tables().has_at_top(subject.name);
 }
 
 std::map<std::uint32_t, HandOut> FileNames::hand_outs(const NameSubject& subject) {
@@ -268,7 +311,9 @@ std::map<std::uint32_t, HandOut> FileNames::hand_outs(const NameSubject& subject
          at = text_.find(subject.name, at + 1)) {
         const auto begin = static_cast<std::uint32_t>(at);
         const auto end = begin + static_cast<std::uint32_t>(subject.name.size());
-        auto place = whole_word(text_, begin, end) ? syntax().hand_out(begin, end) : std::nullopt;
+        auto place = whole_word(text_, begin, end) && syntax().may_hand_out(begin, end)
+                         ? syntax().hand_out(begin, end)
+                         : std::nullopt;
         if (!place) {
             continue;
         }
@@ -335,9 +380,11 @@ std::vector<std::uint32_t> FileNames::imports_of(std::uint32_t file,
         const auto code = text_.substr(at.begin, at.end - at.begin);
         bool takes = false;
         if (imports.bound_count[i] == 0) {
-            // `import './store'` only runs it, `export * from './store'` leaves the
-            // default out, and `import('./store').then(...)` can use all of it.
-            const bool runs = code.starts_with("import") && !code.starts_with("import(");
+            // `import './store'` and `require('./store');` only run it, `export * from
+            // './store'` leaves the default out, and `import('./store').then(...)` can use all.
+            const bool runs =
+                (code.starts_with("import") && !code.starts_with("import(")) ||
+                (imports.reexport[i] == 0 && only_runs(syntax(), text_, at.begin, at.end));
             takes =
                 imports.reexport[i] != 0
                     ? std::ranges::any_of(names, [](const auto& n) { return n != whole_module; })

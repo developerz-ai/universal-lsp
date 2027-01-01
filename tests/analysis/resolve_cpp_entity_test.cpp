@@ -102,6 +102,17 @@ TEST(CppEntity, InternalLinkageIsAnotherFunction) {
     EXPECT_FALSE(defines(project("void f(int);", "namespace { void f(int n) {} }", "f(1);")));
 }
 
+/// `static` is said of one overload, in all of its declarations.
+TEST(CppEntity, InternalLinkageIsOfOneOverload) {
+    const auto overload = edges(
+        project("void f(double);", "static void f(int n) {}\nvoid f(double n) {}", "f(1.0);"));
+    EXPECT_NE(overload.find("f.cpp:f -defines[resolved]-> f.hpp:f\n"), std::string::npos)
+        << overload;
+    const auto again = edges({{"a.cpp", "static void f(int);\nvoid f(int n) {}\n"},
+                              {"b.hpp", "#pragma once\nvoid f(int);\n"}});
+    EXPECT_EQ(again.find("-defines[resolved]-> b.hpp:f\n"), std::string::npos) << again;
+}
+
 TEST(CppEntity, ACFunctionIsOneToo) {
     const auto c = [](const std::string& declared, const std::string& defined) {
         return edges({{"f.h", "#ifndef F_H\n#define F_H\nint *f(const char *s, int n);\n" +
@@ -122,8 +133,8 @@ TEST(CppEntity, ACDefinitionWithEmptyParenthesesTakesNothing) {
     };
     EXPECT_TRUE(c("void f(void);", "void f() {}"));
     EXPECT_TRUE(c("void f(void);", "void f(void) {}"));
-    // A prototype without a list promises nothing about the parameters.
-    EXPECT_FALSE(c("void f();", "void f(int n) {}"));
+    // A prototype without a list promises nothing about the parameters: any are its.
+    EXPECT_TRUE(c("void f();", "void f(int n) {}"));
 }
 
 TEST(CppEntity, ATemplateIsItsHeadToo) {

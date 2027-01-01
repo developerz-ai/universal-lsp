@@ -2,11 +2,14 @@
 // checked first, and a save made meanwhile by another program is never lost.
 #include "edit_files.hpp"
 #include "engine/core/error.hpp"
+#include "engine/core/path_encoding.hpp"
 #include "engine/edit/text_edit.hpp"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <atomic>
+#include <cstddef>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -42,10 +45,48 @@ TEST(EngineReplaceFiles, WritesThemAll) {
     EXPECT_EQ(entries(dir), 3);
 }
 
+// A hook is run by the next commit, and an `ulsp.toml` can have `.git` indexed.
+TEST(EngineReplaceFiles, NothingThatVersionControlKeeps) {
+    const TempDir dir;
+    auto files = three_files(dir);
+    dir.write("store/shop/HEAD", "ref: refs/heads/main\n"); // a bare repository has any name
+    dir.write("store/shop/objects/x", "");
+    dir.write("store/shop/refs/x", "");
+    for (const std::string hook : {".git/hooks/p.ts", "sub/.HG/p.ts", "store/shop/hooks/p.ts"}) {
+        files[1].path = dir.write(hook, "old");
+        const auto out = ulsp::edit::replace_files(files, {}, dir.path());
+        ASSERT_EQ(out.blocked.size(), 1U) << hook;
+        EXPECT_EQ(out.blocked[0].file, 1U);
+        EXPECT_EQ(out.blocked[0].problem, hook + " is version control's own, and is not written");
+        EXPECT_EQ(out.written, 0U);
+        for (const auto& file : files) {
+            EXPECT_EQ(slurp(file.path), "old") << file.path;
+        }
+    }
+}
+
+// Windows makes no directory whose path is longer than 247 characters, and the staging one is
+// beside the file: what its name says for a crash may not keep the file from being edited.
+TEST(EngineReplaceFiles, AFileFarDown) {
+    const TempDir dir;
+    constexpr std::size_t length = 215; // of a directory, in which a file may still be called much
+    auto deep = dir.path();
+    while (deep.native().size() + 2 < length) {
+        deep /= std::string(std::min<std::size_t>(length - deep.native().size() - 1, 40), 'd');
+    }
+    fs::create_directories(deep);
+    const auto file = deep / "a.ts";
+    std::ofstream(file, std::ios::binary) << "old";
+    const auto out =
+        ulsp::edit::replace_files(std::vector<ulsp::edit::Replacement>{{file, "old", "new"}});
+    EXPECT_TRUE(out.blocked.empty()) << out.blocked[0].problem;
+    EXPECT_EQ(slurp(file), "new");
+}
+
 TEST(EngineReplaceFiles, EveryFileThatCannotBeReplacedIsNamedAndNoneIsWritten) {
     const TempDir dir;
     const auto files = three_files(dir);
-    std::ofstream(files[0].path) << "saved by an editor";
+    std::ofstream(files[0].path, std::ios::binary) << "saved by an editor";
     fs::remove(files[2].path);
     fs::create_directory(files[2].path);
     const auto out = ulsp::edit::replace_files(files);
@@ -61,7 +102,37 @@ TEST(EngineReplaceFiles, EveryFileThatCannotBeReplacedIsNamedAndNoneIsWritten) {
     EXPECT_EQ(entries(dir), 3);
 }
 
-TEST(EngineReplaceFiles, ALateFailureSaysWhichFilesWereWritten) {
+// Whoever made it so did not want it written. A swap asks its directory alone.
+TEST(EngineReplaceFiles, AFileThatIsReadOnlyIsNamedAndNoneIsWritten) {
+#if !defined(_WIN32)
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "root writes any file";
+    }
+#endif
+    const TempDir dir;
+    const auto files = three_files(dir);
+    constexpr auto write =
+        fs::perms::owner_write | fs::perms::group_write | fs::perms::others_write;
+    fs::permissions(files[1].path, write, fs::perm_options::remove);
+    const auto out = ulsp::edit::replace_files(files);
+    ASSERT_EQ(out.blocked.size(), 1U);
+    EXPECT_EQ(out.blocked[0].file, 1U);
+    EXPECT_FALSE(out.blocked[0].drifted);
+    EXPECT_NE(out.blocked[0].problem.find(ulsp::core::path_to_utf8(files[1].path)),
+              std::string::npos)
+        << out.blocked[0].problem;
+    EXPECT_NE(out.blocked[0].fix.find("writable"), std::string::npos) << out.blocked[0].fix;
+    EXPECT_EQ(out.written, 0U);
+    for (const auto& f : files) {
+        EXPECT_EQ(slurp(f.path), "old");
+    }
+    EXPECT_EQ(fs::status(files[1].path).permissions() & write, fs::perms::none);
+    EXPECT_EQ(entries(dir), 3);
+    fs::permissions(files[1].path, fs::perms::owner_write, fs::perm_options::add); // to remove it
+    EXPECT_EQ(ulsp::edit::replace_files(files).written, 3U);
+}
+
+TEST(EngineReplaceFiles, ALateFailurePutsBackWhatWasWritten) {
     const TempDir dir;
     const auto files = three_files(dir);
     const auto out = ulsp::edit::replace_files(files, [&](const fs::path& path) {
@@ -69,14 +140,92 @@ TEST(EngineReplaceFiles, ALateFailureSaysWhichFilesWereWritten) {
             throw ulsp::core::IoError("test", "cannot replace " + path.string(), "injected");
         }
     });
-    EXPECT_TRUE(out.blocked.empty());
-    EXPECT_EQ(out.written, 1U);
+    ASSERT_EQ(out.blocked.size(), 1U);
+    EXPECT_EQ(out.blocked[0].file, 1U);
+    EXPECT_FALSE(out.blocked[0].drifted);
+    EXPECT_FALSE(out.failed);
+    EXPECT_EQ(out.written, 0U);
+    for (const auto& f : files) {
+        EXPECT_EQ(slurp(f.path), "old");
+    }
+    EXPECT_EQ(entries(dir), 3);
+}
+
+// Nor can the disk take the old text back: that one file has the new one, and nobody else. The old
+// file, with the names it has, is the only one there is of it.
+TEST(EngineReplaceFiles, WhatCannotGoBackIsCountedAndKept) {
+    const TempDir dir;
+    const auto files = three_files(dir);
+    const auto other = dir.path() / "other";
+    fs::create_hard_link(files[0].path, other);
+    bool full = false;
+    const auto out = ulsp::edit::replace_files(files, [&](const fs::path& path) {
+        full = full || path == files[2].path;
+        if (full && path != files[1].path) {
+            throw ulsp::core::IoError("test", "cannot replace " + path.string(), "injected");
+        }
+    });
     ASSERT_TRUE(out.failed);
-    EXPECT_EQ(out.failed->file, 1U);
+    EXPECT_EQ(out.failed->file, 2U);
+    EXPECT_EQ(out.written, 1U);
+    ASSERT_EQ(out.left.size(), 1U);
+    EXPECT_EQ(out.left[0].file, 0U);
+    EXPECT_FALSE(out.left[0].drifted);
     EXPECT_EQ(slurp(files[0].path), "new");
     EXPECT_EQ(slurp(files[1].path), "old");
     EXPECT_EQ(slurp(files[2].path), "old");
-    EXPECT_EQ(entries(dir), 3);
+    const auto kept = ulsp::test::kept_copy(out.left[0].problem);
+    ASSERT_TRUE(fs::exists(kept)) << out.left[0].problem;
+    EXPECT_TRUE(fs::equivalent(kept, other));
+    EXPECT_EQ(entries(dir), 5) << "the files, the other name, and what the old one is kept in";
+}
+
+// Somebody removes a file that was written, and a later one cannot be: who did that has seen the
+// new text and not the old one, of which there is no other copy.
+TEST(EngineReplaceFiles, AnOldFileWhoseNewOneIsGoneIsKept) {
+    const TempDir dir;
+    const auto files = three_files(dir);
+    const auto out = ulsp::edit::replace_files(files, [&](const fs::path& path) {
+        if (path == files[2].path) {
+            fs::remove(files[0].path);
+            throw ulsp::core::IoError("test", "cannot replace " + path.string(), "injected");
+        }
+    });
+    ASSERT_TRUE(out.failed);
+    ASSERT_EQ(out.left.size(), 1U);
+    EXPECT_EQ(out.left[0].file, 0U);
+    EXPECT_NE(out.left[0].problem.find("is gone since it was written"), std::string::npos);
+    EXPECT_EQ(slurp(ulsp::test::kept_copy(out.left[0].problem)), "old") << out.left[0].problem;
+    EXPECT_FALSE(fs::exists(files[0].path)) << "nor is it made again behind who removed it";
+    EXPECT_EQ(slurp(files[1].path), "old");
+    EXPECT_EQ(slurp(files[2].path), "old");
+}
+
+// Somebody has read the new text and saved it with a change of his own: that is not taken back.
+TEST(EngineReplaceFiles, ASaveOfAWrittenFileStaysWhenTheOthersGoBack) {
+    for (const bool late : {false, true}) { // also between the look and the swap
+        const TempDir dir;
+        const auto files = three_files(dir);
+        bool stopped = false;
+        bool saved = false;
+        const auto out = ulsp::edit::replace_files(files, [&](const fs::path& path) {
+            stopped = stopped || path == files[2].path;
+            if (stopped && path == files[late ? 0 : 2].path && !std::exchange(saved, true)) {
+                save_by_rename(files[0].path, "saved by an editor");
+            }
+            if (path == files[2].path) {
+                throw ulsp::core::IoError("test", "cannot replace " + path.string(), "injected");
+            }
+        });
+        EXPECT_EQ(slurp(files[0].path), "saved by an editor");
+        EXPECT_EQ(slurp(files[1].path), "old");
+        EXPECT_EQ(slurp(files[2].path), "old");
+        EXPECT_TRUE(out.failed);
+        ASSERT_EQ(out.left.size(), 1U);
+        EXPECT_EQ(out.left[0].file, 0U);
+        EXPECT_TRUE(out.left[0].drifted);
+        EXPECT_EQ(entries(dir), 3);
+    }
 }
 
 // The last moment: the file was checked, and is saved before it is replaced.
@@ -95,12 +244,12 @@ TEST(EngineReplaceFiles, ASaveRightBeforeAReplacementSurvivesIt) {
                 save_by_rename(path, "saved by an editor");
             }
         });
-        EXPECT_TRUE(out.blocked.empty());
-        EXPECT_EQ(out.written, 1U);
-        ASSERT_TRUE(out.failed);
-        EXPECT_EQ(out.failed->file, 1U);
-        EXPECT_TRUE(out.failed->drifted);
-        EXPECT_EQ(slurp(files[0].path), "new");
+        EXPECT_FALSE(out.failed);
+        EXPECT_EQ(out.written, 0U);
+        ASSERT_EQ(out.blocked.size(), 1U);
+        EXPECT_EQ(out.blocked[0].file, 1U);
+        EXPECT_TRUE(out.blocked[0].drifted);
+        EXPECT_EQ(slurp(files[0].path), "old");
         EXPECT_EQ(slurp(files[1].path), "saved by an editor");
         EXPECT_EQ(slurp(files[2].path), "old");
         EXPECT_EQ(entries(dir), 3);
@@ -134,10 +283,13 @@ TEST(EngineReplaceFiles, ASaveSinceTheBatchWasCheckedStopsTheNextFile) {
             save_by_rename(files[2].path, "saved by an editor");
         }
     });
-    EXPECT_EQ(out.written, 2U);
-    ASSERT_TRUE(out.failed);
-    EXPECT_EQ(out.failed->file, 2U);
-    EXPECT_TRUE(out.failed->drifted);
+    EXPECT_FALSE(out.failed);
+    EXPECT_EQ(out.written, 0U);
+    ASSERT_EQ(out.blocked.size(), 1U);
+    EXPECT_EQ(out.blocked[0].file, 2U);
+    EXPECT_TRUE(out.blocked[0].drifted);
+    EXPECT_EQ(slurp(files[0].path), "old");
+    EXPECT_EQ(slurp(files[1].path), "old");
     EXPECT_EQ(slurp(files[2].path), "saved by an editor");
     EXPECT_EQ(entries(dir), 3);
 }
@@ -173,13 +325,10 @@ TEST(EngineReplaceFiles, NoSaveIsLostToARace) {
         }
         const std::vector<ulsp::edit::Replacement> edit{{file, std::move(before), "edit"}};
         const auto out = ulsp::edit::replace_files(edit);
-        if (out.failed && !out.failed->drifted) {
-            const std::string named = "a copy is kept in ";
-            const auto& problem = out.failed->problem;
-            const auto at = problem.find(named);
-            EXPECT_NE(at, std::string::npos) << problem;
-            const std::string copy =
-                at == std::string::npos ? "" : slurp(problem.substr(at + named.size()));
+        // Not written, or written and never put back: either way the copy is named.
+        const auto* stopped = ulsp::test::stopped_by(out);
+        if (stopped != nullptr && !stopped->drifted) {
+            const std::string copy = slurp(ulsp::test::kept_copy(stopped->problem));
             const int save = std::atoi(copy.c_str());
             EXPECT_TRUE(save >= 1 && save <= saves && copy == std::to_string(save)) << copy;
             ++kept;
@@ -200,12 +349,12 @@ TEST(EngineReplaceFiles, ASaveSeenLateKeepsTheLinksOfTheFile) {
     fs::create_symlink("target", link);
     fs::create_hard_link(target, other);
     for (const auto& file : {link, target}) {
-        std::ofstream(target) << "old";
+        std::ofstream(target, std::ios::binary) << "old";
         const std::vector<ulsp::edit::Replacement> files{{file, "old", "new"}};
         const auto out =
             ulsp::edit::replace_files(files, [&, saved = false](const fs::path&) mutable {
                 if (!std::exchange(saved, true)) {
-                    std::ofstream(target) << "saved by an editor";
+                    std::ofstream(target, std::ios::binary) << "saved by an editor";
                 }
             });
         EXPECT_EQ(out.written, 0U);
@@ -217,7 +366,7 @@ TEST(EngineReplaceFiles, ASaveSeenLateKeepsTheLinksOfTheFile) {
     EXPECT_EQ(entries(dir), 3);
 }
 
-// The check itself can fail, and the files written before it are still named.
+// The check itself can fail, and the files written before it go back.
 TEST(EngineReplaceFiles, AFileThatBecomesUnreadableIsAReportedFailure) {
     if (::geteuid() == 0) {
         GTEST_SKIP() << "root reads any file";
@@ -229,10 +378,12 @@ TEST(EngineReplaceFiles, AFileThatBecomesUnreadableIsAReportedFailure) {
             fs::permissions(files[1].path, fs::perms::none);
         }
     });
-    EXPECT_EQ(out.written, 1U);
-    ASSERT_TRUE(out.failed);
-    EXPECT_EQ(out.failed->file, 1U);
-    EXPECT_FALSE(out.failed->drifted);
+    EXPECT_EQ(out.written, 0U);
+    EXPECT_FALSE(out.failed);
+    ASSERT_EQ(out.blocked.size(), 1U);
+    EXPECT_EQ(out.blocked[0].file, 1U);
+    EXPECT_FALSE(out.blocked[0].drifted);
+    EXPECT_EQ(slurp(files[0].path), "old");
     EXPECT_EQ(ulsp::edit::replace_files(std::span(files).subspan(1, 1)).blocked.size(), 1U);
     EXPECT_EQ(entries(dir), 3);
 }
@@ -252,6 +403,36 @@ TEST(EngineReplaceFiles, WhatTookTheFilesPlaceGoesBackEvenUnreadable) {
     EXPECT_EQ(out.blocked.size(), 1U);
     EXPECT_FALSE(out.failed);
     EXPECT_EQ(fs::read_symlink(files[0].path), "nowhere");
+    EXPECT_EQ(entries(dir), 1);
+}
+
+// It is the old file that comes back, not a copy: its other names are of it still.
+TEST(EngineReplaceFiles, AFileThatGoesBackIsTheOneThatWasThere) {
+    const TempDir dir;
+    const auto files = three_files(dir);
+    const fs::path other = dir.path() / "other";
+    fs::create_hard_link(files[0].path, other);
+    const auto out = ulsp::edit::replace_files(files, [&](const fs::path& path) {
+        if (path == files[1].path) {
+            throw ulsp::core::IoError("test", "cannot replace " + path.string(), "injected");
+        }
+    });
+    EXPECT_EQ(out.written, 0U);
+    EXPECT_TRUE(fs::equivalent(files[0].path, other));
+    EXPECT_EQ(entries(dir), 4);
+}
+
+// It holds its new text, which is the old one: that says nothing of whether it was written.
+TEST(EngineReplaceFiles, AFileThatWasToStayAsItIsIsNotLeftWritten) {
+    const TempDir dir;
+    const std::vector<ulsp::edit::Replacement> files{{dir.write("a.ts", "old"), "old", "old"}};
+    const auto out = ulsp::edit::replace_files(files, [](const fs::path& path) {
+        throw ulsp::core::IoError("test", "cannot replace " + path.string(), "injected");
+    });
+    EXPECT_EQ(out.written, 0U);
+    EXPECT_FALSE(out.failed);
+    EXPECT_EQ(out.blocked.size(), 1U);
+    EXPECT_EQ(slurp(files[0].path), "old");
     EXPECT_EQ(entries(dir), 1);
 }
 
@@ -280,9 +461,10 @@ TEST(EngineReplaceFiles, AFileWhoseModeIsTightenedLateKeepsItAndIsNotWritten) {
                 fs::permissions(files[1].path, fs::perms{0600});
             }
         });
-        EXPECT_EQ(out.written, 1U);
-        ASSERT_TRUE(out.failed);
-        EXPECT_TRUE(out.failed->drifted);
+        EXPECT_EQ(out.written, 0U);
+        ASSERT_EQ(out.blocked.size(), 1U);
+        EXPECT_TRUE(out.blocked[0].drifted);
+        EXPECT_EQ(slurp(files[0].path), "old");
         EXPECT_EQ(slurp(files[1].path), "old");
         EXPECT_EQ(fs::status(files[1].path).permissions(), fs::perms{0600});
         EXPECT_EQ(entries(dir), 3);

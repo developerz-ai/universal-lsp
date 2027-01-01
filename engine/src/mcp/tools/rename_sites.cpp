@@ -3,10 +3,15 @@
 #include "engine/core/error.hpp"
 #include "engine/core/one_line.hpp"
 #include "engine/core/utf8.hpp"
+#include "index/mutation_safety.hpp"
 #include "index/proven_elsewhere.hpp"
 
 #include <algorithm>
 #include <cstddef>
+#include <iterator>
+#include <map>
+#include <ranges>
+#include <set>
 #include <span>
 #include <utility>
 
@@ -27,10 +32,10 @@ std::vector<std::string>
 places_to_keep(const indexer::IndexSnapshot& snap, const OpenSites& open,
                std::initializer_list<const std::vector<indexer::NameUse>*> proven) {
     std::vector<std::string> out;
+    std::set<std::pair<std::uint32_t, std::uint32_t>> known;
     const auto add = [&](std::uint32_t file, std::uint32_t line) {
-        auto place = snap.files()[file]->path + ":" + std::to_string(line);
-        if (std::ranges::find(out, place) == out.end()) {
-            out.push_back(std::move(place));
+        if (known.emplace(file, line).second) {
+            out.push_back(snap.files()[file]->path + ":" + std::to_string(line));
         }
     };
     for (const RenameSite* site : open) {
@@ -40,6 +45,29 @@ places_to_keep(const indexer::IndexSnapshot& snap, const OpenSites& open,
         for (const auto& use : *uses) {
             add(use.file, use.line + 1);
         }
+    }
+    return out;
+}
+
+std::string kept_lines(const indexer::IndexSnapshot& snap, std::string_view name,
+                       const SitesByPlace& kept) {
+    std::string proven;
+    std::size_t count = 0;
+    for (const auto& [place, site] : kept) {
+        if (site.kind == Kind::proven && ++count <= listed) {
+            proven += "- " + place_of(snap, site) + "  " + site.code + "\n";
+        }
+    }
+    if (count > listed) {
+        proven += "- +" + std::to_string(count - listed) + " more\n";
+    }
+    std::string out;
+    if (!kept.empty()) {
+        out = "kept as they are: " + std::to_string(kept.size()) + "\n";
+    }
+    if (count != 0) {
+        out += "proven uses among them, which still say `" + std::string(name) + "` (" +
+               std::to_string(count) + "):\n" + proven;
     }
     return out;
 }
@@ -66,6 +94,8 @@ std::string open_site_lines(const indexer::IndexSnapshot& snap, const OpenSites&
     for (const auto& [kind, title] :
          {std::pair{Kind::unexplained, "unexplained uses of the name, no edge says what they mean"},
           std::pair{Kind::candidate, "candidate uses, the receiver's type is not proven"},
+          std::pair{Kind::trusted, "uses through an attribute that is also written on an object of "
+                                   "no known class, which may be of the same"},
           std::pair{Kind::definition,
                     "other definitions that may be this symbol's, and their uses"}}) {
         const auto count = std::ranges::count(open, kind, &RenameSite::kind);
@@ -88,27 +118,26 @@ std::string open_site_lines(const indexer::IndexSnapshot& snap, const OpenSites&
             out += "- +" + std::to_string(shown - listed) + " more\n";
         }
     }
-    return out;
+    return open.empty() ? out
+                        : out + "fix: read those lines; list the ones that mean something else in "
+                                "keep (\"path:line\", or a file or directory for all in it), then "
+                                "allow_heuristic:true renames the rest with the proven ones\n";
 }
 
 std::vector<RenameSite> leave_proven_elsewhere(const indexer::IndexSnapshot& snap,
-                                               std::string_view name, const Keep& keep,
+                                               std::string_view name,
                                                std::vector<RenameSite>& sites) {
     std::vector<indexer::SitePlace> written;
-    std::vector<std::size_t> of; // each one's index among the sites
-    for (std::size_t i = 0; i < sites.size(); ++i) {
-        if (sites[i].kind == Kind::proven ||
-            !keep.covers(snap.files()[sites[i].file]->path, sites[i].line)) {
-            written.push_back({sites[i].file, sites[i].begin});
-            of.push_back(i);
-        }
-    }
+    written.reserve(sites.size());
+    std::ranges::transform(sites, std::back_inserter(written), [](const RenameSite& site) {
+        return indexer::SitePlace{site.file, site.begin};
+    });
     std::vector<RenameSite> out;
     std::vector<RenameSite> left;
     const auto elsewhere = indexer::proven_elsewhere(snap, name, written);
     auto next = elsewhere.begin();
     for (std::size_t i = 0; i < sites.size(); ++i) {
-        const bool leave = next != elsewhere.end() && of[*next] == i;
+        const bool leave = next != elsewhere.end() && *next == i;
         (leave ? out : left).push_back(std::move(sites[i]));
         next += leave ? 1 : 0;
     }
@@ -130,6 +159,47 @@ std::string elsewhere_lines(const indexer::IndexSnapshot& snap,
                              std::to_string(sites.size()) + "):\n" + out;
 }
 
+std::string presumed_lines(const indexer::IndexSnapshot& snap,
+                           const std::vector<indexer::NameUse>& uses,
+                           const std::vector<RenameSite>& sites,
+                           const std::vector<RenameSite>& elsewhere) {
+    constexpr std::size_t files = 20; // each on a line
+    constexpr std::size_t lines = 20; // of a file
+    std::set<std::pair<std::uint32_t, std::uint32_t>> told;
+    for (const auto* each : {&sites, &elsewhere}) {
+        for (const RenameSite& site : *each) {
+            told.emplace(site.file, site.begin);
+        }
+    }
+    std::map<std::string_view, std::set<std::uint32_t>> left; // by path
+    std::size_t count = 0;
+    for (const auto& use : uses) {
+        if (!told.contains({use.file, use.begin})) {
+            left[snap.files()[use.file]->path].insert(use.line + 1);
+            ++count;
+        }
+    }
+    if (count == 0) {
+        return {};
+    }
+    std::string out =
+        "left as they are, for what the name is read of there is taken to be something "
+        "else, and nothing proves it (" +
+        std::to_string(count) + "):\n";
+    for (const auto& [path, at] : left | std::views::take(files)) {
+        out += "- " + std::string(path) + ":";
+        std::string_view gap = " ";
+        for (const auto line : at | std::views::take(lines)) {
+            out += std::string(std::exchange(gap, ", ")) + std::to_string(line);
+        }
+        out += at.size() > lines ? ", +" + std::to_string(at.size() - lines) + " more\n" : "\n";
+    }
+    if (left.size() > files) {
+        out += "- +" + std::to_string(left.size() - files) + " more files\n";
+    }
+    return out + "fix: read those lines, and edit by hand what does mean this symbol\n";
+}
+
 edit::TextEdit name_edit(std::string_view path, std::string_view before, std::uint32_t begin,
                          std::string_view name, std::string text) {
     const auto there = before.substr(std::min<std::size_t>(begin, before.size()), name.size());
@@ -142,6 +212,21 @@ edit::TextEdit name_edit(std::string_view path, std::string_view before, std::ui
             "report it: a place to rename is one where the name stands");
     }
     return {begin, begin + static_cast<std::uint32_t>(name.size()), std::move(text)};
+}
+
+std::string_view name_at(const indexer::IndexSnapshot& snap, analysis::index::Row row,
+                         std::string_view text, std::uint32_t begin) {
+    const auto name = snap.symbols().name(row);
+    return text.substr(begin).starts_with(name)
+               ? name
+               : indexer::rename_identity(snap.symbols().language(row), name);
+}
+
+void keep_projected(std::vector<edit::TextEdit>& edits, const indexer::RenamedSpelling& spelled,
+                    std::string_view name) {
+    if (const auto at = spelled.kept) {
+        edits.insert(edits.begin(), edit::TextEdit{*at, *at, std::string(name) + " = "});
+    }
 }
 
 } // namespace ulsp::mcp::detail

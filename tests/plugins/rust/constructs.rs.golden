@@ -105,16 +105,16 @@ ref type String @42:27-42:33 in=Area::describe
 ref macro format @43:9-43:15 in=Area::describe
 ref call area @43:28-43:32 in=Area::describe recv=self rtype=Area
 ref inherit Area @59:6-59:10 in=shapes::Shape
-ref type Shape @59:23-59:28 recv=shapes
+ref type Shape @59:23-59:28 recv=shapes own_block
 ref macro square @64:9-64:15 in=shapes::Shape::area
 ref read side @64:22-64:26 in=shapes::Shape::area recv=self guarded
 ref type Clone @68:9-68:14
-ref type Pair @68:16-68:20
+ref type Pair @68:16-68:20 own_block
 ref call clone @72:16-72:21 in=Pair::first recv=?
 ref type Pair @75:22-75:26 in=Pair::swap
 ref call Pair @76:9-76:13 in=Pair::swap
 ref inherit Default @80:9-80:16 in=Pair
-ref type Pair @80:21-80:25
+ref type Pair @80:21-80:25 own_block
 ref type Default @82:8-82:15
 ref type Self @84:21-84:25 in=Pair::default
 ref call Pair @85:9-85:13 in=Pair::default

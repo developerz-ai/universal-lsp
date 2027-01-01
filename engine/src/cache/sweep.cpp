@@ -137,6 +137,47 @@ void inspect(CacheEntry& e, const SweepPolicy& policy) {
     }
 }
 
+/// A stamp may be this much later than the time that a sweep began at: one that is used meanwhile,
+/// a disk with a clock of its own.
+constexpr std::chrono::minutes just_now{10};
+
+/// Caches last used in the future, by a clock that was wrong: when that was, nobody knows. Such a
+/// one is as old as this sweep, or as the last use that is known of its workspace, so that of two
+/// versions' caches neither makes the other look left behind.
+void put_back(std::vector<CacheEntry>& entries, const SweepPolicy& policy, SweepReport& report) {
+    const auto ahead = [&](const CacheEntry& e) {
+        return e.last_used && *e.last_used - policy.now > just_now;
+    };
+    for (CacheEntry& e : entries) {
+        if (!ahead(e)) {
+            continue;
+        }
+        std::optional<WallTime> known;
+        for (const CacheEntry& other : entries) {
+            if (other.name.root == e.name.root && other.state == CacheState::fresh &&
+                other.last_used && !ahead(other)) {
+                known = std::max(known, other.last_used); // nullopt is less than any time
+            }
+        }
+        const fs::path stamp = e.dir / last_used_file;
+        const auto written = modified_time(stamp);
+        if (written && *written - policy.now <= just_now) {
+            e.last_used = written; // used since this sweep read it
+            continue;
+        }
+        const WallTime last = known.value_or(policy.now);
+        e.last_used = last;
+        if (policy.dry_run || !written) {
+            continue;
+        }
+        try {
+            set_modified_time(stamp, last);
+        } catch (const core::IoError& error) {
+            report.warnings.push_back(error.problem());
+        }
+    }
+}
+
 /// Marks what an upgrade or a downgrade left behind: a cache within the TTL that
 /// nothing used for `superseded_after`, while another version's cache of the same
 /// workspace was used later. A disk would otherwise hold every version of a TTL.
@@ -294,6 +335,7 @@ SweepReport sweep(const fs::path& base, const SweepPolicy& policy) {
     }
     std::sort(report.entries.begin(), report.entries.end(),
               [](const CacheEntry& a, const CacheEntry& b) { return a.dir < b.dir; });
+    put_back(report.entries, policy, report);
     mark_superseded(report.entries, policy);
     for (CacheEntry& e : report.entries) {
         if (e.state != CacheState::fresh && e.state != CacheState::skipped) {
@@ -337,7 +379,7 @@ std::optional<SweepGate> SweepGate::claim(const fs::path& base, WallTime now, se
     }
     if (info.nFileSizeHigh != 0 || info.nFileSizeLow != 0) {
         const WallTime last{detail::since_unix_epoch<WallTime::duration>(info.ftLastWriteTime)};
-        if (last > now - interval) {
+        if (!long_ago(last, now, interval)) {
             return std::nullopt;
         }
     } else {
@@ -384,7 +426,7 @@ std::optional<SweepGate> SweepGate::claim(const fs::path& base, WallTime now, se
     // An empty stamp was just made: never swept. Otherwise its mtime says when.
     if (st.st_size != 0) {
         const auto last = modified_time(path);
-        if (last && now - *last < interval) {
+        if (last && !long_ago(*last, now, interval)) {
             return std::nullopt;
         }
     } else if (::write(fd, "swept\n", 6) != 6) {

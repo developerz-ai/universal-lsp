@@ -28,6 +28,7 @@ import {
   type Test,
   testsOf,
 } from './lib/ctest-list.ts';
+import { CtestRegexError, ctestPattern, unreadable } from './lib/ctest-regex.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { fail, ok, step, warn } from './lib/log.ts';
 import { PresetError, testPreset } from './lib/presets.ts';
@@ -107,15 +108,11 @@ function reporter(tests: readonly Test[], note = '') {
 
 /** The first branch of `regex`, where it has several, that none of `tests` is there for. */
 function deadBranch(regex: string, tests: readonly Test[]): string | undefined {
-  try {
-    const branches = alternativesOf(regex);
-    return branches.find((branch) => {
-      const one = new RegExp(branch);
-      return branches.length > 1 && !tests.some(({ name }) => one.test(name));
-    });
-  } catch {
-    return undefined; // CMake's own syntax: it has listed what it matched.
-  }
+  const branches = alternativesOf(regex);
+  return branches.find((branch) => {
+    const one = ctestPattern(branch);
+    return branches.length > 1 && !tests.some(({ name }) => one.test(name));
+  });
 }
 
 async function main(): Promise<number> {
@@ -142,6 +139,10 @@ async function main(): Promise<number> {
   const build = join(REPO_ROOT, 'build', preset.tree);
 
   const select = SELECT.flatMap((flag) => (values[flag] === undefined ? [] : [flag, values[flag]]));
+  for (const flag of SELECT) {
+    const why = unreadable(values[flag] ?? '');
+    if (why !== undefined) usageExit(`${flag}: ${why}`, USAGE);
+  }
   const rerun = switches.has('--rerun-failed');
   if (rerun && (select.length > 0 || orders !== undefined))
     usageExit('--rerun-failed selects by itself', USAGE);
@@ -238,7 +239,7 @@ async function main(): Promise<number> {
 try {
   process.exit(await main());
 } catch (error) {
-  const known = [CtestListError, PresetError, TestRecordError, TestRunError].some(
+  const known = [CtestListError, CtestRegexError, PresetError, TestRecordError, TestRunError].some(
     (type) => error instanceof type,
   );
   if (!known) throw error;

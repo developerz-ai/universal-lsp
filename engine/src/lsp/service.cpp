@@ -214,6 +214,15 @@ Service::Subject Service::subject_at(const ViewPtr& view, std::uint32_t offset,
     return its_own ? Subject::a_local : Subject::a_name;
 }
 
+void Service::refuse_lost(const std::vector<FolderPtr>& folders) const {
+    for (const auto& [uri, path] : documents_.lost()) {
+        const auto hit = path ? folders_.locate(*path) : std::nullopt;
+        if (hit && std::ranges::find(folders, hit->folder) != folders.end()) {
+            throw out_of_step(uri);
+        }
+    }
+}
+
 rpc::MutVal Service::within_claims(const std::string& method, rpc::RequestContext& context,
                                    const std::vector<FolderPtr>& folders,
                                    const std::function<Subject()>& subject,
@@ -229,6 +238,7 @@ rpc::MutVal Service::within_claims(const std::string& method, rpc::RequestContex
     };
     const Claims claims = reads_of(method).claims;
     if (claims == Claims::all_there_is && subject() == Subject::a_name) {
+        refuse_lost(folders);
         refuse_what_lacks(rpc::ErrorCode::request_failed, [&](const Folder& folder) {
             return folder.lacks_after_catching_up(context.stop());
         });
@@ -254,7 +264,7 @@ rpc::MutVal Service::within_claims(const std::string& method, rpc::RequestContex
 }
 
 void Service::add_document_request(rpc::Dispatcher& dispatcher, const std::string& method,
-                                   Tier minimum, DocumentHandler handler) {
+                                   std::optional<Tier> minimum, DocumentHandler handler) {
     dispatcher.add_request(
         method,
         [this, method, minimum, handler = std::move(handler)](rpc::RequestContext& context) {
@@ -269,7 +279,7 @@ void Service::add_document_request(rpc::Dispatcher& dispatcher, const std::strin
                     folders.push_back(hit->folder);
                 }
             }
-            if (!answers(view->language(), minimum)) {
+            if (minimum && !answers(view->language(), *minimum)) {
                 return context.out().null(); // the language's plugin cannot answer this
             }
             return within_claims(

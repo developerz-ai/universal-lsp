@@ -1,10 +1,11 @@
 #include "mcp/tools/rename_family.hpp"
 
-#include "engine/index/queries.hpp"
+#include "engine/index/symbol_parts.hpp"
 #include "mcp/tools/common.hpp"
 
 #include <algorithm>
 #include <cstddef>
+#include <set>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -41,11 +42,26 @@ std::string method_of(const indexer::IndexSnapshot& snap, const indexer::NameFam
 
 } // namespace
 
-std::string renamed_with_it(const indexer::IndexSnapshot& snap, const indexer::NameFamily& family) {
-    return family.nodes.size() < 2
-               ? std::string()
-               : list("renamed with it, one overrides the other", family.nodes.size() - 1,
-                      [&](std::size_t i) { return node_line(snap, family.nodes[i + 1]); });
+std::string renamed_with_it(const indexer::IndexSnapshot& snap, const indexer::NameFamily& family,
+                            std::size_t proven) {
+    const auto lines = [&](std::string_view title, std::size_t from, std::size_t to) {
+        return from >= to ? std::string() : list(title, to - from, [&](std::size_t i) {
+            return node_line(snap, family.nodes[from + i]);
+        });
+    };
+    using analysis::graph::EdgeKind;
+    const auto& g = snap.graph();
+    const auto language = snap.symbols().language(g.ref(family.nodes.front()).row);
+    const bool overrides = (language != "c" && language != "cpp" && language != "elixir") ||
+                           std::ranges::any_of(family.nodes, [&](std::uint32_t node) {
+                               return !g.entity_out(node, EdgeKind::overrides).empty() ||
+                                      !g.entity_in(node, EdgeKind::overrides).empty();
+                           });
+    return lines(overrides ? "renamed with it, one overrides the other"
+                           : "renamed with it, one declares or calls the other by its name",
+                 1, proven) +
+           lines("renamed with it and with all their uses, though not proven to be the same",
+                 proven, family.nodes.size());
 }
 
 std::string outside_lines(const indexer::IndexSnapshot& snap, const indexer::NameFamily& family,
@@ -85,6 +101,60 @@ std::string outside_reason(const indexer::IndexSnapshot& snap, const indexer::Na
                : base_of(snap, family.outside.front()) + ", is not indexed and " +
                      (family.outside.front().said ? "declares " : "may declare ") +
                      method_of(snap, family);
+}
+
+std::vector<std::uint32_t> open_definitions(const indexer::IndexSnapshot& snap,
+                                            const std::string& name,
+                                            const std::vector<indexer::NameUse>& uses,
+                                            const Keep& keep) {
+    std::set<std::pair<std::uint32_t, std::uint32_t>> open;
+    for (const auto& use : uses) {
+        if (!keep.covers(snap.files()[use.file]->path, use.line + 1)) {
+            open.emplace(use.file, use.begin);
+        }
+    }
+    std::vector<std::uint32_t> out;
+    for (const auto row : snap.exact(name)) {
+        const auto file = snap.row_file(row);
+        const auto& defs = snap.files()[file]->extracted->surface().defs;
+        const auto written = defs.name_range[snap.row_def(row)].bytes;
+        const auto at = open.lower_bound({file, written.begin});
+        if (snap.symbols().name(row) == name && at != open.end() && at->first == file &&
+            at->second < written.end) {
+            out.push_back(snap.row_node(row));
+        }
+    }
+    return out;
+}
+
+std::string renamed_all_the_same(const indexer::IndexSnapshot& snap,
+                                 const DefinitionLines& definitions, const Keep& keep) {
+    std::string out;
+    for (const auto& [place, line] : definitions) {
+        const auto& path = snap.files()[place.first]->path;
+        if (line != kOwnLine && keep.covers(path, line)) {
+            out += "- " + path + ":" + std::to_string(line) + "\n";
+        }
+    }
+    return out.empty() ? out
+                       : "renamed all the same, for what keep names there is a definition that "
+                         "goes with this one:\n" +
+                             out;
+}
+
+bool are_one(const ToolEnv& env, const std::vector<indexer::Row>& rows, std::size_t scan_limit) {
+    const auto& snap = *env.snap;
+    auto nodes = snap.graph().entity(snap.row_node(rows.front()));
+    const auto known = [&](indexer::Row r) {
+        return std::ranges::find(nodes, snap.row_node(r)) != nodes.end();
+    };
+    if (!std::ranges::all_of(rows, known)) {
+        for (const auto& part :
+             indexer::other_parts(snap, rows.front(), name_scan(env, scan_limit))) {
+            nodes.push_back(snap.row_node(part.row));
+        }
+    }
+    return std::ranges::all_of(rows, known);
 }
 
 } // namespace ulsp::mcp::detail

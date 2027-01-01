@@ -163,12 +163,19 @@ public:
     bool null_answers(TermId type) const;
     /// The callee of an external type, or empty.
     std::string_view external_callee(TermId type) const;
+    /// A place in the file from which the name is that callee's, or that of the function whose
+    /// parameter a type is (`run(0)`): elsewhere it may be another's.
+    /// Nothing where that is all of the file, and where nobody kept it.
+    std::optional<std::uint32_t> callee_seen_at(TermId type) const;
     /// A foreign type as the path the resolver follows: the base — a type
     /// name (`Repo`) or a callee (`makeRepo()`) — then each member, `m()`
     /// when called, space-separated: `Repo find()`. Empty for any other type, and
     /// for a class itself (`Repo .`) unless `itself`. `base_name` spells that type
     /// where nominal_name() has no answer: a class in a function (declared_at).
     std::string foreign_path(TermId type, bool itself = false, std::string base_name = {}) const;
+    /// `Store .` of a value that is the class Store itself, of this file or by a name that it does
+    /// not define; else empty. Not of `cls`, which may be a class below.
+    std::string class_itself(TermId type) const;
     /// What the path of a foreign type starts at; any other type itself.
     TermId foreign_base(TermId type) const;
     /// The members with no declared type that `type` rests on, which code of another file

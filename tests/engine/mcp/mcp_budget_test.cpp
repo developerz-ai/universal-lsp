@@ -103,6 +103,48 @@ TEST(EngineMcpBudget, UsesKeepTheirLastLineAndItStaysTrue) {
     EXPECT_EQ(fit_uses("", 0), "");
 }
 
+// A section that names another one for some of its places has them as long as that one does. The
+// room that a long line leaves is enough for the short one that names it.
+TEST(EngineMcpBudget, UsesThatAnotherSectionListsAreNotAllWhereThatOneIsCut) {
+    std::string places;
+    for (int i = 10; i < 20; ++i) {
+        places += "- app/desk.py:" + std::to_string(i) + " in `desk` (uncertain): `x.open(" +
+                  std::string(150, 'a') + ")`\n";
+    }
+    for (const std::string name : {"`open`", "`Vector.**`"}) { // Ruby's operator has the stars too
+        const std::string till = "**Uses of " + name +
+                                 "** at a.py (10; 10 uncertain, each 1 of 2 fits)\n\n" + places +
+                                 "- that is all 10; unexplained: none\n\n";
+        const std::string gate = "**Uses of " + name +
+                                 "** at b.py (11; 10 uncertain)\n\n- c.py:3\n"
+                                 "- 10 of the uncertain uses of " +
+                                 name +
+                                 " at a.py: each may mean this one too\n"
+                                 "- that is all 11; unexplained: none\n\n";
+        const std::string all = till + gate;
+        EXPECT_EQ(ulsp::mcp::detail::fit_uses(all, all.size()), all);
+        std::size_t named = 0;
+        for (std::size_t room = 0; room < all.size(); ++room) {
+            SCOPED_TRACE(name + " " + std::to_string(room));
+            const std::string cut = ulsp::mcp::detail::fit_uses(all, room);
+            const auto has = [&](std::string_view text) {
+                return cut.find(text) != std::string::npos;
+            };
+            EXPECT_FALSE(has("- that is all 11;")) << cut;
+            EXPECT_TRUE(has(name + "** at b.py") ||
+                        has("The budget leaves out the uses of " + name + ":"))
+                << cut;
+            if (has("- 10 of the uncertain uses of")) {
+                ++named;
+                EXPECT_TRUE(
+                    has("- cut to the budget: `relations` with direction references has all 11;"))
+                    << cut;
+            }
+        }
+        EXPECT_GT(named, 0U) << "the first is never named, so nothing was tested";
+    }
+}
+
 TEST(EngineMcpBudget, TheBlastRadiusKeepsItsFirstLineAndCountsTheRest) {
     using ulsp::mcp::detail::fit_blast;
     const std::string head = "**Blast radius**\n\n- `a` (a.py:1) — 1 caller\n";

@@ -14,6 +14,8 @@
 #include "index/file_text.hpp"
 #include "index/known_words.hpp"
 #include "index/name_syntax.hpp"
+#include "index/short_names.hpp"
+#include "index/single_refs.hpp"
 
 #include <algorithm>
 #include <functional>
@@ -25,31 +27,27 @@
 
 namespace ulsp::indexer {
 
+using analysis::extract::RefContext;
 using analysis::graph::EdgeKind;
 using analysis::graph::NodeKind;
 using analysis::index::Row;
 
 namespace {
 
+/// A type's value, not one of its methods.
+bool is_property(NodeKind kind) {
+    return kind == NodeKind::field || kind == NodeKind::variable || kind == NodeKind::constant;
+}
+
 /// `name`, in a file of `language`, is an accessor of `target`, or the property it reads.
 bool accessor_name(const IndexSnapshot& snap, std::string_view language, std::string_view name,
                    Row target) {
     const auto& t = snap.symbols();
     const auto own = t.name(target);
-    const auto kind = t.kind[target];
-    const bool property =
-        kind == NodeKind::field || kind == NodeKind::variable || kind == NodeKind::constant;
-    if (name == own || language == t.language(target) ||
-        !(property || analysis::graph::callable(kind)) ||
-        !(property ? analysis::resolve::accessor_of(name, own)
-                   : analysis::resolve::accessor_of(own, name))) {
-        return false;
-    }
-    const auto* here = snap.languages().find(language);
-    const auto* there = snap.languages().find(t.language(target));
-    return here != nullptr && there != nullptr && here->family() == there->family() &&
-           here->rules().receivers.elsewhere.accessors != property &&
-           there->rules().receivers.elsewhere.accessors == property;
+    return name != own && language != t.language(target) && // most, before what costs more
+           (is_property(t.kind[target]) ? analysis::resolve::accessor_of(name, own)
+                                        : analysis::resolve::accessor_of(own, name)) &&
+           may_use_accessors(snap, language, target);
 }
 
 /// How many definitions a name has, looked up once: thousands of classes have a `getName`, and
@@ -94,16 +92,20 @@ std::vector<std::string> names_elsewhere(const IndexSnapshot& snap, Row row, Nam
     return out;
 }
 
-/// Whether an edge out of the definition around reference `ref`, or out of the file, says what
-/// it means: this symbol, another of the name, or one it is an accessor of.
-bool explained(const IndexSnapshot& snap, const analysis::extract::FileFacts& facts,
-               std::uint32_t scope, std::uint32_t ref) {
+/// Whether an edge out of the definition around reference `ref` of file `file`, or out of the
+/// file, says what it means: this symbol, another of the name, or one it is an accessor of.
+bool explained(const IndexSnapshot& snap, std::uint32_t file,
+               const analysis::extract::FileFacts& facts, std::uint32_t scope, std::uint32_t ref) {
     const auto name = facts.str(facts.refs.name[ref]);
+    const auto alone = proven_ref(snap, file, ref);
+    // `[Audit]` above a method that makes an `AuditAttribute`: the edge is of that one alone.
+    const bool open = !alone.empty() && !snap.graph().dense(alone.front().node);
     return std::ranges::any_of(snap.graph().out(scope), [&](const QueryEdge& e) {
         const auto to = snap.graph().ref(e.node).row;
         return to != kNoIndex && is_dependency(e.kind) &&
                ((certain(e) && snap.symbols().name(to) == name) ||
-                by_accessor(snap, facts, ref, to));
+                by_accessor(snap, facts, ref, to) ||
+                (!open && by_short_name(snap, facts, ref, to)));
     });
 }
 
@@ -118,6 +120,20 @@ std::string line_at(std::string_view text, std::uint32_t at) {
 }
 
 } // namespace
+
+bool may_use_accessors(const IndexSnapshot& snap, std::string_view language, Row target) {
+    const auto& t = snap.symbols();
+    const auto kind = t.kind[target];
+    const bool property = is_property(kind);
+    if (language == t.language(target) || !(property || analysis::graph::callable(kind))) {
+        return false;
+    }
+    const auto* here = snap.languages().find(language);
+    const auto* there = snap.languages().find(t.language(target));
+    return here != nullptr && there != nullptr && here->family() == there->family() &&
+           here->rules().receivers.elsewhere.accessors != property &&
+           there->rules().receivers.elsewhere.accessors == property;
+}
 
 std::vector<std::string> given_names(const IndexSnapshot& snap, Row row) {
     std::vector<std::string> out;
@@ -146,6 +162,7 @@ struct NamedElsewhere {
     bool accessors = false; // has_accessors() of `language`
     std::vector<std::string> names;
     std::vector<std::string> given; // of those
+    std::string_view brief;         // the one that its own language has: short_name()
 };
 
 /// Whether code of `language` reads a getter as a property (Kotlin's `user.name`), and has getters
@@ -165,11 +182,16 @@ std::vector<NamedElsewhere> named_elsewhere(const IndexSnapshot& snap,
         if (row == kNoIndex) {
             continue;
         }
-        if (auto names = names_elsewhere(snap, row, namesakes); !names.empty()) {
+        auto names = names_elsewhere(snap, row, namesakes);
+        const auto brief = short_name(snap, row);
+        if (!brief.empty()) {
+            names.emplace_back(brief);
+        }
+        if (!names.empty()) {
             const auto language = snap.symbols().language(row);
             out.push_back({i, language, snap.languages().family(language),
-                           has_accessors(snap, language), std::move(names),
-                           given_names(snap, row)});
+                           has_accessors(snap, language), std::move(names), given_names(snap, row),
+                           brief});
         }
     }
     return out;
@@ -228,13 +250,19 @@ private:
     /// Whether code of `language` may use `each` by a name of its own: by one it was given, or by
     /// an accessor, which one of the two languages alone has.
     bool speaks_of(const NamedElsewhere& each, std::string_view language) const {
-        return language != each.language && snap_.languages().family(language) == each.family &&
+        if (language == each.language) {
+            return !each.brief.empty();
+        }
+        return snap_.languages().family(language) == each.family &&
                (!each.given.empty() || has_accessors(snap_, language) != each.accessors);
     }
 
     /// The same by `name`, one of its names.
     bool speaks_of(const NamedElsewhere& each, std::string_view language,
                    std::string_view name) const {
+        if (language == each.language || name == each.brief) {
+            return language == each.language && name == each.brief;
+        }
         return speaks_of(each, language) &&
                (has_accessors(snap_, language) != each.accessors || is_given(each, name));
     }
@@ -254,11 +282,13 @@ private:
     }
 
     /// A file with a name asked about that is not what was indexed: nothing is known of its places.
-    void leave(std::string_view language, std::string_view text) {
+    void leave(std::string_view language, const FileText& text) {
+        const bool short_told = scan_.short_told && text.shown();
         for (const NamedElsewhere& each : asked_) {
             NameUses& uses = out_[each.at];
             if (!uses.more && std::ranges::any_of(each.names, [&](const auto& name) {
-                    return speaks_of(each, language, name) && has_word(text, name);
+                    return speaks_of(each, language, name) && !(short_told && name == each.brief) &&
+                           has_word(text.view(), name);
                 })) {
                 uses.complete = false;
                 uses.left = false;
@@ -274,7 +304,7 @@ private:
             return;
         }
         if (core::hash128(text.view()) != record.content) {
-            leave(record.language(), text.view());
+            leave(record.language(), text);
             return;
         }
         const auto held = record.extracted->full(); // of thousands of files: none is kept
@@ -289,16 +319,19 @@ private:
             const auto named = by_name_.find(name);
             const auto scope = nodes.find(facts.refs.enclosing[i]);
             if (named == by_name_.end() || facts.refs.keyword_owner(i) != nullptr ||
-                scope == nodes.end() || explained(snap_, facts, scope->second, i)) {
+                scope == nodes.end() || explained(snap_, file, facts, scope->second, i)) {
                 continue;
             }
             const auto range = facts.refs.range[i];
             const auto at = identifier_in(text.view(), range.bytes, name);
             const NameUse use{file, at.begin, at.end, range.start_line,
                               line_at(text.view(), at.begin)};
+            const bool attribute = facts.refs.context[i] == RefContext::decorate;
             for (const auto k : named->second) {
-                if (speaks_of(asked_[k], record.language(), name)) {
-                    add(asked_[k], name, use);
+                const NamedElsewhere& each = asked_[k];
+                if (record.language() == each.language ? attribute && name == each.brief
+                                                       : speaks_of(each, record.language(), name)) {
+                    add(each, name, use);
                 }
             }
         }
@@ -306,8 +339,13 @@ private:
 
     void add(const NamedElsewhere& each, std::string_view name, const NameUse& use) {
         NameUses& uses = out_[each.at];
-        if (uses.elsewhere.size() == scan_.limit) {
+        const bool here = name == each.brief; // `[Audit]`, a use like any other in its language
+        if ((here ? uses.unexplained : uses.elsewhere).size() >= scan_.limit) {
             uses.more = true;
+            return;
+        }
+        if (here) {
+            uses.unexplained.push_back(use);
             return;
         }
         uses.accessors = uses.accessors || !is_given(each, name);

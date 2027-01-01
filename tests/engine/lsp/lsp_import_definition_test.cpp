@@ -87,7 +87,8 @@ protected:
                                       "  const require = run;\n"
                                       "  require('./till');\n"
                                       "}\n"
-                                      "export function real() { require('./till'); }\n");
+                                      "export function real() { require('./till'); }\n"
+                                      "export const lazy = import(/* 'a' */ './till');\n");
         std::string chain = "export class C0 {\n  constructor(n: number) {}\n}\n";
         for (int i = 1; i <= 12; ++i) {
             chain += "export class C" + std::to_string(i) + " extends C" + std::to_string(i - 1) +
@@ -132,6 +133,7 @@ TEST_F(LspImportDefinition, AModuleIsItsFile) {
     EXPECT_EQ(jump(7, "'./till'"), till);
     EXPECT_EQ(jump(7, "'./barrel'", 1, 4), (Locs{{"src/barrel.ts", 0, 0}}));
     EXPECT_EQ(jump(3, "'node:fs'", 1, 7), Locs{});
+    EXPECT_EQ(jump(8, "'./till'", 1, 0, "src/given.ts"), till) << "behind a comment";
 }
 
 TEST_F(LspImportDefinition, AnImportedNameIsWhatTheModuleExports) {
@@ -219,8 +221,8 @@ TEST_F(LspImportDefinition, ANameForAModuleIsItsFile) {
 TEST_F(LspImportDefinition, AnInstanceIsOfAClassAndRunsItsConstructor) {
     // Drawer has none of its own: Till's runs.
     EXPECT_EQ(jump(6, "Drawer"), (Locs{{"src/till.ts", 1, 2}, {"src/till.ts", 3, 13}}));
-    // `new all.Till()`: the index reads a member there.
-    EXPECT_EQ(jump(6, "Till"), (Locs{{"src/till.ts", 0, 13}}));
+    // `new all.Till()` as well.
+    EXPECT_EQ(jump(6, "Till"), (Locs{{"src/till.ts", 0, 13}, {"src/till.ts", 1, 2}}));
     EXPECT_EQ(jump(1, "Drawer"), (Locs{{"src/till.ts", 3, 13}}));
     // The nearest constructor, however far above, and none of a class that extends itself.
     EXPECT_EQ(jump(17, "C12", 1, 0, "src/chain.ts"),
@@ -269,6 +271,7 @@ TEST_F(LspSeveralRequires, EachNameLeadsToItsModuleAndIsRenamedFromThere) {
         std::ranges::sort(out);
         return out;
     };
+    EXPECT_EQ(changed(renamed).size(), 3U) << dump(renamed);
     EXPECT_EQ(places("src/coins.js").size(), 1U) << dump(renamed);
     EXPECT_EQ(places("src/together.js"), (std::vector<Loc>{{"", 0, 50}, {"", 2, 0}}))
         << dump(renamed);

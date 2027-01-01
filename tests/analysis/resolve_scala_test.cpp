@@ -47,6 +47,22 @@ TEST(ResolveScala, AnImportedFunctionIsNoMemberOfAClassOfTheSameName) {
     EXPECT_EQ(out_of(files, "c/Page.scala"), Lines{});
 }
 
+// A class without its base has none of what that gives, and nothing says that one is missing.
+TEST(ResolveScala, ABaseMayStandBehindItsPackage) {
+    const Files files{{"shop/Till.scala", "package shop\nclass Till\nclass Rack[T]\n"},
+                      {"mall/Desk.scala", "package mall\nclass Desk extends shop.Till\n"
+                                          "class Shelf extends shop.Rack[Int]\n"}};
+    const auto edges = out_of(files, "mall/Desk.scala");
+    const auto extends = [&](const std::string& from, const std::string& to) {
+        return std::ranges::any_of(edges, [&](const std::string& edge) {
+            return edge.starts_with(from + " -extends") &&
+                   edge.ends_with("-> shop/Till.scala:" + to);
+        });
+    };
+    EXPECT_TRUE(extends("Desk", "Till")) << ::testing::PrintToString(edges);
+    EXPECT_TRUE(extends("Shelf", "Rack")) << ::testing::PrintToString(edges);
+}
+
 // connect/shims has a second SparkConf, in another package.
 TEST(ResolveScala, AnImportSaysWhichOfTwoClassesOfAName) {
     const std::string body = "class Use { val conf = new Conf() }\n";

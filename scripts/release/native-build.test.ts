@@ -7,6 +7,7 @@ import { scratchDir } from '../lib/scratch.ts';
 import { canConfigureWindows, configureWindows } from '../lib/windows-tree.ts';
 import {
   configureDev,
+  expectCounts,
   graphLiteEnvironment,
   hostProblem,
   MACOS_DEV_OPTIONS,
@@ -15,6 +16,7 @@ import {
   parseArgs,
   parseSetOutput,
   prependPath,
+  profiledSystems,
   VS_COMPONENTS,
   WINDOWS_DEV_OPTIONS,
   windowsDevEnvironment,
@@ -29,10 +31,13 @@ describe('native release build', () => {
   });
 
   it('takes one mode and refuses anything else by name', () => {
-    expect(parseArgs(['--target', 'darwin-arm64'])).toEqual({
-      kind: 'target',
-      target: 'darwin-arm64',
+    const target = { kind: 'target', target: 'darwin-arm64' };
+    expect(parseArgs(['--target', 'darwin-arm64'])).toEqual({ ...target, profile: 'use' });
+    expect(parseArgs(['--target', 'darwin-arm64', '--profile', 'generate'])).toEqual({
+      ...target,
+      profile: 'generate',
     });
+    expect(() => parseArgs(['--target', 'darwin-arm64', '--profile', 'off'])).toThrow(/usage/);
     expect(parseArgs(['--graph-lite'])).toEqual({ kind: 'graph-lite' });
     // The whole suite, built and run: release.yml. A cell of ci.yml names its part.
     const whole = { suite: 'whole', shard: '1/1' };
@@ -57,6 +62,21 @@ describe('native release build', () => {
     expect(() => parseArgs([])).toThrow(/got: nothing/);
     expect(() => parseArgs(['--target'])).toThrow(/usage/);
     expect(() => parseArgs(['--graph-lite', '--target', 'darwin-x64'])).toThrow(/usage/);
+  });
+
+  it('says at once when a compiler makes no program that counts, and where to leave it out', async () => {
+    using scratch = scratchDir('ulsp-no-counts-');
+    const compiler = join(scratch.dir, 'clang++');
+    await Bun.write(
+      compiler,
+      '#!/bin/sh\necho fake clang 1\necho "cannot find clang_rt.profile" >&2\nexit 1\n',
+    );
+    chmodSync(compiler, 0o755);
+    const asked = expectCounts({ ...process.env, CXX: compiler });
+    await expect(asked).rejects.toThrow(
+      /^CXX \(fake clang 1\) makes no program that counts.*\n.*clang_rt\.profile\nFix: take this system out of ULSP_PROFILED/,
+    );
+    expect(await profiledSystems()).toContain('linux');
   });
 
   it('builds a target only where its runner is: both macOS ones on arm64', () => {

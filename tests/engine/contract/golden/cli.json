@@ -331,7 +331,7 @@
           "repeatable": false
         }
       ],
-      "exit_1": "no such symbol, or a file of the diff is not indexed (named on stderr)",
+      "exit_1": "no such symbol, or a file of the diff is not indexed (named on stderr), or the diff is cut short",
       "mcp_tool": "impact",
       "examples": [
         "ulsp impact parseConfig --depth 5",
@@ -433,7 +433,7 @@
           "repeatable": false
         }
       ],
-      "exit_1": "a test may be missing from the list, stderr says which: files changed since the last sync, a cut by --limit or --depth, a changed test that is not indexed",
+      "exit_1": "a test may be missing from the list, stderr says which: files changed since the last sync, a cut by --limit or --depth, a changed test that is not indexed, a path that cannot be read, a diff that is cut short",
       "mcp_tool": "",
       "examples": [
         "git diff main... | ulsp affected --diff -",

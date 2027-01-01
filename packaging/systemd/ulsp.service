@@ -29,7 +29,8 @@ IOSchedulingClass=best-effort
 IOSchedulingPriority=7
 MemoryHigh=@ULSP_MEMORY_HIGH@
 MemoryMax=@ULSP_MEMORY_MAX@
-TasksMax=1024
+# A workspace that indexes has two threads for each core.
+TasksMax=4096
 
 # Sandbox: reads any repository, writes only its cache and runtime directory,
 # no network at all. No PrivateTmp: a repository under /tmp must stay visible.

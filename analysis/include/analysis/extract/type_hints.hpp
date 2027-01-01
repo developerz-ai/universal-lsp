@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -27,11 +28,45 @@ enum class TypeVia : std::uint8_t {
     member_path,
 };
 
+/// Behind the name in a step that calls, in TypeScript: what the calls of it here pass, for the
+/// resolver to choose between the signatures of a function. `pick;'a';n()` is what `pick('a', 1)`
+/// gives, `pick;'a'|n()` what one with a string and one with a number do, `on;'data';c1(1)` what
+/// `on` takes second in such a call, `pick()` that of a call without arguments. Each is a word that
+/// is written out, `'row'`, or a mark: `s` any other string, `n` a number, `b` a boolean, `t` true,
+/// `f` false, `u` null or undefined, `a` a list, `o` an object, `c` a function, `c1` one that says
+/// no type of its one parameter, `O` an object of a class, `x` anything; `S`, `N`, `B`, `A` and `C`
+/// are what a value's type says, not its text.
+inline constexpr char kPasses = ';';
+/// After kPasses: `make(...all)`, `make<Row>()`.
+inline constexpr std::string_view kNotTold = "?";
+/// Between two such calls.
+inline constexpr char kOrPasses = '|';
+/// Behind the list in Defs::parameters: what each parameter of one of several signatures accepts,
+/// by the same marks (extract/typescript_accepts.hpp). In Swift one mark for each parameter,
+/// kByDefault where it has a default.
+inline constexpr char kAccepts = '#';
+inline constexpr char kByDefault = '=';
+
+struct Called {
+    std::string_view name;
+    std::optional<std::string_view> passed; // nullopt: not told
+};
+
+/// Of `pick;'a'()`, and of `pick;'a'` alone.
+constexpr Called called(std::string_view step) noexcept {
+    step.remove_suffix(step.ends_with("()") ? 2 : 0);
+    const auto cut = std::min(step.find(kPasses), step.size());
+    const auto passed = step.substr(std::min(cut + 1, step.size()));
+    return {.name = step.substr(0, cut),
+            .passed = passed == kNotTold ? std::nullopt : std::optional(passed)};
+}
+
 /// In a path, what parameter 1 of `boot` takes: `boot(1)`, `Hub start(1)`. As a Defs::receiver it
 /// may be the first step: TypeScript's `boot(name, { tick() {} })`.
 struct Taken {
     std::string_view callee; // empty: the step is no parameter
     std::uint32_t parameter = 0;
+    std::optional<std::string_view> passed{}; // Called::passed of the call
 };
 
 constexpr Taken taken(std::string_view step) noexcept {
@@ -46,7 +81,23 @@ constexpr Taken taken(std::string_view step) noexcept {
         }
         at = at * 10 + static_cast<std::uint32_t>(c - '0');
     }
-    return {.callee = step.substr(0, open), .parameter = at};
+    const auto [name, passed] = called(step.substr(0, open));
+    return {.callee = name,
+            .parameter = at,
+            .passed = name.size() == open ? std::nullopt : passed}; // an argument there is
+}
+
+/// `'row'` for a word in any quotes, as an argument and as a type; empty for any other text, which
+/// a step may not hold.
+inline std::string plain_text(std::string_view quoted) {
+    constexpr std::size_t kLongest = 32;
+    const auto text = quoted.size() < 3 ? std::string_view{} : quoted.substr(1, quoted.size() - 2);
+    const bool plain =
+        !text.empty() && text.size() <= kLongest && std::ranges::all_of(text, [](char c) {
+            return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+                   c == '_' || c == '-';
+        });
+    return plain ? "'" + std::string(text) + "'" : std::string{};
 }
 
 /// The step of a member path that is the class itself, not an instance.
@@ -116,6 +167,11 @@ inline constexpr std::string_view kMade = "?new";
 /// The `Defs::type` of a method that returns the object it is called on; `Promise<self>` of one
 /// that returns a promise of it, `self me()` where another file has the `me` it calls on it.
 inline constexpr std::string_view kSelfType = "self";
+/// In front of what a function says that it is given is, `isOpen(d: Desk): d is OpenDesk`, or a
+/// method that its object is, `this is OpenDesk`: `is:OpenDesk`, `is:this,OpenDesk`. What it gives
+/// is a boolean, no type to look a member up in (resolve/type_guards.hpp).
+inline constexpr std::string_view kTellsType = "is:";
+inline constexpr std::string_view kTellsOfThis = "this,";
 /// In front of a C type named by its tag: `struct:node` is `struct node`, or the union or
 /// the enum of that tag, the three being one name space. `node` alone is the typedef.
 inline constexpr std::string_view kTag = "struct:";
@@ -190,6 +246,21 @@ constexpr Held held(std::string_view hint) noexcept {
     return {.members = hint.substr(0, end), .type = hint.substr(end + 1)}; // npos + 1 is 0
 }
 
+/// `Shop find()` of the hint `Shop find;'row';t()`: whatever its calls pass (kPasses).
+inline std::string unpassed(std::string_view hint) {
+    const auto type = held(hint).type;
+    std::string out(hint.substr(0, hint.size() - type.size()));
+    bool passes = false;
+    for (const char c : type) {
+        passes =
+            c == kPasses || (passes && std::string_view("( ,>").find(c) == std::string_view::npos);
+        if (!passes) {
+            out.push_back(c);
+        }
+    }
+    return out;
+}
+
 /// Where the first step of a member path ends: at a space, or in an argument (`Wrapped`), at a
 /// comma, outside any `<..>`; its length when it has one step.
 constexpr std::size_t first_step(std::string_view path) noexcept {
@@ -260,6 +331,8 @@ inline constexpr std::string_view kNoFunction = "-";
 inline constexpr std::string_view kRestOf = "...";
 /// In the place of the list, `(:Handler<=>)`: called as a value of that type is.
 inline constexpr std::string_view kCalledAs = "(:";
+/// What is kCalledAs a kNoFunction: a shape, and the function behind its own signatures.
+inline constexpr std::string_view kNothingCalls = "(:-)";
 
 /// The step `'(0)`: what the function, which the type is, is called with first.
 constexpr bool calls_with(std::string_view step) noexcept {

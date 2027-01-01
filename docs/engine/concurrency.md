@@ -30,6 +30,44 @@ In the daemon each workspace has two pools of its own while it is loaded:
 | `IndexOptions::bulk_pool` | background (`nice` +10)     | extraction of more than 256 files at once, the last part of a checkpoint                          |
 | `IndexOptions::pool`      | normal, as the request's is | what a request waits for: the walk, reads, extraction of a save's files, every commit, going live |
 
+A pool starts a thread for a task that no idle worker is left for, up to its size, and each stays
+until the workspace is unloaded: after an hour without a request, or ten minutes without a session
+([daemon.md](daemon.md#idle-offload)). Where the system gives no more threads, those there are do the
+work: a worker that waits for a task of its own pool runs it itself when no other has taken it.
+
+**None ends sooner.** What a worker makes outlives its task: the facts of the files it read are in
+its heap, two thirds and more of all that a server holds. mimalloc fills the holes that saves leave there only
+as long as that thread runs. Once it has ended they stay resident, the next version of each file goes
+into fresh pages, and a server with a flat live heap grows. MiB a minute in the
+[soak](qa.md#the-soaks-memory-gate), 1 is allowed:
+
+| The threads of a workspace                  | 8 cores | A runner's 4 |
+| ------------------------------------------- | ------- | ------------ |
+| never end                                   | -0.1    | 0.8, 1.7     |
+| end after ten quiet seconds                 | 4.6     | 2.7          |
+| end after 200 ms                            | 8.4     | 2.7, 4.1     |
+| end after ten quiet seconds, mimalloc 3.7.3 |         | 1.4          |
+| end after 200 ms, mimalloc 3.7.3            |         | 2.8          |
+
+Nor does it level off: with a pause before each of nine storms of saves it went from 328 to 381 MiB,
+6.6 more each time. To have one of the threads that are left take over the segments of those that
+ended is worse (335 against 382 MiB after three minutes), and `abandoned_reclaim_on_free` changes
+nothing. What it would save is 6 MiB of 296.
+
+A thread keeps what its first task built, too:
+
+| State of a thread                                                   | Its first task pays                | Stays                |
+| ------------------------------------------------------------------- | ---------------------------------- | -------------------- |
+| the thread, a parser, a cursor                                      | 110,000 instructions               | 7 KB                 |
+| the arena of a job                                                  | in the line above; 1 MiB asked for | 1 MiB, what was used |
+| a Lua state (plugins with callbacks alone; no official one has any) | 420,000 instructions a plugin      | 19 KB, 8 KB a plugin |
+
+A save is three to five tasks, each waited for before the next, and starts no thread: a worker is
+idle before the handle of its task is complete. Only what a commit gives back
+(`core::Confined::run`) is there a moment earlier than its worker, so a task pushed in that moment
+may start one, which stays until the pools rest. `engine_thread_limit_test` and `engine_save_growth_test`
+pin this; what it saves is in [daemon.md](daemon.md#resource-footprint).
+
 The first keeps one repository that indexes on every core from starving another's
 queries: `engine_pool_test` pins the priority, and
 `engine_daemon_registry_test.RegistryTest.AWorkspaceThatIsHeldHoldsNoOtherUp` that no answer waits

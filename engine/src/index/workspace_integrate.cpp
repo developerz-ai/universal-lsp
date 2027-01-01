@@ -200,7 +200,6 @@ void WorkspaceIndex::add_request(Batch& batch, const std::string& path, core::Fi
     batch.requests.push_back({.path = path,
                               .content = table.hash(file),
                               .size = table.stat(file).size,
-                              .node_only = (table.flags(file) & workspace::file_node_only) != 0,
                               .language = std::string(table.language(file)),
                               .stop = ticket.stop,
                               .edit = held != nullptr,
@@ -333,6 +332,16 @@ SettleReport WorkspaceIndex::integrate_files(const PathSet& paths) {
     publish(report.changed != 0);
     report.snapshot = snapshot();
     return report;
+}
+
+void WorkspaceIndex::drop_gone() {
+    reconcile();
+    std::set<std::string, std::less<>> gone;
+    std::ranges::copy_if(pending_, std::inserter(gone, gone.end()),
+                         [this](const std::string& path) { return !ws_->files().find(path); });
+    if (!gone.empty()) {
+        integrate(&gone);
+    }
 }
 
 } // namespace ulsp::indexer

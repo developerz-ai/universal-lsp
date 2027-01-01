@@ -220,10 +220,36 @@ _(2026-12)_
 threads had 128 KiB up to 1.5.2 (`/proc/<pid>/maps` of a daemon); those of glibc, which the tests run
 on, have 8 MiB. Found when a list in a list, 1,000 deep, ended `init` of a build before 1.6.
 **Fix:** `-z stack-size` in `cmake/ReleaseStatic.cmake`, checked by `scripts/release/package.ts`. A walk
-that goes as deep as its input is long still has to be a loop.
+that goes as deep as its input is long still has to be a loop. `std::regex` is one before GCC 16: ask a
+file's text through `parse::TextRegex`. A `g++` of 16 on your machine does not show it, CI's 13 does.
 _(2026-12)_
 
 ---
+
+### The published Linux binary is slower than the last one, and no build here is
+
+**Cause:** something copied by a size, or over a distance, that is no multiple of 8. musl's `memmove` and
+`memcpy` go byte by byte then, where glibc's take 32 at a time. One more bit in tree-sitter's `QueryState`
+made it 20 bytes from 16: `init` of Elixir's source took 42% more CPU time in the binary of 1.7's first
+rehearsal, and 2% more in each build with glibc.
+**Fix:** time the binary that ships before the tag: `gh run download` of the rehearsal, and `init` of a few
+big projects by turns with the last release. Where one is slower, `valgrind --tool=callgrind` of both, with
+`ulsp.debug` of their debug archives beside them, and look at `memmove` first.
+_(2026-12)_
+
+---
+
+### A patch of a vendored file is in the tree, and the binary does what it did before
+
+**Cause:** The patched copy only stands in front of the original, under the same name: `lib.c` and its
+command are the same, and it finds another `./subtree.c` than before. ninja and ccache know the files
+that were read, and not those that were looked for and missing, so both keep the old object. A build
+of CI with a warm cache does too, and every suite is green. The fix of a race in tree-sitter was in no
+binary that way, until ThreadSanitizer named the line of the original.
+**Fix:** Give the copy a name of its own, and have the file that includes it say that
+(`cmake/patches/tree-sitter-ref-count.cmake`). What an object was made of:
+`readelf --debug-dump=decodedline <object> | grep -oE '[^ ]*/subtree\.c' | sort -u`.
+_(2026-12)_
 
 ### `init` of one repository ends in a segmentation fault in `ts_node_named_child`
 

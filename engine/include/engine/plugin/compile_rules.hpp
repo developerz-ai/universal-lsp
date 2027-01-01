@@ -7,6 +7,7 @@
 #ifndef ULSP_ENGINE_PLUGIN_COMPILE_RULES_HPP
 #define ULSP_ENGINE_PLUGIN_COMPILE_RULES_HPP
 
+#include "engine/plugin/contract.hpp"
 #include "engine/plugin/definition_kinds.hpp"
 #include "engine/plugin/elsewhere.hpp"
 #include "engine/plugin/schema.hpp"
@@ -180,9 +181,10 @@ struct KeywordToken {
 
 /// P1.5: the spellings receiver typing reads off the source text.
 struct ReceiverTable {
-    std::uint8_t member_access = 0;           // bit i: member_access_names[i]
-    std::uint8_t constructions = 0;           // bit i: construction_names[i]
-    std::vector<std::string> constructors;    // names, or "@type"
+    std::uint8_t member_access = 0;        // bit i: member_access_names[i]
+    std::uint8_t constructions = 0;        // bit i: construction_names[i]
+    std::vector<std::string> constructors; // names, or "@type"
+    std::vector<Contract> contracts;
     std::string instance_separator;           // of instance_separator_names; empty: none
     std::optional<std::uint8_t> declarations; // index into declaration_order_names
     bool implicit_self = false;
@@ -208,6 +210,7 @@ struct ExtractionTable {
     std::string qualifier = ".";
     std::string module_qualifier; // empty: `qualifier`
     std::string setter_suffix;
+    std::string attribute_suffix;
     std::vector<KeywordToken> keywords;
     std::vector<std::string> wrappers;
     std::vector<std::string> annotations;

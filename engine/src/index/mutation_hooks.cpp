@@ -198,18 +198,6 @@ std::optional<MutationBlocker> mutation_hook(const analysis::parse::Language& la
     const auto def = from.def;
     const auto range = defs.name_range[def];
     const auto path = std::string(from.path);
-    if ((defs.modifiers[def] & modifier::implicit) != 0) {
-        return MutationBlocker{"runtime hook is called without writing its name", path,
-                               range.start_line + 1};
-    }
-    const auto owner = defs.parent[def];
-    const bool member = owner != kNone && names_type(defs.kind[owner]);
-    if (member && callable(defs.kind[def]) && destination &&
-        (defs.modifiers[def] & modifier::static_) == 0 &&
-        language.constructs(*destination, f.str(defs.name[owner]))) {
-        return MutationBlocker{"destination would declare a constructor", path,
-                               range.start_line + 1};
-    }
     const auto name = f.str(defs.name[def]);
     const auto hook = signature_hook(language, from, name, destination, stop);
     if ((!hook.empty() && name == hook) || runtime_role(from, name)) {
@@ -220,54 +208,6 @@ std::optional<MutationBlocker> mutation_hook(const analysis::parse::Language& la
     if (destination && (gains_hook || runtime_role(from, *destination))) {
         return MutationBlocker{"destination would declare a runtime hook", path,
                                range.start_line + 1};
-    }
-    if (destination && f.language == "java" && names_type(defs.kind[def])) {
-        return java_rename_file(language, from, *destination, stop);
-    }
-    return std::nullopt;
-}
-
-std::optional<MutationBlocker> java_rename_file(const parse::Language& language,
-                                                const MutationDefinition& from,
-                                                std::string_view destination,
-                                                const std::stop_token& stop) {
-    const auto current = core::path_from_utf8(from.path);
-    const auto filename = core::path_from_utf8(std::string(destination) + ".java");
-    if (current.filename() == filename) {
-        return std::nullopt;
-    }
-    const auto range = from.facts.defs.name_range[from.def];
-    const auto problem = [&](std::string reason) {
-        return MutationBlocker{std::move(reason), std::string(from.path), range.start_line + 1};
-    };
-    const auto tree = parse::parse({language.ts_language(), from.text, nullptr, {}}, stop);
-    if (!tree || stop.stop_requested()) {
-        return problem("Java declaration could not be checked for a required filename");
-    }
-    const auto root = ts_tree_root_node(tree.value().get());
-    if (range.bytes.begin >= range.bytes.end || range.bytes.end > from.text.size()) {
-        return problem("Java declaration has a stale name range");
-    }
-    const auto name =
-        ts_node_named_descendant_for_byte_range(root, range.bytes.begin, range.bytes.end);
-    const auto cls = parse::parent_of(name);
-    if (ts_node_start_byte(name) != range.bytes.begin ||
-        ts_node_end_byte(name) != range.bytes.end) {
-        return problem("Java declaration has a stale name range");
-    }
-    if ((parse::type_of(cls) != "class_declaration" &&
-         parse::type_of(cls) != "interface_declaration" &&
-         parse::type_of(cls) != "enum_declaration" && parse::type_of(cls) != "record_declaration" &&
-         parse::type_of(cls) != "annotation_type_declaration") ||
-        !ts_node_eq(parse::field(cls, "name"), name) || !ts_node_eq(parse::parent_of(cls), root)) {
-        return std::nullopt;
-    }
-    for (const auto child : parse::children(cls)) {
-        if (parse::type_of(child) == "modifiers" && present(child_of_type(child, "public"))) {
-            return problem("renaming public top-level Java type in '" + std::string(from.path) +
-                           "' would require filename '" +
-                           core::path_to_utf8(current.parent_path() / filename) + "'");
-        }
     }
     return std::nullopt;
 }

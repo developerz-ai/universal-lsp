@@ -273,10 +273,28 @@ bool Solver::read_class_attribute(Sym klass, const Constraint& c, std::uint32_t 
     return true;
 }
 
+bool Solver::read_several(Sym owner, TermId on, TermId slot, const Constraint& c,
+                          std::uint32_t index) {
+    // `kit()` beside `kit(int)` are no one function, and which is meant is not told here: the
+    // resolver, which sees what each gives, says it. Of a side that has one alone the slot is that.
+    const auto* info = find_class(owner);
+    const bool several =
+        info != nullptr && store_.shallow(slot) == store_.unknown() &&
+        (info->several.contains(c.member) || info->several_statics.contains(c.member));
+    if (several) {
+        read_elsewhere(on, c, index);
+    }
+    return several;
+}
+
 void Solver::read_elsewhere(TermId object, const Constraint& c, std::uint32_t index) {
     const auto it = otherwise_.find(index);
     if (it == otherwise_.end()) {
-        unify(c.b, foreign(object, c.member), index);
+        const auto made = foreign(object, c.member);
+        if (store_.name(c.member).ends_with(')')) { // `on(1)`, what a call of it takes second
+            store_.passed().gives(made, index);
+        }
+        unify(c.b, made, index);
         return;
     }
     std::string step(store_.name(c.member));

@@ -50,6 +50,13 @@ struct PlacedEntry {
 /// By entry.
 std::vector<PlacedEntry> entries(const FileRecord& r);
 
+/// Python: whether member `def` is an attribute that a method assigns, `self.side = 1`, and that
+/// the body of its class does not declare. `method`: the last one of the class before it, or kNone.
+inline bool assigned_in(const extract::Defs& defs, std::uint32_t method, std::uint32_t def) {
+    return method != extract::kNone &&
+           defs.name_range[def].bytes.begin < defs.range[method].bytes.end;
+}
+
 /// The name by which a file with tests asks for what every test is handed (TestKind::everywhere).
 inline constexpr std::string_view kEverywhere = "?everywhere";
 
@@ -105,9 +112,15 @@ std::string_view exported_name(const FileRecord& r, std::uint32_t i, Sid bound);
 /// `import d from`, `import { default as d } from`.
 bool takes_default(const extract::FileFacts& facts, std::uint32_t i, std::string_view exported);
 
-/// ES modules: the constant that has the name of interface `def`, where both are declared
+/// ES modules: the constant that has the name of interface or alias `def`, where both are declared
 /// (`interface Kit {}`, `const Kit = { run() {} }`). It is what the name means as a value.
 std::optional<std::uint32_t> constant_beside(const FileRecord& r, std::uint32_t def);
+
+/// ES modules: the interface or alias that says what constant `def` makes, where both are declared:
+/// `interface Row {}` beside `const Row: { new (): Row }`, by convention: no fact has the `new`.
+/// Nothing where the constant's type is not written or is a plain one, `const Row: number`: what
+/// the class of `const Row = mixin(Base)` makes may be another type.
+std::optional<std::uint32_t> made_by(const FileRecord& r, std::uint32_t def);
 
 /// The import that place `at` of Imports::bound_names is of.
 std::uint32_t import_of(const extract::Imports& imports, std::uint32_t at);
@@ -134,8 +147,8 @@ using KeywordParameter = std::tuple<std::string, std::string, std::uint32_t>;
 std::vector<KeywordParameter> keyword_parameters(const extract::FileFacts& facts);
 
 /// Bound name, spec, what else decides what it means: the name there, whether the
-/// whole file sees it.
-using ImportBinding = std::tuple<std::string, std::string, std::string, bool>;
+/// whole file sees it, and how many imports above bind the name too, of which one is meant.
+using ImportBinding = std::tuple<std::string, std::string, std::string, bool, std::uint32_t>;
 
 /// One for each name a file's imports bind, sorted.
 std::vector<ImportBinding> import_bindings(const extract::FileFacts& facts);

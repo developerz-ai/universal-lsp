@@ -249,15 +249,21 @@ CppDeclared cpp_declared(TSNode type, TSNode declarator, Text source, Tags tags)
         }
         return out;
     } else {
-        // `struct S s`, and nothing of `struct { } s` or `int`.
+        // `struct S s`, `struct S { int n; } s`, and nothing of `struct { } s` or `int`.
         const auto kind = type_of(type);
         const bool tagged =
             kind == "struct_specifier" || kind == "class_specifier" || kind == "union_specifier";
-        if (kind == "type_identifier" || kind == "qualified_identifier" ||
-            kind == "template_type" || (tagged && ts_node_is_null(field_of(type, Field::body)))) {
-            auto spelled = cpp_type_text(written, tags);
-            out.type = spelled.empty() ? spelled : value_of(spelled + stars);
+        const bool here = tagged && !ts_node_is_null(field_of(type, Field::body));
+        const auto tag = here ? field_of(type, Field::name) : TSNode{};
+        std::string spelled;
+        if (!ts_node_is_null(tag)) {
+            spelled = cpp_type_text("struct " + std::string(parse::node_text(tag, source)), tags);
+            out.at = ts_node_end_byte(type); // where the name is declared
+        } else if (!here && (tagged || kind == "type_identifier" ||
+                             kind == "qualified_identifier" || kind == "template_type")) {
+            spelled = cpp_type_text(written, tags);
         }
+        out.type = spelled.empty() ? spelled : value_of(spelled + stars);
     }
     return out;
 }

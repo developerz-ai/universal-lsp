@@ -1,6 +1,8 @@
 #include "engine/core/thread_pool.hpp"
 
+#include "engine/core/cgroup.hpp"
 #include "engine/core/heap.hpp"
+#include "engine/core/start_thread.hpp"
 #include "engine/crash/crash.hpp"
 
 #include <algorithm>
@@ -8,12 +10,12 @@
 #include <charconv>
 #include <chrono>
 #include <cstdlib>
-#include <filesystem>
-#include <fstream>
+#include <exception>
 #include <iterator>
-#include <sstream>
+#include <numeric>
 #include <string>
 #include <system_error>
+#include <utility>
 
 #if defined(_WIN32)
 #ifndef NOMINMAX
@@ -32,34 +34,23 @@
 
 namespace ulsp::core {
 
-bool TaskHandle::done() const {
-    return valid() && done_.wait_for(std::chrono::seconds{0}) == std::future_status::ready;
-}
-
-void TaskHandle::wait() const {
-    if (!valid()) {
-        throw InvariantError("core::TaskHandle::wait", "wait() on an empty TaskHandle",
-                             "only wait on handles returned by a pool's submit()");
-    }
-    done_.get();
-}
-
 namespace detail {
 
 TaskHandle handle_for(QueuedTask& task) {
-    return {task.stop, task.run.get_future().share()};
+    return {task.stop, task.body.get_future().share()};
 }
 
 namespace {
 
-/// The lane whose worker this thread is; null off every pool.
-thread_local const Lane* current_lane = nullptr;
+/// The lane whose worker this thread is, and which one of it; null off every pool.
+thread_local Lane* current_lane = nullptr;
+thread_local std::size_t current_slot = 0;
 
 /// Completes each task's handle as `Cancelled` without running its body.
 void complete_cancelled(std::deque<QueuedTask>& tasks) {
     for (auto& task : tasks) {
         task.stop.request_stop();
-        task.run(task.stop.get_token());
+        task.run();
     }
     tasks.clear();
 }
@@ -77,18 +68,25 @@ constexpr long ioprio_who_process = 1;
 constexpr long ioprio_best_effort_lowest = (2L << 13) | 7;
 #endif
 
-/// Best effort (see Priority): a refusal leaves the thread at normal priority.
+int nice_of_this_thread() noexcept {
+#if defined(__linux__)
+    errno = 0;
+    const int nice = ::getpriority(PRIO_PROCESS, static_cast<id_t>(::gettid()));
+    return errno == 0 ? nice : 0;
+#else
+    return 0;
+#endif
+}
+
+/// Best effort (see Priority): a refusal leaves the thread at normal priority. `above`: the nice
+/// value it is to be below.
 /// Lower, never starved: no SCHED_IDLE and no idle I/O class, because the
 /// background pool also runs the demand indexing a waiting request needs
 /// (session/demand.hpp) — under a build on every core those would never run.
-void lower_this_thread() noexcept {
+void lower_this_thread([[maybe_unused]] int above) noexcept {
 #if defined(__linux__)
     const auto tid = static_cast<id_t>(::gettid());
-    errno = 0;
-    const int nice = ::getpriority(PRIO_PROCESS, tid);
-    if (errno == 0) {
-        ::setpriority(PRIO_PROCESS, tid, std::min(nice + background_nice, max_nice));
-    }
+    ::setpriority(PRIO_PROCESS, tid, std::min(above + background_nice, max_nice));
     ::syscall(SYS_ioprio_set, ioprio_who_process, tid, ioprio_best_effort_lowest);
 #elif defined(__APPLE__)
     // The lowest place in the default class. Not PRIO_DARWIN_BG, nor the utility class: the
@@ -102,23 +100,52 @@ void lower_this_thread() noexcept {
 
 } // namespace
 
+void no_thread(const std::system_error& refused) {
+    throw IoError("core::start_thread", "cannot start a thread: " + refused.code().message(),
+                  "raise the limit on threads (`ulimit -u`, the pids limit of the container, "
+                  "TasksMax of the service), or set ULSP_MAX_THREADS lower");
+}
+
 Lane::Lane(std::size_t threads, Priority priority)
-    : running_(threads, std::stop_source{std::nostopstate}),
-      to_stop_(threads, std::stop_source{std::nostopstate}) {
+    : priority_(priority), nice_(nice_of_this_thread()),
+      running_(threads, std::stop_source{std::nostopstate}),
+      to_stop_(threads, std::stop_source{std::nostopstate}), free_slots_(threads),
+      threads_(threads) {
     if (threads == 0) {
         throw InvariantError("core::Lane", "a worker pool needs at least one thread",
                              "size pools with core::thread_count(), which never returns 0");
     }
-    threads_.reserve(threads);
-    for (std::size_t slot = 0; slot < threads; ++slot) {
-        threads_.emplace_back([this, slot, priority](const std::stop_token& stop) {
-            const crash::ThreadScope thread(priority == Priority::background ? "background worker"
-                                                                             : "worker");
-            if (priority == Priority::background) {
-                lower_this_thread();
-            }
-            work(stop, slot);
-        });
+    std::iota(free_slots_.rbegin(), free_slots_.rend(), std::size_t{0});
+    const std::scoped_lock lock(mutex_);
+    start_worker_locked();
+}
+
+void Lane::start_worker_locked() {
+    const std::size_t slot = free_slots_.back();
+    const auto body = [this, slot, released = release_](const std::stop_token& stop) {
+        const bool lower = priority_ == Priority::background;
+        const crash::ThreadScope thread(lower ? "background worker" : "worker");
+        if (lower) {
+            lower_this_thread(nice_);
+        }
+        work(stop, slot, released);
+    };
+    threads_[slot] = start_thread(body);
+    free_slots_.pop_back();
+    ++idle_;
+}
+
+bool Lane::start_if_short_locked() noexcept {
+    if (fifo_.size() + window_.size() <= idle_ || free_slots_.empty()) {
+        return false;
+    }
+    try {
+        start_worker_locked();
+        return true;
+    } catch (const std::exception&) {
+        // At a limit of the system, of threads or of memory: those there are do the work, and the
+        // next task tries again.
+        return false;
     }
 }
 
@@ -176,6 +203,7 @@ void Lane::push(QueuedTask task) {
         const std::scoped_lock lock(mutex_);
         if (!stopping_) {
             fifo_.push_back(std::move(task));
+            static_cast<void>(start_if_short_locked());
             ready_.notify_one();
             return;
         }
@@ -183,7 +211,7 @@ void Lane::push(QueuedTask task) {
     // Completed here, not queued: the pusher may be this lane's only worker,
     // about to wait on the handle.
     task.stop.request_stop();
-    task.run(task.stop.get_token());
+    task.run();
 }
 
 std::optional<QueuedTask> Lane::pop_locked() {
@@ -201,9 +229,39 @@ std::optional<QueuedTask> Lane::pop_locked() {
     return task;
 }
 
-void Lane::work(const std::stop_token& stop, std::size_t slot) {
+void Lane::run_if_queued(const std::stop_source& awaited) {
+    std::optional<QueuedTask> task;
+    std::stop_source waiting{std::nostopstate};
+    {
+        const std::scoped_lock lock(mutex_);
+        for (auto* queue : {&window_, &fifo_}) {
+            const auto at = std::ranges::find_if(
+                *queue, [&](const QueuedTask& queued) { return queued.stop == awaited; });
+            if (at != queue->end()) {
+                task = std::move(*at);
+                queue->erase(at);
+                break;
+            }
+        }
+        if (!task) {
+            return;
+        }
+        waiting = std::exchange(running_[current_slot], task->stop);
+    }
+    task->run();
+    {
+        const std::scoped_lock lock(mutex_);
+        running_[current_slot] = waiting;
+        if (!stopping_) {
+            return;
+        }
+    }
+    waiting.request_stop(); // the shutdown may have found the other task in its place
+}
+
+void Lane::work(const std::stop_token& stop, std::size_t slot, std::uint64_t released) {
     current_lane = this;
-    std::uint64_t released = 0;
+    current_slot = slot;
     bool worked = false;
     for (;;) {
         std::optional<QueuedTask> task;
@@ -228,16 +286,36 @@ void Lane::work(const std::stop_token& stop, std::size_t slot) {
             if (!task) {
                 continue; // asked to collect, or another worker took it before this one
             }
+            --idle_;
             running_[slot] = task->stop;
         }
-        task->run(task->stop.get_token());
+        task->run([this, slot] { ran(slot); });
         worked = true;
-        const std::scoped_lock lock(mutex_);
-        running_[slot] = std::stop_source{std::nostopstate};
     }
 }
 
+void Lane::ran(std::size_t slot) {
+    const std::scoped_lock lock(mutex_);
+    running_[slot] = std::stop_source{std::nostopstate};
+    ++idle_;
+}
+
 } // namespace detail
+
+bool TaskHandle::done() const {
+    return valid() && done_.wait_for(std::chrono::seconds{0}) == std::future_status::ready;
+}
+
+void TaskHandle::wait() const {
+    if (!valid()) {
+        throw InvariantError("core::TaskHandle::wait", "wait() on an empty TaskHandle",
+                             "only wait on handles returned by a pool's submit()");
+    }
+    if (detail::current_lane != nullptr) {
+        detail::current_lane->run_if_queued(stop_);
+    }
+    done_.get();
+}
 
 BackgroundPool::BackgroundPool(std::size_t threads, Priority priority)
     : threads_(threads), lane_(threads, priority) {}
@@ -263,111 +341,8 @@ std::size_t thread_count(unsigned hardware, std::optional<unsigned> cgroup_cpus,
     return limit;
 }
 
-std::optional<unsigned> parse_cgroup_cpu_max(std::string_view contents) {
-    while (!contents.empty() && (contents.back() == '\n' || contents.back() == ' ')) {
-        contents.remove_suffix(1);
-    }
-    const auto bad = [&] {
-        return ConfigError("core::parse_cgroup_cpu_max",
-                           "cgroup cpu.max reads '" + std::string(contents) +
-                               "', expected '<quota|max> <period>'",
-                           "report the kernel version; set ULSP_MAX_THREADS meanwhile");
-    };
-    const auto space = contents.find(' ');
-    if (space == std::string_view::npos) {
-        throw bad();
-    }
-    const std::string_view quota_text = contents.substr(0, space);
-    const std::string_view period_text = contents.substr(space + 1);
-    const auto parse = [&](std::string_view text) {
-        std::uint64_t value = 0;
-        const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
-        if (ec != std::errc{} || end != text.data() + text.size()) {
-            throw bad();
-        }
-        return value;
-    };
-    const std::uint64_t period = parse(period_text);
-    if (period == 0) {
-        throw bad();
-    }
-    if (quota_text == "max") {
-        return std::nullopt;
-    }
-    const std::uint64_t cpus = (parse(quota_text) + period - 1) / period;
-    return static_cast<unsigned>(std::clamp<std::uint64_t>(cpus, 1, 1U << 16U));
-}
-
-namespace {
-
-std::optional<std::string> read_text(const std::filesystem::path& path) {
-    std::ifstream in(path);
-    if (!in) {
-        return std::nullopt;
-    }
-    std::ostringstream out;
-    out << in.rdbuf();
-    return out.str();
-}
-
-/// Absent off Linux or without cgroup v2.
-std::optional<unsigned> live_cgroup_cpus() {
-    const auto self = read_text("/proc/self/cgroup");
-    if (!self) {
-        return std::nullopt;
-    }
-    return cgroup_cpu_limit("/sys/fs/cgroup", *self);
-}
-
-} // namespace
-
-std::optional<unsigned> cgroup_cpu_limit(const std::filesystem::path& cgroup_root,
-                                         std::string_view proc_self_cgroup) {
-    std::optional<std::string_view> relative;
-    while (!proc_self_cgroup.empty() && !relative) {
-        const auto newline = proc_self_cgroup.find('\n');
-        const std::string_view line = proc_self_cgroup.substr(0, newline);
-        if (line.starts_with("0::")) {
-            relative = line.substr(3);
-        }
-        proc_self_cgroup.remove_prefix(newline == std::string_view::npos ? proc_self_cgroup.size()
-                                                                         : newline + 1);
-    }
-    // A cgroup outside this namespace's root reads as "/../..": not under
-    // `cgroup_root`, so there is nothing here to read.
-    if (!relative) {
-        return std::nullopt;
-    }
-    while (relative->starts_with('/')) {
-        relative->remove_prefix(1);
-    }
-    const std::filesystem::path relative_path(*relative);
-    if (std::ranges::any_of(relative_path, [](const auto& part) { return part == ".."; })) {
-        return std::nullopt;
-    }
-    // Leaf to root: a level without a cpu.max (the root never has one) sets no
-    // limit of its own, and a child's "max" still inherits its parent's quota.
-    std::optional<unsigned> tightest;
-    std::filesystem::path dir = cgroup_root;
-    std::size_t levels = 0;
-    for (const auto& part : relative_path) {
-        if (!part.empty()) {
-            dir /= part;
-            ++levels;
-        }
-    }
-    for (std::size_t level = 0; level <= levels; ++level, dir = dir.parent_path()) {
-        if (const auto max = read_text(dir / "cpu.max")) {
-            if (const auto cpus = parse_cgroup_cpu_max(*max)) {
-                tightest = tightest ? std::min(*tightest, *cpus) : *cpus;
-            }
-        }
-    }
-    return tightest;
-}
-
 std::size_t available_threads(const char* max_threads_env) {
-    return thread_count(std::thread::hardware_concurrency(), live_cgroup_cpus(), max_threads_env);
+    return thread_count(std::thread::hardware_concurrency(), cgroup_cpu_limit(), max_threads_env);
 }
 
 std::size_t default_thread_count() {

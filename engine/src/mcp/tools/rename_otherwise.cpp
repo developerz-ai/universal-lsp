@@ -1,9 +1,21 @@
 #include "mcp/tools/rename_otherwise.hpp"
 
+#include "engine/core/count.hpp"
+#include "engine/index/fixed_names.hpp"
 #include "engine/index/reference_sites.hpp"
 #include "engine/render/uses.hpp"
+#include "mcp/tools/common.hpp"
+#include "mcp/tools/unreadable.hpp"
+
+#include <cstddef>
+#include <string_view>
 
 namespace ulsp::mcp::detail {
+namespace {
+
+constexpr std::string_view may_use_it = "use the name";
+
+} // namespace
 
 bool spells_another(const indexer::IndexSnapshot& snap, indexer::SharedWords& shared,
                     std::uint32_t file, std::uint32_t begin, std::string_view name) {
@@ -13,14 +25,15 @@ bool spells_another(const indexer::IndexSnapshot& snap, indexer::SharedWords& sh
 
 bool refuse_unnamed(const indexer::IndexSnapshot& snap, analysis::index::Row row,
                     render::Frame& f) {
-    if (!indexer::runs_unnamed(snap, row)) {
+    const auto fixed = indexer::fixed_name(snap, row);
+    if (!fixed) {
         return false;
     }
     f.status = "refused";
-    f.summary = std::string(snap.symbols().name(row)) +
-                " is run by code that does not write its name (as `a == b` does), "
-                "and that is not looked for; nothing was written";
-    f.body = "fix: write a function of the new name beside it, and edit the uses you know\n";
+    f.summary = std::string(snap.symbols().name(row)) + " " + fixed->why + "; nothing was written";
+    f.body = fixed->type == analysis::index::SymbolTable::kNoRow
+                 ? "fix: write a function of the new name beside it, and edit the uses you know\n"
+                 : "fix: to rename the type: " + node_line(snap, snap.row_node(fixed->type)) + "\n";
     return true;
 }
 
@@ -41,11 +54,34 @@ std::string otherwise_reason(std::size_t count) {
            " it in another spelling";
 }
 
-std::string own_file_line(const indexer::IndexSnapshot& snap, analysis::index::Row row) {
-    return indexer::loaded_by_its_file(snap, row)
-               ? "its file is found by its name: rename " + snap.files()[snap.row_file(row)]->path +
-                     " in the same change\n"
-               : std::string();
+std::string not_read_reason(const indexer::IndexSnapshot& snap, const indexer::NameUses& uses,
+                            const Keep& keep) {
+    const auto shut = not_kept(uses.unreadable, keep); // asks `keep` of each, whatever else
+    if (const std::size_t pending = snap.status().pending; pending != 0) {
+        return std::to_string(pending) + " files are not indexed yet";
+    }
+    if (!uses.complete || uses.more) {
+        return "the search for other uses of the name did not finish";
+    }
+    return unreadable_reason(shut, may_use_it);
+}
+
+std::string not_read_lines(const indexer::IndexSnapshot& snap, const indexer::NameUses& uses,
+                           const Keep& keep) {
+    std::string out;
+    if (const std::size_t pending = snap.status().pending; pending != 0) {
+        out += std::to_string(pending) + " files are not indexed yet and may use the name\n" +
+               "fix: settle, then ask again\n";
+    }
+    if (uses.more) {
+        out += "the search for other uses stopped early: there may be more\n"
+               "fix: with keep or allow_heuristic it goes to the end\n";
+    }
+    if (!uses.complete) {
+        out += "the search for other uses stopped early: " + core::counted(uses.unread, "file") +
+               " not read to the end\nfix: ask again: the search goes on where it stopped\n";
+    }
+    return out + unreadable_lines(not_kept(uses.unreadable, keep), may_use_it);
 }
 
 std::string left_lines(const indexer::IndexSnapshot& snap, const indexer::NameUses& uses) {
@@ -59,7 +95,7 @@ std::string left_lines(const indexer::IndexSnapshot& snap, const indexer::NameUs
         out += "imported under another name, which stays (" + std::to_string(uses.aliases.size()) +
                "):\n" + render::use_lines(snap, uses.aliases, listed);
     }
-    return out;
+    return out + path_lines(uses.passed_over, "not read, and may use the name, not renamed");
 }
 
 } // namespace ulsp::mcp::detail

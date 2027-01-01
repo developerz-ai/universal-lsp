@@ -100,14 +100,13 @@ void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
         }
     }
     if (r != nullptr && r->role == Role::field && index_.wrapping_declarators()) {
-        declarator_members(m, *r, klass, depth); // C `int x, *next;`
+        declarator_members(m, *r, klass, self, depth); // C `int x, *next;`
         return;
     }
     const auto name = r == nullptr ? TSNode{} : field(m, r->name);
     const auto spelled = member_name(text(name));
     if (r == nullptr || (r->role != Role::field && r->role != Role::function) || spelled.empty()) {
-        // An index signature, a static block, a computed name: any member
-        // may exist, so a missing one is never a diagnostic.
+        // An index signature, a static block, a computed name: a missing one is no diagnostic.
         checks_.open_classes.insert(klass);
         with_header(r != nullptr && r->role == Role::scope ? m : TSNode{},
                     [&] { visit(m, depth); });
@@ -156,15 +155,20 @@ void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
     } else if (accessor == "set") {
         (void)slot(solver_, klass, member, is_static); // a member, its type the getter's
     } else {
-        equal(slot(solver_, klass, member, is_static), f, name, "class.method");
+        const bool several = script() && solver_.klass(klass).has_several(member, is_static);
+        equal(slot(solver_, klass, member, is_static), several ? store_.unknown() : f, name,
+              "class.method");
     }
     if (!constructor && accessor.empty()) {
         const auto key = method_key(klass, is_static, member);
         const auto [it, fresh] = checks_.methods.emplace(key, last_arity_);
         if (!fresh) {
             it->second.known = false; // an overload: the count is not one
+            if (overloads_functions(rules_.style)) {
+                solver_.klass(klass).several.insert(member);
+            }
         }
-        if (!last_arity_.known && script()) {
+        if (!last_arity_.known && script() && !is_static) {
             solver_.klass(klass).uncounted.insert(member);
         }
     }
@@ -230,7 +234,8 @@ void Generator::member_value(TermId slot, TSNode note, TSNode value, int depth, 
         solver_.doubts().bare.insert(store_.term(slot).name);
     }
     if (!ts_node_is_null(value)) {
-        const auto v = expr(value, depth + 1);
+        const bool lasts = !annotated && (rules_.closed_classes || !script()); // `repo = repo`
+        const auto v = lasts ? held_value(value, depth + 1) : expr(value, depth + 1);
         if (annotated) {
             flows(v, slot, value, "class.field");
         } else {
@@ -266,10 +271,10 @@ void Generator::declare_fields(std::span<const TSNode> members, Sym klass) {
     if (!index_.declarator_rows() && !rules_.bare_members) {
         return;
     }
+    FlatSet<Sym> methods;
     for (const auto m : members) {
         const auto* r = rule(m);
-        // `Load(id)` for `this.Load(id)`: a method with a result, no
-        // constructor, and no extension's (`fun Repo.find()`) receiver.
+        // `Load(id)` for `this.Load(id)`: a method with a result, no constructor or extension.
         if (r != nullptr && r->role == Role::function && rules_.bare_members &&
             !r->result.empty() && ts_node_is_null(field(m, r->object))) {
             if (const auto name = field(m, r->name); !ts_node_is_null(name)) {
@@ -277,7 +282,9 @@ void Generator::declare_fields(std::span<const TSNode> members, Sym klass) {
                 declare(text(name), {.type = slot(solver_, klass, member, modified(m, r->modifier)),
                                      .annotated = true,
                                      .scheme = std::nullopt,
-                                     .arity = kNoId});
+                                     .arity = kNoId,
+                                     .several = !methods.insert(member).second,
+                                     .declared = ts_node_start_byte(name)});
             }
             continue;
         }
@@ -408,15 +415,10 @@ void Generator::class_binding(TSNode m, const NodeRule& r, Sym klass, int depth)
 
 void Generator::bases(TSNode n, const NodeRule& r, Sym sym, int depth) {
     const auto base_symbol = [this](std::string_view name) {
-        for (auto scope = scopes_.rbegin(); scope != scopes_.rend(); ++scope) {
-            if (const auto base = scope->nominals.find(name); base != scope->nominals.end()) {
-                return base->second;
-            }
-        }
-        return store_.intern(name);
+        const auto here = nominal_seen(scopes_, rules_, name);
+        return here ? *here : store_.intern(name);
     };
-    // The base clause sits at most two levels down (`class_heritage >
-    // extends_clause`); its `value`, or else each named child, is a base.
+    // Two levels down at most (`class_heritage > extends_clause`): its `value`, or all named ones.
     std::vector<TSNode> frontier{n};
     for (int level = 0; level < 2; ++level) {
         std::vector<TSNode> next;

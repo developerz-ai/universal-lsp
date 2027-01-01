@@ -141,9 +141,13 @@ KotlinLookup::Receiver KotlinLookup::given_to(std::uint32_t callee) {
     // The name that is asked for stays the one being resolved, and what its call passes is
     // passed to none of those on the way.
     const auto from = in_.at_;
+    const auto reading = in_.reading_;
+    auto behind = std::exchange(in_.ws_.behind, {});
     auto* const call = std::exchange(in_.call_, nullptr);
     auto out = taken_by(callee);
     in_.at_ = from;
+    in_.reading_ = reading;
+    in_.ws_.behind = std::move(behind);
     in_.call_ = call;
     return out;
 }
@@ -334,37 +338,49 @@ bool KotlinLookup::fits(const Receiver& on, SymRef of) {
            });
 }
 
-std::optional<KotlinLookup::Receiver> KotlinLookup::called_bare(SymRef extension,
-                                                                std::uint32_t enclosing) {
+KotlinLookup::CalledOn KotlinLookup::around(SymRef extension, std::uint32_t enclosing) {
     // One of a class is found in it: that it is called on what is around is all it can mean.
     const bool of_class = in_.rec(extension.file).surface().defs.parent[extension.def] != kNone;
     const auto on_it = [&](const Receiver& on) { return of_class || fits(on, extension); };
     int asked = 0;
-    for (auto block = in_.at_ == kNone ? kNone : block_at(in_.at_); block != kNone;
-         block = parents_[block]) {
+    const auto& defs = in_.facts_.defs;
+    const auto at = in_.at_ == kNone && enclosing != kNone ? defs.range[enclosing].bytes.begin
+                                                           : in_.at_; // as TypeIn::at
+    for (auto block = at == kNone ? kNone : block_at(at); block != kNone; block = parents_[block]) {
         const auto on = receiver(block);
         if (on.kind != Receiver::Kind::none && on_it(on)) {
-            return on.sure ? std::optional(on) : std::nullopt;
+            return {.told = on.sure, .object = on.sure ? std::optional(on) : std::nullopt};
         }
         if (on.kind == Receiver::Kind::unknown || ++asked == kMostBlocks) {
-            return std::nullopt; // it may have one of the name
+            return {.told = false}; // it may have one of the name
         }
     }
-    const auto& defs = in_.facts_.defs;
+    CalledOn out;
     for (auto p = enclosing; p != kNone; p = defs.parent[p]) {
         if (const Receiver on{
                 .kind = Receiver::Kind::type, .type = {}, .cls = SymRef{in_.file_, p}};
             extract::owns_members(defs.kind[p]) && on_it(on)) {
-            return on;
+            return {.object = on};
         }
         if ((defs.modifiers[p] & modifier::receiver) == 0) {
             continue;
         }
-        if (const auto on = receiver_of(p); on_it(on)) {
-            return on;
+        const auto on = receiver_of(p);
+        if (on_it(on)) {
+            return {.object = on};
         }
+        out.told = out.told && on.kind != Receiver::Kind::unknown;
     }
-    return std::nullopt;
+    return out;
+}
+
+std::optional<bool> KotlinLookup::extends_what_is_around(SymRef function, std::uint32_t enclosing) {
+    if (function.def == kNone ||
+        (in_.rec(function.file).surface().defs.modifiers[function.def] & modifier::receiver) == 0) {
+        return true;
+    }
+    const auto on = around(function, enclosing);
+    return on.told ? std::optional(on.object.has_value()) : std::nullopt;
 }
 
 bool KotlinLookup::unseen_extension(SymRef e, std::string_view called) {
@@ -441,19 +457,19 @@ void KotlinLookup::limit(Outcome& o, std::uint32_t ref, Call* call) {
     if (bare && !o.in_doubt && o.targets.size() > 1 && std::ranges::all_of(o.targets, extension)) {
         std::vector<SymRef> called; // `fun A.set()`, `fun B.set()`: the one for what is around
         std::ranges::copy_if(o.targets, std::back_inserter(called), [&](SymRef t) {
-            return !unseen_extension(t, called_as) && called_bare(t, enclosing);
+            return !unseen_extension(t, called_as) && around(t, enclosing).object;
         });
         if (called.size() == 1) {
             o = Outcome::of(std::move(called), Provenance::resolved);
         }
     }
-    o.demote_if([&](SymRef t) {
+    o.demote_if(in_.ws_, [&](SymRef t) {
         return t.def != kNone && (unseen_extension(t, called_as) ||
-                                  (bare && extension(t) && !called_bare(t, enclosing)));
+                                  (bare && extension(t) && !around(t, enclosing).object));
     });
     if (bare && o.certain() && extension(o.targets.front())) {
         const auto t = o.targets.front();
-        const auto on = called_bare(t, enclosing);
+        const auto on = around(t, enclosing).object;
         in_.call_ = call;
         const bool other = on && may_have_other(*on, t, called_as);
         in_.call_ = nullptr;

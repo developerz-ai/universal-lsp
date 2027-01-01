@@ -192,3 +192,26 @@
 ; `till[0]`, and the end of a till.
 (subscript_declaration "subscript" @definition.implicit)
 (deinit_declaration "deinit" @definition.implicit)
+
+; What `@main` starts a program with: the static `main()` of the type, an `enum` too, `async` or not.
+((class_declaration
+  (modifiers (attribute (user_type (type_identifier) @_main)))
+  body: [
+    (class_body (function_declaration
+      (modifiers (property_modifier) @_static)
+      name: (simple_identifier) @definition.implicit "(" . ")"))
+    (enum_class_body (function_declaration
+      (modifiers (property_modifier) @_static)
+      name: (simple_identifier) @definition.implicit "(" . ")"))
+  ])
+  (#eq? @_main "main")
+  (#eq? @definition.implicit "main")
+  (#any-of? @_static "static" "class"))
+; That of an `extension` too: whether its type has the `@main`, another file may say.
+((class_declaration
+  declaration_kind: "extension"
+  body: (class_body (function_declaration
+    (modifiers (property_modifier) @_static)
+    name: (simple_identifier) @definition.implicit "(" . ")")))
+  (#eq? @definition.implicit "main")
+  (#any-of? @_static "static" "class"))

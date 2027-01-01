@@ -3,6 +3,7 @@
 #define ULSP_ENGINE_SRC_INDEX_SCANNED_FILES_HPP
 
 #include "engine/index/name_uses.hpp"
+#include "engine/index/unread_files.hpp"
 
 #include <algorithm>
 #include <compare>
@@ -44,6 +45,14 @@ struct Pass {
 
     friend auto operator<=>(const Pass&, const Pass&) = default;
 };
+
+/// Whether `pass` reads the files of `language`: at home are those that share names with its
+/// group's, or use them as a page does a script's.
+bool reads(std::string_view language, const Pass& pass);
+
+/// What `pass` would read and cannot (IndexStatus::unreadable): every directory, and every file
+/// whose language nobody knows, for they may have anything.
+std::vector<UnreadFile> unreadable_for(const IndexSnapshot& snap, const Pass& pass);
 
 /// Which files `pass` reads. That follows from their language, so it is worked out for each
 /// language and looked up for each file.

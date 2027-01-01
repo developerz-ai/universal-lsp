@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <map>
 #include <set>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -50,10 +51,20 @@ private:
     std::map<std::string, bool, std::less<>> known_;
 };
 
+/// `called`, and what this file imports one of them as: `from cart import total as sum`.
+Names names_here(const FileFacts& facts, const Names& called);
+
+/// The same of what `function` is called, in all files and documents: a package hands `total` on as
+/// `sum`, and who takes `sum` from it writes the other name nowhere.
+Names names_anywhere(Service& service, const Context& ctx, std::string_view language,
+                     const Function& function, const std::stop_token& stop);
+
 /// The files that may call `function` and name `parameter`, by the words of their code: an
-/// edge to the function is only there where the index placed the call.
+/// edge to the function is only there where the index placed the call. And the documents that the
+/// index has not as they are, by their text.
 std::vector<ViewPtr> callers(Service& service, const Context& ctx, const FileFacts& facts,
-                             const Function& function, std::string_view parameter);
+                             const Function& function, std::string_view parameter,
+                             const std::stop_token& stop);
 
 } // namespace ulsp::lsp::detail
 

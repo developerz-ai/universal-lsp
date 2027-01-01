@@ -55,7 +55,7 @@ void Overrides::expected(std::uint32_t def) {
     found.erase(duplicates.begin(), duplicates.end());
     std::vector<SymRef> exact;
     std::vector<SymRef> maybe;
-    for (const auto each : found) {
+    for (const auto each : in_own_order(ws_, std::move(found))) {
         const auto alike = same({file_, def}, each);
         if (alike == Tri::yes) {
             exact.push_back(each);

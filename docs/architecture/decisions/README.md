@@ -39,6 +39,8 @@ the reasoning survives the reversal.
 | [0033](0033-ulsp-keeps-itself-up-to-date.md)                  | An install that owns its binary updates itself once a day, in a process of its own; amends 0016        | Accepted |
 | [0034](0034-a-change-starts-from-what-was-saved.md)           | A change is taken in from what was saved, read where it comes by it; a question takes it in first      | Accepted |
 | [0035](0035-a-definition-resolves-again-not-its-file.md)      | What resolves again is the definition that asked, not its file                                         | Proposed |
+| [0036](0036-a-move-is-a-rename-of-a-path.md)                  | A move of a file is a `rename` of its path, planned over two layouts                                   |
+| [0037](0037-the-compilers-profile-is-in-the-tree.md)          | The profile that the compiler gets for the release binary is in the tree                               |
 
 ## When to write one
 

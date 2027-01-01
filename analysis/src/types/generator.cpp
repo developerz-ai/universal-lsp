@@ -95,13 +95,22 @@ Binding* Generator::lookup(std::string_view name) {
     bool isolated = false;
     bool rebound = false;
     bool inherits = false;
+    Seen seen(rules_);
     for (auto s = scopes_.rbegin(); s != scopes_.rend(); ++s) {
+        if (!seen(*s) || (s->head && rules_.style == Style::python)) {
+            continue; // `def run(self, size=size)`: not the parameter
+        }
         if (const auto it = s->names.find(name); it != s->names.end()) {
             if (s->members && rebound) {
                 return nullptr; // or the other object's: not known which
             }
             if (s->members && inherits && store_.term(it->second.type).kind != TermKind::statics) {
                 return past_bases(name, s, it->second);
+            }
+            if (it->second.attribute_of != kNoId) {
+                it->second.type = store_.fresh_var(solver_.level());
+                solver_.add_read(it->second.attribute_of, store_.intern(name), it->second.type,
+                                 why(TSNode{}, "member"));
             }
             if (!isolated || it->second.constant) {
                 return &it->second;
@@ -150,7 +159,11 @@ void Generator::on_other_self(const std::function<void()>& body) {
 }
 
 TermId Generator::named_type(std::string_view name, int depth) {
+    Seen seen(rules_);
     for (auto i = scopes_.size(); i-- > 0;) {
+        if (!seen(scopes_[i])) {
+            continue;
+        }
         if (const auto p = scopes_[i].type_params.find(name); p != scopes_[i].type_params.end()) {
             return p->second;
         }
@@ -274,22 +287,32 @@ void Generator::children(TSNode n, int depth) {
 }
 
 void Generator::visit(TSNode n, int depth) {
-    if (too_deep(depth) || cancelled()) {
-        incomplete_ = true;
-        return;
-    }
-    const auto* r = rule(n);
-    if (r == nullptr || r->role == Role::declares) {
-        const auto binds = index_.binds(n);
-        if (binds != RuleIndex::Binds::none && rebinds(n, binds, depth)) {
+    const NodeRule* r = nullptr;
+    for (;;) {
+        if (too_deep(depth) || cancelled()) {
+            incomplete_ = true;
             return;
         }
-    }
-    if (r == nullptr) {
-        if (!hands_on(n, depth)) {
-            children(n, depth);
+        r = rule(n);
+        if (r == nullptr || r->role == Role::declares) {
+            const auto binds = index_.binds(n);
+            if (binds != RuleIndex::Binds::none && rebinds(n, binds, depth)) {
+                return;
+            }
         }
-        return;
+        if (r != nullptr) {
+            break;
+        }
+        // `if (a) {} else if (b) {} else if ...` is a list that the grammar nests: the last child
+        // is read where the node is, or the thirtieth branch is too deep.
+        const auto inner = hands_on(n, depth) ? std::vector<TSNode>{} : named(n);
+        if (inner.empty()) {
+            return;
+        }
+        for (const auto c : std::span(inner).first(inner.size() - 1)) {
+            visit(c, depth + 1);
+        }
+        n = inner.back();
     }
     switch (r->role) {
     case Role::binding:

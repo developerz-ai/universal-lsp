@@ -204,6 +204,15 @@ const std::vector<Case>& cases() {
          "}\nfunction run() {\n  Page2::|\n}\n",
          {"make"},
          ""},
+        {"PhpSelf", // the class, in a method of its objects too
+         "src/t.php",
+         "php",
+         "<?php\nclass Page3 {\n  const WIDE = 1;\n  public function render(): string { return ''; "
+         "}\n"
+         "  public static function make(): Page3 { return new Page3(); }\n"
+         "  public function show() {\n    self::|\n  }\n}\n",
+         {"WIDE", "make"},
+         ""},
         {"Ruby",
          "lib/m.rb",
          "ruby",
@@ -321,6 +330,17 @@ TEST_F(LspCompletionPlaces, AnOperatorThatOnlyLooksLikeAMembersOffersNothing) {
     const std::string typed = R"("context":{"triggerKind":2,"triggerCharacter":">"})";
     EXPECT_EQ(labels_at("src/j.ts", "typescript", "const a = 1;\nconst b = a >|\n", typed),
               std::vector<std::string>{});
+}
+
+TEST_F(LspCompletionPlaces, TheSelfOfAStaticMethodHasNothingOfTheClass) {
+    const std::string bell = "class Bell:\n    def render(self):\n        return 1\n\n";
+    const auto own = labels_at("pkg/own.py", "python",
+                               bell + "    def show(self: T):\n        return self.ren|\n");
+    EXPECT_EQ(own, std::vector<std::string>{"render"});
+    const auto apart =
+        labels_at("pkg/apart.py", "python",
+                  bell + "    @staticmethod\n    def show(self: str):\n        return self.ren|\n");
+    EXPECT_EQ(std::ranges::count(apart, "render"), 0);
 }
 
 TEST_F(LspCompletionPlaces, ARelativeImportOffersTheWorkspacesFiles) {

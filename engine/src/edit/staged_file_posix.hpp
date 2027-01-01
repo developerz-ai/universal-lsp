@@ -6,7 +6,9 @@
 #if !defined(_WIN32)
 #include "engine/core/handles.hpp"
 #include "file_access_posix.hpp"
+#include "file_names_posix.hpp"
 #include "staged_swap.hpp"
+#include "staging_record.hpp"
 
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -27,20 +29,21 @@
 #include <system_error>
 #include <utility>
 
-#if defined(__linux__)
-#include <linux/fs.h>
-#include <sys/syscall.h>
-#endif
-
 namespace ulsp::edit::detail {
 
-/// Starts every staging directory's name, so that one a crash left behind is
-/// recognised; engine/src/workspace/defaults.cpp keeps them out of the index.
-inline constexpr const char* staging_prefix = ".ulsp-tmp-";
-
-inline std::string random_staging_name() {
+/// `tag` is its record (staging_record.hpp), for whoever finds it after a crash.
+inline std::string random_staging_name(const std::string& tag = {}) {
     std::random_device random;
-    return staging_prefix + std::to_string(random());
+    return staging_prefix + tag + std::to_string(random());
+}
+
+/// Refuses a file that this account may not write: to swap another in its place asks its directory
+/// alone.
+inline void require_writable(const fs::path& path) {
+    if (::access(path.c_str(), W_OK) != 0 &&
+        (errno == EACCES || errno == EPERM || errno == EROFS)) {
+        cannot("write", path, errno, writable_fix);
+    }
 }
 
 /// A fresh 0700 directory in `parent`, gone with everything the staging wrote
@@ -59,12 +62,14 @@ public:
         core::UniqueFd dir;
     };
 
-    StagingDir(fs::path parent, const std::function<std::string()>& next_name)
-        : parent_(std::move(parent)) {
+    /// Below `root`, if there is one, `parent` is reached by directories alone (open_dir).
+    StagingDir(fs::path root, fs::path parent, const std::function<std::string()>& next_name)
+        : root_(std::move(root)), parent_(std::move(parent)) {
         const core::UniqueFd in = open_parent();
         constexpr int attempts = 16;
         for (int i = 1; in.valid(); ++i) {
             name_ = next_name();
+            in_hand_.emplace(name_); // before anybody can see it
             if (::mkdirat(in.get(), name_.c_str(), S_IRWXU) == 0) {
                 break;
             }
@@ -84,7 +89,9 @@ public:
         }
         const Open here = open();
         if (here.dir.valid()) {
-            ::unlinkat(here.dir.get(), file_.c_str(), 0);
+            if (!file_.empty()) {
+                ::unlinkat(here.dir.get(), file_.c_str(), 0);
+            }
             ::unlinkat(here.parent.get(), name_.c_str(), AT_REMOVEDIR); // only an empty one goes
         }
     }
@@ -113,15 +120,13 @@ public:
         return here;
     }
 
-    /// The one file this edit made in it, to be removed with it.
+    /// The one file of this edit in it, to be removed with it; empty: there is none.
     void holds(std::string file) { file_ = std::move(file); }
 
     void keep() noexcept { kept_ = true; }
 
 private:
-    core::UniqueFd open_parent() const {
-        return core::UniqueFd(::open(parent_.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
-    }
+    core::UniqueFd open_parent() const { return open_dir(root_, parent_); }
 
     core::UniqueFd open_private(int parent) const {
         return core::UniqueFd(
@@ -159,23 +164,86 @@ private:
         return dir;
     }
 
+    fs::path root_;
     fs::path parent_;
     std::string name_;
+    std::optional<InHand> in_hand_;
     std::string file_;
     dev_t device_ = 0;
     ino_t inode_ = 0;
     bool kept_ = false;
 };
 
+/// A file taken out of its place, into a staging directory beside it: no walk or watch sees it
+/// there, and what a crash leaves is known by its name.
+class AsideFile {
+public:
+    /// `path` is below `root`.
+    AsideFile(const fs::path& root, const fs::path& path, const std::string& tag)
+        : name_(core::path_to_utf8(path.filename())),
+          dir_(root, path.parent_path(), [&tag] { return random_staging_name(tag); }) {}
+
+    fs::path path() const { return dir_.path() / name_; }
+
+    /// Nobody who has it open is waited for: that is Windows'.
+    std::error_code take(bool /*wait*/) {
+        const auto here = dir_.open();
+        if (!here.dir.valid() ||
+            ::renameat(here.parent.get(), name_.c_str(), here.dir.get(), name_.c_str()) != 0) {
+            return {errno, std::system_category()};
+        }
+        return {};
+    }
+
+    /// Whether it is gone for good.
+    bool remove() {
+        const auto here = dir_.open();
+        return here.dir.valid() &&
+               (::unlinkat(here.dir.get(), name_.c_str(), 0) == 0 || errno == ENOENT);
+    }
+
+    /// Back to its place, unless something else is there: then it stays here.
+    bool put_back() {
+        const auto here = dir_.open();
+        if (!here.dir.valid() ||
+            move_new(here.dir.get(), name_.c_str(), here.parent.get(), name_.c_str())) {
+            dir_.keep();
+            return false;
+        }
+        return true;
+    }
+
+private:
+    std::string name_;
+    StagingDir dir_;
+};
+
+/// Why the disk of the directory `dir` cannot put a file back into its place for certain
+/// (move_new); no error: it can. Tried with a file of its own, for it does not say.
+inline std::error_code put_back_refused(const fs::path& root, const fs::path& dir) {
+    StagingDir probe(root, dir, [] { return random_staging_name(); });
+    const auto here = probe.open();
+    const core::UniqueFd file(
+        ::openat(here.dir.get(), "a", O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600));
+    if (!file.valid()) {
+        cannot("create", probe.path() / "a", errno, space_fix);
+    }
+    const auto refused = move_new(here.dir.get(), "a", here.dir.get(), "b");
+    probe.holds(refused ? "a" : "b");
+    return refused;
+}
+
 /// The target's new text, in its staging directory under the target's own name.
-/// `original` is the file whose access rules it takes, none for a new one.
+/// `original` is the file whose access rules it takes, none for a new one. `tag` as for AsideFile,
+/// `root` as for StagingDir.
 class StagedFile {
 public:
     StagedFile(const fs::path& target, std::string_view text,
-               const std::optional<fs::path>& original)
-        : target_(target), name_(target.filename().string()),
-          dir_(target.has_parent_path() ? target.parent_path() : fs::path("."),
-               random_staging_name) {
+               const std::optional<fs::path>& original, const std::string& tag = {},
+               const fs::path& root = {})
+        : target_(target), name_(core::path_to_utf8(target.filename())),
+          dir_(root, target.has_parent_path() ? target.parent_path() : fs::path("."),
+               [&tag] { return random_staging_name(tag); }) {
         const auto here = open();
         link_ = link_text(here.parent.get());
         if (original) {
@@ -190,7 +258,7 @@ public:
             }
             if (!S_ISREG(info.st_mode)) {
                 throw core::IoError("edit::atomic_write",
-                                    target_.string() + " is not a regular file",
+                                    core::path_to_utf8(target_) + " is not a regular file",
                                     "edit regular files only");
             }
             access_ = FileAccess::read(source.get());
@@ -199,13 +267,13 @@ public:
             }
         }
         // Owner-only until the text is complete and the original's rules are on it.
-        core::UniqueFd file(::openat(here.dir.get(), name_.c_str(),
+        core::UniqueFd file(::openat(here.dir.get(), unfinished_name,
                                      O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
                                      original ? 0600 : 0666));
         if (!file.valid()) {
             cannot("create", path(), errno, space_fix);
         }
-        dir_.holds(name_); // only now: what was there before is not ours to remove
+        dir_.holds(unfinished_name); // only now: what was there before is not ours to remove
         if (original && !FileAccess::clear_acl(file.get())) {
             cannot("create", path(), errno, space_fix);
         }
@@ -226,6 +294,10 @@ public:
         if (::fsync(file.get()) != 0 || !file.close()) {
             cannot("write", path(), errno, space_fix);
         }
+        if (const auto refused = rename_private(here.dir.get(), unfinished_name, name_.c_str())) {
+            cannot("create", path(), refused.value(), space_fix); // another program's is there
+        }
+        dir_.holds(name_);
     }
 
     fs::path path() const { return dir_.path() / name_; }
@@ -240,25 +312,59 @@ public:
 
     Swap exchange() {
         const auto here = open();
-#if defined(__linux__)
-        if (::syscall(SYS_renameat2, here.dir.get(), name_.c_str(), here.parent.get(),
-                      name_.c_str(), RENAME_EXCHANGE) == 0) {
-            settle(here.parent.get());
-            return Swap::done;
-        }
-#elif defined(__APPLE__)
-        if (::renameatx_np(here.dir.get(), name_.c_str(), here.parent.get(), name_.c_str(),
-                           RENAME_SWAP) == 0) {
-            settle(here.parent.get());
-            return Swap::done;
-        }
-#else
-        errno = ENOSYS;
-#endif
-        if (errno == ENOSYS || errno == EINVAL || errno == ENOTSUP) {
+        const auto refused = swap_names(here.dir.get(), here.parent.get(), name_.c_str());
+        if (refused == std::errc::not_supported) {
             return Swap::unsupported;
         }
-        cannot("replace", target_, errno, replace_fix);
+        if (refused) {
+            cannot("replace", target_, refused.value(), replace_fix);
+        }
+        settle(here.parent.get());
+        return Swap::done;
+    }
+
+    /// The same by swap_by_link(), for a disk that has no swap. After one that it throws held() is
+    /// the staged file, or the other one, which could not go back.
+    template <class Proof>
+    Swap exchange_by_link(const Proof& is_expected) {
+        const auto here = open();
+        dir_.holds(staged_name); // till it is done the other one is not ours to remove
+        try {
+            const auto swapped = swap_by_link(here.dir.get(), here.parent.get(), name_.c_str(),
+                                              target_, is_expected);
+            dir_.holds(name_);
+            settle(here.parent.get());
+            return swapped;
+        } catch (const core::Error&) {
+            struct stat there {};
+
+            if (::fstatat(here.dir.get(), staged_name, &there, AT_SYMLINK_NOFOLLOW) != 0) {
+                dir_.holds(name_); // which is the staged one again
+            } else if (::fstatat(here.parent.get(), name_.c_str(), &there, AT_SYMLINK_NOFOLLOW) ==
+                       0) {
+                // A later save has the place. The two together say that nothing has it (taken_out).
+                ::unlinkat(here.dir.get(), staged_name, 0);
+            }
+            throw;
+        }
+    }
+
+    /// Puts the file in place where nothing is; false: something is there.
+    bool place() {
+        const auto here = open();
+        if (const auto refused =
+                move_new(here.dir.get(), name_.c_str(), here.parent.get(), name_.c_str())) {
+            if (refused == std::errc::file_exists) {
+                return false;
+            }
+            if (refused == std::errc::not_supported) {
+                cannot_keep(target_);
+            }
+            cannot("create", target_, refused.value(), space_fix);
+        }
+        dir_.holds({});
+        settle(here.parent.get());
+        return true;
     }
 
     void rename_over() {
@@ -266,8 +372,11 @@ public:
         if (::renameat(here.dir.get(), name_.c_str(), here.parent.get(), name_.c_str()) != 0) {
             cannot("replace", target_, errno, replace_fix);
         }
+        dir_.holds({});
         settle(here.parent.get());
     }
+
+    bool is_written_to() const { return is_open_for_writing(path()); }
 
     /// Whether what is held here is the target as it was staged for, with `text`.
     bool holds_original(std::string_view text) const {
@@ -303,15 +412,7 @@ public:
         if (::fstatat(open().dir.get(), name_.c_str(), &info, AT_SYMLINK_NOFOLLOW) != 0) {
             cannot("inspect", path(), errno, replace_fix);
         }
-#if defined(__APPLE__)
-        const timespec written = info.st_mtimespec;
-#else
-        const timespec written = info.st_mtim;
-#endif
-        return {static_cast<std::uint64_t>(info.st_dev), static_cast<std::uint64_t>(info.st_ino),
-                static_cast<std::uint64_t>(info.st_size),
-                static_cast<std::uint64_t>(written.tv_sec),
-                static_cast<std::uint64_t>(written.tv_nsec)};
+        return held_of(info);
     }
 
     void keep() noexcept { dir_.keep(); }
@@ -325,8 +426,8 @@ private:
         auto here = dir_.open();
         if (!here.dir.valid()) {
             throw core::IoError("edit::atomic_write",
-                                dir_.path().string() + " was replaced while " + target_.string() +
-                                    " was being written",
+                                core::path_to_utf8(dir_.path()) + " was replaced while " +
+                                    core::path_to_utf8(target_) + " was being written",
                                 "check who else writes to this directory, then try again");
         }
         return here;

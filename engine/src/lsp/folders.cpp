@@ -86,6 +86,10 @@ std::string Folder::lacks() const {
 
 std::string Folder::lacks_after_catching_up(const std::stop_token& stop) const {
     auto snap = snapshot(stop);
+    if (snap != nullptr && snap->status().whole() && snap->status().unreadable != nullptr) {
+        // No event says that it can be read by now, and what is refused for it would be for ever.
+        snap = caught_up([&] { return host->settle(stop, mcp::default_deadline); });
+    }
     if (snap != nullptr && !snap->status().whole() &&
         snap->status().pending <= indexer::WorkspaceIndex::bulk_batch) {
         snap = caught_up([&] { return host->prepare({}, stop, mcp::default_deadline); });

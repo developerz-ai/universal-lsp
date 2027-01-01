@@ -4,9 +4,13 @@
 // on another thread. Either way the workspace is rebuilt from source, once.
 #include "damaged_cache.hpp"
 #include "engine/cache/cold_block.hpp"
+#include "engine/cache/mapped_search.hpp"
+#include "engine/cache/pack_store.hpp"
 #include "engine/cache/stored_resolutions.hpp"
 #include "index_fixture.hpp"
 
+#include <algorithm>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
@@ -234,6 +238,26 @@ TEST_F(DamagedCacheTest, OnlyTheCheckpointThatIsMeantIsDiscarded) {
     EXPECT_NO_THROW(cache::discard_checkpoint(cache(), newer)) << "gone already";
 }
 
+// The one part of a checkpoint that is used without an open of the whole: by the process that wrote
+// it. A chunk of it may be of an older pack, which was right when that was opened.
+TEST_F(DamagedCacheTest, ASearchThatFailsItsChecksumIsNotGoneOnWith) {
+    constexpr std::uint32_t search_section = 10; // checkpoint.cpp
+    open()->settle();
+    const auto fingerprint = cache::CheckpointReader(cache()).fingerprint();
+    EXPECT_FALSE(cache::map_search(cache(), fingerprint).bytes.empty());
+
+    const auto packs = cache::CheckpointFile::open(cache())->packs();
+    const auto search =
+        std::ranges::find(packs.sections, search_section, &cache::PackedSection::id);
+    ASSERT_NE(search, packs.sections.end());
+    const cache::ChunkRef& chunk = search->chunks.front();
+    const fs::path pack = cache() / packs.packs.at(chunk.pack).file;
+    std::string bytes = slurp(pack);
+    bytes.at(chunk.offset + chunk.length / 2) ^= '\x10';
+    spit(pack, bytes);
+    EXPECT_TRUE(cache::map_search(cache(), fingerprint).bytes.empty());
+}
+
 TEST_F(DamagedCacheTest, AnOverlayBaseIsDroppedWithIt) {
     const fs::path base = scratch_.path() / "base";
     fs::create_directories(base);
@@ -308,6 +332,23 @@ TEST_F(DamagedCacheTest, AnApplyThatThrowsLeavesTheLiveIndexAsItWas) {
     live.apply({}, {"go/main.go"});
     fs::remove(repo() / "go/main.go");
     expect_fresh(*live.publish({}, nullptr));
+}
+
+// And one that nobody damaged. A small workspace has parts with nothing in them, which begin where
+// the next one does (PackWriter::compact).
+TEST_F(DamagedCacheTest, NoneIsWrittenWhenTheLastDefinitionOfAWorkspaceGoes) {
+    fs::remove_all(repo());
+    for (const std::string text : {"fn open() {}\n", "use std::fmt;\n", ""}) {
+        SCOPED_TRACE("a.rs: '" + text + "'");
+        spit(repo() / "a.rs", text);
+        open()->settle(); // checkpoints as it closes
+        const auto next = open();
+        next->load_answers();
+        EXPECT_EQ(next->load_report().source, indexer::LoadReport::Source::own);
+        EXPECT_EQ(next->load_report().discarded, "");
+        expect_fresh(*next->snapshot());
+        fs::remove_all(scratch_.path() / "fresh");
+    }
 }
 
 } // namespace

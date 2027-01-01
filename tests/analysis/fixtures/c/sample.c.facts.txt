@@ -7,7 +7,7 @@ def enum Color @10:1-10:26 name@10:6-10:11 sig="enum Color"
   def enum_member Color.GREEN @10:19-10:24 name@10:19-10:24 sig="GREEN"
 def variable counter @12:1-12:20 name@12:12-12:19 vis=file mods=static sig="static int counter;"
 def function add @15:1-18:2 name@15:12-15:15 vis=file mods=static sig="static int add(int a, int b)" doc="/* Adds two numbers. */"
-def function main @20:1-24:2 name@20:5-20:9 sig="int main(void)"
+def function main @20:1-24:2 name@20:5-20:9 mods=implicit sig="int main(void)"
 ref write counter @16:5-16:12 in=add
 ref read counter @17:12-17:19 in=add
 ref type Point @21:5-21:10 in=main

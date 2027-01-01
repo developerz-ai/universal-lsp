@@ -6,6 +6,7 @@
 #ifndef ULSP_ANALYSIS_RESOLVE_PYTHON_BOUND_HPP
 #define ULSP_ANALYSIS_RESOLVE_PYTHON_BOUND_HPP
 
+#include "analysis/extract/python_arms.hpp"
 #include "analysis/extract/python_names.hpp"
 #include "analysis/resolve/types.hpp"
 #include "analysis/support/strings.hpp"
@@ -24,11 +25,20 @@ namespace ulsp::analysis::resolve {
 /// The modules of who asks: which file is where, and what one binds.
 class PythonModules {
 public:
+    /// The modules that a statement may name: one for each root of sys.path that it may be found at
+    /// (PythonLead), and whether it may be a library's as well.
+    struct Called {
+        std::vector<FileId> modules;
+        bool outside = false; // or, with none of them, nothing here says where it is
+
+        bool operator==(const Called&) const = default;
+    };
+
     /// What was asked of the files already. Good until one of them changes, comes or goes.
     struct Known {
         std::map<FileId, extract::TopNames> names;
         // By file << 32 | import.
-        FlatMap<std::uint64_t, std::vector<FileId>> named;
+        FlatMap<std::uint64_t, Called> named;
         FlatMap<std::uint64_t, std::vector<FileId>> run;
 
         /// The modules that import each other, however far around, have one number; `circles`: by
@@ -39,6 +49,7 @@ public:
         FlatMap<FileId, std::vector<FileId>> beside;
         /// What an import may run of the circle of the file it stands in, but for that file.
         std::map<std::uint64_t, FlatSet<FileId>> within;
+        std::map<FileId, extract::PythonArms> arms;
         /// By module << 32 | reader: the places of halts().
         FlatMap<std::uint64_t, std::vector<std::uint32_t>> halts;
 
@@ -74,11 +85,19 @@ public:
         return names == nullptr ? extract::Listed::nothing : names->lists(name);
     }
 
-    /// The files of module `spec`, as `file` calls it: none where it is not here.
-    std::vector<FileId> called(FileId file, std::string_view spec);
-    /// Those of the module that import `row` of `file` names; what it takes of a package may be a
-    /// file as well, and is none of them.
-    std::vector<FileId> named(FileId file, std::uint32_t row);
+    /// Module `spec`, as `file` calls it: none where it is not here.
+    Called lead(FileId file, std::string_view spec);
+    /// The module that import `row` of `file` names; what it takes of a package may be a file as
+    /// well, and is none of these.
+    Called lead(FileId file, std::uint32_t row);
+
+    /// The files of them alone.
+    std::vector<FileId> called(FileId file, std::string_view spec) {
+        return lead(file, spec).modules;
+    }
+
+    std::vector<FileId> named(FileId file, std::uint32_t row) { return lead(file, row).modules; }
+
     /// `file` is the `__init__.py` of a package.
     bool is_package(FileId file);
     /// The file of the package whose `__init__.py` is `file` that is called `name`.
@@ -99,6 +118,13 @@ public:
     std::vector<FileId> run_with(FileId file);
     /// The modules that import each other and `file`, itself among them.
     const std::vector<FileId>& circle_of(FileId file);
+    /// Those of bindings() that have run for code at `at` of the file, kNone: all. Who asks at a
+    /// place reads what stands above the last of them, and that is news to nobody else: this is the
+    /// one way to it.
+    std::vector<extract::TopBinding> bindings_at(FileId file, std::string_view name,
+                                                 std::uint32_t at);
+    /// The arms at the top of `file`, for who asks what it has by `name` in one.
+    const extract::PythonArms& arms(FileId file, std::string_view name);
     /// Two modules may import each other. The first to be read is then taken from before it is read
     /// to its end: the places of `module` where `reader`, which imports it, may do so for `name`,
     /// each the import that led there.
@@ -167,9 +193,11 @@ struct PythonBound {
 };
 
 /// What `files`, the ones of a module, have by `name`. `at`: for code that runs at that place of
-/// it (extract::runs_at), which finds what stands above.
+/// it (extract::runs_at), which finds what stands above. `from`: for code that stands there, in an
+/// arm of an `if` or not, whenever it runs.
 PythonBound python_bound(PythonModules& modules, std::span<const FileId> files,
-                         std::string_view name, std::uint32_t at = extract::kNone);
+                         std::string_view name, std::uint32_t at = extract::kNone,
+                         std::uint32_t from = extract::kNone);
 
 /// What import `row` of `file` takes by `item`, as its module calls it; "": the module itself.
 PythonBound python_taken(PythonModules& modules, FileId file, std::uint32_t row,

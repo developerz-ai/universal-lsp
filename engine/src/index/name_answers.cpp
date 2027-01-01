@@ -1,6 +1,7 @@
 // What is asked of a file's syntax: known from an earlier question (engine/index/read_places.hpp),
 // or read from its tree (index/name_syntax.cpp) and known from then on.
 #include "analysis/parse/time_limit.hpp"
+#include "index/code_before.hpp"
 #include "index/name_syntax.hpp"
 
 #include <algorithm>
@@ -16,7 +17,7 @@ NameSyntax::NameSyntax(ReadPlaces& places, std::string_view path,
                        std::stop_token stop, analysis::extract::ProseMap prose)
     : places_(places), language_(language), languages_(languages), text_(text), content_(content),
       facts_(facts), stop_(std::move(stop)), prose_(std::move(prose)),
-      answers_(places_.answers(path, language, content)) {}
+      answers_(places_.answers(path, language, content)), tables_(facts, text) {}
 
 const SyntaxText& NameSyntax::parsed() {
     if (text_read_ == nullptr) {
@@ -70,9 +71,11 @@ std::optional<NamePlace> NameSyntax::told(std::uint32_t begin, std::uint32_t end
     const auto kind = prose_.at(begin, end);
     if (!kind) {
         // `$run`, a parameter or a variable. Not `self::$run`, nor where the grammar lost its way.
-        const bool variable = language_.id() == "php" && !facts_.syntax_errors && begin > 0 &&
-                              text_[begin - 1] == '$' &&
-                              !behind_an_accessor(text_, begin - 1, language_.rules().receivers);
+        const bool variable =
+            language_.id() == "php" && !facts_.syntax_errors && begin > 0 &&
+            text_[begin - 1] == '$' &&
+            CodeBefore(text_, language_.rules().receivers).accessor(begin - 1).kind ==
+                Accessor::Kind::none;
         place.kind = NamePlace::Kind::local;
         return variable ? std::optional(place) : std::nullopt;
     }

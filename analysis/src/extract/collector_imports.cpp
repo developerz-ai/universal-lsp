@@ -7,6 +7,7 @@
 #include "def_attributes.hpp"
 #include "import_scopes.hpp"
 #include "interner.hpp"
+#include "lua_handed.hpp"
 #include "rust_attributes.hpp"
 #include "scala_imports.hpp"
 
@@ -102,13 +103,13 @@ std::string Collector::import_spec(TSNode prefix, TSNode source) const {
 
 bool Collector::exports_own(TSNode statement) {
     const std::string_view type = ts_node_type(statement);
-    return type == "assignment_expression" ||
+    return type == "assignment_expression" || type == "return_statement" ||
            (type == "export_statement" && ts_node_is_null(parse::field(statement, "source")));
 }
 
 /// `export { make, make as open };`: no import. What it bound from `first` on are names
 /// other files know the module's own by, and those it imports. `module.exports = new Till()`
-/// says what it makes.
+/// says what it makes, and the `return Till` that a file of Lua ends with what `require` gives.
 void Collector::exported_aliases(FileFacts& f, TSNode statement, std::uint32_t first) {
     auto& im = f.imports;
     const auto at = range_of(statement).bytes;
@@ -116,8 +117,12 @@ void Collector::exported_aliases(FileFacts& f, TSNode statement, std::uint32_t f
     if (parse::type_of(around) == "expression_statement") {
         around = parse::parent_of(around);
     }
-    const bool top = parse::type_of(around) == "program";
+    const bool top = parse::type_of(around) == "program" || parse::type_of(around) == "chunk";
+    const bool lua = parse::type_of(statement) == "return_statement";
     for (auto k = first; top && k < im.bound_names.size(); ++k) {
+        if (lua && !returns_declared(around, f.str(im.exported_names[k]), source_)) {
+            continue;
+        }
         f.namespace_aliases.edit().name.push_back(im.bound_names[k]);
         f.namespace_aliases.edit().target.push_back(im.exported_names[k]);
         f.namespace_aliases.edit().statement.push_back(at);
@@ -143,7 +148,8 @@ static bool loads(TSNode source) {
         source = parse::parent_of(source);
     }
     // One statement may have thousands of sources: only what stands in a call is asked on.
-    if (type_of(source) != "string" || type_of(parse::parent_of(source)) != "arguments") {
+    if ((type_of(source) != "string" && type_of(source) != "template_string") ||
+        type_of(parse::parent_of(source)) != "arguments") {
         return false;
     }
     const auto call = parse::parent_of(parse::parent_of(source));
@@ -194,6 +200,15 @@ void Collector::part_imports() {
     }
 }
 
+/// `app.till` of Python's `import app . till`, whose line may end at a dot too.
+static std::string without_blanks(std::string_view dotted) {
+    std::string out(dotted);
+    std::erase_if(out, [](char c) {
+        return std::string_view(" \t\\\r\n").find(c) != std::string_view::npos;
+    });
+    return out;
+}
+
 void Collector::add_imports(FileFacts& f, Interner& intern) {
     PythonDeclarations python(source_);
     ScalaImports scala(f, source_);
@@ -209,6 +224,7 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
         bool wildcard = false;
         bool angled = false;
         bool called = false;
+        bool relative = false;
         bool beside = false; // a name stands in no part: the statement is what names this one
         const auto first = static_cast<std::uint32_t>(f.imports.bound_names.size());
         std::pmr::unordered_set<std::uint64_t> seen(scratch_);
@@ -217,6 +233,7 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
             reexport = reexport || p.reexport;
             project = project || p.project;
             wildcard = wildcard || p.wildcard;
+            relative = relative || p.relative;
             if (spec.empty() && !ts_node_is_null(p.source)) {
                 spec = import_spec(p.prefix, p.source);
                 angled = std::string_view(ts_node_type(p.source)) == "system_lib_string";
@@ -224,13 +241,17 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
             }
             if (!ts_node_is_null(p.name) && seen.insert(span_key(p.name)).second) {
                 beside = beside || ts_node_start_byte(p.name) < ts_node_start_byte(p.part);
+                const auto bound = parse::node_text(p.name, source_, p.name_cut);
                 f.imports.bound_names.push_back(
-                    intern(parse::node_text(p.name, source_, p.name_cut)));
+                    f.language == "python" ? intern(without_blanks(bound)) : intern(bound));
                 f.imports.exported_names.push_back(
                     intern(p.exported.empty() ? exported_name(p.name, source_) : p.exported));
             }
         }
         const auto statement = imports_[i - 1].statement;
+        if (f.language == "python") {
+            spec = without_blanks(spec);
+        }
         if (f.language == "scala") {
             const auto visible = visible_span(statement, f.language, python, {});
             for (const auto& each : scala.of(statement)) {
@@ -238,7 +259,7 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
             }
             continue;
         }
-        if (reexport && exports_own(statement)) {
+        if (reexport && spec.empty() && exports_own(statement)) {
             exported_aliases(f, statement, first);
             continue;
         }
@@ -267,9 +288,15 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
         f.imports.spec.push_back(intern(wildcard ? spec + ".*" : spec));
         f.imports.reexport.push_back(reexport ? 1 : 0);
         f.imports.project_wide.push_back(project ? 1 : 0);
+        // Lua's `if x then require "more" end`, `x and require "more"`.
+        const bool in_block = (f.language == "lua" || f.language == "luau") &&
+                              f.imports.bound_names.size() == first &&
+                              parse::type_of(parse::parent_of(statement)) != "chunk";
         f.imports.conditional.push_back(rust && rust_conditional(statement, source_)
                                             ? Imports::kConditional
                                         : called                   ? Imports::kCalled
+                                        : relative                 ? Imports::kRelative
+                                        : in_block                 ? Imports::kInBlock
                                         : takes_default(statement) ? Imports::kDefault
                                                                    : 0);
         f.imports.restriction.push_back(restriction == "self" ? StrRef{} : intern(restriction));

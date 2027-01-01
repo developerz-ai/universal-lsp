@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -77,6 +78,17 @@ TEST_F(UseLines, ALineThatIsProvenIsNotInDoubtToo) {
     EXPECT_EQ(told.open, Lines{5});
 }
 
+// Of what is not called by its own name the lines are told apart the same way.
+TEST_F(UseLines, AConstructorIsRunWhereItsOwnClassIsMade) {
+    load({{"one.py", "class Till:\n    def __init__(self, a): pass\n"},
+          {"two.py", "class Till:\n    def __init__(self): pass\n"},
+          {"use.py", "import one\nimport two\n\n\n"
+                     "def both(x):\n    two.Till()\n    one.Till(1)\n    x.Till()\n"}});
+    const auto told = use("use.py:both", "one.py:Till.__init__");
+    EXPECT_EQ(told.lines, Lines{7});
+    EXPECT_EQ(told.open, Lines{8}) << "may be of either";
+}
+
 // The import of the other one's `run` was named as where `f` calls this one.
 TEST_F(UseLines, AnImportOfAnotherIsNoUse) {
     load({{"a.ts", "export function run() {}\n"},
@@ -86,6 +98,17 @@ TEST_F(UseLines, AnImportOfAnotherIsNoUse) {
     const auto told = use("use.ts:f", "a.ts:run");
     EXPECT_EQ(told.lines, Lines{4});
     EXPECT_EQ(told.open, Lines{});
+}
+
+// VS Code's tests: one callback has a `test` of its own, and the test runner's is called around it.
+TEST_F(UseLines, WhatACallbackHasForItselfIsUsedInItAlone) {
+    load({{"m.ts", "import { x } from './x';\n"
+                   "test('a', () => {\n  const test = (n: number) => n;\n  test(1);\n});\n"
+                   "test('b', () => {});\n"},
+          {"own.ts", "import { x } from './x';\n"
+                     "(async function ring() {\n  ring();\n})();\nring();\n"}});
+    EXPECT_EQ(listed("m.ts:test"), std::set<std::string>{"m.ts:4"});
+    EXPECT_EQ(listed("own.ts:ring"), std::set<std::string>{"own.ts:3"});
 }
 
 // Nothing says which of the lines it is: all that it may be are told.

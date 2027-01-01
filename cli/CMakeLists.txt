@@ -24,6 +24,11 @@ if(ULSP_SANITIZE STREQUAL "OFF")
         # (docs/engine/daemon.md, "Memory goes back").
         MI_DEFAULT_ALLOW_THP=0)
     ulsp_third_party_target(ulsp_mimalloc_override)
+    if(NOT MSVC)
+        # In every build, for the soak reads by its types what is in use of the heap
+        # (scripts/qa/lib/live-heap.gdb.py). One file; what ships has it in the debug archive.
+        target_compile_options(ulsp_mimalloc_override PRIVATE -g)
+    endif()
     target_link_libraries(ulsp PRIVATE ulsp_mimalloc_override Threads::Threads)
     target_sources(ulsp PRIVATE allocator.cpp)
     target_include_directories(ulsp SYSTEM PRIVATE "${mimalloc_SOURCE_DIR}/include")

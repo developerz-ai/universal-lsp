@@ -11,15 +11,16 @@
 namespace ulsp::mcp {
 
 TestsToRun tests_to_run(const ToolEnv& env, std::span<const std::uint32_t> seeds,
-                        const std::vector<std::string>& unknown, std::size_t offset,
-                        std::size_t limit) {
+                        const indexer::DiffSeeds& changes, const std::vector<std::string>& unknown,
+                        const std::string& told, std::size_t offset, std::size_t limit) {
     const auto& snap = *env.snap;
     TestsToRun out;
     indexer::AffectedAsk ask;
-    ask.unknown = !unknown.empty();
+    ask.unknown = !unknown.empty() || !changes.cut.empty();
+    ask.gone = changes.gone;
     ask.outside = indexer::outside_tests(snap, workspace::Config::load(env.root, ""));
     ask.threads = env.threads_to_use();
-    std::atomic<bool> cut{false}; // the walk was told to stop, not that it ended late
+    std::atomic<bool> cut{changes.gone.cut}; // it was told to stop, not that it ended late
     ask.expired = [&] {
         const bool over = env.deadline.passed();
         if (over) {
@@ -32,8 +33,10 @@ TestsToRun tests_to_run(const ToolEnv& env, std::span<const std::uint32_t> seeds
 
     out.cut = cut;
     render::Frame& f = out.frame;
-    if (out.cut) {
+    if (out.cut || !changes.cut.empty() || !tests.too_large.empty()) {
         f.status = "partial";
+    }
+    if (out.cut) { // time does not bring back what the diff lacks, or the index
         f.retry_after_s = 1;
     }
     f.summary = (tests.all ? "every test file (" + total + ")"
@@ -41,12 +44,16 @@ TestsToRun tests_to_run(const ToolEnv& env, std::span<const std::uint32_t> seeds
                 " to run, " + std::to_string(tests.sure.size()) +
                 " of them tied to the change by proven edges";
     if (tests.all) {
-        f.summary +=
-            ": " + render::why_every_test(snap, unknown, tests.doubts, ask.outside.has_value());
+        f.summary += ": " + render::why_every_test(snap, unknown, changes, tests.doubts,
+                                                   ask.outside.has_value());
     } else if (const auto most = render::most_tests(tests); !most.empty()) {
         f.summary += "; " + most;
     }
-    f.body = "tests (" + total + "; the first " + std::to_string(tests.sure.size()) +
+    if (!tests.too_large.empty()) {
+        f.summary += "; " + core::counted(tests.too_large.size(), "file") +
+                     " over the size limit may have, or lead to, more";
+    }
+    f.body = told + "tests (" + total + "; the first " + std::to_string(tests.sure.size()) +
              " are proven, the nearest first):\n";
     auto page = detail::page(tests.files.size(), offset, limit);
     for (std::size_t i = page.begin; i < page.end; ++i) {
@@ -64,6 +71,10 @@ TestsToRun tests_to_run(const ToolEnv& env, std::span<const std::uint32_t> seeds
         if (!out.cut) {
             out.next_cursor = std::move(page.next_cursor);
         }
+    }
+    if (const auto large = render::too_large(tests); !large.empty()) {
+        const std::string line = "not listed: " + large + "\n";
+        f.body += detail::fits(f, line) ? line : "";
     }
     for (const auto& path : tests.unlisted) {
         const std::string line = "not listed, for no test runner is given it: " + path + "\n";

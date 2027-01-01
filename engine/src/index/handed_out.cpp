@@ -118,7 +118,7 @@ private:
         }
         WorkspaceWords words(snap_, scan_.root, record.language());
         const analysis::parse::TimeLimit limit(kNamesTime);
-        FileNames names(snap_, file, text.view(), words, scan_.stop);
+        FileNames names(snap_, file, text.view(), words, scan_);
         const auto places = names.hand_outs(subject_);
         const bool whole =
             declares && taken && std::ranges::count(names.exported_as(subject_), "default") != 0;

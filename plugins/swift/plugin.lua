@@ -36,6 +36,7 @@ return {
       { token = "fileprivate", visibility = "private" },
       { token = "private", visibility = "private" },
       { token = "static", modifiers = { "static" } },
+      { token = "class", modifiers = { "static" } }, -- of `class func`: a subclass may override it
       { token = "final", modifiers = { "final" } },
       { token = "override", modifiers = { "override" } },
     },

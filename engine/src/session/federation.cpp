@@ -1,12 +1,14 @@
 #include "engine/session/federation.hpp"
 
 #include "engine/core/error.hpp"
+#include "engine/core/mapped_file.hpp"
 #include "engine/core/one_line.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/rpc/json.hpp"
-#include "workspace/read_text.hpp"
+#include "engine/workspace/defaults.hpp"
 
 #include <algorithm>
+#include <memory_resource>
 #include <sstream>
 #include <tuple>
 
@@ -15,13 +17,12 @@ namespace {
 
 namespace fs = std::filesystem;
 
-/// nullopt also for one that cannot be read: it publishes no package.
-std::optional<std::string> read_file(const fs::path& file) {
-    try {
-        return workspace::read_config_if_exists(file);
-    } catch (const core::IoError&) {
-        return std::nullopt;
-    }
+/// nullopt also for one that cannot be read, or is too large: it publishes no package. Nor does a
+/// link: the name is shown, and a repository would have it be that of a file elsewhere.
+std::optional<std::string> read_manifest(const fs::path& root, const char* name) {
+    const auto file = core::MappedFile::open_beneath(root, name, std::pmr::new_delete_resource(),
+                                                     workspace::max_index_bytes);
+    return file.has_value() ? std::optional(std::string(file.value().view())) : std::nullopt;
 }
 
 std::string_view trim(std::string_view s) {
@@ -103,22 +104,22 @@ std::string_view last_segment(std::string_view name) {
 } // namespace
 
 std::optional<std::string> package_name(const fs::path& root) {
-    if (const auto text = read_file(root / "package.json")) {
+    if (const auto text = read_manifest(root, "package.json")) {
         if (auto name = json_name(*text)) {
             return name;
         }
     }
-    if (const auto text = read_file(root / "go.mod")) {
+    if (const auto text = read_manifest(root, "go.mod")) {
         if (auto name = go_module(*text)) {
             return name;
         }
     }
-    if (const auto text = read_file(root / "Cargo.toml")) {
+    if (const auto text = read_manifest(root, "Cargo.toml")) {
         if (auto name = toml_name(*text, "[package]")) {
             return name;
         }
     }
-    if (const auto text = read_file(root / "pyproject.toml")) {
+    if (const auto text = read_manifest(root, "pyproject.toml")) {
         if (auto name = toml_name(*text, "[project]")) {
             return name;
         }

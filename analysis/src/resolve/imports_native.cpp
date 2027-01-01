@@ -4,6 +4,7 @@
 #include "analysis/resolve/js_modules.hpp"
 #include "imports.hpp"
 #include "paths.hpp"
+#include "word_table.hpp"
 #include "workspace.hpp"
 
 #include <algorithm>
@@ -30,6 +31,23 @@ constexpr std::array kJsExtensions{
     std::string_view{".js"},  std::string_view{".jsx"}, std::string_view{".mjs"},
     std::string_view{".cjs"},
 };
+
+/// The `index` of a directory.
+std::optional<FileId> index_file(std::string_view directory, const ModuleFileLookup& lookup) {
+    const auto index = directory.empty() ? std::string("index") : std::string(directory) + "/index";
+    for (const auto e : kJsExtensions) {
+        if (const auto found = lookup(index + std::string(e))) {
+            return found;
+        }
+    }
+    return std::nullopt;
+}
+
+/// `./a/`, `..` and `./` say a directory, whatever file is beside it.
+bool says_directory(std::string_view spec) {
+    const auto name = paths::basename(spec);
+    return name.empty() || name == "." || name == "..";
+}
 
 // The file a module path names: as is, with an extension, as a directory
 // index; TS ESM's `./x.js` that is really `./x.ts` included.
@@ -60,13 +78,18 @@ std::optional<FileId> first_js_file(std::string_view base, const ModuleFileLooku
             return found;
         }
     }
-    const auto index = stripped.empty() ? std::string("index") : stripped + "/index";
-    for (const auto e : kJsExtensions) {
-        if (const auto found = lookup(index + std::string(e))) {
+    // Node's `require("./cfg")` finds cfg.json before a directory. A compiler wants the ending
+    // written, so in its files that is what is left.
+    const auto json = [&] { return runtime ? std::nullopt : lookup(std::string(base) + ".json"); };
+    if (!typed) {
+        if (const auto found = json()) {
             return found;
         }
     }
-    return std::nullopt;
+    if (const auto found = index_file(stripped, lookup)) {
+        return found;
+    }
+    return typed ? json() : std::nullopt;
 }
 
 // A package.json target in the package's build output (`dist/index.js`,
@@ -97,6 +120,9 @@ std::optional<FileId> package_file(const ModuleFileLookup& lookup, std::string_v
                          std::string(rel.substr(slash + 1));
     if (source.ends_with(".d.ts")) {
         source.resize(source.size() - 5);
+        if (std::ranges::find(kJsExtensions, paths::extension(source)) != kJsExtensions.end()) {
+            return out; // `x.ts.d.ts`, which is what no x.ts becomes
+        }
     }
     return first_js_file(source, lookup, typed);
 }
@@ -144,7 +170,7 @@ std::string replace_star(std::string_view target, std::string_view with) {
 /// The file that others call `called` of `pkg`, by the most specific name that has one: under
 /// conditions that are all `met`, or under others.
 std::optional<FileId> exported_file(const ModuleFileLookup& lookup, const PackageJson& pkg,
-                                    std::string_view called, const TsConfig& project, bool met,
+                                    std::string_view called, const ImportRules& project, bool met,
                                     bool typed) {
     for (const auto& name : pkg.exports) {
         const auto matched = star_match(name.name, called);
@@ -152,7 +178,7 @@ std::optional<FileId> exported_file(const ModuleFileLookup& lookup, const Packag
             continue;
         }
         const std::string_view star = *matched;
-        for (const auto& [target, unmet] : choices(name, project)) {
+        for (const auto& [target, unmet] : choices(name, project.conditions)) {
             if ((unmet == 0) != met) {
                 continue;
             }
@@ -168,14 +194,14 @@ std::optional<FileId> exported_file(const ModuleFileLookup& lookup, const Packag
 /// What the files of `pkg` call `called` (`#internal/clock`): the most specific name alone says,
 /// and it may say another package.
 JsModule internal_module(const ModuleFileLookup& lookup, const PackageJson& pkg,
-                         std::string_view called, const TsConfig& project, bool typed) {
+                         std::string_view called, const ImportRules& project, bool typed) {
     for (const auto& name : pkg.imports) {
         const auto matched = star_match(name.name, called);
         if (!matched) {
             continue;
         }
         const std::string_view star = *matched;
-        for (const auto& [target, unmet] : choices(name, project)) {
+        for (const auto& [target, unmet] : choices(name, project.conditions)) {
             if (target->external) {
                 return {.file = {}, .external = true};
             }
@@ -199,8 +225,13 @@ JsModule js_module(std::string_view importer, std::string_view spec, const Modul
                    const ProjectConfig* config) {
     const auto ext = paths::extension(importer);
     const bool typed = ext == ".ts" || ext == ".tsx" || ext == ".mts" || ext == ".cts";
+    const auto file_at = [&](std::string_view base, bool directory) {
+        return directory
+                   ? detail::index_file(base.substr(0, base.find_last_not_of('/') + 1), lookup)
+                   : detail::first_js_file(base, lookup, typed);
+    };
     const auto js_file = [&](std::string_view base) {
-        return detail::first_js_file(base, lookup, typed);
+        return file_at(base, detail::says_directory(spec));
     };
     if (spec.starts_with('.')) {
         if (const auto base = paths::join(paths::dirname(importer), spec)) {
@@ -211,7 +242,7 @@ JsModule js_module(std::string_view importer, std::string_view spec, const Modul
     if (config == nullptr) {
         return {.file = {}, .external = true};
     }
-    const auto ts = config->tsconfig_for(importer);
+    const auto ts = config->import_rules_for(importer);
     auto best = ts.paths.end();
     std::string_view captured;
     for (auto it = ts.paths.begin(); it != ts.paths.end(); ++it) {
@@ -227,13 +258,19 @@ JsModule js_module(std::string_view importer, std::string_view spec, const Modul
     }
     if (best != ts.paths.end()) {
         for (const auto& target : best->second) {
-            if (const auto file = js_file(detail::replace_star(target, captured))) {
+            const auto to = ts.place(target);
+            if (!to) {
+                continue;
+            }
+            // `"kit/": ["src/kit.ts"]`: what stands there says it, not the alias.
+            const auto path = detail::replace_star(*to, captured);
+            if (const auto file = file_at(path, detail::says_directory(path))) {
                 return {.file = file};
             }
         }
     }
-    if (ts.has_base_url) {
-        if (const auto base = paths::join(ts.base_url, spec)) {
+    if (ts.base_url) {
+        if (const auto base = paths::join(*ts.base_url, spec)) {
             if (const auto file = js_file(*base)) {
                 return {.file = file};
             }
@@ -269,43 +306,6 @@ JsModule js_module(std::string_view importer, std::string_view spec, const Modul
         return {.file = exported(false)};
     }
     return {.file = {}, .external = true};
-}
-
-std::vector<std::string> entry_stems(std::string_view language, std::string_view importer,
-                                     std::string_view spec, const Workspace& ws) {
-    const auto& config = ws.config;
-    if (language == "rust") {
-        return {"lib", "main"};
-    }
-    if (language == "go") {
-        const auto dir = ws.go.package_dir(importer, spec);
-        return dir ? std::vector{std::string(paths::basename(*dir))} : std::vector<std::string>{};
-    }
-    std::vector<std::string> out;
-    const bool js = language == "typescript" || language == "tsx" || language == "javascript";
-    // `dist/client.d.ts`: up to the first dot, as its source is spelled.
-    const auto declare = [&](std::string_view target) {
-        const auto base = paths::basename(target);
-        out.emplace_back(base.substr(0, base.find('.')));
-    };
-    const auto* own = js && spec.starts_with('#') ? config.package_around(importer) : nullptr;
-    if (own != nullptr) {
-        for (const auto& name : own->imports) {
-            std::ranges::for_each(name.values, declare, &PackageValue::path);
-        }
-        std::erase(out, "");
-        return out;
-    }
-    const auto* pkg = js ? config.package_named(detail::split_package(spec).first) : nullptr;
-    if (pkg != nullptr) {
-        out.emplace_back("index");
-        declare(pkg->main);
-        for (const auto& name : pkg->exports) {
-            std::ranges::for_each(name.values, declare, &PackageValue::path);
-        }
-        std::erase(out, "");
-    }
-    return out;
 }
 
 } // namespace ulsp::analysis::resolve
@@ -396,7 +396,7 @@ std::string_view library_around(std::string_view path) {
 }
 
 /// The one workspace header `spec` can mean when no include directory is
-/// known (no compile_commands.json): `engine/core/error.hpp` for
+/// known (no compile command): `engine/core/error.hpp` for
 /// `lib/include/engine/core/error.hpp`, or a bare quoted `lib.h` for
 /// `lib/include/lib.h`. Two matches prove nothing, nor does one that may be the
 /// system's: a bare `<lib.h>`, or, outside of its own files, a library vendored here and
@@ -421,28 +421,31 @@ std::optional<FileId> only_header_ending_in(std::string_view spec, bool angled,
     return found;
 }
 
+/// The headers of the C library of Linux, and those of Windows that come first.
+constexpr std::string_view kSystemText =
+    "aio.h aliases.h alloca.h ar.h argp.h argz.h assert.h byteswap.h complex.h cpio.h "
+    "ctype.h dirent.h dlfcn.h elf.h endian.h envz.h err.h errno.h error.h execinfo.h "
+    "fcntl.h features.h fenv.h float.h fmtmsg.h fnmatch.h fstab.h fts.h ftw.h gconv.h "
+    "getopt.h glob.h grp.h gshadow.h iconv.h ifaddrs.h inttypes.h io.h iso646.h langinfo.h "
+    "lastlog.h libgen.h libintl.h limits.h link.h locale.h malloc.h math.h mcheck.h "
+    "memory.h mntent.h monetary.h mqueue.h ndbm.h netdb.h nl_types.h nss.h obstack.h "
+    "paths.h poll.h printf.h process.h pthread.h pty.h pwd.h regex.h regexp.h resolv.h "
+    "sched.h search.h semaphore.h setjmp.h sgtty.h shadow.h signal.h spawn.h stab.h "
+    "stdalign.h stdarg.h stdatomic.h stdbit.h stdbool.h stdckdint.h stddef.h stdint.h "
+    "stdio.h stdio_ext.h stdlib.h stdnoreturn.h string.h strings.h syscall.h sysexits.h "
+    "syslog.h tar.h termio.h termios.h tgmath.h thread_db.h threads.h time.h ttyent.h "
+    "uchar.h ucontext.h ulimit.h unistd.h utime.h utmp.h utmpx.h values.h wait.h wchar.h "
+    "wctype.h windows.h winsock2.h wordexp.h";
+constexpr auto kSystem = word_table<word_count(kSystemText)>(kSystemText);
+static_assert(std::ranges::is_sorted(kSystem), "searched by halves");
+
 } // namespace
 
 bool system_header(std::string_view spec) {
-    constexpr std::string_view files =
-        " aio.h aliases.h alloca.h ar.h argp.h argz.h assert.h byteswap.h complex.h cpio.h "
-        "ctype.h dirent.h dlfcn.h elf.h endian.h envz.h err.h errno.h error.h execinfo.h "
-        "fcntl.h features.h fenv.h float.h fmtmsg.h fnmatch.h fstab.h fts.h ftw.h gconv.h "
-        "getopt.h glob.h grp.h gshadow.h iconv.h ifaddrs.h inttypes.h io.h iso646.h "
-        "langinfo.h lastlog.h libgen.h libintl.h limits.h link.h locale.h malloc.h math.h "
-        "mcheck.h memory.h mntent.h monetary.h mqueue.h ndbm.h netdb.h nl_types.h nss.h "
-        "obstack.h paths.h poll.h printf.h process.h pthread.h pty.h pwd.h regex.h "
-        "regexp.h resolv.h sched.h search.h semaphore.h setjmp.h sgtty.h shadow.h "
-        "signal.h spawn.h stab.h stdalign.h stdarg.h stdatomic.h stdbit.h stdbool.h "
-        "stdckdint.h stddef.h stdint.h stdio.h stdio_ext.h stdlib.h stdnoreturn.h "
-        "string.h strings.h syscall.h sysexits.h syslog.h tar.h termio.h termios.h "
-        "tgmath.h thread_db.h threads.h time.h ttyent.h uchar.h ucontext.h ulimit.h "
-        "unistd.h utime.h utmp.h utmpx.h values.h wait.h wchar.h wctype.h windows.h "
-        "winsock2.h wordexp.h ";
     constexpr std::string_view dirs[]{"arpa",     "asm",  "asm-generic", "bits", "gnu",
                                       "linux",    "mach", "machine",     "net",  "netinet",
                                       "netinet6", "rpc",  "sys"};
-    return files.find(" " + std::string(spec) + " ") != std::string_view::npos ||
+    return std::ranges::binary_search(kSystem, spec) ||
            (spec.ends_with(".h") &&
             std::ranges::find(dirs, spec.substr(0, spec.find('/'))) != std::end(dirs));
 }
@@ -451,34 +454,41 @@ ImportResolution resolve_c(const ImportRequest& r, const FileSet& files,
                            const ProjectConfig& config) {
     ImportResolution out;
     out.wildcard = true;
-    // The quote form searches the includer's directory first; the angle form
-    // skips it. Both search it here: a workspace header shadowing a system one
-    // is the rarer case.
-    if (const auto p = paths::join(paths::dirname(r.importer), r.spec)) {
-        add_if(files, *p, out.targets);
-    }
-    if (out.targets.empty()) {
-        for (const auto& dir : config.include_dirs_for(r.importer)) {
-            if (const auto p = paths::join(dir, r.spec)) {
-                add_if(files, *p, out.targets);
-                if (!out.targets.empty()) {
-                    break;
-                }
-            }
+    const auto look_in = [&](std::string_view dir) {
+        if (const auto p = paths::join(dir, r.spec); p && !ProjectConfig::is_outside(dir)) {
+            add_if(files, *p, out.targets);
         }
+    };
+    if (!r.angled) {
+        look_in(paths::dirname(r.importer));
     }
-    if (out.targets.empty()) {
-        for (const std::string_view dir : {"include", ""}) {
-            if (const auto p = paths::join(dir, r.spec)) {
-                add_if(files, *p, out.targets);
+    const auto& dirs = config.include_dirs_for(r.importer, r.angled);
+    const bool untold = config.lacks_include_dirs(r.importer);
+    for (auto dir = dirs.begin(); dir != dirs.end() && out.targets.empty(); ++dir) {
+        look_in(*dir);
+    }
+    // What no directory of a file's own compile command holds is not indexed.
+    if (out.targets.empty() && !config.compiled(r.importer)) {
+        look_in("include");
+        look_in("");
+        if (r.angled) {
+            // No compiler looks beside the file for `<till.h>`, but a build we do not read may name
+            // that directory. It does not where the system has the header, `<math.h>` in neovim's
+            // directory with a math.h, nor does a file mean itself.
+            if (out.targets.empty() && untold) {
+                look_in(paths::dirname(r.importer));
             }
+            const bool systems = !out.targets.empty() && system_header(r.spec);
+            std::erase_if(out.targets, [&](FileId id) {
+                const auto path = files.path(id);
+                return path == r.importer || (systems && !path.starts_with("include/"));
+            });
         }
-    }
-    // With a compile command, what no directory of it holds is not indexed.
-    if (out.targets.empty() && config.include_dirs_for(r.importer).empty() &&
-        !system_header(r.spec)) {
-        if (const auto only = only_header_ending_in(r.spec, r.angled, r.importer, files)) {
-            out.targets.push_back(*only);
+        if (out.targets.empty() && untold && !system_header(r.spec)) {
+            const auto only = only_header_ending_in(r.spec, r.angled, r.importer, files);
+            if (only && !(r.angled && files.path(*only) == r.importer)) {
+                out.targets.push_back(*only);
+            }
         }
     }
     out.external = out.targets.empty();

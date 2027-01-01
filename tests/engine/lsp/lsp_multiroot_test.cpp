@@ -7,6 +7,11 @@
 #include <atomic>
 #include <memory>
 #include <set>
+#include <string>
+
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
 
 namespace ulsp::test {
 namespace {
@@ -52,6 +57,150 @@ TEST_F(LspMultiRoot, EachDocumentResolvesInItsOwnFolder) {
     ASSERT_EQ(config.size(), 1U);
     EXPECT_EQ(config[0].require("uri").as_string(), uri("src/config.ts"));
 }
+
+// The editor moves it, and nobody else says that the imports stay behind.
+TEST_F(LspMultiRoot, AFileThatGoesToAnotherFolderIsNotFollowedAndThatIsSaid) {
+    const auto r = request("workspace/willRenameFiles",
+                           R"({"files":[{"oldUri":")" + uri("src/config.ts") + R"(","newUri":")" +
+                               uri("lib/config.ts", other()) + R"("}]})");
+    ASSERT_EQ(r.error(), 0) << r.message();
+    EXPECT_TRUE(r.result().is_null());
+    const auto said = log_.wait(
+        [](const rpc::JsonValue& m) {
+            const auto method = m.field("method");
+            return method.present() && method.as_string() == "window/showMessage";
+        },
+        "a message");
+    EXPECT_NE(said.find("src/config.ts leaves or enters a folder of the workspace"),
+              std::string::npos)
+        << said;
+}
+
+// Each folder has an index of its own, and neither says what the other's files mean.
+class LspTwoFolders : public LspFixture {
+protected:
+    void SetUp() override {
+        spit(shop() / "tsconfig.json", "{}\n");
+        spit(shop() / "src/total.ts", "export function total() { return 1; }\n"
+                                      "export function stow() { return 2; }\n");
+        spit(desk() / "tsconfig.json", "{}\n");
+        spit(desk() / "src/run.ts", "import { total } from '../../shop/src/total';\n"
+                                    "export const run = total();\n"
+                                    "export const stow = 1;\n");
+        start(R"(["utf-16"])",
+              {lsp::path_to_uri(fs::canonical(shop())), lsp::path_to_uri(fs::canonical(desk()))});
+        settle_index();
+        open(uri("src/total.ts", shop()), slurp(shop() / "src/total.ts"), "typescript");
+    }
+
+    fs::path shop() const { return scratch_.path() / "shop"; }
+
+    fs::path desk() const { return scratch_.path() / "desk"; }
+
+    Reply renamed(std::uint32_t line) {
+        const auto place = at(uri("src/total.ts", shop()), line, 16);
+        return request("textDocument/rename",
+                       place.substr(0, place.size() - 1) + R"(,"newName":"fresh"})");
+    }
+};
+
+TEST_F(LspTwoFolders, ARenameIsRefusedForWhatAnotherFolderImports) {
+    const Reply r = renamed(0);
+    EXPECT_NE(r.error(), 0);
+    EXPECT_NE(r.message().find("desk/src/run.ts:1"), std::string::npos) << r.message();
+}
+
+// `stow` of the other folder is its own.
+TEST_F(LspTwoFolders, ARenameGoesOnWhereAnotherFolderHasTheNameForItself) {
+    EXPECT_EQ(renamed(1).error(), 0) << renamed(1).message();
+}
+
+// A module of the same folder that has a `stow` of its own, and hands on the `total` of the other.
+TEST_F(LspTwoFolders, AnImportTakesWhatItsModuleHasByTheName) {
+    spit(shop() / "src/door.ts", "export { total } from './total';\n"
+                                 "export function stow() { return 3; }\n");
+    spit(desk() / "src/run.ts", "import { stow } from '../../shop/src/door';\n"
+                                "export const run = stow();\n");
+    settle_index();
+    EXPECT_EQ(renamed(1).error(), 0) << renamed(1).message();
+    spit(desk() / "src/run.ts", "import { total } from '../../shop/src/door';\n"
+                                "export const run = total();\n");
+    settle_index();
+    const Reply r = renamed(0);
+    EXPECT_NE(r.message().find("desk/src/run.ts:1"), std::string::npos) << r.message();
+}
+
+// `stow as total` takes `stow`, whatever this file calls it.
+TEST_F(LspTwoFolders, AnImportTakesTheNameThatTheModuleHas) {
+    spit(desk() / "src/run.ts", "import { stow as total } from '../../shop/src/total';\n"
+                                "export const run = total();\n");
+    settle_index();
+    EXPECT_EQ(renamed(0).error(), 0) << renamed(0).message();
+    const Reply r = renamed(1);
+    EXPECT_NE(r.message().find("desk/src/run.ts:1"), std::string::npos) << r.message();
+}
+
+TEST_F(LspTwoFolders, ARenameIsRefusedForWhatWasTypedInAnotherFolder) {
+    const auto doc = uri("src/run.ts", desk());
+    open(doc, slurp(desk() / "src/run.ts"), "typescript");
+    notify("textDocument/didChange",
+           R"({"textDocument":{"uri":")" + doc + R"(","version":2},"contentChanges":[{"text":)" +
+               json_string("import { stow } from '../../shop/src/total';\nstow();\n") + "}]}");
+    const Reply r = renamed(1);
+    EXPECT_NE(r.message().find("desk/src/run.ts:1"), std::string::npos) << r.message();
+}
+
+// What the editor shows of it nobody here knows any more: it may import the name.
+TEST_F(LspTwoFolders, ARenameIsRefusedWhileATextOfAnotherFolderIsLost) {
+    const auto doc = uri("src/run.ts", desk());
+    open(doc, slurp(desk() / "src/run.ts"), "typescript");
+    EXPECT_EQ(renamed(1).error(), 0) << renamed(1).message();
+    notify("textDocument/didChange",
+           R"({"textDocument":{"uri":")" + doc +
+               R"(","version":null},"contentChanges":[{"range":{"start":)" + position(0, 0) +
+               R"(,"end":)" + position(0, 0) +
+               R"(},"text":"import { stow } from '../../shop/src/total';\n"}]})");
+    EXPECT_EQ(renamed(1).error(), static_cast<std::int64_t>(rpc::ErrorCode::content_modified));
+}
+
+// The folder itself is what its index.ts is imported by.
+TEST_F(LspTwoFolders, AnImportOfTheWholeFolderLeadsIntoIt) {
+    const auto index = uri("index.ts", shop());
+    const std::string text = "export function weigh() { return 3; }\n";
+    spit(shop() / "index.ts", text);
+    open(index, text, "typescript");
+    const auto place = at(index, 0, 16);
+    const auto rename = place.substr(0, place.size() - 1) + R"(,"newName":"fresh"})";
+    for (const std::string spec : {"../../shop", "../../shop/"}) {
+        spit(desk() / "src/run.ts",
+             "import { weigh } from '" + spec + "';\nexport const run = weigh();\n");
+        settle_index();
+        const Reply r = request("textDocument/rename", rename);
+        EXPECT_NE(r.message().find("desk/src/run.ts:1"), std::string::npos)
+            << spec << ": " << r.message();
+    }
+}
+
+#if !defined(_WIN32)
+// What is in there may import the name, and no answer would say that it was not looked at.
+TEST_F(LspTwoFolders, ARenameIsRefusedForWhatCannotBeReadInAnotherFolder) {
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "root reads every directory";
+    }
+    fs::permissions(desk() / "src", fs::perms::none);
+    settle_index();
+    const Reply shut = renamed(0);
+    fs::permissions(desk() / "src", fs::perms::owner_all);
+    EXPECT_NE(shut.error(), 0);
+    EXPECT_NE(shut.message().find("cannot be read, and may take the name from this folder (src/: "),
+              std::string::npos)
+        << shut.message();
+    // The rename itself looks again: no event says that it can be read.
+    EXPECT_NE(renamed(0).message().find("desk/src/run.ts:1"), std::string::npos)
+        << renamed(0).message();
+    EXPECT_EQ(renamed(1).error(), 0) << renamed(1).message();
+}
+#endif
 
 TEST_F(LspMultiRoot, WorkspaceSymbolsSearchEveryFolder) {
     EXPECT_EQ(symbol_files("greet"),

@@ -300,7 +300,7 @@ Answer verb_relations(Session& s) {
         // Guesses for one of them alone, and proven for them all: they are among the edges.
         std::erase_if(open, [](indexer::Unproven& each) {
             each.guesses.clear();
-            return each.uses.none() && each.uses.complete;
+            return each.uses.nothing_told() && each.uses.complete;
         });
         r.text += std::string(render::whole_group_note);
     }
@@ -341,12 +341,9 @@ Answer verb_impact(Session& s) {
     // What a diff deleted is in the index as it was saved.
     auto q = args.has("--diff") ? open(s) : ask(s);
     const auto depth = static_cast<std::uint32_t>(args.number("--depth"));
-    std::vector<std::uint32_t> seeds;
-    std::vector<std::string> unknown;
-    if (const auto diff = args.value("--diff")) {
-        seeds = indexer::with_every_place(
-            *q.snap, indexer::seeds_for_changes(*q.snap, read_diff(s, *diff), unknown));
-    }
+    const auto diff = args.value("--diff");
+    const auto changed = diff ? read_diff(s, *q.snap, *diff) : indexer::DiffSeeds{};
+    auto seeds = indexer::with_every_place(*q.snap, changed.nodes);
     // Every symbol a name may mean: too wide a blast radius is seen, a missed one is not.
     std::string several;
     for (std::size_t at = 0; at < args.positional.size(); ++at) {
@@ -366,8 +363,8 @@ Answer verb_impact(Session& s) {
             several += names_several(*q.snap, spec, symbols) + "; this is the impact of them all\n";
         }
     }
-    const auto im =
-        indexer::impact(*q.snap, std::move(seeds), depth, args.has("--allow-heuristic"));
+    const auto im = indexer::impact(*q.snap, std::move(seeds), depth, args.has("--allow-heuristic"),
+                                    nullptr, changed.gone.definitions);
     const auto scan = name_scan(s);
     auto r = render::impact(*q.snap, im, indexer::test_evidence(*q.snap, im, scan), depth,
                             args.number("--limit"), q.out);
@@ -379,8 +376,16 @@ Answer verb_impact(Session& s) {
     r.text += render::not_looked_for(unchecked, !zeroes.empty());
     s.doc().set(s.data(), "names_not_checked",
                 s.doc().integer(static_cast<std::int64_t>(unchecked)));
-    r.text += several;
-    return from(r, note_unknown(s, unknown));
+    r.text += several + note_taken_whole(s, changed.taken_whole);
+    note_gone(s, *q.snap, changed, r);
+    const auto exit = note_unknown(s, changed.unknown);
+    const auto cut = note_cut(s, changed.cut);
+    if (cut.empty()) {
+        return from(r, exit);
+    }
+    r.text.insert(r.summary.size(), "; " + cut); // the text begins with it
+    r.summary += "; " + cut;
+    return from(r, Exit::verdict_false);
 }
 
 Answer verb_cycles(Session& s) {

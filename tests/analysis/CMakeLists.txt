@@ -47,14 +47,19 @@ ulsp_add_test(analysis_file_facts_golden_test
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_file_facts_test
-    SOURCES file_facts_test.cpp written_types_test.cpp code_spans_test.cpp injections_test.cpp
+    SOURCES file_facts_test.cpp go_capitals_test.cpp written_types_test.cpp code_spans_test.cpp injections_test.cpp
             nested_spans_test.cpp signatures_test.cpp half_typed_script_test.cpp test_titles_test.cpp
-            python_names_test.cpp
+            python_names_test.cpp quoted_types_test.cpp
     LINK    ulsp::analysis)
 
 # Ordinary Swift compiler-directive inputs at the scanner's keyword boundary.
 ulsp_add_test(analysis_swift_directive_test
     SOURCES swift_directive_test.cpp
+    LINK    ulsp::analysis)
+
+# What a scanner keeps from one token to the next stays in the room it is given.
+ulsp_add_test(analysis_scanner_state_test
+    SOURCES scanner_state_test.cpp
     LINK    ulsp::analysis)
 
 # The Python scanner's comment-run patch: upstream's trees, linear lookahead.
@@ -66,12 +71,12 @@ target_compile_definitions(analysis_python_comment_run_test PRIVATE
 
 ulsp_add_test(analysis_bindings_test
     SOURCES bindings_test.cpp cpp_access_test.cpp cpp_not_functions_test.cpp
-            implicit_definitions_test.cpp
+            implicit_definitions_test.cpp entry_points_test.cpp destructured_modules_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_parse_test
     LISTED_CASES
-    SOURCES header_language_test.cpp prefix_macros_test.cpp enum_macros_test.cpp go_new_test.cpp ts_unread_test.cpp language_registry_test.cpp query_runner_test.cpp rules_from_plugin_test.cpp
+    SOURCES header_language_test.cpp prefix_macros_test.cpp c_auto_test.cpp enum_macros_test.cpp go_new_test.cpp ts_unread_test.cpp language_registry_test.cpp query_runner_test.cpp rules_from_plugin_test.cpp
     LINK    ulsp::analysis)
 
 # Installed plugins as a workspace's languages (ADR 0018 amendment): their own ids,
@@ -104,7 +109,7 @@ ulsp_add_test(analysis_resolve_golden_test
 # Random edits, the updated graph against a fresh one: guards invalidation.
 ulsp_add_test(analysis_random_saves_test
     LISTED_CASES
-    SOURCES random_saves_test.cpp
+    SOURCES random_saves_test.cpp save_equivalence_test.cpp
     LINK    ulsp::analysis)
 target_compile_definitions(analysis_random_saves_test PRIVATE
     ULSP_ANALYSIS_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
@@ -133,7 +138,14 @@ ulsp_add_test(analysis_invalidation_test
     LISTED_CASES
     SOURCES invalidation_test.cpp build_file_saves_test.cpp resolve_kotlin_saves_test.cpp
             resolve_python_saves_test.cpp resolve_python_circles_test.cpp
-            resolve_exports_saves_test.cpp
+            resolve_exports_saves_test.cpp shown_saves_test.cpp asked_saves_test.cpp
+            awaited_files_saves_test.cpp
+    LINK    ulsp::analysis)
+
+# Who sees the names that a class of Python binds in its body.
+ulsp_add_test(analysis_python_class_scopes_test
+    LISTED_CASES
+    SOURCES resolve_python_class_scopes_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_routes_test
@@ -158,15 +170,17 @@ ulsp_add_test(analysis_resolve_test
             resolve_cpp_doubt_test.cpp resolve_cpp_visits_test.cpp
             resolve_cpp_includes_test.cpp resolve_cpp_scopes_test.cpp resolve_inheritance_test.cpp
             resolve_c_uses_test.cpp resolve_c_receivers_test.cpp resolve_c_doubt_test.cpp
-            resolve_c_misread_test.cpp
+            resolve_c_misread_test.cpp resolve_c_open_parameters_test.cpp
             resolve_macro_arguments_test.cpp
             resolve_cpp_uses_test.cpp resolve_candidate_reads_test.cpp
             resolve_unseen_names_test.cpp resolve_snippets_test.cpp resolve_templates_test.cpp scss_grammar_test.cpp
-            resolve_quoted_programs_test.cpp
+            import_edges_test.cpp import_files_test.cpp
+            resolve_quoted_programs_test.cpp resolve_lua_modules_test.cpp
+            resolve_type_counts_test.cpp resolve_cpp_value_names_test.cpp
             resolve_rust_test.cpp capture_vocabulary_test.cpp
             resolve_rust_uses_test.cpp resolve_rust_items_test.cpp import_scopes_test.cpp
             resolve_rust_doubt_test.cpp resolve_rust_built_test.cpp resolve_kotlin_library_test.cpp
-            resolve_rust_crates_test.cpp resolve_rust_reads_test.cpp resolve_rust_locals_test.cpp
+            resolve_rust_crates_test.cpp resolve_rust_starts_test.cpp resolve_php_magic_test.cpp resolve_namesake_classes_test.cpp resolve_overloads_give_test.cpp resolve_base_order_test.cpp resolve_rust_reads_test.cpp resolve_rust_locals_test.cpp
             resolve_rust_macros_test.cpp resolve_rust_moved_test.cpp cargo_crates_test.cpp toml_test.cpp
             resolve_binding_regions_test.cpp resolve_ruby_methods_test.cpp ruby_names_test.cpp
             resolve_ruby_built_on_test.cpp resolve_ruby_constants_test.cpp
@@ -181,8 +195,9 @@ ulsp_add_test(analysis_resolve_test
             resolve_rust_inherent_test.cpp resolve_python_super_test.cpp resolve_overrides_test.cpp
             resolve_go_overrides_test.cpp
             resolve_swift_test.cpp resolve_swift_targets_test.cpp resolve_csharp_test.cpp
-            resolve_csharp_records_test.cpp resolve_member_access_test.cpp
-            resolve_swift_values_test.cpp
+            resolve_csharp_records_test.cpp resolve_csharp_attributes_test.cpp
+            resolve_member_access_test.cpp
+            resolve_swift_values_test.cpp resolve_swift_labels_test.cpp
             resolve_saves_test.cpp resolve_local_uses_test.cpp resolve_reads_test.cpp
             resolve_reads_more_test.cpp resolve_module_types_test.cpp resolve_files_as_types_test.cpp
             resolve_own_initializer_test.cpp
@@ -205,15 +220,21 @@ ulsp_add_test(analysis_resolve_test
             resolve_constructor_names_test.cpp resolve_package_paths_test.cpp
             package_targets_test.cpp
             resolve_package_exports_test.cpp resolve_block_items_test.cpp
+            resolve_block_heads_test.cpp
             resolve_shared_packages_test.cpp shared_packages_declared_test.cpp
             resolve_file_names_test.cpp
-            resolve_imported_values_test.cpp resolve_literals_test.cpp resolve_loaded_modules_test.cpp
+            resolve_imported_chains_test.cpp resolve_imported_values_test.cpp
+            resolve_meanings_test.cpp resolve_type_guards_test.cpp
+            resolve_declared_constants_test.cpp
+            resolve_literals_test.cpp resolve_loaded_modules_test.cpp
             resolve_nested_types_test.cpp resolve_written_types_test.cpp
             resolve_callable_fields_test.cpp
             resolve_getters_test.cpp ambient_modules_test.cpp resolve_destructured_test.cpp
             resolve_callbacks_test.cpp resolve_types_in_place_test.cpp resolve_global_types_test.cpp
             resolve_this_types_test.cpp resolve_flows_test.cpp resolve_own_methods_test.cpp
             members_apart_test.cpp resolve_kept_types_test.cpp
+            resolve_signatures_test.cpp
+            resolve_hidden_functions_test.cpp
             resolve_call_results_test.cpp
             resolve_alias_members_test.cpp resolve_library_types_test.cpp
             resolve_loop_elements_test.cpp resolve_callable_references_test.cpp
@@ -222,7 +243,10 @@ ulsp_add_test(analysis_resolve_test
             resolve_python_uses_test.cpp resolve_python_instances_test.cpp
             resolve_python_bound_test.cpp resolve_python_values_test.cpp
             resolve_python_lists_test.cpp resolve_python_annotations_test.cpp
+            resolve_python_arms_test.cpp resolve_python_cls_test.cpp
+            resolve_python_quoted_test.cpp
             resolve_decorators_test.cpp resolve_python_roots_test.cpp
+            resolve_python_given_test.cpp
             resolve_test_fixtures_test.cpp resolve_provided_test.cpp
     LINK    ulsp::analysis)
 
@@ -291,6 +315,13 @@ target_compile_definitions(analysis_declaration_order_test PRIVATE
     ULSP_ANALYSIS_TESTS="${CMAKE_CURRENT_SOURCE_DIR}"
     ULSP_PLUGIN_SAMPLES="${PROJECT_SOURCE_DIR}/tests/plugins")
 
+# The same files in two orders: guards who is asked first of several.
+ulsp_add_test(analysis_load_order_test
+    SOURCES load_order_test.cpp
+    LINK    ulsp::analysis)
+target_compile_definitions(analysis_load_order_test PRIVATE
+    ULSP_ANALYSIS_TESTS="${CMAKE_CURRENT_SOURCE_DIR}")
+
 ulsp_add_test(analysis_resolve_imports_test
     SOURCES resolve_imports_test.cpp resolve_go_imports_test.cpp
     LINK    ulsp::analysis)
@@ -304,7 +335,7 @@ ulsp_add_test(analysis_def_extents_test
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_packed_edges_test
-    SOURCES packed_edges_test.cpp short_list_test.cpp
+    SOURCES packed_edges_test.cpp short_list_test.cpp table_reads_test.cpp
     LINK    ulsp::analysis)
 target_include_directories(analysis_packed_edges_test PRIVATE ${PROJECT_SOURCE_DIR}/analysis/src)
 
@@ -405,7 +436,7 @@ ulsp_add_test(analysis_hostile_text_test
 ulsp_add_test(analysis_robustness_test
     LISTED_CASES
     SOURCES robustness_test.cpp scope_walks_test.cpp time_limit_test.cpp project_config_test.cpp
-            resolve_deep_bases_test.cpp
+            resolve_deep_bases_test.cpp text_regex_test.cpp nested_text_test.cpp
     LINK    ulsp::analysis)
 # Patterns that start at the root run apart from the rest: same matches;
 # a leading run of siblings is read off the tree, not matched: same matches;
@@ -463,8 +494,9 @@ ulsp_add_test(analysis_cancellation_test
 # among the steps of parsing its file: a suite of its own, which does not count those.
 if(ULSP_COUNT_STEPS)
     ulsp_add_test(analysis_steps_test
-        SOURCES language_load_steps_test.cpp query_steps_test.cpp route_patterns_steps_test.cpp
-                stop_steps_test.cpp text_steps_test.cpp xml_doc_steps_test.cpp
+        SOURCES language_load_steps_test.cpp node_steps_test.cpp query_steps_test.cpp
+                route_patterns_steps_test.cpp stop_steps_test.cpp text_steps_test.cpp
+                xml_doc_steps_test.cpp
         LINK    ulsp::analysis)
     ulsp_count_steps(analysis_steps_test ulsp_analysis)
     ulsp_count_steps(analysis_steps_test vendor_tree_sitter)

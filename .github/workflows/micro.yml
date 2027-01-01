@@ -6,7 +6,7 @@ name: Micro
 # macro bench (perf.yml) it gates pull requests — the ones whose diff reaches a
 # kernel's sources (the paths below; scripts/perf/micro.ts narrows them to the
 # affected kernels). Every kernel is measured at each engine release, which
-# release-please.yml dispatches at the tag: a merge repeats what its PR measured.
+# `bin/release tag` dispatches at the tag: a merge repeats what its PR measured.
 
 on:
   pull_request:

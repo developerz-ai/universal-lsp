@@ -7,7 +7,10 @@
 #include <algorithm>
 #include <iterator>
 #include <map>
-#include <span>
+#include <optional>
+#include <queue>
+#include <set>
+#include <string_view>
 #include <utility>
 
 namespace ulsp::edit {
@@ -28,43 +31,48 @@ public:
             const auto begin = static_cast<std::uint32_t>(e.begin + shift);
             written_.push_back({begin, begin + static_cast<std::uint32_t>(e.text.size())});
             shift += static_cast<std::int64_t>(e.text.size()) - (e.end - e.begin);
+            shifts_.push_back(shift);
         }
     }
 
     /// The edit that replaces what is at `at`; nullptr when none does.
     const TextEdit* over(std::uint32_t at) const {
-        const auto it = std::ranges::find_if(
-            edits_, [&](const TextEdit& e) { return e.begin <= at && at < e.end; });
-        return it == edits_.end() ? nullptr : &*it;
+        // The last that begins there or before; an insertion there takes nothing.
+        auto it = std::ranges::upper_bound(edits_, at, {}, &TextEdit::begin);
+        while (it != edits_.begin()) {
+            --it;
+            if (it->begin != it->end || it->begin != at) {
+                return at < it->end ? &*it : nullptr;
+            }
+        }
+        return nullptr;
     }
 
     /// Of a byte no edit replaces: past what is inserted right before it.
     std::uint32_t to(std::uint32_t at) const {
-        std::int64_t shift = 0;
-        for (const auto& e : edits_) {
-            if (e.end > at) {
-                break;
-            }
-            shift += static_cast<std::int64_t>(e.text.size()) - (e.end - e.begin);
-        }
-        return static_cast<std::uint32_t>(at + shift);
+        const auto past = std::ranges::upper_bound(edits_, at, {}, &TextEdit::end);
+        return past == edits_.begin()
+                   ? at
+                   : static_cast<std::uint32_t>(
+                         at + shifts_[static_cast<std::size_t>(past - edits_.begin()) - 1]);
     }
 
-    /// The new texts, where they are now, and the one of an edit of `over`.
-    const std::vector<Span>& written() const noexcept { return written_; }
+    /// Whether byte `at` of the new text is one that an edit wrote.
+    bool wrote(std::uint32_t at) const {
+        const auto it = std::ranges::upper_bound(written_, at, {}, &Span::begin);
+        return it != written_.begin() && at < std::prev(it)->end;
+    }
 
+    /// Where the text of an edit of `over` is now.
     Span written(const TextEdit* e) const {
         return written_[static_cast<std::size_t>(e - edits_.data())];
     }
 
 private:
-    std::vector<TextEdit> edits_; // disjoint
-    std::vector<Span> written_;   // of each
+    std::vector<TextEdit> edits_;      // disjoint
+    std::vector<Span> written_;        // of each
+    std::vector<std::int64_t> shifts_; // of each: how far what stands behind it has moved
 };
-
-bool inside(std::uint32_t at, std::span<const Span> spans) {
-    return std::ranges::any_of(spans, [&](Span s) { return s.begin <= at && at < s.end; });
-}
 
 std::string quoted(const Definitions& in, Span at) {
     constexpr std::size_t longest = 60;
@@ -93,8 +101,14 @@ public:
     Comparison(const Definitions& before, const std::vector<TextEdit>& edits,
                const Definitions& after, Aim aim)
         : before_(before), after_(after), aim_(aim), moved_(edits) {
-        for (std::uint32_t row = 0; row < after.facts.defs.size(); ++row) {
-            named_at_.emplace(after.facts.defs.name_range[row].bytes.begin, row);
+        const auto& defs = after.facts.defs;
+        for (std::uint32_t row = 0; row < defs.size(); ++row) {
+            named_at_.emplace(defs.name_range[row].bytes.begin, row);
+        }
+        for (const auto& [at, row] : named_at_) {
+            if (moved_.wrote(at)) {
+                rewritten_[{defs.kind[row], after.facts.str(defs.qualified_name[row])}].push(row);
+            }
         }
     }
 
@@ -133,26 +147,36 @@ private:
             const auto same = std::find_if(
                 first, last, [&](const auto& at) { return is.kind[at.second] == was.kind[row]; });
             const auto it = same == last ? first : same;
-            return it == last ? Now{} : take(it, false);
+            return it == last ? Now{} : take(it->second, false);
         }
         // Of a name alone, whatever stands there is the definition: `run` is now `run: start`,
         // and Python's `LIMIT` no constant as `limit`. In a longer text it has to have its name.
         const bool renamed = edit->begin == name.begin && edit->end <= name.end;
         const Span text = moved_.written(edit);
-        const auto qualified = before_.facts.str(was.qualified_name[row]);
-        const auto it = std::ranges::find_if(named_at_, [&](const auto& at) {
-            return renamed ? text.begin <= at.first && at.first < text.end
-                           : inside(at.first, moved_.written()) &&
-                                 is.kind[at.second] == was.kind[row] &&
-                                 after_.facts.str(is.qualified_name[at.second]) == qualified;
-        });
-        return it == named_at_.end() ? Now{} : take(it, !renamed);
+        if (renamed) {
+            const auto it = named_at_.lower_bound(text.begin);
+            return it == named_at_.end() || it->first >= text.end ? Now{} : take(it->second, false);
+        }
+        const auto same =
+            rewritten_.find({was.kind[row], before_.facts.str(was.qualified_name[row])});
+        while (same != rewritten_.end() && !same->second.empty()) {
+            const auto next = same->second.front();
+            same->second.pop();
+            if (!taken_.contains(next)) {
+                return take(next, true);
+            }
+        }
+        return {};
     }
 
-    Now take(std::multimap<std::uint32_t, std::uint32_t>::iterator it, bool written) {
-        const Now found{it->second, written};
-        named_at_.erase(it);
-        return found;
+    /// Definition `row` of the edited file, which no other one is then.
+    Now take(std::uint32_t row, bool written) {
+        const auto [first, last] =
+            named_at_.equal_range(after_.facts.defs.name_range[row].bytes.begin);
+        named_at_.erase(
+            std::find_if(first, last, [&](const auto& at) { return at.second == row; }));
+        taken_.insert(row);
+        return {row, written};
     }
 
     std::string change_of(std::uint32_t row) const {
@@ -204,21 +228,34 @@ private:
         }
         for (const DefHead& head : has) {
             const auto is_kept = [&](const DefHead& h) { return kept(h, head); };
-            const bool asked = inside(head.at.begin, moved_.written()) &&
+            const bool asked = moved_.wrote(head.at.begin) &&
                                (aim_.beside ? row == aim_.row : std::ranges::any_of(had, aimed_at));
             if (asked || std::ranges::any_of(had, is_kept)) {
                 continue;
             }
             // A comment means nothing to a compiler: one that was no doc may turn into one. The
             // doc of another definition may not.
-            if (head.type != "comment" ||
-                std::ranges::any_of(before_.extents.heads, [&](const auto& heads) {
-                    return std::ranges::any_of(heads, is_kept);
-                })) {
+            if (head.type != "comment" || was_a_head(head)) {
                 return "would get " + quoted(after_, head.at);
             }
         }
         return {};
+    }
+
+    /// Whether what `head` of the edited file covers was a head of any definition before.
+    bool was_a_head(const DefHead& head) const {
+        if (!heads_) {
+            heads_.emplace();
+            for (const auto& heads : before_.extents.heads) {
+                for (const DefHead& each : heads) {
+                    if (moved_.over(each.at.begin) == nullptr) {
+                        heads_->insert(moved_.to(each.at.begin));
+                    }
+                }
+            }
+        }
+        const auto at = heads_->lower_bound(head.at.begin);
+        return at != heads_->end() && *at < head.at.end;
     }
 
     const Definitions& before_;
@@ -226,6 +263,10 @@ private:
     Aim aim_;
     Moved moved_;
     std::multimap<std::uint32_t, std::uint32_t> named_at_; // of `after`, by where the name starts
+    /// Of those whose names an edit wrote, by kind and whole name: the rows, as they stand.
+    std::map<std::pair<DefKind, std::string_view>, std::queue<std::uint32_t>> rewritten_;
+    std::set<std::uint32_t> taken_;                        // rows of `after` that take() gave
+    mutable std::optional<std::set<std::uint32_t>> heads_; // where those of `before` are now
     std::vector<Now> now_;                                 // per row of `before`
 };
 
@@ -239,7 +280,7 @@ Definitions read_definitions(const analysis::parse::LanguageRegistry& languages,
     out.extents.row = row;
     auto tree = analysis::parse::parse({language.ts_language(), text, nullptr, {}}, stop);
     if (tree) {
-        out.syntax_errors = syntax_error_count(tree.value().get());
+        out.syntax_errors = syntax_error_count(language, tree.value().get());
         auto facts = analysis::extract::extract_from_tree(
             language, tree.value().get(), text,
             {.registry = &languages, .stop = stop, .skip = {}, .extents = &out.extents});

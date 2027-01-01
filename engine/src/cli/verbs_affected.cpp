@@ -14,6 +14,7 @@
 #include "engine/index/queries.hpp"
 #include "engine/render/affected.hpp"
 #include "engine/render/answers.hpp"
+#include "engine/render/gone.hpp"
 #include "engine/workspace/config.hpp"
 #include "index/test_files.hpp"
 
@@ -88,6 +89,7 @@ void set_fields(Session& s, const IndexSnapshot& snap, const indexer::AffectedTe
     d.set(s.data(), "deeper", d.boolean(tests.deeper));
     d.set(s.data(), "not_indexed", strings(d, unknown));
     d.set(s.data(), "tests_not_indexed", strings(d, unseen));
+    d.set(s.data(), "too_large", strings(d, tests.too_large));
     d.set(s.data(), "unlisted", strings(d, tests.unlisted));
     d.set(s.data(), "documents", strings(d, read));
     const auto doubts = d.array();
@@ -116,11 +118,10 @@ Answer verb_affected(Session& s) {
         const auto listed = read_paths(s, *snap);
         files.insert(files.end(), listed.begin(), listed.end());
     }
-    std::vector<std::uint32_t> seeds;
-    std::vector<std::string> unknown;
-    if (const auto diff = args.value("--diff")) {
-        seeds = indexer::seeds_for_changes(*snap, read_diff(s, *diff), unknown);
-    }
+    const auto diff = args.value("--diff");
+    auto changed = diff ? read_diff(s, *snap, *diff) : indexer::DiffSeeds{};
+    auto& seeds = changed.nodes;
+    auto& unknown = changed.unknown;
     const auto more = indexer::seeds_for_files(*snap, files, unknown);
     seeds.insert(seeds.end(), more.begin(), more.end());
 
@@ -128,7 +129,8 @@ Answer verb_affected(Session& s) {
     if (args.has("--depth")) {
         ask.depth = static_cast<std::uint32_t>(args.number("--depth"));
     }
-    ask.unknown = !unknown.empty();
+    ask.unknown = !unknown.empty() || !changed.cut.empty();
+    ask.gone = changed.gone;
     ask.threads = core::default_thread_count();
     ask.outside = indexer::outside_tests(*snap, workspace::Config::load(s.root(), ""));
     const bool sure = args.has("--sure");
@@ -144,6 +146,9 @@ Answer verb_affected(Session& s) {
     a.text = list.text;
     a.summary = list.summary;
     auto& err = s.env().err;
+    if (const auto wide = note_taken_whole(s, changed.taken_whole); !wide.empty()) {
+        err << "ulsp: " << wide;
+    }
     const auto read = documents(*snap, seeds);
     if (sure) {
         const auto whole = std::to_string(tests.files.size()) + (tests.all ? ", every one" : "");
@@ -156,8 +161,8 @@ Answer verb_affected(Session& s) {
         }
     } else {
         if (tests.all) {
-            const auto because =
-                render::why_every_test(*snap, unknown, tests.doubts, ask.outside.has_value());
+            const auto because = render::why_every_test(*snap, unknown, changed, tests.doubts,
+                                                        ask.outside.has_value());
             a.summary += ": " + because;
             err << "ulsp: every test file is "
                 << (tests.files.size() > limit ? "selected" : "listed") << ": " << because << "; "
@@ -194,6 +199,9 @@ Answer verb_affected(Session& s) {
     if (tests.all && tests.files.empty()) {
         misses("the index knows no test file here");
     }
+    if (snap->status().unreadable != nullptr) { // the note on those is Session's too
+        misses("a test in what could not be read is not listed");
+    }
     if (const auto found = (sure ? tests.sure : tests.files).size(); found > limit) {
         misses(std::to_string(limit) + " of " + std::to_string(found) +
                " test files are listed: --limit cut the others");
@@ -202,6 +210,13 @@ Answer verb_affected(Session& s) {
         misses("more depends on the change beyond --depth " + args.text("--depth") +
                ": a test there is not listed");
     }
+    if (const auto large = render::too_large(tests); !large.empty()) {
+        misses(large);
+    }
+    if (const auto cut = note_cut(s, changed.cut); !cut.empty()) {
+        misses(cut);
+    }
+    render::add_gone(*snap, changed.gone, {s.doc(), s.data()});
     set_fields(s, *snap, tests, unknown, unseen, read);
     return a;
 }

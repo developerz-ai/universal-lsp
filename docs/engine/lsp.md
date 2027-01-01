@@ -55,6 +55,8 @@ in the buffer's facts by identity (qualified name, kind, ordinal —
 open files are re-read from their buffers. The index itself follows the disk
 through its watcher; editors and agents that write files see changes without any
 `didChange` ([filesystem-changes.md](filesystem-changes.md)).
+A request about a file that is not open reads it from the disk, by the rule of the index: a regular
+file of at most 4 MiB. Any other (a pipe, a directory) is refused, and the message says why.
 `workspace/didChangeWatchedFiles` is a hint that asks each index to integrate now.
 
 An edge of the graph was proved of the text the index read. In a buffer that holds another, a
@@ -63,16 +65,85 @@ same way, on a value of the same type, below the same statements that say what i
 the names of the file from where they came. So a comment above it changes nothing, nor do sorted
 imports; `from b import f` for `from a import f` does, and so does Python's `f()` once it has moved
 from between the two to below them. What any other reference means its own text says, for a jump,
-`references`, a rename and the call hierarchy alike (`engine/src/lsp/unsaved.hpp`); where the text
-does not tell, it is a guess, and a rename refuses. Two limits: what a buffer says of types is not
-carried into other files, which have the types of the index until it is saved; and the call
-hierarchy leaves out what a buffer has ceased to call, but does not find what it calls anew.
+`references` and a rename alike (`engine/src/lsp/unsaved.hpp`); where the text does not tell, it is a
+guess, and a rename refuses.
+
+Everything that has two ends goes by that same answer: who calls whom, what a type is built on, what
+implements it, where an import leads and what completion offers behind a dot. The graph says it of the
+files whose text was indexed; of a buffer that holds another each reference is asked what it means
+there, as the jump at it is (`resolve` in `engine/src/lsp/asked.hpp`, the ends in
+`engine/src/lsp/ends.hpp`). So a call that was typed a second ago is in the hierarchy, from both its
+ends, and so are a function and a class that no saved file has. A call for which nothing speaks but
+its name is not: the jump offers what is called so, the hierarchy waits for the save. To stand in a
+class that has the name proves nothing for a call on something else: `other.open()` there is the
+class's own `open` where the text says that `other` is of the class, another's where it says so, and
+else a guess, which stops a rename (`engine/src/lsp/in_sight.hpp`). Of a class that has two of the
+name the place says which: `static open()` is asked of the type, an overload is passed as many
+arguments as it takes (`engine/src/lsp/told_apart.hpp`), and in Java and PHP `other.map` is the field
+and `other.map()` the method. An overload whose parameters were changed is the one that it was while
+there are as many of the name as there were; with one more or less nobody tells which of them it is, and
+what was proven of it is a guess.
+
+Within a file that nobody changed a jump is of its place too: the edges of a function are of all that
+it writes, and of two methods called `open` in `till().open(); door().open()` each call goes to its
+own.
+
+What a buffer says of types is not carried into other files, which have the types of the index until
+it is saved. Where a name comes from is: once a definition was cut out of one buffer and typed into
+another, `from a import run` in a saved file leads through both. So each saved file that has the name
+by way of a buffer which has it from elsewhere since, or no more, is asked at each place what that
+means now, as if it were new (`engine/src/lsp/led_files.hpp`).
+
+In Rust the path of an `impl` says whose trait it is of, and a `use` in another file may be on the way:
+once one was typed or taken away, what implements a method is worked out by the paths again, also of
+files that nobody touched (`engine/src/lsp/rust_traits.hpp`), and a rename of a method for which the
+index still says otherwise refuses.
+
+A document that the index has not at all, one that was never saved (`:e new.ts`) or whose file was
+deleted while it is open, is asked at each place that writes a name what that means there
+(`engine/src/lsp/unsaved_uses.hpp`). So are all that hold unsaved text about a definition that only one
+of them has. For everything else it is a file among the others: its imports are links, its classes
+implement, its functions call and are called, and an import of it leads there in TypeScript, JavaScript
+and Python (`engine/src/lsp/files_now.hpp`). Whoever asks what open texts say asks all of them,
+`unsaved_documents()`, and not those alone that the index has under another text. A type or a function
+that was given another name by hand is the one that it was, while it stands where it stood and the rest
+of it reads as it did (of a body of a few words: is as long as it was), or a type has one of its members
+still: its members keep the uses that the index has of them, and `references` of the thing itself are the
+uses in the open documents, by its new name, and those of the index by the old
+(`engine/src/lsp/renamed_defs.hpp`). One that was deleted and another that was typed are two, and so are
+one that was given another name and other lines before the save: the old uses are not listed as those of
+the new name then.
 
 Diagnostics do not wait for an index. What only the index knows, the
 [layer warnings](config.md#layers), is missing from those published while it was not complete:
 the first load, a reload, a large checkout. Such a document is looked at once more when the
 index is complete, and published again for the same version only if there is something to add
 or to take back.
+
+### When a change cannot be applied
+
+A `didChange` that is refused (no higher version, a position inside a character, a message that is not
+one) leaves the server with a text that the editor does not show, and the next change is of a text that
+is not here. So nothing is said of that document from then on: a request about it answers
+`ContentModified` (-32801), and so does one whose result is read as [all there
+is](#while-the-index-is-not-complete), in its folder. The user is told once, with
+`window/showMessage`. Its whole text puts it back: a `didOpen`, a second one too, or a change without a
+range. After `didClose` the file on the disk counts.
+
+### Pushed or pulled
+
+A client that says in `initialize` that it can ask for diagnostics (`textDocument.diagnostic`: VS Code,
+Neovim, OpenCode) is pushed none, or it would show each twice. Any other is pushed them as ever, and is
+answered too when it asks. The id of a report is a hash of what it says, so the server keeps no list
+per document, and an edit that changes nothing that is said costs the client nothing.
+
+A pull has the layer warnings that the index can give at that moment: while it is not complete those of
+what it has read so far, and none of a text that is not saved. When a save or the end of a load has more
+to say of a document, or less, than its client was told, the server sends one
+`workspace/diagnostic/refresh`, to a client that takes it (`workspace.diagnostics.refreshSupport`). Of a
+file that the client asked about and did not open it looks once, when the load has ended.
+`workspace/diagnostic` is not served: a list of every file that does not parse, in a clone of anything,
+is mostly of files that nobody means to fix.
 
 ### What a request waits for
 
@@ -87,9 +158,11 @@ So an edit of one document that is itself behind a slow request of that document
 the requests that read others, and an edit sent after a request may be in its answer.
 `rename` says of which text its edits are: with the client's
 `workspace.workspaceEdit.documentChanges`, it answers `documentChanges`, each with the
-document's version (`null`: the file on disk), else `changes`. When a document changed
-while the answer was worked out, so that its edits are not of one text, it answers
-`ContentModified` (-32801) and nothing is to be changed.
+document's version (`null`: the file on disk), else `changes`. When a document was edited,
+opened or closed while the answer was worked out, whichever it is, `rename` and
+`willRenameFiles` answer `ContentModified` (-32801) and nothing is to be changed: a place
+found in one text is nowhere in the next, or somewhere else. So does the `rename` of what is only
+in an open document when a file was indexed meanwhile, but not for one of which nothing is indexed.
 
 ### While the index is not complete
 
@@ -98,11 +171,11 @@ references that these are all. So while files wait to be indexed, a method answe
 result claims. The same table says which that is (`Claims`), for each method, and
 `engine_lsp_unfinished_test` asks every row.
 
-| The result                                                       | Methods                                                                                                                                                       | Meanwhile                                                                                                      |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| is about the document alone, or says itself how far the index is | symbols, folding, tokens, highlights, `codeLens` (no count at all), `documentLink`, `prepareRename`, `ulsp/status`, `ulsp/settle`, `ulsp/explore` (`partial`) | as ever                                                                                                        |
-| finds something, or nothing                                      | `definition`, `declaration`, `typeDefinition`, `hover`, `signatureHelp`, `prepare*Hierarchy`, `workspace/symbol`, `completion`                                | what is found; for nothing `ContentModified` (-32801), which editors do not show; completion is `isIncomplete` |
-| is read as all there is                                          | `references`, `implementation`, `rename`, the calls and types of a hierarchy, `ulsp/impact`                                                                   | `RequestFailed` (-32803), found or not                                                                         |
+| The result                                                       | Methods                                                                                                                                                                     | Meanwhile                                                                                                      |
+| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| is about the document alone, or says itself how far the index is | symbols, folding, tokens, highlights, `diagnostic`, `codeLens` (no count at all), `documentLink`, `prepareRename`, `ulsp/status`, `ulsp/settle`, `ulsp/explore` (`partial`) | as ever                                                                                                        |
+| finds something, or nothing                                      | `definition`, `declaration`, `typeDefinition`, `hover`, `signatureHelp`, `prepare*Hierarchy`, `workspace/symbol`, `completion`                                              | what is found; for nothing `ContentModified` (-32801), which editors do not show; completion is `isIncomplete` |
+| is read as all there is                                          | `references`, `implementation`, `rename`, `willRenameFiles`, the calls and types of a hierarchy, `ulsp/impact`                                                              | `RequestFailed` (-32803), found or not                                                                         |
 
 The message has the reason and the way out: `the index of file:///srv/repo is not complete: 3544 files
 not indexed yet`, `ask again shortly, or wait with ulsp/settle`. A local is its document's alone: its
@@ -128,6 +201,15 @@ it was in use, whose earlier settings hold). It comes with the first request aft
 only for another problem, or for one that had gone. Editing `ulsp.toml` from one mistake to the next
 shows each of them.
 
+Each folder has an index of its own, and `references`, the hierarchies and `rename` answer from the
+one that the document is in: what a file of another folder uses of it is not among the references.
+A rename is refused, with the places, where a file or an open document of another folder imports from
+this one and writes the name (`engine/src/lsp/other_folders.hpp`), while the index of another is not
+complete, and while something in another cannot be read. An import leads here by its path
+(`../shop/total`, or `../shop`, the folder itself), by the name of a package of this folder, or when it
+says the name of the folder, of the file or of a directory around that, and its own index does not know
+the module. To rename in both, open the folder that has both.
+
 Every folder is a workspace leased from the process's registry until it is removed and no
 request uses it any more
 ([ADR 0015](../architecture/decisions/0015-lazy-workspaces-and-cross-process-sharing.md)):
@@ -151,25 +233,41 @@ one that no other client uses is unloaded after the grace period.
 | L2   | `textDocument/foldingRange`                                 | multi-line definitions and blocks, comment runs (`comment`), import runs (`imports`)                                                                                                                                                                                                           |
 | L2   | `textDocument/selectionRange`                               | named syntax nodes from the cursor out to the file                                                                                                                                                                                                                                             |
 | L2   | `textDocument/semanticTokens/full`, `/full/delta`, `/range` | from the plugin's `highlights.scm`; standard token types; never overlapping, split per line                                                                                                                                                                                                    |
-| L2   | `textDocument/publishDiagnostics` (push)                    | ERROR / MISSING nodes, plus certain Tier 3 type errors, published 150 ms after a document's last change, for that version                                                                                                                                                                      |
+| L2   | `textDocument/publishDiagnostics` (push)                    | ERROR / MISSING nodes, plus certain Tier 3 type errors, published 150 ms after a document's last change, for that version; none to a client that announces `textDocument.diagnostic`                                                                                                           |
+| L2   | `textDocument/diagnostic` (pull)                            | the same of the text that was sent last, with no wait; `unchanged` where `previousResultId` names a report that says the same ([below](#pushed-or-pulled))                                                                                                                                     |
 | L3   | `definition`, `declaration`                                 | a local or a parameter from the document alone (below); else proven index edges, then a same-name definition visible in the file that the text there can mean, then same-name definitions anywhere (uncertain)                                                                                 |
 | L3   | `typeDefinition`                                            | the type a lexical binding names (`x: Foo`, `new Foo()`); null when the type is not known                                                                                                                                                                                                      |
 | L3   | `implementation`                                            | `implements` / `extends` / `overrides` edges into the symbol                                                                                                                                                                                                                                   |
 | L3   | `references`                                                | every use of a local or a parameter; else the index's reference sites (with open buffers re-read), each place once; `includeDeclaration` honoured                                                                                                                                              |
 | L3   | `documentHighlight`                                         | the uses of a local; else the name's occurrences in the document that mean no local; definitions and writes `Write`, uses `Read`                                                                                                                                                               |
 | L3   | `prepareRename`, `rename`                                   | refuses (`RequestFailed`, sites listed) unless every site is proven; see below                                                                                                                                                                                                                 |
-| L3   | `workspace/symbol`                                          | the index's ranked search (trigram, BM25, prefix) across every folder                                                                                                                                                                                                                          |
-| L3   | `callHierarchy/*`, `typeHierarchy/*`                        | `calls` / `instantiates` and `extends` / `implements` edges; items carry `data` to re-find them in a newer snapshot                                                                                                                                                                            |
+| L3   | `workspace/willRenameFiles`                                 | the edits that keep the imports on a file or folder an editor is about to move, or null; see below                                                                                                                                                                                             |
+| L3   | `workspace/symbol`                                          | the index's ranked search (trigram, BM25, prefix) across every folder, 100 at most, and the protocol has no field that says there are more; for an empty query, which asks for every symbol, the 100 that the code uses most                                                                   |
+| L3   | `callHierarchy/*`, `typeHierarchy/*`                        | `calls` / `instantiates` and `extends` / `implements` edges, of a buffer what its text says; items carry `data` (file, qualified name, kind, ordinal, an overload's parameters) to re-find them in a newer text                                                                                |
 | L4   | `hover`                                                     | the definition's signature and doc comment, or the line that declares a local; a type only when a Tier 3 rule knows it — never a guess                                                                                                                                                         |
 | L4   | `signatureHelp`                                             | the callee's signature span, parameters split at top-level commas, active parameter by comma count                                                                                                                                                                                             |
 | L4   | `completion`                                                | behind a member operator the receiver's members, or nothing (below); in an import the modules the workspace knows; nothing in a string or a comment; else locals in scope, file definitions, imported names, workspace symbols by prefix, plugin keywords and snippets (grammar keywords else) |
-| L5   | `documentLink`                                              | each import whose target file the index resolved                                                                                                                                                                                                                                               |
+| L5   | `documentLink`                                              | each import that leads to a file of the workspace, a `.pyi` too, as the jump at it goes                                                                                                                                                                                                        |
 | L5   | `codeLens`                                                  | `N references` on functions, methods, classes, interfaces and types                                                                                                                                                                                                                            |
 
 A C or C++ function, or a C++ class, declared in a header and defined once is one symbol
 ([ADR 0020](../architecture/decisions/0020-one-cpp-function-several-declarations.md)):
 `definition` gives both places, `references`, `callHierarchy` and `codeLens` answer
 the same from either, and `rename` edits both.
+
+**A file that moves** has the plan of the MCP tool `rename`, over the open buffers
+([mcp.md](mcp.md#moving-a-file)), one that was never saved or that git ignores too. A symbolic link
+moves by itself: who imports it by its name follows, and who imports the file it leads to stays. File
+filters ask for it: the languages whose imports name files, those where the place of a file says what it
+declares, and every folder. A file of another kind that moves alone (`logo.svg`, `art.bin`) is not asked
+about, so `import logo from "./logo.svg"` stays as it is, and nothing says so. The editor moves the files
+itself, whatever is answered, so a `window/showMessage` says what is not followed: an import that no spelling keeps, one that nothing
+here can place and that may be of it (`@/till`), a string of the moved file that names something from
+the old place alone (`vi.mock("./dep")`), a file whose place says what it declares (Go, Java, Rust), a
+`.d.ts` or a `.pyi` that stays when the file it is of moves, a file that nobody can read and that has the
+name in it, a move from one workspace folder to another. Places elsewhere that write the path and are no
+import (`jest.mock("./till")`) are not looked for here, as the tool does, nor is an import that goes
+through a symbolic link to a directory.
 
 **Locals and parameters** are answered by the language's `locals` query
 ([authoring.md](../plugins/authoring.md#locals-captures)) over the open buffer, the
@@ -182,6 +280,13 @@ may mean something else at a place (`sizes{total: 1}` in Go), one that is a memb
 (`constructor(private store: Store)`), and a name of the whole file. A parameter that
 callers name (`total(items=1)`) is renamed in the calls proven to be of its function,
 and refused when one is not.
+
+**The file of a public type of Java goes along**, as [the MCP tool](mcp.md) renames it: the answer has
+`{"kind": "rename"}` behind the edits in `documentChanges`, for a client that says in `initialize` that it
+renames files (`workspace.workspaceEdit.resourceOperations`: VS Code, Neovim, Helix). For any other the
+rename is refused, and so it is where the file is not saved yet or another has its new name. The file of
+Rust's `mod title;` is not moved: that rename is refused and the tool does it. What an autoloader finds
+by its file (Rails, PSR-4) is not moved either, and not told of here as the tool does.
 
 **A name that says two things.** `path` of `const { path } = route` binds a variable and
 reads a property. `definition` goes to the property when the type of `route` is known (from
@@ -236,13 +341,39 @@ each base; the detail has the signature and the type that declares it. Private o
 only inside the class, and never what makes an instance (`constructor`). When the receiver's type is not known the list is empty: no
 keywords, no guesses.
 
+**A rename while documents are not saved** writes what was typed too, or refuses and says where it
+stands. An override, an implementation, the body of a declared C++ function, an overload signature of
+TypeScript, a constructor called as its type: each definition that only an editor has is renamed with
+the others where its own text and the types around it prove that it belongs to them
+(`engine/src/lsp/typed_kin.hpp`), and named in a refusal where they leave it open, as a Go method that
+may satisfy an interface. A method may have no class with a name around it, that of `const o: Shape = {
+area() {} }`, of an anonymous class, of the body of an enum's constant: it goes by the type that the
+object is written for, and is asked about where the text names none. So is a use on a value that may
+hold the module of a function, `(await import('./a')).run()` or `m.run()` of a parameter in Python
+(`engine/src/lsp/may_mean.hpp`): what is not proven to be another's is a question in a saved file, and
+one in a buffer too. What proves it is what the text means: a C function is the one that a header
+declares where the file includes that header, by the path and not by its last name; the method of a Rust
+`impl` is of the trait that its path leads to. It is the same from whichever of them the rename is
+asked: from the body that was typed the header goes along, and where a type is opened again (`class
+Till` in a second file of Ruby, a `partial` of C#) each stops the rename of the other. A method that was
+typed a moment ago is renamed as any other, from its definition or from a use. A definition that the
+open text no longer has, or has by another name, is not left behind while its uses are written: that is
+refused.
+
+A parameter is renamed with the calls that name it, in the buffers and in the files, by whatever name
+the function has there: `from .m import area as ar` in a package makes each `ar(w=2)` a call of it.
+Ruby's `area(w:)`, which hands on the variable of that name, becomes `area(width: w)`.
+
 Rename never guesses: a target reached only through a candidate edge, a target
 with several equally proven definitions, a reference the resolver did not prove,
 a site whose text is no longer the old name, a place asked at that means another of the name (one
 of the two in `lib.open() + open()`), or a use of the name no edge explains
 ([mcp.md](mcp.md#what-a-zero-says), open buffers read instead of the disk) makes it
 refuse with the sites listed and nothing changed; so does a use by an accessor of another language
-(Java's `getSize()` of Kotlin's `size`), or by a framework's rule (`belongs_to :customer`). The MCP `rename` tool shares both
+(Java's `getSize()` of Kotlin's `size`), or by a framework's rule (`belongs_to :customer`), and a new name
+that makes something else of the definition (`type` in Rust, `__len__`, Go's `open` where another package
+uses `Open`) or that another definition has beside it, where one of the two would hide the other: in the
+same scope, a type above or below, or the package, not an overload. The MCP `rename` tool shares both
 (`engine/index/reference_sites`, `engine/index/name_uses`) and adds `allow_heuristic` and
 `keep`; the LSP has no such switch. What is renamed with a type, from the type or from one
 of its constructors, is the same in both, and so is what makes several definitions one
@@ -258,19 +389,23 @@ editor no method of a class with a framework's base could be renamed.
 The same engine calls as the MCP tools ([mcp.md](mcp.md)), for agents that speak
 LSP only. Listed under `capabilities.experimental.ulsp.methods`.
 
-| Method         | Params                                                                                                                   | Result                                                                                                                                                                                                                              |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ulsp/settle`  | `{timeoutMs?}` (8000)                                                                                                    | `{settled, folders:[{uri, finished, changed?, epoch?, waitingFor?, pending?, problem?}]}`; a folder that did not finish says what it waited for and, once the disk was read, how many changed files are not in `epoch`              |
-| `ulsp/impact`  | `{textDocument, position}` \| `{symbol}` \| `{diff}`, `depth?` (3), `limit?` (200), `allowHeuristic?` (false), `folder?` | `{seeds, items:[{name, kind, uri, line, depth, via, heuristic}], files, tests, testsKnown, possibleTests:[{path, lines, why}], testFilesUnread, testWalkCut, testNamesNotChecked, notIndexed, total, truncated, deeper, uncertain}` |
-| `ulsp/explore` | `{query, maxFiles?, budgetChars?, folder?}`                                                                              | `{status, text}` — the `explore` answer text (ADR 0012)                                                                                                                                                                             |
-| `ulsp/status`  | `{}`                                                                                                                     | `{positionEncoding, folders:[{uri, root, state, problem?, epoch?, files?, symbols?, pending?}], documents:[{uri, version, language, tier}], text}`; `text` is the MCP `status` view of the process and every workspace              |
+| Method         | Params                                                                                                                   | Result                                                                                                                                                                                                                                                                                                                                 |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ulsp/settle`  | `{timeoutMs?}` (8000)                                                                                                    | `{settled, folders:[{uri, finished, changed?, epoch?, waitingFor?, pending?, problem?}]}`; a folder that did not finish says what it waited for and, once the disk was read, how many changed files are not in `epoch`                                                                                                                 |
+| `ulsp/impact`  | `{textDocument, position}` \| `{symbol}` \| `{diff}`, `depth?` (3), `limit?` (200), `allowHeuristic?` (false), `folder?` | `{seeds, items:[{name, kind, uri, line, depth, via, heuristic}], files, tests, testsKnown, possibleTests:[{path, lines, why}], testFilesUnread, testWalkCut, testNamesNotChecked, notIndexed, takenWhole, cut, gone:[{name, kind, uri, line, certain, uses:[{uri, line}]}], goneUnread, goneCut, total, truncated, deeper, uncertain}` |
+| `ulsp/explore` | `{query, maxFiles?, budgetChars?, folder?}`                                                                              | `{status, text}` — the `explore` answer text (ADR 0012)                                                                                                                                                                                                                                                                                |
+| `ulsp/status`  | `{}`                                                                                                                     | `{positionEncoding, folders:[{uri, root, state, problem?, epoch?, files?, symbols?, pending?}], documents:[{uri, version, language, tier}], text}`; `text` is the MCP `status` view of the process and every workspace                                                                                                                 |
 
 A field marked `?` in a result is left out when there is nothing to say: a folder that has no
 index yet has no `epoch`, `files` or `symbols`. `timeoutMs` is for all the folders together.
 
 `tests` of `ulsp/impact` empty is "none found", never "none": `testsKnown` (`proven`, `possible`,
 `unknown`, `none_indexed`) says what it is worth, as `tests_known` of
-[`--json`](cli-json.md#impact) does.
+[`--json`](cli-json.md#impact) does. `takenWhole` names the files that do not have the lines of `diff`,
+as they were indexed: every definition of them is taken as changed. `cut` names those at which it has
+fewer lines than its header counts, `gone` what it renames or deletes, with where code still writes the
+name. `goneUnread` counts the files of `diff` that there was no time to read for that, and `goneCut` is
+true where the time ended before every file was asked who writes those names.
 
 `ulsp/impact` and `ulsp/explore` answer from one folder: `folder` (its URI), else the first. A
 `textDocument` names its own. What another folder lacks takes nothing from the answer.
@@ -293,8 +428,9 @@ a method on a document whose language cannot answer it answers `null`. The tier 
 | `semantics` | `structure` plus typed hover, inlay hints, and arity and unknown-member diagnostics                                                                | its plugin has `types` rules      |
 
 `inlayHint`, arity and unknown-member diagnostics answer only where Tier 3 rules know a type
-(`engine/src/lsp/types.cpp`, `engine/src/lsp/diagnostics.cpp`). Not served:
-`codeAction`, `formatting` (not advertised).
+(`engine/src/lsp/types.cpp`, `engine/src/lsp/diagnostics.cpp`). Not served, and
+not advertised: `codeAction`, `formatting`, `linkedEditingRange`, `workspace/diagnostic`,
+`completionItem/resolve` (an item is whole as it is sent).
 
 ## Editor setup
 

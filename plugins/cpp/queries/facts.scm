@@ -278,3 +278,9 @@
   function: [(identifier) (qualified_identifier)] @_g
     (#any-of? @_g "getenv" "std::getenv" "secure_getenv")
   arguments: (argument_list . (string_literal) @literal.env_var))
+
+; The system starts a program, or a library of Windows, by these names; in a namespace they are any,
+; and a method has a `field_identifier`.
+((function_declarator declarator: (identifier) @definition.implicit)
+  (#any-of? @definition.implicit "main" "wmain" "WinMain" "wWinMain" "DllMain")
+  (#not-has-ancestor? @definition.implicit namespace_definition))

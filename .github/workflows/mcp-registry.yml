@@ -44,30 +44,57 @@ jobs:
           echo "${SHA256}  ${archive}" | sha256sum --check --strict
           tar -xzf "$archive" -C "$RUNNER_TEMP" mcp-publisher
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Install minisign
+        run: sudo apt-get update && sudo apt-get install -y minisign
       # A published entry cannot be changed, so neither a prerelease tag nor a release that
-      # is a draft or was pulled (marked prerelease, docs/engine/releasing.md) is listed.
+      # is a draft or was pulled (marked prerelease, docs/engine/releasing.md) is listed. Nor a
+      # server.json that is not the signed one: it says which npm package our name runs.
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
+          MINISIGN_PUBKEY: RWTT4h6T+2/P1umIsP0FYzdNHNibCOjOfTdOhGl4h0Kx9SFWLoQavYdB
         run: |
           set -euo pipefail
           if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::not a stable engine release tag: ${TAG}"
             exit 1
           fi
-          state="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease')"
-          if [ "$state" != false ]; then
-            echo "::error::${TAG} is a draft or was pulled: it is not listed"
+          is_public() {
+            local state
+            state="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease')"
+            if [ "$state" != false ]; then
+              echo "::error::${TAG} is a draft or was pulled: it is not listed"
+              exit 1
+            fi
+          }
+          is_public
+          dir="$RUNNER_TEMP/release"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$dir" --clobber \
+            --pattern server.json --pattern SHA256SUMS --pattern SHA256SUMS.minisig
+          signed="$(minisign -V -Q -P "$MINISIGN_PUBKEY" -m "$dir/SHA256SUMS" -x "$dir/SHA256SUMS.minisig")"
+          if [ "$signed" != "ulsp ${TAG} SHA256SUMS" ]; then
+            echo "::error::the signature of ${TAG} is of '${signed}'"
             exit 1
           fi
-          server="$RUNNER_TEMP/server.json"
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern server.json --output "$server" --clobber
+          if ! (cd "$dir" && grep -E '^[0-9a-f]{64} [ *]server\.json$' SHA256SUMS | sha256sum --check --strict); then
+            echo "::error::the server.json of ${TAG} is not the one in its signed SHA256SUMS, which has it from v1.7.0 on"
+            exit 1
+          fi
+          server="$dir/server.json"
           if ! jq -e --arg version "${TAG#v}" '.version == $version' "$server" > /dev/null; then
             echo "::error::the server.json of ${TAG} does not name version ${TAG#v}"
             exit 1
           fi
           mcp-publisher login github-oidc
           # The registry reads the npm package, and npm serves a version it took only minutes
-          # later (the npm job of release.yml waits up to 20 for the platform packages).
-          mcp-publisher publish --skip-existing --retry-timeout 20m "$server"
+          # later (the npm job of release.yml waits up to 20 for the platform packages). The waiting
+          # is done here: the publisher, told to retry, lists a release that was pulled meanwhile.
+          for _ in {1..40}; do
+            is_public # still, at each try: what is listed cannot be taken back
+            if mcp-publisher publish --skip-existing --retry-timeout 0 "$server"; then
+              exit 0
+            fi
+            sleep 30
+          done
+          exit 1

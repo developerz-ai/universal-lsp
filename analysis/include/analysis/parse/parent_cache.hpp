@@ -5,12 +5,14 @@
 // file nested 20 000 deep, or one whose error recovery left 20 000 siblings
 // under one node, cost 20 000 x 20 000 steps and ran for minutes. A cursor
 // stays on the node last asked about; the next answer is a few steps on from
-// it — along its siblings, up, or down — instead of a walk from the root.
+// it — along its siblings, up, or down — instead of a walk from the root. What was asked once is
+// remembered: a definition's parent is asked for by each of the readers that go over them.
 #ifndef ULSP_ANALYSIS_PARSE_PARENT_CACHE_HPP
 #define ULSP_ANALYSIS_PARSE_PARENT_CACHE_HPP
 
 #include "analysis/parse/siblings.hpp"
 #include "analysis/parse/ts_handles.hpp"
+#include "analysis/support/strings.hpp"
 
 #include <optional>
 #include <span>
@@ -35,8 +37,10 @@ public:
     SiblingIndex& siblings() noexcept { return siblings_; }
 
 private:
+    TSNode find(TSNode node);
     std::optional<TSNode> ancestor(TSNode node) const;
 
+    FlatMap<const void*, TSNode> found_; // by the child's id
     std::optional<TreeCursor> cursor_;
     std::vector<TSNode> above_; // the ancestors of the cursor's node, root first
     SiblingIndex siblings_;

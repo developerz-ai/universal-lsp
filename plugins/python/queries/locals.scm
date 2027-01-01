@@ -20,6 +20,7 @@
 (typed_default_parameter type: (_) @local.outside)
 (typed_parameter type: (_) @local.outside)
 (function_definition return_type: (_) @local.outside)
+(class_definition superclasses: (_) @local.outside)
 (list_comprehension body: (_) . (for_in_clause right: (_) @local.outside))
 (set_comprehension body: (_) . (for_in_clause right: (_) @local.outside))
 (dictionary_comprehension body: (_) . (for_in_clause right: (_) @local.outside))

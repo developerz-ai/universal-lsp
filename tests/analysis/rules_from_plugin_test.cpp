@@ -49,6 +49,7 @@ TEST(RulesFromPlugin, MapsQueriesAndTheExtractionTable) {
               locals = "(block) @local.scope", injections = "(string_literal) @injection.content" },
   extraction = {
     qualifier = "::",
+    attribute_suffix = "Mark",
     wrappers = { "attribute_item" },
     name_visibility = "capitalized_is_public",
     keywords = {
@@ -66,6 +67,7 @@ TEST(RulesFromPlugin, MapsQueriesAndTheExtractionTable) {
     EXPECT_EQ(r.locals_query, "(block) @local.scope");
     EXPECT_EQ(r.injections_query, "(string_literal) @injection.content");
     EXPECT_EQ(r.qualifier, "::");
+    EXPECT_EQ(r.attribute_suffix, "Mark");
     EXPECT_EQ(r.wrappers, (std::vector<std::string>{"attribute_item"}));
     EXPECT_EQ(r.name_visibility, extract::NameVisibility::capitalized_is_public);
     ASSERT_EQ(r.keywords.size(), 3U);
@@ -113,6 +115,7 @@ TEST(RulesFromPlugin, MapsTheReceiverTable) {
     member_access = { "arrow", "colon" },
     constructions = { "type_call", "literal", "any_case_literal", "new_method" },
     constructors = { "initialize" },
+    contracts = { { of = "sort.Interface", members = { "Len()(int)", "Less" } } },
     instance_separator = "#",
     declarations = "type_name",
     implicit_self = true,
@@ -127,6 +130,9 @@ TEST(RulesFromPlugin, MapsTheReceiverTable) {
     EXPECT_TRUE(r.arrow && r.colon);
     EXPECT_TRUE(r.type_call && r.literal && r.any_case_literal && r.new_method);
     EXPECT_EQ(r.constructors, std::vector<std::string>{"initialize"});
+    ASSERT_EQ(r.contracts.size(), 1U);
+    EXPECT_EQ(r.contracts[0].of, "sort.Interface");
+    EXPECT_EQ(r.contracts[0].members, (std::vector<std::string>{"Len()(int)", "Less"}));
     EXPECT_EQ(r.instance_separator, "#");
     EXPECT_EQ(r.declarations, extract::DeclarationOrder::type_name);
     EXPECT_TRUE(r.implicit_self && r.directory_package && r.members_only && r.callable_fields);
@@ -220,16 +226,17 @@ std::set<std::string> fingerprints(std::index_sequence<I...>) {
         extract::ExtractionRules rules;
         // The bindings name every field: a new one stops this compiling. The queries are
         // hashed as texts, beside the rules.
-        auto& [tags, facts, locals, injections, qualifier, module_qualifier, setter, keywords,
-               wrappers, annotations, provider_files, names, receivers, singular, runs, reopened,
-               limit] = rules;
+        auto& [tags, facts, locals, injections, qualifier, module_qualifier, setter, attribute,
+               keywords, wrappers, annotations, provider_files, names, receivers, singular, runs,
+               reopened, limit] = rules;
         static_cast<void>(std::tie(tags, facts, locals, injections));
-        static_cast<void>(provider_files); // the resolver's
-        auto& [arrow, colon, type_call, literal, any_case, new_method, constructors, separator,
-               order, self, package, members, callable, unseen, foreign, globals, agreeing, family,
-               elsewhere] = receivers;
+        static_cast<void>(std::tie(attribute, provider_files)); // the resolver's
+        auto& [arrow, colon, type_call, literal, any_case, new_method, constructors, contracts,
+               separator, order, self, package, members, callable, unseen, foreign, globals,
+               agreeing, family, elsewhere] = receivers;
         // No extraction reads them.
-        static_cast<void>(std::tie(constructors, separator, reopened, foreign, family, elsewhere));
+        static_cast<void>(
+            std::tie(constructors, contracts, separator, reopened, foreign, family, elsewhere));
         const auto all =
             std::tie(qualifier, module_qualifier, setter, keywords, wrappers, annotations, names,
                      limit, arrow, colon, type_call, literal, any_case, new_method, order, self,

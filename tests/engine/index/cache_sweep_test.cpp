@@ -157,6 +157,22 @@ TEST_F(CacheSweepTest, TheRateLimitedSweepRunsAtMostOncePerInterval) {
     EXPECT_FALSE(fs::exists(second));
 }
 
+TEST_F(CacheSweepTest, AClockThatWasAheadPutsNoSweepOffForAsLong) {
+    auto ahead = policy();
+    ahead.now = now_ + 24h * 365;
+    cache::ensure_private_dir(base());
+    ASSERT_TRUE(cache::sweep_if_due(base(), ahead).has_value());
+    const fs::path stale = make_cache("stale", now_ - week - 1h);
+    const fs::path stamped = make_cache("stamped", ahead.now);
+    ASSERT_TRUE(cache::sweep_if_due(base(), policy()).has_value());
+    EXPECT_FALSE(fs::exists(stale));
+    EXPECT_TRUE(fs::exists(stamped)) << "how old it is nobody knows";
+    auto later = policy();
+    later.now = now_ + week + 1h;
+    ASSERT_TRUE(cache::sweep_if_due(base(), later).has_value());
+    EXPECT_FALSE(fs::exists(stamped)) << "but it was not used since the clock is right";
+}
+
 TEST_F(CacheSweepTest, ASweepGateHeldElsewhereIsNotDue) {
     cache::ensure_private_dir(base());
     const auto held = cache::SweepGate::claim(base(), now_);
@@ -222,6 +238,32 @@ TEST_F(CacheSweepTest, ItIsTheUnusedCacheThatGoesNotTheOlderVersions) {
     const fs::path older = other_version(own, "-0.9.0-f12", now_ - 1h);
     cache::sweep(base(), policy());
     EXPECT_FALSE(fs::exists(own));
+    EXPECT_TRUE(fs::exists(older / cache::index_file));
+}
+
+// The stamp of a clock that was ahead is later than any use since, and no sign of one. The cache in
+// use went for it a day after its last use, and the one nobody uses any more stayed.
+TEST_F(CacheSweepTest, AClockThatWasAheadMakesNoOtherVersionsCacheLookLeftBehind) {
+    const fs::path own = make_cache("ahead", now_ - 48h);
+    const fs::path older = other_version(own, "-0.9.0-f12", now_ + 365 * 24h);
+    auto at = policy();
+    for (const auto after : {0h, 25h}) {
+        at.now = now_ + after;
+        EXPECT_EQ(cache::sweep(base(), at).removed, 0U) << after.count() << " hours later";
+        EXPECT_TRUE(fs::exists(own / cache::index_file));
+        EXPECT_TRUE(fs::exists(older / cache::index_file));
+    }
+    cache::touch_usage(own, at.now);
+    EXPECT_EQ(entry(cache::sweep(base(), at), older).state, CacheState::superseded)
+        << "now one of them was used since";
+    EXPECT_TRUE(fs::exists(own / cache::index_file));
+}
+
+TEST_F(CacheSweepTest, NorDoesAClockThatWasHalfADayAhead) {
+    const fs::path own = make_cache("half-a-day", now_ - 48h);
+    const fs::path older = other_version(own, "-0.9.0-f12", now_ + 12h);
+    EXPECT_EQ(cache::sweep(base(), policy()).removed, 0U);
+    EXPECT_TRUE(fs::exists(own / cache::index_file));
     EXPECT_TRUE(fs::exists(older / cache::index_file));
 }
 

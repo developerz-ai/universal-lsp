@@ -4,14 +4,16 @@
  * ship, and its `macos` job the engine's suite before anything is signed; ci.yml's
  * `portability` job runs the rest on a pull request or on main.
  *
- *   bun run scripts/release/native-build.ts --target darwin-arm64|darwin-x64|windows-x64
+ *   bun run scripts/release/native-build.ts --target darwin-arm64|darwin-x64|windows-x64 [--profile generate]
  *   bun run scripts/release/native-build.ts --graph-lite
  *   bun run scripts/release/native-build.ts --windows-dev|--macos-dev [part|own|build|test <suite> <shard>]
  *
  * `--target` configures and builds the `release-static` preset, stages the
  * binary and its symbols (macOS: a .dSYM, then strip and ad-hoc re-sign), and
  * smokes it: `ulsp --version`, then every plugin sample (scripts/grammar-smoke.ts).
- * Under Actions it exports BINARY and DEBUG through $GITHUB_ENV for packaging.
+ * Under Actions it exports BINARY and DEBUG through $GITHUB_ENV for packaging. The build takes the
+ * profile of its system and is asked whether that still fits (profile-fit.ts); `--profile generate`
+ * leaves the binary that makes a new one in the build tree, for profile.ts, and ships nothing.
  *
  * `--graph-lite` builds graph-lite standalone with the same toolchain: the PR
  * lane's cheap portability check (ci.yml `portability`).
@@ -79,7 +81,7 @@ export interface Part {
 }
 
 export type Mode =
-  | { kind: 'target'; target: NativeTarget }
+  | { kind: 'target'; target: NativeTarget; profile: 'use' | 'generate' }
   | { kind: 'graph-lite' }
   | { kind: 'windows-dev' | 'macos-dev'; parts: Part[] };
 
@@ -102,13 +104,15 @@ export function parseArgs(argv: string[]): Mode {
     )
       return { kind, parts: [{ phase, suite, shard }] };
   }
-  if (argv.length === 2 && argv[0] === '--target') {
-    const target = argv[1] as NativeTarget;
-    if (NATIVE_TARGETS.includes(target)) return { kind: 'target', target };
-    throw new Error(`--target '${argv[1]}': expected one of ${NATIVE_TARGETS.join(', ')}`);
+  const [, name, ...rest] = argv;
+  if (argv[0] === '--target' && name && ['', '--profile generate'].includes(rest.join(' '))) {
+    const target = name as NativeTarget;
+    const profile = rest.length === 0 ? 'use' : 'generate';
+    if (NATIVE_TARGETS.includes(target)) return { kind: 'target', target, profile };
+    throw new Error(`--target '${name}': expected one of ${NATIVE_TARGETS.join(', ')}`);
   }
   throw new Error(
-    `usage: native-build.ts --target <${NATIVE_TARGETS.join('|')}> | --graph-lite | --windows-dev|--macos-dev [${PHASES.join('|')} platform|whole <index>/<total>] (got: ${argv.join(' ') || 'nothing'})`,
+    `usage: native-build.ts --target <${NATIVE_TARGETS.join('|')}> [--profile generate] | --graph-lite | --windows-dev|--macos-dev [${PHASES.join('|')} platform|whole <index>/<total>] (got: ${argv.join(' ') || 'nothing'})`,
   );
 }
 
@@ -207,7 +211,7 @@ async function windowsToolchain(): Promise<Record<string, string>> {
   return { ...prependPath(env, llvm), CC: clang, CXX: join(llvm, 'clang++.exe') };
 }
 
-async function toolchain(): Promise<Record<string, string | undefined>> {
+export async function toolchain(): Promise<Record<string, string | undefined>> {
   if (process.platform === 'win32') return windowsToolchain();
   if ((await run(['sh', '-c', 'command -v ninja'])).code !== 0) {
     throw new Error('ninja not on PATH — install it first (macOS: brew install ninja)');
@@ -245,17 +249,65 @@ async function stage(target: NativeTarget, env: Record<string, string | undefine
   return { binary: 'out/ulsp', debug: 'out/ulsp.dSYM' } satisfies Staged;
 }
 
-async function buildTarget(target: NativeTarget): Promise<void> {
+/** The systems whose binary has a profile, as cmake/ReleaseStatic.cmake has them. */
+export async function profiledSystems(): Promise<string[]> {
+  const text = await Bun.file(join(REPO_ROOT, 'cmake/ReleaseStatic.cmake')).text();
+  const systems = /^set\(ULSP_PROFILED_SYSTEMS ([a-z ]+)\)$/m.exec(text)?.[1];
+  if (systems === undefined)
+    throw new Error('cmake/ReleaseStatic.cmake has no line set(ULSP_PROFILED_SYSTEMS ..)');
+  return systems.split(' ');
+}
+
+/** What merges the counts of a program that the compiler of `env` made: its own, no older one reads them. */
+export async function profdataOf(env: Record<string, string | undefined>): Promise<string> {
+  const asked = [env.CXX ?? 'clang++', '-print-prog-name=llvm-profdata'];
+  const { code, stdout, stderr } = await run(asked, undefined, env);
+  if (code !== 0)
+    throw new Error(`\`$CXX -print-prog-name=llvm-profdata\` exited ${code}: ${stderr.trim()}`);
+  return stdout.trim();
+}
+
+/**
+ * Whether this compiler can make a program that counts, asked of one that does nothing: the build
+ * would say it at its last step, a quarter of an hour from now.
+ */
+export async function expectCounts(env: Record<string, string | undefined>): Promise<void> {
+  using scratch = scratchDir('ulsp-counts-');
+  const source = join(scratch.dir, 'counts.cpp');
+  await Bun.write(source, 'int main() { return 0; }\n');
+  const compiler = env.CXX ?? 'clang++';
+  const made = [compiler, '-fprofile-generate', source, '-o', join(scratch.dir, 'counts.exe')];
+  const done = await run(made, scratch.dir, env);
+  const merge =
+    done.code === 0 && (await run([await profdataOf(env), '--version'], scratch.dir, env));
+  if (merge !== false && merge.code === 0) return;
+  const version = (await run([compiler, '--version'], scratch.dir, env)).stdout.split('\n')[0];
+  throw new Error(
+    `CXX (${version || 'it tells no version'}) makes no program that counts: its profile runtime or its llvm-profdata is missing.\n` +
+      `${done.stderr}${merge === false ? '' : merge.stderr}` +
+      'Fix: take this system out of ULSP_PROFILED_SYSTEMS in cmake/ReleaseStatic.cmake',
+  );
+}
+
+async function buildTarget(target: NativeTarget, profile: 'use' | 'generate'): Promise<void> {
   const problem = hostProblem(target, process.platform, process.arch);
   if (problem) throw new Error(problem);
   const env = await toolchain();
+  if (profile === 'generate') await expectCounts(env);
   // The commit a crash file names; Actions sets GITHUB_SHA.
   const commit = `-DULSP_COMMIT=${process.env.GITHUB_SHA ?? 'unknown'}`;
   const cpu = DARWIN_CPU[target];
-  const options = cpu ? [commit, `-DCMAKE_OSX_ARCHITECTURES=${cpu}`] : [commit];
+  const options = [commit, `-DULSP_PROFILE=${profile}`];
+  if (cpu) options.push(`-DCMAKE_OSX_ARCHITECTURES=${cpu}`);
   await stream(['cmake', '--preset', 'release-static', ...options], env);
   // -k 0: one run names every file that does not compile. A second one costs half an hour.
   await stream(['cmake', '--build', '--preset', 'release-static', '--', '-k', '0'], env);
+  if (profile === 'generate') return ok(`${target}: built to count, in build/release-static`);
+  if ((await profiledSystems()).includes(target.split('-')[0] as string))
+    await stream(
+      ['bun', 'run', 'scripts/release/profile-fit.ts', join(REPO_ROOT, 'build/release-static')],
+      env,
+    );
   if (target === 'windows-x64') {
     // cmake/ReleaseStatic.cmake has the linker leave them; none there is an error too.
     const objects = await expectWholeThrows(
@@ -402,7 +454,7 @@ async function devSuite(kind: 'windows-dev' | 'macos-dev', parts: Part[]): Promi
 if (import.meta.main) {
   try {
     const mode = parseArgs(process.argv.slice(2));
-    if (mode.kind === 'target') await buildTarget(mode.target);
+    if (mode.kind === 'target') await buildTarget(mode.target, mode.profile);
     else if (mode.kind === 'graph-lite') await buildGraphLite();
     else await devSuite(mode.kind, mode.parts);
   } catch (err) {

@@ -16,6 +16,12 @@ TEST_F(MutationSafety, IncludedCStaticFromCpp) {
           "fetch", "impl.c:1", "driver.cpp:");
 }
 
+TEST_F(MutationSafety, IncludedCStaticBehindABlank) {
+    check({{"impl.c", "static int fetch(void) { return 1; }\n"},
+           {"driver.c", "#  include \"impl.c\"\nint run(void) { return fetch(); }\n"}},
+          "fetch", "impl.c:1", "driver.c:");
+}
+
 TEST_F(MutationSafety, TokenPaste) {
     check({{"macro.c", "int RM_StreamIteratorNextField(void) { return 1; }\n"
                        "#define RM_API(x) RM_ ## x\n"
@@ -54,13 +60,64 @@ TEST_F(MutationSafety, SwiftBacking) {
           "isOpen", "View.swift:2", "wrapped property");
 }
 
+// SwiftUI has a wrapper on every second property. Where nothing writes `$isOpen` or `_isOpen` it is
+// one like any other.
 TEST_F(MutationSafety, SwiftState) {
-    check({{"View.swift", "import SwiftUI\nstruct Panel {\n    @State var isOpen = false\n}\n"}},
+    const std::string head = "import SwiftUI\nstruct Panel {\n    @State var ";
+    check({{"View.swift", head + "isOpen = false\n}\n"}}, "isOpen", "View.swift:3", {}, "isShown",
+          {{"View.swift", head + "isShown = false\n}\n"}}, false);
+}
+
+TEST_F(MutationSafety, SwiftStateThatIsProjected) {
+    check({{"View.swift", "import SwiftUI\nstruct Panel {\n    @State var isOpen = false\n"
+                          "    var copy: Bool { $isOpen }\n}\n"}},
           "isOpen", "View.swift:3", "wrapped property");
 }
 
+// The wrapper declares `_isShown` too.
+TEST_F(MutationSafety, SwiftStateBesideTheNameOfItsBacking) {
+    check({{"View.swift", "import SwiftUI\nstruct Panel {\n    @State var isOpen = false\n"
+                          "    var _isShown = true\n}\n"}},
+          "isOpen", "View.swift:3", "a property wrapper would declare", "isShown", {}, false);
+}
+
+TEST_F(MutationSafety, SwiftNameOfTheBackingOfAnother) {
+    check({{"View.swift", "import SwiftUI\nstruct Panel {\n    @State var isShown = false\n"
+                          "    var till = true\n}\n"}},
+          "till", "View.swift:4", "a property wrapper would declare", "_isShown", {}, false);
+}
+
+// Its own backing goes with it: `__isOpen` of the one, and `_isOpen` of the other, which is free by
+// then.
+TEST_F(MutationSafety, SwiftStateByTheNameOfItsOwnBacking) {
+    const std::string head = "import SwiftUI\nstruct Panel {\n    @State var ";
+    check({{"View.swift", head + "isOpen = false\n}\n"}}, "isOpen", "View.swift:3", {}, "_isOpen",
+          {{"View.swift", head + "_isOpen = false\n}\n"}}, false);
+}
+
+TEST_F(MutationSafety, SwiftStateByTheNameThatItBacks) {
+    const std::string head = "import SwiftUI\nstruct Panel {\n    @State var ";
+    check({{"View.swift", head + "_isOpen = false\n}\n"}}, "_isOpen", "View.swift:3", {}, "isOpen",
+          {{"View.swift", head + "isOpen = false\n}\n"}}, false);
+}
+
+// Of another type it is another's.
+TEST_F(MutationSafety, SwiftStateBesideAnotherTypesBacking) {
+    const std::string other = "struct Other {\n    var _isShown = true\n}\n";
+    const std::string head = other + "struct Panel {\n    @State var ";
+    check({{"View.swift", head + "isOpen = false\n}\n"}}, "isOpen", "View.swift:5", {}, "isShown",
+          {{"View.swift", head + "isShown = false\n}\n"}}, false);
+}
+
 TEST_F(MutationSafety, SwiftBinding) {
-    check({{"View.swift", "import SwiftUI\nstruct Panel {\n    @Binding var isOpen: Bool\n}\n"}},
+    const std::string head = "import SwiftUI\nstruct Panel {\n    @Binding var ";
+    check({{"View.swift", head + "isOpen: Bool\n}\n"}}, "isOpen", "View.swift:3", {}, "isShown",
+          {{"View.swift", head + "isShown: Bool\n}\n"}}, false);
+}
+
+TEST_F(MutationSafety, SwiftBindingThatIsBacked) {
+    check({{"View.swift", "import SwiftUI\nstruct Panel {\n    @Binding var isOpen: Bool\n}\n"},
+           {"Use.swift", "extension Panel { var copy: Bool { _isOpen.wrappedValue } }\n"}},
           "isOpen", "View.swift:3", "wrapped property");
 }
 
@@ -117,6 +174,32 @@ TEST_F(MutationSafety, UnrelatedTokenPaste) {
           {{"app.c", "#define OTHER(x) other_ ## x\nint renamed(void) { return 1; }\n"}}, false);
 }
 
+// Each file of a project in C has a `#`. They were all parsed, and past 16 MiB of them no name
+// could be changed at all.
+TEST_F(MutationSafety, OrdinaryCIsNotParsedForIt) {
+    fs::remove_all(repo());
+    const std::string text = "#include <stdio.h>\n#define OTHER(x) other_ ## x\n"
+                             "int fetch(void) { return 1; }\n";
+    spit(repo() / "app.c", text);
+    spit(repo() / "more.c", "#include <stdio.h>\nint more(void) { return 2; }\n");
+    start();
+    const auto snap = session_->workspace("").settle({}, std::chrono::minutes{1}).snapshot;
+    ASSERT_TRUE(snap);
+    std::vector<indexer::MutationDefinition> family;
+    for (const auto& rec : snap->files()) {
+        const auto& facts = rec->extracted->facts();
+        for (std::uint32_t def = 0; def < facts.defs.size(); ++def) {
+            if (facts.str(facts.defs.name[def]) == "fetch") {
+                family.push_back({facts, def, rec->path, text});
+            }
+        }
+    }
+    ASSERT_EQ(family.size(), 1U);
+    indexer::NameScan scan{.root = repo()};
+    scan.most_parsed = 0;
+    EXPECT_FALSE(indexer::mutation_uses(*snap, family, scan));
+}
+
 TEST_F(MutationSafety, SwiftBackingOtherFile) {
     check({{"View.swift", "struct Panel {\n    @Wrapped var isOpen = false\n}\n"},
            {"Use.swift", "extension Panel { var copy: Bool { _isOpen.wrappedValue } }\n"}},
@@ -138,7 +221,8 @@ TEST_F(MutationSafety, PythonCommentedPluginEntryPoint) {
 
 TEST_F(MutationSafety, MutationFamilyReadsAndParsesFileOnce) {
     fs::remove_all(repo());
-    const std::string text = "def first():\n    return 1\ndef second():\n    return 2\n";
+    const std::string text =
+        "def first():\n    return \"app.first\"\ndef second():\n    return 2\n";
     spit(repo() / "app.py", text);
     start();
     const auto snap = session_->workspace("").settle({}, std::chrono::minutes{1}).snapshot;
@@ -260,6 +344,30 @@ TEST_F(MutationSafety, SelectedGlobalAugmentationMemberStillRefuses) {
     check({{"base.ts", "export {};\ndeclare global { interface Window { launch(): void; } }\n"},
            {"extra.ts", "export {};\ndeclare global { interface Window { launch(): void; } }\n"}},
           "launch", "base.ts:2", "global augmentation", "start");
+}
+
+// A file that adds to other global types than this one is not parsed for it: past 16 MiB of them no
+// name could be changed.
+TEST_F(MutationSafety, AnotherGlobalAugmentationIsNotParsedForIt) {
+    fs::remove_all(repo());
+    const std::string text = "interface Till { open(): void; }\n";
+    spit(repo() / "base.ts", text);
+    spit(repo() / "extra.ts",
+         "export {};\ndeclare global { interface Window { open(): void; } }\n");
+    start();
+    const auto snap = session_->workspace("").settle({}, std::chrono::minutes{1}).snapshot;
+    ASSERT_TRUE(snap);
+    std::vector<indexer::MutationDefinition> family;
+    for (const auto& rec : snap->files()) {
+        const auto& facts = rec->extracted->facts();
+        for (std::uint32_t def = 0; rec->path == "base.ts" && def < facts.defs.size(); ++def) {
+            family.push_back({facts, def, rec->path, text});
+        }
+    }
+    ASSERT_EQ(family.size(), 2U); // the type and its member
+    indexer::NameScan scan{.root = repo()};
+    scan.most_parsed = 0;
+    EXPECT_FALSE(indexer::mutation_uses(*snap, family, scan));
 }
 
 TEST_F(MutationSafety, ElixirAliasEvidenceReadsEachFileOnce) {

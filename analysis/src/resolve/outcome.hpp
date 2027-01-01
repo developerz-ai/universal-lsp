@@ -57,6 +57,21 @@ struct TypeIn {
     std::optional<Place> given_in{};
 };
 
+/// `targets` by what they are: the path of the file, the whole name, the kind, the place in the
+/// text. A loop that asks for names on its way and can leave before the last goes so, or asks for
+/// all: whom it came to is whom its file waits for, and an answer may be the first there is. No
+/// other order is the same in a graph built afresh. An id is as late as its file, the entries of
+/// a name begin with the file that was not saved for longest, and a row moves with what is written
+/// above it. Guard: load_order_test.cpp.
+std::vector<SymRef> in_own_order(Workspace& ws, std::vector<SymRef> targets);
+
+/// Whether `asks(target)` holds for any: asked in that order, and no further than the first.
+template <class Asks>
+bool any_in_own_order(Workspace& ws, const std::vector<SymRef>& targets, Asks&& asks) {
+    return targets.size() < 2 ? std::ranges::any_of(targets, asks) // most, and nothing to copy
+                              : std::ranges::any_of(in_own_order(ws, targets), asks);
+}
+
 struct Outcome {
     enum class Kind : std::uint8_t { none, resolved, candidates, parked, over_cap, external };
 
@@ -96,10 +111,18 @@ struct Outcome {
     /// is incomplete.
     void demote();
 
-    /// demote() where `doubted(target)` holds for any target.
+    /// demote() where `doubted(target)` holds for any target. The rest are not asked, and which
+    /// is first the files decide: one that asks for names takes the workspace too.
     template <class Doubted>
     void demote_if(Doubted&& doubted) {
         if (found() && std::ranges::any_of(targets, doubted)) {
+            demote();
+        }
+    }
+
+    template <class Doubted>
+    void demote_if(Workspace& ws, Doubted&& doubted) {
+        if (found() && any_in_own_order(ws, targets, doubted)) {
             demote();
         }
     }
@@ -165,9 +188,29 @@ private:
 bool accepts(extract::RefContext context, extract::DefKind kind,
              Reading reading = Reading::either) noexcept;
 
+/// Which of the two reference `ref` of `facts` names.
+Reading reading_of(const extract::FileFacts& facts, std::uint32_t ref, std::string_view language);
+
+/// How reference `ref` is looked for. `new api.Till()` makes what a module has, `new this.model()`
+/// what a field holds: in ECMAScript any member, and what it is found to be says which of the two.
+/// `class A extends B`, beside an `interface B`: as `new B()` means it.
+extract::RefContext looked_for_as(const extract::Refs& refs, std::uint32_t ref,
+                                  extract::UnseenNames unseen_names);
+
 /// What a name used as `context` is in ECMAScript: a value, and never an interface or an alias
 /// (extract::names_value). Not told of a base, which is a type behind `implements`.
 bool of_value(extract::RefContext context) noexcept;
+
+/// ECMAScript: `o`, what a name may be, for a use of it as a value: `const Kit` and not the
+/// `interface Kit` beside it. An interface alone stays.
+Outcome values_of(Workspace& ws, Outcome o);
+
+/// The same for a use as `context`. A type and a base are no namespace: parked where it is none
+/// else, as `Iterable<Row>` is the library's beside a `namespace Iterable` of functions.
+Outcome meant_as(Workspace& ws, Outcome o, extract::RefContext context);
+/// The same for the base of a type. `value`: a class `extends` it, and of a class and an interface
+/// that is the class; of a constant and an interface the one that made_by() says.
+Outcome base_of(Workspace& ws, Outcome o, bool value);
 
 /// `def` of `r` is a constructor that has its class's name, and a use of the name as `context`
 /// is none of it: `Name` in `Name.get()` is the class. What runs one says so, and is asked of
@@ -218,6 +261,9 @@ std::vector<std::string> reexports_of(StringPool& strings, const extract::FileFa
 void reexported_names(Workspace& ws, std::string_view importer, std::string_view language,
                       const extract::FileFacts& facts, FlatSet<Sid>& out,
                       const std::vector<std::string>& but = {});
+
+/// Every name that `file` shows to an `export * from` it: its own exports, and what it re-exports.
+void shown_names(Workspace& ws, FileId file, FlatSet<Sid>& out);
 
 } // namespace ulsp::analysis::resolve
 

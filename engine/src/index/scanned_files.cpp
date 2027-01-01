@@ -6,19 +6,24 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <iterator>
 
 namespace ulsp::indexer {
 
-namespace {
-
-/// Whether `pass` reads the files of `language`: at home are those that share names with its
-/// group's, or use them as a page does a script's.
 bool reads(std::string_view language, const Pass& pass) {
     const bool home = speech(language) == pass.group || uses_names_of(language, pass.group);
     return pass.abroad ? !home && !is_data(language) && speech(language) != speech("css") : home;
 }
 
-} // namespace
+std::vector<UnreadFile> unreadable_for(const IndexSnapshot& snap, const Pass& pass) {
+    std::vector<UnreadFile> out;
+    if (const auto& all = snap.status().unreadable; all != nullptr && !pass.abroad) {
+        std::ranges::copy_if(*all, std::back_inserter(out), [&](const UnreadFile& each) {
+            return each.language.empty() || reads(each.language, pass);
+        });
+    }
+    return out;
+}
 
 PassFiles::PassFiles(const IndexSnapshot& snap, const Pass& pass) {
     const FileLanguages& files = snap.layout().languages(snap.files());

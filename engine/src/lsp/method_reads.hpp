@@ -56,6 +56,8 @@ inline constexpr std::array method_reads{
     MethodReads{"textDocument/semanticTokens/full/delta", Reads::its_own, Claims::nothing},
     MethodReads{"textDocument/semanticTokens/range", Reads::its_own, Claims::nothing},
     MethodReads{"textDocument/inlayHint", Reads::its_own, Claims::nothing},
+    MethodReads{"textDocument/diagnostic", Reads::its_own,
+                Claims::nothing}, // the client is told to ask again when there is more
     MethodReads{"textDocument/documentHighlight", Reads::its_own, Claims::nothing},
     MethodReads{"textDocument/codeLens", Reads::its_own,
                 Claims::nothing}, // no count while files are missing
@@ -79,6 +81,7 @@ inline constexpr std::array method_reads{
     MethodReads{"typeHierarchy/supertypes", Reads::every, Claims::all_there_is},
     MethodReads{"typeHierarchy/subtypes", Reads::every, Claims::all_there_is},
     MethodReads{"workspace/symbol", Reads::every, Claims::what_it_finds},
+    MethodReads{"workspace/willRenameFiles", Reads::every, Claims::all_there_is},
     MethodReads{"ulsp/impact", Reads::every, Claims::all_there_is},
     MethodReads{"ulsp/status", Reads::every, Claims::nothing}, // it lists them
     MethodReads{"ulsp/settle", Reads::its_own, Claims::nothing},

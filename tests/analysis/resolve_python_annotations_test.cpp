@@ -83,6 +83,144 @@ INSTANTIATE_TEST_SUITE_P(
                  {{"use.py", kTill + kPlain + "\n\nfrom lib import Till\n"}},
                  "use.py:line",
                  "use.py:Till",
+                 "candidate"},
+        EdgeCase{"of the function that takes the name",
+                 {{"kit.py", kTill},
+                  {"use.py", "from kit import Till\n\n\ndef Till(till: Till):\n    return till\n"}},
+                 "use.py:Till",
+                 "kit.py:Till",
+                 "candidate"}));
+
+const std::string kOpens = "class Till:\n    def open(self):\n        return 1\n\n\n";
+const std::string kGoes = "def go(till: Till):\n    till.open()\n\n\n";
+
+/// What `go` of use.py calls, `text` of which stands between an import of the Till of kit.py and
+/// one of its own.
+EdgeCase opened(const char* what, const std::string& text, const std::string& to,
+                const std::string& expected, const std::string& above = "",
+                const std::string& below = "") {
+    return {what,
+            {{"kit.py", kOpens},
+             {"use.py", above + "from kit import Till\n\n\n" + text + kOpens + below}},
+            "use.py:go",
+            to + ":Till.open",
+            expected};
+}
+
+const std::string kGives = "def give() -> Till:\n    return KEPT[0]\n\n\n";
+const std::string kGiven = "def go():\n    give().open()\n";
+const std::string kHolds = "class Box:\n    def __init__(self, till: Till):\n"
+                           "        self.till = till\n\n    def go(self):\n"
+                           "        self.till.open()\n\n\n";
+
+/// The same of a method of the Till of use.py: its body runs, and only then has the name the class.
+EdgeCase within(const char* what, const std::string& to, const std::string& expected,
+                const std::string& above = "") {
+    return {what,
+            {{"kit.py", kOpens},
+             {"use.py", above + "from kit import Till\n\n\nclass Till:\n    def open(self):\n"
+                                "        return 2\n\n    def go(self, till: Till):\n"
+                                "        till.open()\n"}},
+            "use.py:Till.go",
+            to + ":Till.open",
+            expected};
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    WhatIsCalledOnIt, PythonAnnotations,
+    ::testing::Values(
+        opened("of the class above", kGoes, "kit.py", "candidate"),
+        opened("of the class below", kGoes, "use.py", "candidate"),
+        opened("the last, by the import that says so", kGoes, "use.py", "certain", kFuture),
+        opened("which is then not the one above", kGoes, "kit.py", "none", kFuture),
+        opened("of what a function gives, above", kGives, "kit.py", "candidate", "", kGiven),
+        opened("of what a function gives, below", kGives, "use.py", "candidate", "", kGiven),
+        opened("where nothing stands between the two", "LIMIT = 3\n\n\n", "use.py", "certain", "",
+               kGoes),
+        within("in a method of the class below, the one above", "kit.py", "candidate"),
+        within("in a method of the class below, that one", "use.py", "candidate"),
+        within("the last there too, by the import that says so", "use.py", "certain", kFuture),
+        EdgeCase{"of an attribute",
+                 {{"kit.py", kOpens}, {"use.py", "from kit import Till\n\n\n" + kHolds + kOpens}},
+                 "use.py:Box.go",
+                 "kit.py:Till.open",
+                 "candidate"},
+        EdgeCase{"of what a function of another file gives",
+                 {{"kit.py", kOpens},
+                  {"use.py", "from kit import Till\n\n\n" + kGives + kOpens},
+                  {"far.py", "from use import give\n\n\n" + kGiven}},
+                 "far.py:go",
+                 "kit.py:Till.open",
+                 "candidate"},
+        EdgeCase{
+            "where the one has it of the other",
+            {{"kit.py", kOpens},
+             {"use.py", "from kit import Till\n\n\n" + kGoes + "class Till(Till):\n    pass\n"}},
+            "use.py:go",
+            "kit.py:Till.open",
+            "certain"},
+        EdgeCase{"of a library's above",
+                 {{"use.py", "from lib import Till\n\n\n" + kGoes + kOpens}},
+                 "use.py:go",
+                 "use.py:Till.open",
+                 "candidate"},
+        EdgeCase{"of a class of a module that is bound twice",
+                 {{"a.py", kOpens},
+                  {"b.py", kOpens},
+                  {"use.py", "import a as m\n\n\ndef go(till: m.Till):\n    till.open()\n\n\n"
+                             "import b as m\n"}},
+                 "use.py:go",
+                 "a.py:Till.open",
+                 "candidate"}));
+
+const std::string kLow = "class Low:\n    pass\n\n\n";
+
+/// What `go` of use.py calls, where `text` stands below a star of kit.py and has a Till of its own.
+EdgeCase starred(const char* what, const std::string& kit, const std::string& text,
+                 const std::string& expected) {
+    return {what,
+            {{"kit.py", kit}, {"use.py", "from kit import *\n\n\n" + text}},
+            "use.py:go",
+            "use.py:Till.open",
+            expected};
+}
+
+/// The same between the stars of two modules that have one, and nothing else in use.py has.
+EdgeCase betweenStars(const char* what, const std::string& to, const std::string& expected,
+                      const std::string& above = "") {
+    return {what,
+            {{"kit.py", kOpens},
+             {"kat.py", kOpens},
+             {"use.py", above + "from kit import *\n\n\n" + kGoes + "from kat import *\n"}},
+            "use.py:go",
+            to + ":Till.open",
+            expected};
+}
+
+// A star binds what its module has, and a class that only stands between the two reads neither.
+INSTANTIATE_TEST_SUITE_P(
+    BelowAStar, PythonAnnotations,
+    ::testing::Values(
+        opened("an import, and what stands between names none", kLow, "use.py", "certain", "",
+               kGoes),
+        starred("of a module that has none", "LIMIT = 3\n", kLow + kOpens + kGoes, "certain"),
+        starred("of one that has none, and read above the class", "LIMIT = 3\n", kGoes + kOpens,
+                "certain"),
+        starred("of a module that has one", kOpens, kLow + kOpens + kGoes, "certain"),
+        starred("of one that has one, and read above the class", kOpens, kGoes + kOpens,
+                "candidate"),
+        betweenStars("between two, of the one above", "kit.py", "candidate"),
+        betweenStars("and of the one below", "kat.py", "candidate"),
+        betweenStars("the last, by the import that says so", "kat.py", "certain", kFuture),
+        EdgeCase{"of a library",
+                 {{"use.py", "from lib import *\n\n\n" + kLow + kOpens + kGoes}},
+                 "use.py:go",
+                 "use.py:Till.open",
+                 "certain"},
+        EdgeCase{"of a library, and read above the class",
+                 {{"use.py", "from lib import *\n\n\n" + kGoes + kOpens}},
+                 "use.py:go",
+                 "use.py:Till.open",
                  "candidate"}));
 
 const std::string kKinds = "class Till:\n    class Kind:\n        pass\n";

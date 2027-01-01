@@ -6,12 +6,12 @@ Every command that takes `--json` prints one line, and nothing else, on stdout:
 {"status": "ok", "summary": "changed 1 files", "data": {...}, "next": ["ulsp sync /repo"]}
 ```
 
-| Key       | Type            | Meaning                                                                                                             |
-| --------- | --------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `status`  | string          | the exit code, spelled: `ok` 0, `false` 1, `usage` 2, `unusable` 3, `error` 4                                       |
-| `summary` | string          | one line for a person; its wording may change. Ends in what the index lacks, when files changed since the last sync |
-| `data`    | object          | the tables below                                                                                                    |
-| `next`    | array of string | commands worth running now, as they are: every value filled in and quoted for a POSIX shell                         |
+| Key       | Type            | Meaning                                                                                                                                      |
+| --------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `status`  | string          | the exit code, spelled: `ok` 0, `false` 1, `usage` 2, `unusable` 3, `error` 4                                                                |
+| `summary` | string          | one line for a person; its wording may change. Ends in what the index lacks: files changed since the last sync, paths that could not be read |
+| `data`    | object          | the tables below                                                                                                                             |
+| `next`    | array of string | commands worth running now, as they are: every value filled in and quoted for a POSIX shell                                                  |
 
 This is the contract for scripts (`stability.md`). A field keeps its name, type
 and meaning until the next major version; new ones appear in any release, so ignore a field you
@@ -65,26 +65,28 @@ What the edges leave open ([mcp.md](mcp.md#what-a-zero-says)). One per symbol of
 no proven edge reaches; in `symbol` and `relations` also one per other symbol whose name the code has
 where no edge says why, or whose files were not all read.
 
-| Field                | Type                | Meaning                                                                                                                                                          |
-| -------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `symbol`             | [symbol](#symbol)   | the one asked about; in `impact`, one no proven dependency reaches                                                                                               |
-| `uses`               | array               | places in the code that spell its name and that no edge explains, a guess neither, at most 20                                                                    |
-| `uses[]`             | [use](#use)         | -                                                                                                                                                                |
-| `aliases`            | array               | imports that give it another name, at most 20                                                                                                                    |
-| `aliases[]`          | [use](#use)         | -                                                                                                                                                                |
-| `elsewhere`          | array               | uses by the name another language has for it, at most 20: Java's `UtilKt.other()` of Kotlin's `@JvmName("other") fun run()`                                      |
-| `elsewhere[]`        | [use](#use)         | -                                                                                                                                                                |
-| `imports`            | array               | import and export lines that are proven to be of it, in files that do no more with it: `export { open } from './a'`, `__all__`                                   |
-| `imports[]`          | [use](#use)         | -                                                                                                                                                                |
-| `strings`            | array               | strings that spell it: a framework may look it up by one                                                                                                         |
-| `strings[]`          | [use](#use)         | -                                                                                                                                                                |
-| `through_overridden` | integer             | how many use a method that it overrides, and may run this one; those among the guesses too                                                                       |
-| `more`               | boolean             | there are more `uses` than listed                                                                                                                                |
-| `complete`           | boolean             | false: the search stopped early, so an empty `uses` says nothing                                                                                                 |
-| `unread_files`       | integer             | the files it did not read, or not to the end: 0 when `complete`                                                                                                  |
-| `guesses`            | array               | where nothing is proven, edges to it that are only guesses, 20 for all the symbols of the answer; empty with `--allow-heuristic`, which has them among its edges |
-| `guesses[]`          | [related](#related) | -                                                                                                                                                                |
-| `total_guesses`      | integer             | how many there are                                                                                                                                               |
+| Field                                  | Type                | Meaning                                                                                                                                                          |
+| -------------------------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `symbol`                               | [symbol](#symbol)   | the one asked about; in `impact`, one no proven dependency reaches                                                                                               |
+| `uses`                                 | array               | places in the code that spell its name and that no edge explains, a guess neither, at most 20                                                                    |
+| `uses[]`                               | [use](#use)         | -                                                                                                                                                                |
+| `aliases`                              | array               | imports that give it another name, at most 20                                                                                                                    |
+| `aliases[]`                            | [use](#use)         | -                                                                                                                                                                |
+| `elsewhere`                            | array               | uses by the name another language has for it, at most 20: Java's `UtilKt.other()` of Kotlin's `@JvmName("other") fun run()`                                      |
+| `elsewhere[]`                          | [use](#use)         | -                                                                                                                                                                |
+| `imports`                              | array               | import and export lines that are proven to be of it, in files that do no more with it: `export { open } from './a'`, `__all__`                                   |
+| `imports[]`                            | [use](#use)         | -                                                                                                                                                                |
+| `strings`                              | array               | strings that spell it: a framework may look it up by one                                                                                                         |
+| `strings[]`                            | [use](#use)         | -                                                                                                                                                                |
+| `through_overridden`                   | integer             | how many use a method that it overrides, by its shape too, and may run this one; those among the guesses too                                                     |
+| `more`                                 | boolean             | there are more `uses` than listed                                                                                                                                |
+| `complete`                             | boolean             | false: the search stopped early, so an empty `uses` says nothing                                                                                                 |
+| `unread_files`                         | integer             | the files it did not read, or not to the end: 0 when `complete`                                                                                                  |
+| `not_read`                             | array               | files that may use the name and that nobody read: a bundle that writes it and was not parsed, source over the size limit                                         |
+| `not_read[].path`, `not_read[].reason` | string              | the file, and why it was not read                                                                                                                                |
+| `guesses`                              | array               | where nothing is proven, edges to it that are only guesses, 20 for all the symbols of the answer; empty with `--allow-heuristic`, which has them among its edges |
+| `guesses[]`                            | [related](#related) | -                                                                                                                                                                |
+| `total_guesses`                        | integer             | how many there are                                                                                                                                               |
 
 ### use
 
@@ -120,6 +122,8 @@ where no edge says why, or whose files were not all read.
 | `languages.<id>.files`, `languages.<id>.symbols`, `languages.<id>.parse_errors`, `languages.<id>.unparsed`, `languages.<id>.failed` | integer  | as above                                                                                                                                               |
 | `failures`                                                                                                                          | array?   | every file whose extraction failed; it is indexed without symbols                                                                                      |
 | `failures[].path`, `failures[].reason`                                                                                              | string   | the file, and why                                                                                                                                      |
+| `unparsed_files`                                                                                                                    | array?   | up to 20 of the files skipped on purpose, first those in a language that has callers                                                                   |
+| `unparsed_files[].path`, `unparsed_files[].reason`                                                                                  | string   | the file, and why                                                                                                                                      |
 
 ## `init`, `index`, `sync`, `settle`
 
@@ -251,7 +255,7 @@ Exit 1 with `--strict`: not `marker.complete`, or `index.pending_files` is not 0
 
 ## `impact`
 
-Exit 1: no such symbol, or `not_indexed` is not empty. The rest of the answer stands.
+Exit 1: no such symbol, or `not_indexed` or `cut` is not empty. The rest of the answer stands.
 
 | Field                      | Type                        | Meaning                                                                                                                |
 | -------------------------- | --------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
@@ -289,6 +293,21 @@ Exit 1: no such symbol, or `not_indexed` is not empty. The rest of the answer st
 | `risk.tests`               | integer                     | how many `tests` has: 0 is "none found". The level goes by proven tests alone                                          |
 | `not_indexed`              | array                       | files of the diff the index does not have                                                                              |
 | `not_indexed[]`            | string                      | a path                                                                                                                 |
+| `taken_whole`              | array                       | files of the diff that do not have its lines, as they were indexed: every definition of them is taken as changed       |
+| `taken_whole[]`            | string                      | a path                                                                                                                 |
+| `cut`                      | array                       | files at which the diff is cut short: it has fewer lines than its header counts                                        |
+| `cut[]`                    | string                      | a path                                                                                                                 |
+| `gone`                     | array                       | definitions that the diff renames, deletes or leaves behind with a moved file: the index has none of them              |
+| `gone[].name`              | string                      | its qualified name                                                                                                     |
+| `gone[].kind`              | string                      | `function`, `method`, ...                                                                                              |
+| `gone[].path`              | string                      | the file that had it                                                                                                   |
+| `gone[].line`              | integer                     | where it stood before the diff, 1-based; 0 where the diff does not say                                                 |
+| `gone[].certain`           | boolean                     | false: one of that name is still there, and may be it: the diff shows too little of the file, or they are overloads    |
+| `gone[].uses`              | array                       | where code still writes its name, and nothing proves that it means something else                                      |
+| `gone[].uses[].path`       | string                      | a path                                                                                                                 |
+| `gone[].uses[].line`       | integer                     | a line                                                                                                                 |
+| `gone_unread`              | integer                     | files of the diff that took too long to read for that: what is gone from them is not in `gone`                         |
+| `gone_cut`                 | boolean                     | the time ended before every file was asked who still writes those names: `gone[].uses` may lack some                   |
 | `unexplained_uses`         | array                       | what the symbols without a proven dependent leave open                                                                 |
 | `unexplained_uses[]`       | [unexplained](#unexplained) | -                                                                                                                      |
 | `names_not_checked`        | integer                     | changed symbols with one, whose names were looked for in tests alone: `relations` has their `unexplained_uses`         |
@@ -299,37 +318,54 @@ Exit 1: no such symbol, or `not_indexed` is not empty. The rest of the answer st
 ## `affected`
 
 Exit 1: a test may be missing from `paths` ([cli.md](cli.md#test-selection-in-ci)). `truncated` is
-true, `deeper` is and `all` is not, `tests_not_indexed` is not empty, `index.pending_files` is not 0,
-or `all` is true and `total` 0.
+true, `deeper` is and `all` is not, `tests_not_indexed`, `too_large` or `cut` is not empty,
+`index.pending_files` is not 0, or `all` is true and `total` 0.
 
-| Field                 | Type              | Meaning                                                                                               |
-| --------------------- | ----------------- | ----------------------------------------------------------------------------------------------------- |
-| `paths`               | array             | the test files to run: `sure`, then the others by path; with `--sure` those alone; at most `--limit`  |
-| `paths[]`             | string            | a path                                                                                                |
-| `total`               | integer           | how many there are of them                                                                            |
-| `truncated`           | boolean           | `--limit` cut `paths`                                                                                 |
-| `all`                 | boolean           | nothing bounds the change (`not_indexed`, `doubts`): `paths` is, without `--sure`, every test file    |
-| `sure`                | array             | of the test files, those that proven edges alone tie to the change, the nearest first, whatever `all` |
-| `sure[]`              | string            | a path                                                                                                |
-| `by_association`      | array             | classes with an association to what changed: a test that only names one is not in `sure` for that     |
-| `by_association[]`    | [symbol](#symbol) | -                                                                                                     |
-| `deeper`              | boolean           | more depends on the change beyond `--depth`: a test there is in `paths` only when `all` is true       |
-| `not_indexed`         | array             | files given that the index does not have                                                              |
-| `not_indexed[]`       | string            | a path                                                                                                |
-| `tests_not_indexed`   | array             | those of them that are on disk and may be a test: none of them is in `paths`                          |
-| `tests_not_indexed[]` | string            | a path                                                                                                |
-| `unlisted`            | array             | programs beside the tests that no runner is given (a `run.sh`), and that are not in `paths`           |
-| `unlisted[]`          | string            | a path                                                                                                |
-| `documents`           | array             | changed Markdown files: a test that reads one is in `paths` only when `all` is true                   |
-| `documents[]`         | string            | a path                                                                                                |
-| `doubts`              | array             | what the change reaches, and no code here shows all that leads to: those found before `all` was sure  |
-| `doubts[]`            | [symbol](#symbol) | -                                                                                                     |
-| `doubts[].why`        | string            | `entry_point`, `test_support`, `unused_file` or `unread_uses`                                         |
-| `doubts[].proven`     | boolean           | certain edges alone lead from the change to it, or to the one function it names, if it is a route     |
-| `doubts[].guessed`    | string?           | with `proven` false: the first symbol, or file, on the way there of which a guess says who uses it    |
-| `no_test_rule`        | array             | languages with files here whose plugin does not say what a test is: theirs are known by their path    |
-| `no_test_rule[]`      | string            | a language's id                                                                                       |
-| `index`               | [index](#index)   | the index the answer is from                                                                          |
+| Field                 | Type              | Meaning                                                                                                          |
+| --------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `paths`               | array             | the test files to run: `sure`, then the others by path; with `--sure` those alone; at most `--limit`             |
+| `paths[]`             | string            | a path                                                                                                           |
+| `total`               | integer           | how many there are of them                                                                                       |
+| `truncated`           | boolean           | `--limit` cut `paths`                                                                                            |
+| `all`                 | boolean           | nothing bounds the change (`not_indexed`, `cut`, `doubts`): `paths` is, without `--sure`, every test file        |
+| `sure`                | array             | of the test files, those that proven edges alone tie to the change, the nearest first, whatever `all`            |
+| `sure[]`              | string            | a path                                                                                                           |
+| `by_association`      | array             | classes with an association to what changed: a test that only names one is not in `sure` for that                |
+| `by_association[]`    | [symbol](#symbol) | -                                                                                                                |
+| `deeper`              | boolean           | more depends on the change beyond `--depth`: a test there is in `paths` only when `all` is true                  |
+| `not_indexed`         | array             | files given that the index does not have                                                                         |
+| `not_indexed[]`       | string            | a path                                                                                                           |
+| `taken_whole`         | array             | files of the diff that do not have its lines, as they were indexed: every definition of them is taken as changed |
+| `taken_whole[]`       | string            | a path                                                                                                           |
+| `cut`                 | array             | files at which the diff is cut short: it has fewer lines than its header counts                                  |
+| `cut[]`               | string            | a path                                                                                                           |
+| `gone`                | array             | definitions that the diff takes away, with who still writes their names: as of [`impact`](#impact)               |
+| `gone[].name`         | string            | its qualified name                                                                                               |
+| `gone[].kind`         | string            | `function`, `method`, ...                                                                                        |
+| `gone[].path`         | string            | the file that had it                                                                                             |
+| `gone[].line`         | integer           | where it stood before the diff, 1-based; 0 where the diff does not say                                           |
+| `gone[].certain`      | boolean           | false: one of that name is still there, and may be it: the diff shows too little, or they are overloads          |
+| `gone[].uses`         | array             | where code still writes its name, and nothing proves that it means something else                                |
+| `gone[].uses[].path`  | string            | a path                                                                                                           |
+| `gone[].uses[].line`  | integer           | a line                                                                                                           |
+| `gone_unread`         | integer           | files of the diff that took too long to read for that: with one `all` is true                                    |
+| `gone_cut`            | boolean           | the time ended before every file was asked who still writes those names: `all` is true then                      |
+| `tests_not_indexed`   | array             | those of them that are on disk and may be a test: none of them is in `paths`                                     |
+| `tests_not_indexed[]` | string            | a path                                                                                                           |
+| `too_large`           | array             | source over the size limit with a name that the change reaches or, with `all`, a test's path: not in `paths`     |
+| `too_large[]`         | string            | a path                                                                                                           |
+| `unlisted`            | array             | programs beside the tests that no runner is given (a `run.sh`), and that are not in `paths`                      |
+| `unlisted[]`          | string            | a path                                                                                                           |
+| `documents`           | array             | changed Markdown files: a test that reads one is in `paths` only when `all` is true                              |
+| `documents[]`         | string            | a path                                                                                                           |
+| `doubts`              | array             | what the change reaches, and no code here shows all that leads to: those found before `all` was sure             |
+| `doubts[]`            | [symbol](#symbol) | -                                                                                                                |
+| `doubts[].why`        | string            | `entry_point`, `test_support`, `unused_file` or `unread_uses`                                                    |
+| `doubts[].proven`     | boolean           | certain edges alone lead from the change to it, or to the one function it names, if it is a route                |
+| `doubts[].guessed`    | string?           | with `proven` false: the first symbol, or file, on the way there of which a guess says who uses it               |
+| `no_test_rule`        | array             | languages with files here whose plugin does not say what a test is: theirs are known by their path               |
+| `no_test_rule[]`      | string            | a language's id                                                                                                  |
+| `index`               | [index](#index)   | the index the answer is from                                                                                     |
 
 ## `path`
 
@@ -410,8 +446,10 @@ These answer in text for a model, laid out as [mcp.md](mcp.md) says.
 | `refused`                                               | array?          | `--rewrite`: files left alone; any is exit 1, or 4 when a file cannot be written |
 | `refused[].path`, `refused[].reason`                    | string          | the file; why, and what to do about it                                           |
 | `dry_run`                                               | boolean?        | `--rewrite`: nothing was written                                                 |
-| `not_written`                                           | array?          | `--rewrite` failed half way: the files it did not reach                          |
+| `not_written`                                           | array?          | `--rewrite` could not write: every file without the new text, `restored` too     |
 | `not_written[]`                                         | string          | a path                                                                           |
+| `restored`                                              | array?          | `--rewrite` failed half way: those of them it had written and put back           |
+| `restored[]`                                            | string          | a path                                                                           |
 | `index`                                                 | [index](#index) | the index the answer is from                                                     |
 
 ## `export`
@@ -577,21 +615,24 @@ Exit 1: one that should go was left.
 | `workspaces[].index.languages.<id>.files`, `workspaces[].index.languages.<id>.symbols`, `workspaces[].index.languages.<id>.parse_errors`, `workspaces[].index.languages.<id>.unparsed`, `workspaces[].index.languages.<id>.failed` | integer  | -                                                                                                                                                                                        |
 | `workspaces[].index.failures`                                                                                                                                                                                                      | array    | as in [index](#index)                                                                                                                                                                    |
 | `workspaces[].index.failures[].path`, `workspaces[].index.failures[].reason`                                                                                                                                                       | string   | -                                                                                                                                                                                        |
+| `workspaces[].index.unparsed_files`                                                                                                                                                                                                | array    | as in [index](#index)                                                                                                                                                                    |
+| `workspaces[].index.unparsed_files[].path`, `workspaces[].index.unparsed_files[].reason`                                                                                                                                           | string   | -                                                                                                                                                                                        |
 | `workspaces[].index.left_out_source`, `workspaces[].index.left_out[].tracked`, `workspaces[].index.left_out[].source`                                                                                                              | integer  | as in [index](#index)                                                                                                                                                                    |
 | `workspaces[].index.left_out`                                                                                                                                                                                                      | array    | as in [index](#index)                                                                                                                                                                    |
 | `workspaces[].index.left_out[].path`, `workspaces[].index.left_out[].by`, `workspaces[].index.left_out[].bring_back`, `workspaces[].index.git_index_problem`                                                                       | string   | as in [index](#index)                                                                                                                                                                    |
 
 ## `daemon stats`
 
-| Field                                                                                                     | Type     | Meaning                                    |
-| --------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------ |
-| `running`                                                                                                 | boolean  | false is exit 1, and only `socket` follows |
-| `socket`                                                                                                  | string   | where it listens                           |
-| `pid`, `interactive_threads`, `sessions`, `lsp_clients`, `mcp_clients`, `workspaces`, `workspaces_loaded` | integer  | -                                          |
-| `threads`, `anon_rss`, `mapped_rss`, `context_switches`                                                   | integer? | Linux only                                 |
-| `at_rest`                                                                                                 | boolean  | nothing is loaded and nobody is connected  |
-| `idle_exit_ms`                                                                                            | integer  | at rest for this long it exits; 0: never   |
-| `socket_activated`                                                                                        | boolean  | systemd or launchd holds its socket        |
+| Field                                                                                                     | Type     | Meaning                                                                    |
+| --------------------------------------------------------------------------------------------------------- | -------- | -------------------------------------------------------------------------- |
+| `running`                                                                                                 | boolean  | false is exit 1, and only `socket` follows                                 |
+| `socket`                                                                                                  | string   | where it listens                                                           |
+| `pid`, `interactive_threads`, `sessions`, `lsp_clients`, `mcp_clients`, `workspaces`, `workspaces_loaded` | integer  | -                                                                          |
+| `memory_budget`                                                                                           | integer  | in bytes: loaded workspaces over it are unloaded, the longest unused first |
+| `threads`, `anon_rss`, `mapped_rss`, `context_switches`                                                   | integer? | Linux only                                                                 |
+| `at_rest`                                                                                                 | boolean  | nothing is loaded and nobody is connected                                  |
+| `idle_exit_ms`                                                                                            | integer  | at rest for this long it exits; 0: never                                   |
+| `socket_activated`                                                                                        | boolean  | systemd or launchd holds its socket                                        |
 
 ## `daemon stop`
 

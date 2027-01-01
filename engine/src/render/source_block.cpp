@@ -5,6 +5,7 @@
 #include "engine/core/one_line.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/core/utf8.hpp"
+#include "workspace/read_text.hpp"
 
 #include <algorithm>
 
@@ -12,8 +13,10 @@ namespace ulsp::render {
 
 SourceFile SourceFile::read(const std::filesystem::path& root, const indexer::FileRecord& record) {
     SourceFile out;
-    auto file = core::MappedFile::open_beneath(root, core::path_from_utf8(record.path));
+    const auto path = core::path_from_utf8(record.path);
+    const auto file = workspace::open_within_limit(root, path);
     if (!file) {
+        out.state_ = workspace::over_index_limit(root / path) ? State::outgrown : State::missing;
         return out;
     }
     out.text_ = std::string(file.value().view());

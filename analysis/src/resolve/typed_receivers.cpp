@@ -4,6 +4,7 @@
 #include "cpp_paths.hpp"
 #include "function_types.hpp"
 #include "global_types.hpp"
+#include "imported_values.hpp"
 #include "in_place.hpp"
 #include "inherited_types.hpp"
 #include "lookup.hpp"
@@ -11,6 +12,7 @@
 #include "python_uses.hpp"
 #include "ruby_lookup.hpp"
 #include "shared_packages.hpp"
+#include "signatures.hpp"
 #include "wrappers.hpp"
 
 #include <algorithm>
@@ -22,6 +24,14 @@ namespace ulsp::analysis::resolve {
 using extract::DefKind;
 using extract::RefContext;
 using graph::Provenance;
+
+/// `find` of `const api = { find() {} }`: the one object's own, and of no class.
+static bool of_object(const FileRecord& r, std::uint32_t def) {
+    const auto& defs = r.surface().defs;
+    const auto parent = defs.parent[def];
+    return r.unseen_names == extract::UnseenNames::es_module && parent != extract::kNone &&
+           may_hold_function(defs.kind[parent]);
+}
 
 /// Kotlin calls nothing but a companion's or an object's member there; in Rust, Python and
 /// Go any function of the type may be, and gives the same either way.
@@ -51,6 +61,11 @@ Outcome Lookup::member_of_type(const TypeIn& in, std::string_view name, RefConte
         }
         return o;
     }
+    if (self_.language == "python") {
+        if (auto o = PythonUses(*this).of_either_type(in, name, context)) {
+            return *std::move(o);
+        }
+    }
     Provenance p = Provenance::resolved;
     if (auto cls = type_in(in, p)) {
         if (self_.language == "c") {
@@ -62,7 +77,10 @@ Outcome Lookup::member_of_type(const TypeIn& in, std::string_view name, RefConte
             return {};
         }
         const OfSide of(side_, in.itself ? MemberSide::statics : MemberSide::instances);
-        auto o = Outcome::of(member_of(*cls, name, context, 0), p);
+        // `Kit . find()` of an `interface Kit` beside `const Kit`: the constant's.
+        const bool named = in.itself && self_.unseen_names == extract::UnseenNames::es_module;
+        auto o = Outcome::of(
+            named ? called_on(*cls, name, context) : member_of(*cls, name, context, 0), p);
         if (p == Provenance::resolved) {
             ClosedSets(*this).of_members(o, *cls);
         }
@@ -90,7 +108,10 @@ Outcome Lookup::member_of_type(const TypeIn& in, std::string_view name, RefConte
     // `store.New()`, `conf.LIMIT`: no type, a module this file imports. `x: store` is no program,
     // and says of `x` nothing for certain.
     if (sees_by_import()) {
-        if (auto o = module_member(type, name, context, enclosing); o.certain()) {
+        // Of a function with several signatures each is meant by some call (Signatures).
+        const bool script = self_.unseen_names == extract::UnseenNames::es_module;
+        if (auto o = module_member(type, name, context, enclosing);
+            o.certain() || (script && o.closed)) {
             return or_module ? o : Outcome{};
         }
     }
@@ -111,6 +132,9 @@ Outcome Lookup::member_of_type(const TypeIn& in, std::string_view name, RefConte
         const bool extension =
             self_.language == "kotlin" && to.def != extract::kNone &&
             (rec(to.file).surface().defs.modifiers[to.def] & extract::modifier::receiver) != 0;
+        if (self_.language == "csharp" && namesake_inherits(to, name, context)) {
+            o.demote();
+        }
         return extension ? Outcome{} : o; // KotlinLookup::on_value asks more
     }
     return {};
@@ -162,12 +186,16 @@ std::optional<TypeIn> Lookup::type_of(SymRef target, const TypeIn* object) {
     const auto [members, type] = extract::held(extract::owns_members(facts.defs.kind[target.def])
                                                    ? facts.str(facts.defs.name[target.def])
                                                    : facts.str(facts.defs.type[target.def]));
-    if (type.empty() || written_elsewhere(ws_, target.file, members, consulted_)) {
+    const auto of = members.empty() || object == nullptr || called.language != "python"
+                        ? std::nullopt
+                        : PythonUses(*this).read_of(target, *object);
+    if (type.empty() || type.starts_with(extract::kTellsType) ||
+        written_elsewhere(ws_, target.file, members, consulted_, of)) {
         return std::nullopt;
     }
     // A C unit is one file scope: what a header calls `struct S` is what this file does.
     auto in = Wrappers::read(
-        type, self_.language == "c"
+        type, self_.language == "c" && !type.starts_with(extract::kInPlace)
                   ? TypeIn{.type = {}, .file = file_, .at = c_place(target)}
                   : TypeIn{.type = {}, .file = target.file, .enclosing = target.def});
     if (object != nullptr && in.type == extract::kSelfType) {
@@ -186,9 +214,9 @@ std::optional<TypeIn> Lookup::type_of(SymRef target, const TypeIn* object) {
         // What a provider gives is what it called: `return Store()`.
         Lookup there(ws_, target.file, facts, consulted_, stems_);
         there.walks_ = walks_ + 1;
-        const auto callee = there.callee_of(type.substr(0, type.size() - 2), target.def);
-        const bool certain = callee.certain() && callee.provenance == Provenance::resolved;
-        return certain && walks_ < kMaxWalks ? there.type_of(callee.targets.front()) : std::nullopt;
+        const auto callee = there.callee_of(extract::called(type).name, target.def);
+        return walks_ < kMaxWalks ? Signatures(there).given_bare(callee, type, target.def)
+                                  : std::nullopt;
     }
     // `Shop::Cache . new()~.`: what another file's members give, walked from
     // where the definition is.
@@ -205,6 +233,9 @@ std::optional<TypeIn> Lookup::type_of(SymRef target, const TypeIn* object) {
 
 std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
     if (member == extract::kClassItself) {
+        if (auto value = ImportedValues(*this).named(in)) { // `repo . find()`, an object
+            return value;
+        }
         auto itself = in;
         itself.itself = true;
         return itself;
@@ -259,8 +290,9 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
     }
     // `find()`: what the method returns; `store`: the field's type; `start(1)`: what it takes.
     const bool called = member.ends_with("()");
-    const auto [taker, parameter] = extract::taken(member);
-    const auto name = called ? member.substr(0, member.size() - 2) : taker.empty() ? member : taker;
+    const auto [taker, parameter, given] = extract::taken(member);
+    const auto [plain, passed] = extract::called(member);
+    const auto name = taker.empty() ? plain : taker;
     Lookup there(ws_, in.file, rec(in.file).surface(), consulted_, stems_);
     there.at_ = in.at;
     there.walks_ = walks_;
@@ -315,12 +347,21 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
                              : std::nullopt;
         return cls && there.ruby().extended(*cls) ? std::nullopt : otherwise;
     }
+    const bool methods = o.found();
+    if (called && !methods && there.self_.language == "python") { // `self.kind()`
+        o = there.member_of_type(in, name, RefContext::read);
+    }
     if (!taker.empty() && o.closed) { // each overload has a say
         const bool meant = std::ranges::all_of(o.targets, [&](SymRef t) {
             return rec(t.file).is_static(t.def) == in.itself ||
                    !extract::is_member(rec(t.file).surface(), t.def);
         });
-        return meant ? FunctionTypes(there).taken(o.targets, parameter, &in) : std::nullopt;
+        const auto targets = Signatures(there).meant(o.targets, given);
+        return meant ? FunctionTypes(there).taken(targets, parameter, &in) : std::nullopt;
+    }
+    Signatures signatures(*this);
+    if (called && methods && signatures.several(o)) { // two values of it are none
+        return signatures.given(o.targets, passed, &in);
     }
     // A Ruby constant is one name in the whole program: the only class called
     // that is proof enough (Lookup::named_base).
@@ -337,7 +378,8 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
     // `Repo.build` is no method of a Repo, and `repo.find` none of the class.
     if (const bool shared = rec(target.file).is_static(target.def);
         in.itself ? !shared && marks_statics(rec(target.file).language) &&
-                        extract::is_member(rec(target.file).surface(), target.def)
+                        extract::is_member(rec(target.file).surface(), target.def) &&
+                        !of_object(rec(target.file), target.def)
                   : shared && rec(in.file).language == "ruby") {
         return std::nullopt;
     }
@@ -350,6 +392,9 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
     const auto kind = rec(target.file).surface().defs.kind[target.def];
     // `store.Repo()`, `Outer.Inner()`: a class called makes one, where no `new` is written.
     const auto& language = rec(ws_.speaker).language;
+    if (called && rec(target.file).language == "python" && extract::holds_value(kind)) {
+        return PythonUses(there).given_by(target, &in);
+    }
     const bool callable = (extract::callable(kind) &&
                            !getter_of(ws_, {&target, 1}, rec(target.file).is_static(target.def))) ||
                           (called && extract::names_type(kind) &&
@@ -361,9 +406,9 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
     if (callable != called && !accessor) {
         return std::nullopt; // a method's value, or a field called: not a type read here
     }
-    auto of = type_of(target, &in);
+    auto of = called ? signatures.given({&target, 1}, passed, &in) : type_of(target, &in);
     if (of && !called && kind == DefKind::class_ &&
-        found.unseen_names == extract::UnseenNames::es_module) {
+        (found.unseen_names == extract::UnseenNames::es_module || found.language == "python")) {
         of->itself = true; // `shop.Api`, of which nothing makes one here
     }
     return of;

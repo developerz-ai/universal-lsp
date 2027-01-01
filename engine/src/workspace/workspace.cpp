@@ -4,6 +4,7 @@
 #include "engine/core/one_line.hpp"
 #include "engine/workspace/defaults.hpp"
 #include "workspace/dir_reader.hpp"
+#include "workspace/git_rules.hpp"
 #include "workspace/read_text.hpp"
 #include "workspace/stored_names.hpp"
 
@@ -38,14 +39,6 @@ fs::path canonical_root(const fs::path& root) {
                             "pass an existing directory as the workspace root");
     }
     return canonical;
-}
-
-std::string prefix_for(const fs::path& root, const std::optional<GitLayout>& git) {
-    if (!git) {
-        return {};
-    }
-    const std::string rel = root.lexically_relative(git->work_root).generic_string();
-    return rel.empty() || rel == "." ? std::string() : rel + "/";
 }
 
 /// To one decimal, rounded up: a byte over the limit must not read as the limit.
@@ -100,14 +93,20 @@ Workspace::Workspace(const fs::path& root, core::BackgroundPool& pool, const cor
                      std::stop_token stop)
     : root_(canonical_root(root)), pool_(pool), clock_(clock), stop_(std::move(stop)),
       watcher_(std::move(watcher)), git_env_(std::move(git_env)), git_(find_git_layout(root_)),
-      prefix_(prefix_for(root_, git_)), followed_(root_, prefix_), config_(followed_.current()),
-      table_(std::move(seed)), debouncer_(config_->debounce(), clock_) {
+      prefix_(detail::prefix_for(root_, git_)), followed_(root_, prefix_),
+      config_(followed_.current()), table_(std::move(seed)),
+      debouncer_(config_->debounce(), clock_) {
     if (watcher_ == nullptr) {
         throw core::InvariantError("workspace::Workspace", "no watcher",
                                    "pass watch::make_native_watcher(root), or a fake in tests");
     }
     follow_clock();
     commit(watch::Batch{{}, {}, {""}, 0});
+    const auto unread = std::ranges::find(status_.problems, "", &WalkProblem::path);
+    if (table_.live_count() == 0 && unread != status_.problems.end()) {
+        throw core::IoError("workspace::Workspace", unread->reason,
+                            "make the directory readable, or raise the limit that the error names");
+    }
 }
 
 void Workspace::pump(std::chrono::milliseconds max_wait) {
@@ -197,13 +196,15 @@ void Workspace::feed(const watch::WatchEvent& event) {
 
 void Workspace::commit(const watch::Batch& batch) {
     const std::int64_t verified = wall_ns(); // before any stat: the racy-clean reference
+    ++looks_;
     Scan scan;
     scan.subtrees = batch.subtrees;
-    bool full = std::find(scan.subtrees.begin(), scan.subtrees.end(), "") != scan.subtrees.end();
+    bool full = unlisted_above("") != nullptr ||
+                std::find(scan.subtrees.begin(), scan.subtrees.end(), "") != scan.subtrees.end();
     for (const auto* paths : {&batch.interactive, &batch.background}) {
         for (const std::string& path : *paths) {
             // A changed ignore file re-decides every path below it: rescan all.
-            full = full || path == ".gitignore" || path.ends_with("/.gitignore");
+            full = full || detail::names_ignore_file(path);
             if (!full) {
                 check_path(path, scan);
             }
@@ -224,15 +225,22 @@ void Workspace::commit(const watch::Batch& batch) {
         walk_into({{"", above_root_}}, scan);
         ++status_.full_rescans;
     } else {
+        for (std::string& dir : scan.subtrees) {
+            if (const std::string* above = unlisted_above(dir)) {
+                dir = *above;
+            }
+        }
         keep_outermost(scan.subtrees);
         std::vector<WalkStart> starts;
         for (const std::string& dir : scan.subtrees) {
             const IgnoreLayer* parent = ignores_->layer_for_dir(prefix_ + parent_dir(dir));
             const auto info = scan.names.stat(root_, dir.substr(0, dir.size() - 1));
-            const bool present = parent != nullptr && info && info.value() &&
-                                 info.value()->kind == detail::EntryKind::directory;
+            const bool seen =
+                info && info.value() && info.value()->kind == detail::EntryKind::directory;
+            // One that cannot be looked at is walked, which says why and keeps what is known.
+            const bool present = parent != nullptr && (seen || !info);
             const std::string path = dir.substr(0, dir.size() - 1);
-            if (present) {
+            if (present && seen) {
                 scan.gone.insert(path); // the file that was there before the directory
             }
             const Verdict verdict = present
@@ -245,16 +253,31 @@ void Workspace::commit(const watch::Batch& batch) {
             if (verdict == Verdict::left_out || verdict == Verdict::ignored) {
                 forget_skipped(path);
                 forget_unwatched(dir);
+                forget_unlisted(dir);
                 continue;
             }
             starts.push_back({dir, parent, verdict == Verdict::take_tracked});
         }
         walk_into(std::move(starts), scan);
     }
+    const auto kept =
+        unlisted_.empty() ? std::vector<core::FileId>{} : table_.live_under(unlisted_);
     for (const core::FileId id : table_.live_under(scan.subtrees)) {
-        if (!scan.candidates.contains(table_.path(id))) {
-            scan.gone.insert(table_.path(id));
+        const std::string& path = table_.path(id);
+        if (scan.candidates.contains(path) || std::ranges::binary_search(kept, id)) {
+            continue;
         }
+        if (stays_by_unread_rules(path)) {
+            const auto info = scan.names.stat(root_, path);
+            if (!info) {
+                continue;
+            }
+            if (info.value() && info.value()->kind == detail::EntryKind::file) {
+                scan.candidates.emplace(path, info.value()->stat);
+                continue;
+            }
+        }
+        scan.gone.insert(path);
     }
 
     std::vector<std::string> paths;
@@ -286,7 +309,6 @@ void Workspace::commit(const watch::Batch& batch) {
     const std::vector<ContentRead> reads = read_contents(root_, paths, sizes, pool_, stop_);
     throw_if_stopped(stop_);
     std::vector<ObservedFile> observed;
-    std::vector<WalkProblem> problems;
     for (std::size_t i = 0; i < paths.size(); ++i) {
         const std::string& path = paths[i];
         if (!reads[i].content) {
@@ -294,7 +316,7 @@ void Workspace::commit(const watch::Batch& batch) {
             if (info && !info.value()) {
                 scan.gone.insert(path); // vanished between stat and read
             } else {
-                problems.push_back({path, reads[i].problem});
+                note_unread(path, reads[i].problem);
             }
             continue;
         }
@@ -307,14 +329,8 @@ void Workspace::commit(const watch::Batch& batch) {
         if (const auto it = skipped_.find(path); it != skipped_.end()) {
             drop_skip(it);
         }
-        std::uint8_t flags = 0;
-        if (reads[i].content->minified) {
-            flags |= file_node_only;
-        }
-        observed.push_back({path, stat, *reads[i].content, flags, config_->language(git_path)});
+        observed.push_back({path, stat, *reads[i].content, config_->language(git_path)});
     }
-    report(std::move(problems));
-
     const std::vector<std::string> gone(scan.gone.begin(), scan.gone.end());
     const TableDelta delta = table_.apply(std::move(observed), gone, verified);
     settings_moved_ = false; // each time they do, the whole workspace is in the batch
@@ -340,9 +356,10 @@ void Workspace::commit(const watch::Batch& batch) {
 }
 
 void Workspace::check_path(const std::string& path, Scan& scan) {
+    forget_problem(path);
     const auto info = scan.names.stat(root_, path);
     if (!info) {
-        report({{path, info.error().problem()}});
+        note_unread(path, info.error().problem());
         return;
     }
     const std::optional<detail::PathInfo>& present = info.value();
@@ -360,6 +377,10 @@ void Workspace::check_path(const std::string& path, Scan& scan) {
         return;
     }
     const IgnoreLayer* layer = ignores_->layer_for_dir(prefix_ + parent_dir(path));
+    if (const std::string* above = unlisted_above(path); layer == nullptr && above != nullptr) {
+        scan.subtrees.push_back(*above); // nobody read what is ignored in there
+        return;
+    }
     const std::string git_path = prefix_ + path;
     const Verdict verdict = layer == nullptr || present->kind != detail::EntryKind::file
                                 ? Verdict::ignored
@@ -368,7 +389,8 @@ void Workspace::check_path(const std::string& path, Scan& scan) {
     if (verdict == Verdict::left_out) {
         note_left_out(path);
     }
-    if (verdict != Verdict::take || !config_->wants_file(git_path) || core::has_control(path)) {
+    if ((verdict != Verdict::take || !config_->wants_file(git_path) || core::has_control(path)) &&
+        !(present->kind == detail::EntryKind::file && stays_by_unread_rules(path))) {
         forget_skipped(path);
         scan.gone.insert(path);
         return;
@@ -388,6 +410,7 @@ void Workspace::walk_into(std::vector<WalkStart> starts, Scan& scan) {
     };
     for (const WalkStart& start : starts) {
         forget_unwatched(start.dir);
+        forget_unlisted(start.dir);
     }
     const WalkSpec spec{root_, prefix_, std::move(starts), config_.get(), &tracked_, watch};
     WalkResult result = walk(spec, pool_, stop_);
@@ -399,6 +422,23 @@ void Workspace::walk_into(std::vector<WalkStart> starts, Scan& scan) {
     for (auto& [git_dir, layer] : result.layers) {
         ignores_->set_dir(std::move(git_dir), layer);
     }
+    for (std::string& dir : result.unlisted) {
+        const auto info = dir.empty() ? detail::stat_path(root_)
+                                      : scan.names.stat(root_, dir.substr(0, dir.size() - 1));
+        if (!info || (info.value() && info.value()->kind == detail::EntryKind::directory)) {
+            unlisted_.push_back(std::move(dir)); // not one that went away under the walk
+        }
+    }
+    keep_outermost(unlisted_);
+    std::erase_if(result.problems, [this](const WalkProblem& each) {
+        const std::string* above = unlisted_above(each.path);
+        return above != nullptr && *above != each.path; // what is wrong with that says it
+    });
+    for (const WalkProblem& each : result.problems) {
+        if (detail::names_ignore_file(each.path)) { // nobody knows what its rules bring back
+            unread_.insert_or_assign(each.path, each.reason);
+        }
+    }
     for (WalkedFile& file : result.files) {
         scan.candidates.insert_or_assign(std::move(file.path), file.stat);
     }
@@ -409,9 +449,6 @@ void Workspace::walk_into(std::vector<WalkStart> starts, Scan& scan) {
             dir.empty() ? std::string_view() : std::string_view(dir).substr(0, dir.size() - 1);
         forget_skipped(path, &scan);
         forget_left_out(path);
-        std::erase_if(status_.problems, [&dir](const WalkProblem& p) {
-            return p.path.starts_with(dir); // the walk met what is still wrong again
-        });
         if (dir.empty()) {
             status_.symlinks_skipped = result.symlinks_skipped;
         }
@@ -447,35 +484,6 @@ void Workspace::forget_skipped(std::string_view path, const Scan* seen) {
          it != skipped_.end() && it->first.starts_with(below);) {
         it =
             seen != nullptr && seen->candidates.contains(it->first) ? std::next(it) : drop_skip(it);
-    }
-}
-
-std::string_view Workspace::lost_events_advice() noexcept {
-#if defined(__linux__)
-    return "raise fs.inotify.max_queued_events, or exclude directories in ulsp.toml";
-#else
-    return "exclude directories in ulsp.toml so fewer are watched";
-#endif
-}
-
-void Workspace::lost_events(std::string what) {
-    ++status_.overflows;
-    lost_events_ = std::move(what) + ". If it recurs: " + std::string(lost_events_advice());
-    degrade(lost_events_);
-}
-
-void Workspace::degrade(std::string reason) {
-    status_.watch = WorkspaceStatus::Watch::degraded;
-    status_.degraded_reason = std::move(reason);
-}
-
-void Workspace::report(std::vector<WalkProblem> problems) {
-    for (WalkProblem& problem : problems) {
-        status_.problems.push_back(std::move(problem));
-    }
-    if (status_.problems.size() > max_problems) {
-        status_.problems.erase(status_.problems.begin(),
-                               status_.problems.end() - static_cast<std::ptrdiff_t>(max_problems));
     }
 }
 

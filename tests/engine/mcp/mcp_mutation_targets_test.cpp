@@ -4,9 +4,12 @@
 namespace ulsp::test {
 namespace {
 
+/// What a rename says that would shut a name of Go in its package.
+constexpr std::string_view kUnseen = "is seen in its own package alone";
+
 TEST_F(MutationSafety, GoPackageCollision) {
     check({{"a.go", "package store\nfunc fetch() {}\n"}, {"b.go", "package store\nvar load = 1\n"}},
-          "fetch", "a.go:2", "b.go:2", "load", {}, false);
+          "fetch", "a.go:2", "b.go:2", "load", {}, false, std::nullopt, {}, false, false);
 }
 
 TEST_F(MutationSafety, GoOtherPackage) {
@@ -19,7 +22,7 @@ TEST_F(MutationSafety, GoOtherPackage) {
 
 TEST_F(MutationSafety, GoInitDestinationWithoutCollision) {
     check({{"a.go", "package store\nfunc setup() {}\n"}}, "setup", "a.go:2",
-          "Go initialization hook", "init", {}, false);
+          "what starts a program", "init", {}, false, std::nullopt, {}, false, false);
 }
 
 TEST_F(MutationSafety, GoExportLoss) {
@@ -27,8 +30,8 @@ TEST_F(MutationSafety, GoExportLoss) {
            {"store/a.go", "package store\nfunc Load() {}\n"},
            {"client/a.go", "package client\nimport \"example.org/shop/store\"\n"
                            "func run() { store.Load() }\n"}},
-          "Load", "store/a.go:2", "hide a Go export", "load", {}, true, "client/a.go:", {}, false,
-          true, false);
+          "Load", "store/a.go:2", kUnseen, "load", {}, true, "client/a.go:", {}, false, false,
+          false);
 }
 
 TEST_F(MutationSafety, GoUnicodeExportLoss) {
@@ -36,7 +39,7 @@ TEST_F(MutationSafety, GoUnicodeExportLoss) {
            {"store/a.go", "package store\nfunc Éclair() {}\n"},
            {"client/a.go", "package client\nimport \"example.org/shop/store\"\n"
                            "func run() { store.Éclair() }\n"}},
-          "Éclair", "store/a.go:2", "hide a Go export", "éclair", {}, false);
+          "Éclair", "store/a.go:2", kUnseen, "éclair", {}, false, std::nullopt, {}, false, false);
 }
 
 TEST_F(MutationSafety, GoUnicodeExportPreserved) {
@@ -56,7 +59,7 @@ TEST_F(MutationSafety, GoAstralExportLoss) {
            {"store/a.go", "package store\nfunc 𐐀pen() {}\n"},
            {"client/a.go", "package client\nimport \"example.org/shop/store\"\n"
                            "func run() { store.𐐀pen() }\n"}},
-          "𐐀pen", "store/a.go:2", "hide a Go export", "open", {}, false);
+          "𐐀pen", "store/a.go:2", kUnseen, "open", {}, false, std::nullopt, {}, false, false);
 }
 
 TEST_F(MutationSafety, GoTitlecaseIsNotExported) {
@@ -64,7 +67,7 @@ TEST_F(MutationSafety, GoTitlecaseIsNotExported) {
            {"store/a.go", "package store\nfunc Load() {}\n"},
            {"client/a.go", "package client\nimport \"example.org/shop/store\"\n"
                            "func run() { store.Load() }\n"}},
-          "Load", "store/a.go:2", "hide a Go export", "ǅata", {}, false);
+          "Load", "store/a.go:2", kUnseen, "ǅata", {}, false, std::nullopt, {}, false, false);
 }
 
 TEST_F(MutationSafety, QualifiedAttribute) {
@@ -79,6 +82,13 @@ TEST_F(MutationSafety, GenericAttribute) {
           "AuditAttribute", "App.cs:1", "App.cs:2", "LogAttribute");
 }
 
+TEST_F(MutationSafety, PlainAttributeIsWrittenToo) {
+    const std::string audit = "class AuditAttribute : System.Attribute {}\n";
+    check({{"App.cs", audit + "[Audit] class Till {}\n"}}, "AuditAttribute", "App.cs:1", {},
+          "LogAttribute",
+          {{"App.cs", "class LogAttribute : System.Attribute {}\n[Log] class Till {}\n"}}, false);
+}
+
 TEST_F(MutationSafety, GdscriptOverride) {
     check({{"base.gd", "class_name Base\nextends Node\nfunc scan():\n\treturn 1\n"},
            {"child.gd", "extends \"res://base.gd\"\nfunc scan():\n\treturn 2\n"}},
@@ -89,7 +99,7 @@ TEST_F(MutationSafety, ObjcMessage) {
     check({{"Till.m", "@interface Till\n+ (int)open;\n@end\n"
                       "@implementation Till\n+ (int)open { return 1; }\n@end\n"
                       "int use(void) { return [Till open]; }\n"}},
-          "open", "Till.m:5", "Till.m:");
+          "open", "Till.m:5", "Till.m:7", "renamed", {}, true, std::nullopt, {}, false, false);
 }
 
 TEST_F(MutationSafety, GlobalAugmentation) {
@@ -103,6 +113,15 @@ TEST_F(MutationSafety, GlobalAugmentationMember) {
     const auto extra = "export {};\ndeclare global { interface Window { launch(): void; } }\n";
     const Files input{{"base.ts", "interface Window { launch(): void; }\n"}, {"extra.ts", extra}};
     check(input, "launch", "base.ts:1", "extra.ts:2");
+}
+
+// Which block it is in says the tree: a comment closes none.
+TEST_F(MutationSafety, GlobalInterfaceBehindAComment) {
+    check(
+        {{"base.ts",
+          "export const n = 1;\ndeclare global { /* } */\n  interface Till { open(): void }\n}\n"},
+         {"extra.ts", "export {};\ndeclare global { interface Till { shut(): void } }\n"}},
+        "Till", "base.ts:3", "global augmentation", "Desk");
 }
 
 TEST_F(MutationSafety, ModuleLocalInterfaceWithGlobalAugmentation) {
@@ -126,7 +145,8 @@ TEST_F(MutationSafety, ElixirSpecAlias) {
     check({{"till.ex", "defmodule Shop.Till do\n  @type t :: integer()\nend\n"},
            {"other.ex", "defmodule Other do\n  alias Shop.Till, as: Box\n"
                         "  @spec get() :: Box.t()\n  def get(), do: 1\nend\n"}},
-          "t", "till.ex:2", "other.ex:");
+          "t", "till.ex:2", "other.ex:3", "renamed", {}, true, std::nullopt, {}, false, false,
+          false);
 }
 
 TEST_F(MutationSafety, ElixirMacroAlias) {
@@ -301,13 +321,17 @@ TEST_F(MutationSafety, WriteTargetJava) {
           {{"Till.java", "class Till { void yield() {} }\n"}}, false);
 }
 
+// The file of a public one goes along (rename_own_file.hpp).
 TEST_F(MutationSafety, WriteTargetJavaFilename) {
-    for (const auto* declaration : {"class Till {}", "interface Till {}", "enum Till { ONE }",
-                                    "record Till(int total) {}", "@interface Till {}"}) {
-        SCOPED_TRACE(declaration);
-        check({{"src/Till.java", std::string("public ") + declaration + "\n"}}, "Till",
-              "src/Till.java:1", "in 'src/Till.java' would require filename 'src/Counter.java'",
-              "Counter", {}, false);
+    for (const std::string& declared :
+         std::initializer_list<std::string>{"class @@ {}", "interface @@ {}", "enum @@ { ONE }",
+                                            "record @@(int total) {}", "@interface @@ {}"}) {
+        SCOPED_TRACE(declared);
+        const auto named = [&](const std::string& name) {
+            return "public " + std::string(declared).replace(declared.find("@@"), 2, name) + "\n";
+        };
+        check({{"src/Till.java", named("Till")}}, "Till", "src/Till.java:1", {}, "Counter",
+              {{"src/Counter.java", named("Counter")}}, false);
     }
     check({{"Till.java", "class Till {}\n"}}, "Till", "Till.java:1", {}, "Counter",
           {{"Till.java", "class Counter {}\n"}}, false);
@@ -337,6 +361,9 @@ TEST_F(MutationSafety, WriteTargetCsharp) {
         check(input, "Fetch", "Till.cs:1", {}, word,
               {{"Till.cs", std::string("class Till { void ") + word + "() {} }\n"}}, false);
     }
+    check({{"Till.cs", "class Till { void @class() {} void Use() { @class(); } }\n"}}, "@class",
+          "Till.cs:1", {}, "Fetch",
+          {{"Till.cs", "class Till { void Fetch() {} void Use() { Fetch(); } }\n"}}, false);
 }
 
 TEST_F(MutationSafety, WriteTargetQualifiedDelete) {

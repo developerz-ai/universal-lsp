@@ -1,6 +1,7 @@
 // What the other files of the workspace can ask of a file's definitions (Entry): a change of it
 // has them resolved again.
 #include "records.hpp"
+#include "rust_shown.hpp"
 
 #include <algorithm>
 #include <functional>
@@ -13,22 +14,25 @@ namespace ulsp::analysis::resolve {
 using extract::kNone;
 
 /// What another file's lookup reads of `def` beside its name, kind and type: modifiers, whether
-/// it stands in a block, and whether a Rust module is a file.
+/// it stands in a block, and whether a Rust module is a file. All the modifiers but those listed
+/// here: one that is new is told of until somebody says that no other file reads it.
 static std::uint32_t read_elsewhere(const FileRecord& r, std::uint32_t def) {
     namespace m = extract::modifier;
-    constexpr std::uint32_t read = m::static_ | m::final_ | m::handed | m::inert | m::virtual_ |
-                                   m::abstract_ | m::override_ | m::getter;
-    constexpr std::uint32_t read_of_rust = read | m::conditional | m::exported | m::given;
+    // The first four no rule reads of another file. The rest is told elsewhere: what a module
+    // exports (FileRecord::kept), a `typedef` (c_names), on what an extension is called (Entry),
+    // the file that a `#[path]` names (rust_shown). `conditional` is Rust's alone.
+    constexpr std::uint32_t untold = m::async_ | m::const_ | m::implicit | m::mixin | m::exported |
+                                     m::conditional | m::typedef_ | m::receiver | m::relocated;
+    constexpr std::uint32_t untold_of_rust = untold & ~(m::conditional | m::exported);
     // Past every modifier, and in the 32 bits returned.
     static_assert(m::last + 1U < 32U);
     constexpr std::uint32_t out_of_line = 1U << (m::last + 1U);
     constexpr std::uint32_t in_a_block = out_of_line; // of any other language
     const std::uint32_t modifiers = r.surface().defs.modifiers[def];
-    if (r.language != "rust") { // `given`: of a Python class (PythonUses::constructor)
-        return (modifiers & (read | m::rebinds | m::narrowed | m::given)) |
-               (r.surface().block_of(def).empty() ? 0U : in_a_block);
+    if (r.language != "rust") {
+        return (modifiers & ~untold) | (r.surface().block_of(def).empty() ? 0U : in_a_block);
     }
-    return (modifiers & read_of_rust) | (rust_out_of_line(r, def) ? out_of_line : 0U);
+    return (modifiers & ~untold_of_rust) | (rust_out_of_line(r, def) ? out_of_line : 0U);
 }
 
 /// What is around `def`, outermost last: a value for the kinds and visibilities.
@@ -84,13 +88,15 @@ std::vector<PlacedEntry> entries(const FileRecord& r) {
         // A default is also read from a scope a syntax error put it in.
         const bool errors = arity.least[f] != arity.most[f] && r.surface().syntax_errors;
         // Whether what it overrides may say more of its defaults (Overloads::takes).
-        const auto shape = !arity.shape.empty()
-                               ? std::uint32_t{arity.shape[f]}
-                               : defs.modifiers[arity.function[f]] &
-                                     (extract::modifier::override_ | extract::modifier::partial);
-        takes[arity.function[f]] = arity.types(f) << 32U | std::uint64_t{shape} << 17U |
-                                   (errors ? 1U << 16U : 0U) | (arity.least[f] + 1U) << 8U |
-                                   arity.most[f];
+        const auto more = defs.modifiers[arity.function[f]] &
+                          (extract::modifier::override_ | extract::modifier::partial);
+        const auto shape = arity.shape.empty() ? std::uint8_t{0} : arity.shape[f];
+        // types() is 0 but in C and C++ (Arity::parameters): a shape has its bits elsewhere.
+        const auto rest = c_family(r.language)
+                              ? std::uint64_t{shape}
+                              : std::uint64_t{shape} << 15U | std::uint64_t{more}; // C# and Kotlin
+        takes[arity.function[f]] = arity.types(f) << 32U | rest << 17U | (errors ? 1U << 16U : 0U) |
+                                   (arity.least[f] + 1U) << 8U | arity.most[f];
     }
     for (std::uint32_t d = 0; r.language == "c" && d < defs.size(); ++d) {
         if (extract::names_type(defs.kind[d])) {
@@ -111,13 +117,13 @@ std::vector<PlacedEntry> entries(const FileRecord& r) {
                 std::hash<std::string_view>{}(r.surface().parameters_of(d));
         }
     }
-    const auto& given = *r.surface().given;
-    for (std::uint32_t d = 0; given.size() != 0 && d < defs.size(); ++d) {
+    if (r.surface().given->size() != 0) {
         // Which macros say whether it is there.
-        for (auto call = given.around(defs.name_range[d].bytes.begin); call != kNone;
-             call = given.outer[call]) {
-            takes[d] =
-                takes[d] * 31U + std::hash<std::string_view>{}(r.surface().str(given.macro[call]));
+        const RustGivenTo given(r.surface(), RustMacrosAbove(r.surface()));
+        for (std::uint32_t d = 0; d < defs.size(); ++d) {
+            if (const auto to = given.at(defs.name_range[d].bytes.begin); to != 0) {
+                takes[d] = takes[d] * 31U + to;
+            }
         }
     }
     std::optional<KotlinTypeSources> sources;
@@ -128,6 +134,15 @@ std::vector<PlacedEntry> entries(const FileRecord& r) {
             }
             // Which class that is, where none here is called so (KotlinLookup::may_be_one).
             takes[d] = takes[d] * 31U + sources->of(type);
+        }
+    }
+    std::vector<std::uint32_t> methods(r.language == "python" ? defs.size() : 0, kNone);
+    for (std::uint32_t d = 0; d < methods.size(); ++d) { // of each class the last so far
+        const auto cls = defs.parent[d];
+        if (cls != kNone && extract::callable(defs.kind[d])) {
+            methods[cls] = d;
+        } else if (cls != kNone && assigned_in(defs, methods[cls], d)) {
+            takes[d] = 1; // else the body declares it (PythonUses::declared)
         }
     }
     const auto& tests = r.surface().tests;

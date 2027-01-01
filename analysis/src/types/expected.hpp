@@ -16,6 +16,7 @@
 
 namespace ulsp::analysis::types::detail {
 
+struct Binding;
 class Generator;
 
 class Expected {
@@ -40,14 +41,18 @@ private:
     /// That type, or kNoId where the code around the literal, `around` others deep, says none.
     TermId written_for(TSNode literal, int depth, int around = 0);
     TermId look_around(TSNode literal, int depth, int around);
-    /// What `of` has at `step` of a member path, and that without null.
-    TermId as_said(TermId of, std::string_view step, TSNode at);
-    TermId read(TermId of, std::string_view step, TSNode at);
+    /// What `of` has at `step` of a member path, and that without null. `call`: whose parameter
+    /// the step is, `on(1)`; which signature it means the other arguments say.
+    TermId as_said(TermId of, std::string_view step, TSNode at, TSNode call = {});
+    TermId read(TermId of, std::string_view step, TSNode at, TSNode call = {});
     TermId present(TermId type, TSNode at);
     /// The type of what is assigned to, `app.clock` or `this.clock`, or kNoId.
     TermId held_in(TSNode place, int depth = 0);
     /// What the call takes that `n`, in the list `arguments`, is given to.
     TermId taken_by(TSNode arguments, TSNode n);
+    /// The name of what the function `callee` takes as its `parameter`, `run(0)`. `bound`: that
+    /// function where it is one of this file, else null.
+    Sym parameter_of(TSNode callee, Binding* bound, std::ptrdiff_t parameter);
 
     Generator* walk_;
     std::vector<Implemented> implemented_;

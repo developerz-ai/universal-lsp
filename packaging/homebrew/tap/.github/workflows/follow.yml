@@ -1,0 +1,79 @@
+name: Follow the latest release
+
+# Writes Formula/ulsp.rb when https://github.com/developerz-ai/universal-lsp has a new stable
+# release, with the GITHUB_TOKEN of this repository: there is no key here to store or to renew.
+#
+# Edit it at packaging/homebrew/tap/ of that repository, whose tests run it.
+#
+# GitHub turns a schedule off after 60 days without a commit. Then:
+#   gh workflow enable follow.yml && gh workflow run follow.yml
+on:
+  schedule:
+    - cron: "17 * * * *" # not on the hour, when GitHub's queue is longest
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: follow
+  cancel-in-progress: false
+
+jobs:
+  follow:
+    name: Follow
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: The formula of the newest release, once its signature is proven
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FROM: developerz-ai/universal-lsp
+          # packaging/minisign.pub there: the key that `ulsp update` trusts.
+          MINISIGN_PUBKEY: RWTT4h6T+2/P1umIsP0FYzdNHNibCOjOfTdOhGl4h0Kx9SFWLoQavYdB
+        run: |
+          set -euo pipefail
+          # The one that carries "latest": no draft, no prerelease, none that was pulled.
+          tag="$(gh release view --repo "$FROM" --json tagName --jq .tagName)"
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::the latest release of ${FROM} is called '${tag}', not vX.Y.Z"
+            exit 1
+          fi
+          gh auth setup-git
+          git clone --quiet --depth 1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" tap
+          if grep -qsxF "  version \"${tag#v}\"" tap/Formula/ulsp.rb; then
+            echo "Formula/ulsp.rb is ${tag} already"
+            exit 0
+          fi
+
+          gh release download "$tag" --repo "$FROM" --dir release \
+            --pattern ulsp.rb --pattern SHA256SUMS --pattern SHA256SUMS.minisig
+          command -v minisign > /dev/null || { sudo apt-get update && sudo apt-get install -y minisign; }
+          # What it prints was signed too, and names the version: the sums of another one are refused.
+          signed="$(minisign -V -Q -P "$MINISIGN_PUBKEY" -m release/SHA256SUMS -x release/SHA256SUMS.minisig)"
+          if [ "$signed" != "ulsp ${tag} SHA256SUMS" ]; then
+            echo "::error::the signature of ${tag} is of '${signed}'"
+            exit 1
+          fi
+          # The formula is a program that brew runs, so all of it has to be what was signed, and not
+          # only the sums of the archives in it. Those of a release before 1.7.0 were not.
+          if ! (cd release && grep -E '^[0-9a-f]{64} [ *]ulsp\.rb$' SHA256SUMS | sha256sum --check --strict); then
+            echo "::error::the formula of ${tag} is not the one in its signed SHA256SUMS"
+            exit 1
+          fi
+
+          mkdir -p tap/Formula
+          cp release/ulsp.rb tap/Formula/ulsp.rb
+          cd tap
+          git add Formula/ulsp.rb
+          git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit --quiet -m "ulsp ${tag#v}"
+          # Pulled since it was asked for, it is offered to nobody.
+          if [ "$(gh release view --repo "$FROM" --json tagName --jq .tagName)" != "$tag" ]; then
+            echo "::notice::${tag} is no longer the latest release: the next run follows"
+            exit 0
+          fi
+          git push --quiet origin HEAD
+          echo "::notice::Formula/ulsp.rb is ${tag} now"

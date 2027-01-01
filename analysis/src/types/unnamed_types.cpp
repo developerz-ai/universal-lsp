@@ -2,6 +2,7 @@
 
 #include "analysis/extract/type_hints.hpp"
 #include "analysis/parse/node_parts.hpp"
+#include "arguments.hpp"
 #include "generator.hpp"
 
 #include <algorithm>
@@ -62,10 +63,33 @@ TermId UnnamedTypes::in_place(TSNode n, int depth) {
         return std::ranges::any_of(members, [&](TSNode m) { return type_of(m) == kind; });
     };
     // `{ [id: string]: Row }` has any member, and `{ (c: Ctx): void; name: string }` is called.
-    if (!(are("property_signature") || are("method_signature")) || are("call_signature")) {
+    if (!(are("property_signature") || are("method_signature") || are("construct_signature")) ||
+        are("call_signature")) {
         in_place_.emplace(n.id, walk.store_.unknown());
         return walk.store_.unknown();
     }
+    return class_at(n, members, depth);
+}
+
+bool UnnamedTypes::untagged(TSNode n) const {
+    const auto* r = ts_node_is_null(n) ? nullptr : walk_->rule(n);
+    return r != nullptr && r->role == Role::class_ && ts_node_is_null(walk_->field(n, r->name)) &&
+           !ts_node_is_null(walk_->field(n, r->body));
+}
+
+TermId UnnamedTypes::struct_in_place(TSNode n, int depth) {
+    if (!untagged(n)) {
+        return walk_->store_.unknown();
+    }
+    // By its braces: the field that it is the type of begins where the struct does, and is none of
+    // its members.
+    const auto body = walk_->field(n, walk_->rule(n)->body);
+    const auto known = in_place_.find(body.id);
+    return known != in_place_.end() ? known->second : class_at(body, walk_->named(body), depth);
+}
+
+TermId UnnamedTypes::class_at(TSNode n, std::span<const TSNode> members, int depth) {
+    auto& walk = *walk_;
     const auto begin = ts_node_start_byte(n);
     const auto klass = walk.store_.scoped_name(
         extract::spelled_in_place(begin, ts_node_end_byte(n) - begin), begin);
@@ -85,6 +109,9 @@ TermId UnnamedTypes::in_place(TSNode n, int depth) {
     walk.push_scope({});
     walk.scopes_.back().type_params = std::move(free);
     walk.solver_.enter_class(klass);
+    if (walk.script()) {
+        note_signatures(walk.store_, walk.solver_.klass(klass), members, walk.source_);
+    }
     for (const auto m : members) {
         walk.class_member(m, klass, type, depth + 1);
         if (type_of(m) == "construct_signature") { // no member, and what a hover shows of it
@@ -126,6 +153,13 @@ TermId UnnamedTypes::member_of(TSNode n, int depth) {
     return out;
 }
 
+/// What a call of `function`, which the resolver knows, gives whatever it passes.
+static TermId made_by_any(TypeStore& store, std::string_view function) {
+    const auto made = store.external(store.intern(function));
+    store.passed().gives_any(made);
+    return made;
+}
+
 TermId UnnamedTypes::worked_out(std::string_view name, TSNode arguments, int depth) {
     auto& walk = *walk_;
     const bool instance = name == "InstanceType";
@@ -150,8 +184,16 @@ TermId UnnamedTypes::worked_out(std::string_view name, TSNode arguments, int dep
         return t.kind == TermKind::statics ? walk.store_.nominal(t.name) : walk.store_.unknown();
     }
     // What calling it gives, which its own file says; a variable of the name is no such function.
-    return bound == nullptr || bound->function() ? walk.store_.external(walk.store_.intern(value))
+    return bound == nullptr || bound->function() ? made_by_any(walk.store_, value)
                                                  : walk.store_.unknown();
+}
+
+TermId UnnamedTypes::quoted(TSNode string, int depth) {
+    if (!quoted_) {
+        quoted_.emplace(walk_->source_);
+    }
+    const auto type = quoted_->in(string);
+    return ts_node_is_null(type) ? walk_->store_.unknown() : walk_->annotation(type, depth + 1);
 }
 
 void UnnamedTypes::of_alias(TSNode n, const NodeRule& r, int depth) {

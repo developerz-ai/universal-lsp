@@ -1,6 +1,9 @@
 // The definitions that have to be called the same: a method, what it overrides, and what overrides
 // any of those (`overrides` edges). One of them renamed alone does not compile, or runs another.
-// So does an attribute that Python's `self.x = 1` makes in a class and in its base (callers.hpp).
+// So does an attribute or constant that a class and one built on it both give, and a method of an
+// enum that the body of a constant gives anew (index/name_kin.hpp), and a `defdelegate` of Elixir
+// with the function it calls (index/delegates.hpp), and a declaration of C with each code of it
+// (index/code_halves.hpp).
 //
 // A rename takes the whole family, and cannot where a base that is not indexed may declare the
 // method too: a library calls it by the name it has there.
@@ -12,6 +15,7 @@
 
 #include <cstdint>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -22,8 +26,8 @@
 namespace ulsp::indexer {
 
 struct NameFamily {
-    /// The one asked about, then those of its name that proven overrides link to it, near before
-    /// far. One node for a C/C++ function's declarations.
+    /// The one asked about, then those of its name that proven overrides link to it, or that an
+    /// object has instead of it, near before far. One node for a C/C++ function's declarations.
     std::vector<std::uint32_t> nodes;
     /// Those and their other definitions in the same scope (symbol_parts.hpp), ascending: a
     /// reference that can mean several of these means the name all the same.
@@ -43,6 +47,11 @@ struct NameFamily {
 /// The family of `node`, a dense symbol node.
 NameFamily name_family(const IndexSnapshot& snap, std::uint32_t node, const NameScan& scan);
 
+/// Takes `definitions`, others of the name that whoever asks says are of `family`, into it, each
+/// with its own. False when it has them all.
+bool take_in(const IndexSnapshot& snap, NameFamily& family,
+             std::span<const std::uint32_t> definitions, const NameScan& scan);
+
 /// What each of the family is asked for, as one symbol's: a place is told once, and what is proven
 /// of one of them is of all. Here and in family_sites() what a rename leaves (by_another_name) is
 /// none of either.
@@ -57,12 +66,16 @@ std::vector<ReferenceSite> family_sites(const IndexSnapshot& snap, const NameFam
 /// a place: each is wrong once they have another name.
 std::vector<ReferenceSite> family_accessors(const IndexSnapshot& snap, const NameFamily& family);
 
+/// short_sites() of them all, one a place (short_names.cpp).
+std::vector<ReferenceSite> family_short_sites(const IndexSnapshot& snap, const NameFamily& family);
+
 /// The words that a rename cannot write, though they are of the name. It asks at each of its
 /// places: a file is gone through once for all of them.
 class SharedWords {
 public:
-    /// `snap` must outlive it.
-    explicit SharedWords(const IndexSnapshot& snap) : snap_(snap) {}
+    /// Both must outlive it. Places are of the text that `scan` has, an editor's where one shows
+    /// the file.
+    SharedWords(const IndexSnapshot& snap, const NameScan& scan) : snap_(snap), scan_(scan) {}
 
     /// Whether the word at `begin` of `file` names two things, so that a rename of either breaks
     /// who uses the other: `:total` of Ruby's `delegate :total, to: :cart` two methods, `:till` of
@@ -77,12 +90,13 @@ private:
     /// Of one file, by where they begin.
     struct Words {
         std::unordered_set<std::uint32_t> two;
-        std::set<std::pair<std::uint32_t, std::string_view>> run; // with the method's name
+        std::set<std::pair<std::uint32_t, std::string>> run; // with the method's name
     };
 
     const Words& of(std::uint32_t file);
 
     const IndexSnapshot& snap_;
+    const NameScan& scan_;
     std::unordered_map<std::uint32_t, Words> files_;
 };
 

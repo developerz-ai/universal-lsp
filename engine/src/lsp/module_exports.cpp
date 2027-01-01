@@ -3,7 +3,8 @@
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/node_parts.hpp"
 #include "analysis/resolve/js_modules.hpp"
-#include "analysis/resolve/project_config.hpp"
+#include "index/index_layout.hpp"
+#include "lsp/files_now.hpp"
 #include "lsp/type_imports.hpp"
 
 #include <set>
@@ -12,10 +13,8 @@
 namespace ulsp::lsp::detail {
 namespace {
 
-using analysis::resolve::FileId;
-using analysis::resolve::ProjectConfig;
-
 using analysis::parse::field;
+using analysis::resolve::FileId;
 
 TSNode named_child(TSNode node, std::string_view kind) {
     for (const TSNode child : analysis::parse::named_children(node)) {
@@ -128,7 +127,7 @@ using ExportStep = std::pair<FileId, std::string>;
 class Exports {
 public:
     Exports(Service& service, const Context& ctx, const std::stop_token& stop, bool any = false)
-        : service_(service), ctx_(ctx), stop_(stop), any_(any) {}
+        : service_(service), ctx_(ctx), stop_(stop), any_(any), files_(service, ctx, stop) {}
 
     std::vector<Symbol> find(std::string_view spec, std::string path) {
         std::vector<Symbol> targets;
@@ -151,22 +150,22 @@ public:
         return module(importer, spec).file;
     }
 
+    /// The path of what resolve() gave, and the file itself.
+    std::string_view path(FileId file) { return files_.path(file); }
+
+    Symbol whole(FileId file) { return files_.whole(file); }
+
 private:
+    bool indexed(FileId file) const { return files_.indexed(file); }
+
     analysis::resolve::JsModule module(std::string_view importer, std::string_view spec) {
-        if (!spec.starts_with('.') && !config_) {
-            config_.emplace(ctx_.folder->root.string());
-            for (const auto& record : ctx_.snap->files()) {
-                if (stop_.stop_requested()) {
-                    return {};
-                }
-                if (record->is_config()) {
-                    (void)config_->set(record->path, record->config);
-                }
-            }
-        }
+        // Read once for the index, and not for a path that says itself where it leads.
+        const auto* config =
+            spec.starts_with('.')
+                ? nullptr
+                : &ctx_.snap->layout().project(ctx_.snap->files(), ctx_.folder->root);
         return analysis::resolve::js_module(
-            importer, spec, [&](std::string_view path) { return ctx_.snap->file_index(path); },
-            config_ ? &*config_ : nullptr);
+            importer, spec, [&](std::string_view path) { return files_.at(path); }, config);
     }
 
     /// `path` is exported from module `spec`: goes on there.
@@ -193,7 +192,8 @@ private:
             if (!exported_inside_namespace(defs, def)) {
                 continue;
             }
-            const auto row = indexed_row(*ctx_.snap, file, facts, def);
+            const auto row =
+                indexed(file) ? indexed_row(*ctx_.snap, file, *view, def, stop_) : kNoRow;
             targets.push_back({ctx_.folder, ctx_.snap, row, view, def, true,
                                std::string(facts.str(defs.name[def]))});
         }
@@ -237,16 +237,12 @@ private:
     void visit(FileId file, std::string_view path, std::vector<Symbol>& targets) {
         if (path.empty()) { // `import * as till`: the module
             if (any_) {
-                targets.push_back({.folder = ctx_.folder,
-                                   .snap = ctx_.snap,
-                                   .view = {},
-                                   .name = {},
-                                   .module = file});
+                targets.push_back(files_.whole(file));
             }
             return;
         }
-        const auto& importer = ctx_.snap->files()[file]->path;
-        const auto view = source_view(service_, ctx_, importer);
+        const auto importer = files_.path(file);
+        const auto view = indexed(file) ? source_view(service_, ctx_, importer) : files_.view(file);
         if (!view) {
             return;
         }
@@ -370,16 +366,30 @@ private:
     const Context& ctx_;
     const std::stop_token& stop_;
     bool any_;
+    FilesNow files_; // a module may be in a document alone
     std::optional<Exported::Outside> outside_;
-    std::optional<ProjectConfig> config_;
     std::vector<ExportStep> pending_;
 };
 
 } // namespace
 
-std::optional<std::uint32_t> module_file(Service& service, const Context& ctx,
-                                         std::string_view spec, const std::stop_token& stop) {
-    return Exports(service, ctx, stop).resolve(ctx.relative, spec);
+std::optional<Symbol> module_itself(Service& service, const Context& ctx, std::string_view spec,
+                                    const std::stop_token& stop) {
+    Exports exports(service, ctx, stop);
+    const auto file = exports.resolve(ctx.relative, spec);
+    return file ? std::optional(exports.whole(*file)) : std::nullopt;
+}
+
+std::vector<std::string> module_files(Service& service, const Context& ctx,
+                                      std::span<const std::string_view> specs,
+                                      const std::stop_token& stop) {
+    Exports exports(service, ctx, stop);
+    std::vector<std::string> out;
+    for (const auto spec : specs) {
+        const auto file = exports.resolve(ctx.relative, spec);
+        out.emplace_back(file ? exports.path(*file) : std::string_view{});
+    }
+    return out;
 }
 
 std::vector<Symbol> exported_types(Service& service, const Context& ctx, std::string_view spec,

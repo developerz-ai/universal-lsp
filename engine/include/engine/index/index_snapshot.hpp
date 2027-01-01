@@ -37,11 +37,14 @@ class Config;
 
 namespace ulsp::indexer {
 
+class BaseNames;
 class IndexedRust;
 class IndexLayout;
 class ReadPlaces;
 
 /// Carried by every answer: how far the snapshot is from the disk.
+struct UnreadFile;
+
 struct IndexStatus {
     std::uint64_t epoch = 0;
     /// How many files are known changed on disk and not integrated yet. Their names:
@@ -56,6 +59,14 @@ struct IndexStatus {
     /// The source this index leaves out by ulsp's own judgement: a "nothing calls it" is
     /// not about those files. Null before the disk was walked.
     std::shared_ptr<const workspace::LeftOutReport> left_out = nullptr;
+    /// The source over the size limit, by path: no file of this index
+    /// (engine/index/unread_files.hpp). Null where there is none.
+    std::shared_ptr<const std::vector<UnreadFile>> too_large = nullptr;
+    /// What is there and could not be looked at when the disk was last walked: directories (with
+    /// their '/'), of which nobody knows what is in them now, those whose `.gitignore` could not be
+    /// read among them, files of source, and those without an extension, which may be a script.
+    /// What the index has of one is from before. Null where there is none.
+    std::shared_ptr<const std::vector<UnreadFile>> unreadable = nullptr;
     /// By file: the signature (workspace::FileTable) of the bytes it was indexed from, 0
     /// where no stat can show that it still has them, as of a pending one. Null before the disk
     /// was walked, and while more files are pending than WorkspaceIndex::bulk_batch: a cold index
@@ -65,8 +76,10 @@ struct IndexStatus {
     /// so an edited `ulsp.toml` needs no parse. Null before the disk was walked.
     std::shared_ptr<const workspace::Config> config = nullptr;
 
-    /// It has every file as it is on disk. Only then may an answer say that something is not
-    /// there, or that a list has everything (render::qualify; the LSP's lsp/method_reads.hpp).
+    /// It has every file that can be read as it is on disk. Only then may an answer say that
+    /// something is not there, or that a list has everything (render::qualify; the LSP's
+    /// lsp/method_reads.hpp). No wait ends `unreadable`, so it is said beside each answer
+    /// (render::freshness), and stops what writes (NameUses::unreadable).
     bool whole() const noexcept { return reconciled && pending == 0; }
 };
 
@@ -115,6 +128,9 @@ public:
 
     /// What the paths and languages of files() say (index/index_layout.hpp).
     IndexLayout& layout() const noexcept { return *body_->layout; }
+
+    /// What its types are built on by another name of that (index/base_names.hpp).
+    BaseNames& base_names() const noexcept { return *body_->base_names; }
 
     /// What the paths in its Rust files lead to (index/indexed_rust.hpp).
     IndexedRust& rust() const noexcept { return *body_->rust; }
@@ -182,6 +198,7 @@ private:
         std::shared_ptr<ReadPlaces> read_places; // goes before `languages`, which it borrows
         std::shared_ptr<IndexLayout> layout;     // of every version until a file comes or goes
         std::shared_ptr<IndexedRust> rust;       // of this version alone
+        std::shared_ptr<BaseNames> base_names;   // so too
         /// What the last search made in this lineage shares; null: none was.
         analysis::search::SymbolSearch::Shared earlier_search;
         mutable core::Once search_once;

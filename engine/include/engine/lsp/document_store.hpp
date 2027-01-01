@@ -20,6 +20,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 namespace ulsp::lsp {
@@ -44,19 +45,42 @@ struct ContentChange {
     std::string text;
 };
 
+/// A text that a document has as a whole, with nothing of the one before it.
+struct WholeText {
+    std::string language_id;
+    std::string text;
+};
+
+/// A document is in step while its text here is the editor's. A change that cannot be applied puts
+/// it out of step: the next one is of a text that is not here, and so is all that is said of it
+/// from then on. Only a whole text puts it back.
 class DocumentStore {
 public:
-    /// Throws `ProtocolError` when `uri` is already open.
+    /// The whole text of a document, new or not.
     void open(std::string uri, std::string language_id, std::int64_t version, std::string text);
 
     /// Applies `changes` in order, each against the text the previous one left
     /// (LSP 3.17). All or nothing: on a `ProtocolError` — unknown document,
     /// version not increasing, a position inside a character, end before start
-    /// — the document keeps its previous text and version. Returns the edits
-    /// applied, in order, converted to byte offsets.
-    std::vector<ByteEdit> change(std::string_view uri, std::int64_t version,
-                                 std::span<const ContentChange> changes,
-                                 text::PositionEncoding encoding);
+    /// — the document keeps its previous text and version, and the caller has to lose() it:
+    /// so has it to for a change that it cannot even read.
+    /// Returns the edits applied, in order, converted to byte offsets. Of a
+    /// document that is out of step what comes before the last whole text of
+    /// `changes` is not looked at, nor the version: the result is a WholeText.
+    std::variant<std::vector<ByteEdit>, WholeText> change(std::string_view uri,
+                                                          std::int64_t version,
+                                                          std::span<const ContentChange> changes,
+                                                          text::PositionEncoding encoding);
+
+    /// The text of `uri` here is not the editor's any more. False when that was known, or when it
+    /// is not open: a change of what nobody opened says nothing of a document.
+    bool lose(std::string_view uri);
+    /// The same of one whose `didOpen` could not be read, which is open to the editor.
+    /// `language_id`: what that says all the same, "" for nothing: the whole text that comes says
+    /// it no more.
+    bool lose_unread(std::string uri, std::string_view language_id);
+    /// Whether it is open and in step.
+    bool in_step(std::string_view uri) const;
 
     /// Throws `ProtocolError` when `uri` is not open.
     void close(std::string_view uri);
@@ -69,6 +93,7 @@ private:
         std::string language_id;
         std::int64_t version = 0;
         std::string text;
+        bool in_step = true;
     };
 
     mutable std::mutex mutex_;

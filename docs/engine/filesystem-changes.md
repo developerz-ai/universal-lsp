@@ -98,11 +98,25 @@ parsed (`Workspace::read_as`) and the event finds a difference (`read_race_test.
 What this does not cover:
 
 - **Degraded watch** (the watch limit is hit): a directory without a watch is looked at by each
-  `settle` a client asks for and every 30 s (plus one quiet period), not by any other request.
-  `status` names the problem.
-- **A directory that cannot be read**: it becomes readable without an event. The next walk
-  of the workspace finds it; until then `status` counts it as unreadable.
-- **A change made by another machine** on a network mount: the kernel here reports none.
+  `settle` a client asks for, by each call that writes (next section) and every 30 s (plus one quiet
+  period), not by any other request. `status` names the problem.
+- **A directory or a file that cannot be read**: it becomes readable without an event, so each
+  `settle` a client asks for, each call that writes, each request of an editor that is read as all
+  there is (references, a rename), any event below it and the next walk look again: a failed open for
+  each. Nothing looks by the clock: a workspace with one comes to rest like any other
+  (`quiet_host_test.cpp`). What is known of it stays, for it is not empty (at a limit of open files
+  that is every directory). Until then `status` names it with the reason, the index line of each
+  answer counts it, `affected` has exit 1, and `rename`, a move and an `edit_symbol` that takes a
+  name away are refused, for what is in there may use it: `keep` with that path passes them, and
+  `exclude` leaves it out (`unlisted_test.cpp`, `mcp_unreadable_test.cpp`). A root that cannot be
+  opened, with nothing known of it, is an error. A directory whose `.gitignore` cannot be read is one
+  of these: a `!keep.py` in there brings back what a rule above leaves out. A file that is indexed stays so
+  long, and is followed. So is a file without an
+  extension: that `deploy` is a script its first line says. Open: a file that
+  `ulsp.toml` excludes since stays in the index while a file beside it cannot be looked at, until that
+  is over.
+- **A change made by another machine** on a network mount, or behind a container's: the kernel here
+  reports none. Only a call that writes, and a walk, find it.
 - **A directory created in a burst, with no request**: inotify reports nothing below it
   until the batch that watches it, so the quiet period counts from its creation and the
   burst can take two or three batches. None is missed: the watch comes before the listing.
@@ -254,7 +268,7 @@ the file the fix belongs in.
 | `.git/info/exclude` or `.git/config` edited               | The same rescan, so the new rules apply. A `.gitignore` edit already did this. A `.git/info` created or replaced after startup gets its watch then, with one rescan for what was written before it.                                                                                                                                                                                                                                                                                                                                                                      | `inotify_bursts_test.cpp`                                                            |
 | Atomic save (temporary + rename, vim's `4913` and backup) | One change for the real file, same `FileId`: the batch holds every name the save touched, and a name that is gone by commit time and was never in the table is nothing. Rewriting the same bytes is no change at all.                                                                                                                                                                                                                                                                                                                                                    | `inotify_bursts_test.cpp`                                                            |
 | Move or rename, a directory too                           | Paired by content hash inside one batch; the id moves with the file.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | `file_table_test.cpp`, `inotify_test.cpp`, `inotify_bursts_test.cpp`                 |
-| Symbolic links                                            | Never followed, never indexed, counted in `symlinks_skipped` (git records the link; ripgrep does not follow by default either). A link out of the root, a cycle, a linked `.gitignore`: all skipped. Every later read of an indexed file passes through no link either (`core/beneath.hpp`): a directory replaced by a link to elsewhere is gone from the index, not followed.                                                                                                                                                                                           | `walker_test.cpp`, `walker_links_test.cpp`                                           |
+| Symbolic links                                            | Never followed, never indexed, counted in `symlinks_skipped` (git records the link; ripgrep does not follow by default either). A link out of the root, a cycle, a linked `.gitignore`: all skipped. Every later read of an indexed file passes through no link either (`core/beneath.hpp`): a directory replaced by a link to elsewhere is gone from the index, not followed. The `.gitignore` files above the workspace are read so too, and a changed link that `ulsp affected` is asked about is judged by its name. Guard: `scripts/lint/paths-beneath.ts`.         | `walker_test.cpp`, `walker_links_test.cpp`, `workspace_config_test.cpp`              |
 | gitignore                                                 | Native. `core.excludesFile` < `info/exclude` < `.gitignore` < a deeper one; negation, anchoring, dir-only, `**`, escapes, `.gitignore` files between the git root and the workspace root. Compared with real git on 17 fixtures (`scripts/fixtures/gitignore-golden.ts`, NUL-separated so a backslash in a name survives). Hidden files are indexed unless ignored, as git sees them.                                                                                                                                                                                    | `gitignore_golden_test.cpp`, `gitignore_edges_test.cpp`                              |
 | Dependency and build directories                          | Left out by name and never watched, with no `.gitignore` at all; one that only sounds like build output is entered when git tracks a file in it. The walk, an event and a rescan ask the same function (`Config::verdict`), and what it leaves out is reported.                                                                                                                                                                                                                                                                                                          | `config_test.cpp`, `walker_test.cpp`, `left_out_test.cpp`                            |
 | An agent's write, no `didChange`, no `settle`             | In the next answer, whenever that is asked for. Without a request: one quiet period after the last write, and by `max_wait` under a writer that never pauses.                                                                                                                                                                                                                                                                                                                                                                                                            | `fresh_answers_test.cpp`, `inotify_bursts_test.cpp` (real kernel, injected clock)    |
@@ -277,6 +291,24 @@ bytes: one `TSInputEdit`, then an incremental reparse. The safety net is
 `InteractiveTree`'s — a full reparse every 50 edits, and in debug builds a fresh
 parse compared after every incremental one. On django's `query.py` (2.6k lines)
 this takes the parse out of a save: 100M → 6M instructions, the save 276M → 180M.
+
+### A call that writes asks the disk
+
+An answer can miss what no event told of: it says how fresh it is, and the next one is better. A
+write on that answer leaves the use it missed pointing at nothing. So a tool call with `apply: true`
+has its host list every directory and stat every file before it plans (`Demand::everywhere`,
+`Workspace::look_everywhere`): one seam, where each tool's arguments are read. It is the walk that a
+branch switch costs, and no file is read whose stat
+[proves it](#when-a-stat-shows-that-a-file-did-not-change). More than 256 changed files are left
+pending, and a rename, a move or a delete refuses while there are any.
+
+Counted with `strace` on Linux: 3,001 stats and 159 listings for 3,000 files in 159 directories, 20,001
+and 1,051 for 20,000 in 1,051, and no file opened. A call that takes the watcher's word makes about 30
+stats. The look, the plan and the write are one turn of the workspace, so what another call of the
+daemon writes is seen by the next. What another process saves while the call plans is seen in the files it edits, each compared
+again before it is replaced, and in no other: a use written into a new file in that moment is missed.
+
+Held by `mcp_unseen_write_test.cpp`, with a watcher that says nothing.
 
 ## The settle request
 

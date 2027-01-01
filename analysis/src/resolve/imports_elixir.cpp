@@ -77,6 +77,10 @@ bool Lookup::elixir_module_name(std::string_view text) const {
 
 std::string Lookup::elixir_module(std::string_view text, std::uint32_t enclosing, int depth) {
     constexpr int max_depth = 32; // an alias of an alias of an alias
+    constexpr std::string_view root = "Elixir.";
+    if (text.starts_with(root)) { // means that module, whatever its first word is bound to
+        return std::string(text.substr(root.size()));
+    }
     const auto first = text.substr(0, text.find('.'));
     const auto rest = text.substr(first.size());
     if (first == kOwnModule) {

@@ -17,6 +17,10 @@ namespace ulsp::update {
 /// `.ulsp.previous` (`.ulsp.previous.exe` on Windows) beside `target`.
 std::filesystem::path previous_path(const std::filesystem::path& target);
 
+/// Whether `executable` is that copy itself, also by another spelling of its name where the disk
+/// takes the two for one.
+bool is_previous(const std::filesystem::path& executable);
+
 /// The command that does by hand what `ulsp update --rollback` does, for when the binary
 /// that would do it is the one that does not start.
 std::string put_back_by_hand(const std::filesystem::path& target);
@@ -28,6 +32,11 @@ using Accept = std::function<core::Result<std::monostate>(const std::filesystem:
 /// `target` as `previous_path(target)`; refused, both are as they were. POSIX: hard link old →
 /// previous, rename new over target, fsync the directory. Windows: rename the running image to
 /// previous, then move the new one in, restoring on failure.
+///
+/// Killed between any two steps, this and `rollback_binary` leave a whole binary as `target` or, on
+/// Windows alone, beside it. The next of either finishes what was begun: a binary taken out and not
+/// put away is the previous one where there is no other. Where `target` is not there, or is that
+/// copy itself, both refuse and touch nothing.
 core::Result<std::monostate> replace_binary(const std::filesystem::path& target,
                                             std::string_view bytes, const Accept& accept);
 

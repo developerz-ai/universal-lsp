@@ -210,14 +210,15 @@ TEST(ScriptImports, AVarIsItsFunctions) {
 }
 
 TEST(LuaImports, ALocalIsItsBlocks) {
-    const auto found = edges({{"a.lua", "function f() end\n"},
-                              {"b.lua", "function f() end\n"},
+    const std::string lib = "local M = {}\nfunction M.f() end\nreturn M\n";
+    const auto found = edges({{"a.lua", lib},
+                              {"b.lua", lib},
                               {"u.lua", "local x = require(\"a\")\n"
                                         "function inner()\n  local x = require(\"b\")\n"
                                         "  x.f()\nend\nfunction outer()\n  x.f()\nend\n"}});
-    expect(found, "u.lua:inner -calls[resolved]-> b.lua:f");
-    expect(found, "u.lua:outer -calls[resolved]-> a.lua:f");
-    expect_no(found, "u.lua:outer -calls[resolved]-> b.lua:f");
+    expect(found, "u.lua:inner -calls[resolved]-> b.lua:M.f");
+    expect(found, "u.lua:outer -calls[resolved]-> a.lua:M.f");
+    expect_no(found, "u.lua:outer -calls[resolved]-> b.lua:M.f");
 }
 
 TEST(ZigImports, AConstIsItsBlocks) {

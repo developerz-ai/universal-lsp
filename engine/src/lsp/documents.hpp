@@ -20,9 +20,11 @@
 #include "analysis/parse/interactive_tree.hpp"
 #include "analysis/parse/language_registry.hpp"
 #include "analysis/parse/local_names.hpp"
+#include "engine/core/hash.hpp"
 #include "engine/core/once.hpp"
 #include "engine/lsp/document_store.hpp"
 #include "engine/lsp/highlight.hpp"
+#include "engine/rpc/message.hpp"
 #include "lsp/wire.hpp"
 
 #include <cstdint>
@@ -39,7 +41,15 @@
 #include <utility>
 #include <vector>
 
+namespace ulsp::indexer {
+struct FileRecord;
+} // namespace ulsp::indexer
+
 namespace ulsp::lsp::detail {
+
+class Compared;       // compared.hpp
+struct DeclaredNames; // locals.hpp
+struct RenamedDefs;   // renamed_defs.hpp
 
 /// Throws `error` as its typed class (`Result::value()` throws the base,
 /// which the dispatcher could not tell from a bug: a cancelled parse must
@@ -76,6 +86,9 @@ public:
 
     const std::string& text() const noexcept { return text_; }
 
+    /// Of the text: a file of the index that has the same is this text.
+    const core::Hash128& content() const noexcept { return content_; }
+
     /// A tree for the calling thread (tree-sitter trees are not shared
     /// across threads; copies are cheap). Null when unparsed.
     analysis::parse::TreeHandle tree() const;
@@ -88,6 +101,21 @@ public:
     /// when unparsed, when the language has no locals query, and when a run of it
     /// had to drop matches: what is missing would be a wrong answer.
     const analysis::parse::LocalNames* names(const std::stop_token& stop) const;
+
+    /// Where it declares its names, read on first call.
+    const DeclaredNames& declared(const std::stop_token& stop) const;
+
+    /// The document beside `record`, which is another text of it: read once for this version and
+    /// the last record that was asked about.
+    std::shared_ptr<const Compared>
+    compared(const std::shared_ptr<const indexer::FileRecord>& record,
+             const std::stop_token& stop) const;
+
+    /// What the document calls otherwise than `record` does, another text of it: read once, as
+    /// compared() is.
+    std::shared_ptr<const RenamedDefs>
+    renamed(const std::shared_ptr<const indexer::FileRecord>& record,
+            const std::stop_token& stop) const;
 
     /// What a highlight request reads of the whole document, once for this version.
     const HighlightScan& highlight_scan() const noexcept { return highlight_scan_; }
@@ -105,6 +133,7 @@ private:
     const analysis::parse::Language* language_;
     std::optional<std::int64_t> version_;
     std::string text_;
+    core::Hash128 content_;
     analysis::parse::TreeHandle tree_;
     Languages registry_;
     Locator locator_;
@@ -113,6 +142,14 @@ private:
     mutable core::Once names_once_;
     mutable std::shared_ptr<const analysis::parse::CompiledQuery> names_query_; // names_ borrows it
     mutable std::optional<analysis::parse::LocalNames> names_;
+    mutable core::Once declared_once_;
+    mutable std::shared_ptr<const DeclaredNames> declared_; // borrows facts_ and names_
+    mutable std::mutex compared_mutex_;
+    mutable std::shared_ptr<const Compared> compared_; // borrows facts_; under compared_mutex_
+    // The same.
+    mutable std::pair<std::shared_ptr<const indexer::FileRecord>,
+                      std::shared_ptr<const RenamedDefs>>
+        renamed_;
     HighlightScan highlight_scan_;
 };
 
@@ -140,15 +177,25 @@ public:
     /// The editor saved: a full reparse.
     ViewPtr save(std::string_view uri);
     void close(std::string_view uri);
+    /// The text here is not the editor's any more: until `open` gives the whole of it nobody finds
+    /// the document.
+    void lose(std::string_view uri);
 
     /// The open document, or null.
     ViewPtr find(std::string_view uri) const;
     ViewPtr find_path(const std::filesystem::path& path) const;
+    /// By URI.
     std::vector<ViewPtr> all() const;
+    /// What an open one was last, lost or not; null for one that was lost before it had a text.
+    ViewPtr last(std::string_view uri) const;
+    /// Those that were lost, by URI, with their paths.
+    using Lost = std::map<std::string, std::optional<std::filesystem::path>, std::less<>>;
+    Lost lost() const;
 
     /// The open document, else a one-off view of the file on disk (a request
     /// on a document the client never opened). Throws `ProtocolError` when
-    /// it is neither open nor a readable file.
+    /// it is neither open nor a readable file, and `ContentModified` for one
+    /// that was lost.
     ViewPtr view(std::string_view uri) const;
 
 private:
@@ -180,7 +227,11 @@ private:
     // is touched only by its document's lane, outside the lock.
     mutable std::mutex mutex_;
     std::map<std::string, std::unique_ptr<Live>, std::less<>> live_;
+    Lost lost_;
 };
+
+/// Why nothing is said of document `uri`, whose text here is not the editor's.
+rpc::RpcError out_of_step(std::string_view uri);
 
 } // namespace ulsp::lsp::detail
 

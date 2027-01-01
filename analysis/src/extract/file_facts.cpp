@@ -3,6 +3,7 @@
 #include "analysis/extract/code_words.hpp"
 #include "analysis/extract/def_extents.hpp"
 #include "analysis/extract/prose.hpp"
+#include "analysis/extract/python_names.hpp"
 #include "analysis/extract/type_hints.hpp"
 #include "analysis/parse/injections.hpp"
 #include "analysis/parse/locals.hpp"
@@ -15,6 +16,8 @@
 #include "collector.hpp"
 #include "cpp_scopes.hpp"
 #include "framework_runs.hpp"
+#include "past_class.hpp"
+#include "python_quoted.hpp"
 #include "python_values.hpp"
 #include "refs_rows.hpp"
 #include "rust_attributes.hpp"
@@ -47,9 +50,11 @@ struct Status {
     }
 };
 
-// Runs one language's queries (locals, tags, facts) over one tree into `out`.
+// Runs one language's queries (locals, tags, facts) over one tree into `out`. `quoted` has to live
+// as long as that asks its nodes.
 void run_language(const parse::Language& language, TSNode root, std::string_view source,
-                  const ExtractContext& context, detail::Collector& out, Status& status) {
+                  const ExtractContext& context, detail::Collector& out,
+                  detail::PythonQuoted& quoted, Status& status) {
     const auto& rules = language.rules();
     parse::RunOptions options{
         .match_limit = rules.match_limit, .stop = context.stop, .locals = nullptr};
@@ -113,8 +118,27 @@ void run_language(const parse::Language& language, TSNode root, std::string_view
     if (locals) {
         out.find_locals(*locals);
     }
-    if (!status.cancelled) {
-        out.find_type_parameters(type_parameters, language.id());
+    if (locals && language.id() == "python") {
+        for (const TSNode part : detail::past_class(root, *locals, source)) {
+            out.add_value(kPastClass, part, kInClassBody);
+        }
+    }
+    if (status.cancelled) {
+        return;
+    }
+    out.find_type_parameters(type_parameters, language.id());
+    if (language.id() != "python") {
+        return;
+    }
+    // Behind the locals, for none of the names is one: Python reads the text in the module.
+    const parse::RunOptions whole{
+        .match_limit = 2 * rules.match_limit, .stop = context.stop, .locals = nullptr};
+    for (const TSNode type : quoted.read(root)) {
+        status.fold(parse::run_query(query, type, source, whole, [&](const parse::Match& m) {
+            if (m.pattern != queries.root_sentinel() && !queries.type_parameters(m.pattern)) {
+                out.add(query, m, roles, rules, queries.from_rules(m.pattern));
+            }
+        }));
     }
 }
 
@@ -162,13 +186,14 @@ static core::Result<FileFacts> facts_of(const parse::Language& language, const T
     parse::ParentCache parents;
     detail::Collector collector(bytes, context.scratch);
     Status status;
-    run_language(language, root, bytes, context, collector, status);
+    detail::PythonQuoted quoted(bytes);
+    run_language(language, root, bytes, context, collector, quoted, status);
     if (given) {
         std::ranges::for_each(given->names(), [&](TSNode name) { collector.add_macro_call(name); });
     }
     if (language.id() == "python" && !status.cancelled) {
         for (const auto& value : detail::python_values(root, bytes)) {
-            collector.add_value(value.label, value.name);
+            collector.add_value(value.label, value.name, value.text);
         }
     }
 
@@ -222,7 +247,7 @@ static core::Result<FileFacts> facts_of(const parse::Language& language, const T
             }
             collector.enter(region, guest->id(), language.id() == kDocument);
             run_language(*guest, ts_tree_root_node(injected.back().get()), bytes, context,
-                         collector, status);
+                         collector, quoted, status);
         }
     }
     if (status.cancelled || context.stop.stop_requested()) {
@@ -250,6 +275,10 @@ static core::Result<FileFacts> facts_of(const parse::Language& language, const T
         given->into(facts, bytes, context.scratch);
     }
     if (context.words != nullptr || context.prose != nullptr) {
+        if (language.id() == "python") {
+            const auto types = quoted.places();
+            guests.insert(guests.end(), types.begin(), types.end());
+        }
         std::ranges::sort(guests, {}, &Span::begin);
         const auto found = prose ? prose->take() : std::vector<Prose>{};
         if (context.words != nullptr) {
@@ -266,7 +295,8 @@ static core::Result<FileFacts> facts_of(const parse::Language& language, const T
         return core::fail(cancelled());
     }
     // Tier 3, for a language with type rules: receiver and definition types.
-    if (const auto* index = context.extents == nullptr ? language.type_rules() : nullptr) {
+    const bool types = context.extents == nullptr || context.extents->types;
+    if (const auto* index = types ? language.type_rules() : nullptr) {
         if (context.stop.stop_requested()) { // infer() asks every few thousand nodes
             return core::fail(cancelled());
         }
@@ -362,68 +392,6 @@ bool is_member(const FileFacts& facts, std::uint32_t def) {
     owner = owner.substr(0, owner.find_last_not_of(".:\\") + 1);
     return owner !=
            (parent == kNone ? std::string_view{} : facts.str(facts.defs.qualified_name[parent]));
-}
-
-std::uint32_t FileFacts::parameter(std::uint32_t owner, std::string_view name) const noexcept {
-    const auto [first, last] = std::ranges::equal_range(params.owner, owner);
-    for (auto it = first; it != last; ++it) {
-        const auto p = static_cast<std::uint32_t>(it - params.owner.begin());
-        if (str(params.name[p]) == name) {
-            return p;
-        }
-    }
-    return kNone;
-}
-
-VisibleBinding FileFacts::binding_at(std::span<const std::uint32_t> rows, std::uint32_t enclosing,
-                                     std::uint32_t offset) const {
-    const auto region = [&](std::uint32_t row) {
-        return bindings.region.empty() ? Span{} : bindings.region[row];
-    };
-    const auto program = quoted_at(offset);
-    const auto sees = [&](std::uint32_t scope) {
-        auto p = enclosing;
-        while (p != scope && p != kNone) {
-            p = defs.parent[p];
-        }
-        return p == scope;
-    };
-    // Where a name is declared twice in one function, the innermost block or
-    // closure around the use has it.
-    const auto width = [&](std::uint32_t row) {
-        const auto r = region(row);
-        return r.empty() ? kNone : r.end - r.begin;
-    };
-    std::uint32_t best = kNone; // set by the first visible row: any depth is over -1
-    int best_depth = -1;
-    bool ambiguous = false;
-    for (const auto row : rows) {
-        const auto scope = bindings.scope[row];
-        if (const auto r = region(row);
-            !sees(scope) || (!r.empty() && (offset < r.begin || offset >= r.end)) ||
-            (program != kNone && (r.empty() || quoted_at(r.begin) != program))) {
-            continue; // around a quoted program there are no variables of its own
-        }
-        int depth = 0;
-        for (auto p = scope; p != kNone; p = defs.parent[p]) {
-            ++depth;
-        }
-        if (depth > best_depth || (depth == best_depth && width(row) < width(best))) {
-            best = row;
-            best_depth = depth;
-            ambiguous = false;
-        } else if (depth == best_depth && width(row) == width(best) &&
-                   str(bindings.type[row]) != str(bindings.type[best])) {
-            // One block assigns the name values of different types: which one
-            // the use sees is not known here.
-            ambiguous = true;
-        }
-    }
-    if (best == kNone) {
-        return {};
-    }
-    const bool untyped = ambiguous || bindings.type[best].length == 0;
-    return {.row = untyped ? std::nullopt : std::optional(best), .visible = true};
 }
 
 std::size_t FileFacts::memory_bytes() const noexcept {

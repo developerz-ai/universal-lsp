@@ -40,6 +40,7 @@ public:
         std::size_t limit = 0;
         bool again = false;
         bool imports_told = false;
+        bool modules_told = false;
         bool strings_count = false;
 
         friend bool operator==(const Question&, const Question&) = default;

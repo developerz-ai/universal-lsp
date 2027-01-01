@@ -95,6 +95,7 @@ What else a daemon knows of an MCP session, and what it means to lose it:
 | Requests in flight, cancelled ones               | As above.                                                                                                                                                                                                                                                                                                                                      |
 | What `dedup: true` has seen sent                 | Forgotten: the source comes once more in full. The other way round, "sent earlier" for something that never arrived, cannot happen.                                                                                                                                                                                                            |
 | What `map` leans on, where a long search stopped | Forgotten: the map is that of a new session, the search begins again.                                                                                                                                                                                                                                                                          |
+| What a preview of a write showed                 | Forgotten: an `apply` is answered with its diff, `refused`, and the same call then writes it.                                                                                                                                                                                                                                                  |
 | Workspaces                                       | Loaded from the cache by the next request that names them.                                                                                                                                                                                                                                                                                     |
 | `#handles`                                       | The same: a hash of the symbol's key.                                                                                                                                                                                                                                                                                                          |
 | Epochs                                           | `changes_since` takes those this daemon gave the session; one from before answers `no change history`: `settle`, and go on from there. A daemon that is killed takes the epochs since its last checkpoint with it (up to five minutes of them), and the next one gives their numbers to other changes: one that both gave out means the later. |
@@ -123,8 +124,8 @@ kernel, one path on every platform), `shim.cpp` (finding a daemon). Because two 
 | crash            | `<cache base>/crashes/crash-<time>-<pid>.txt`, then dies of its signal ([crash-reports.md](crash-reports.md)).                                                                                                            |
 
 `ulsp daemon status` prints every workspace, and whether this `ulsp` keeps itself up to date;
-`ulsp daemon stats` the footprint (threads, anon/mapped RSS, context switches, loaded
-workspaces, `at_rest`); `ulsp daemon stop` drains. Both pages give sizes and times with their unit; `--json` has bytes, seconds and
+`ulsp daemon stats` the footprint (threads, anon/mapped RSS, context switches, the memory budget,
+loaded workspaces, `at_rest`); `ulsp daemon stop` drains. Both pages give sizes and times with their unit; `--json` has bytes, seconds and
 milliseconds.
 
 ### How it stops
@@ -204,9 +205,10 @@ file again, and the first that fits comes after one that says how many are missi
   ([below](#idle-offload)).
 - **Grace and budget.** A workspace with no session is evicted after
   `ULSP_WORKSPACE_GRACE` (default 10 min). Over `ULSP_MEMORY_BUDGET` (default
-  `min(25 % RAM, 4 GiB)`), the least recently used — idle ones first — checkpoints
-  and drops its heap; its next request reloads warm from the cache. `status` reports
-  anonymous and mapped RSS apart.
+  `min(25 % RAM, half of the cgroup's memory limit, 4 GiB)`), the least recently used —
+  idle ones first — checkpoints and drops its heap; its next request reloads warm from the
+  cache. `status` reports anonymous and mapped RSS apart, and both it and `stats` what the
+  budget came to. [Which limits count](config.md#environment): v1 and v2 alike.
 
 ### Idle offload
 
@@ -330,7 +332,14 @@ else:
 
 - **Threads are lazy.** The interactive pool exists while a session is connected and is
   joined with the last one. A workspace's host thread, background pool, file watch and
-  mapped cache exist only while it is loaded; a cold or evicted host has no thread.
+  mapped cache exist only while it is loaded; a cold or evicted host has no thread. Each of
+  the two pools starts with one thread and [takes more where tasks wait](concurrency.md): some
+  ten for a workspace that is worked with on 8 cores, where two for each core had 60 worktrees at
+  the 1024 that the unit allowed, and the next one could not be opened. A pool that gets no more goes on with
+  those it has. `engine_thread_limit_test`, `engine_daemon_descriptors_test`.
+- **Open files.** A session takes one, a workspace about three. At its start the daemon raises
+  its limit to what the system allows, 65,536 at most (macOS 10,240): a shell gives 1024, macOS
+  256. `engine_descriptor_limit_test`.
 - **No polling.** The 1 s maintenance timer (grace eviction, budget) runs only while
   something is connected or loaded. At rest exactly one timer may be armed: the
   idle-exit deadline.
@@ -430,7 +439,7 @@ the next connect. On macOS the plist's `Listeners` socket arrives through
 
 **The unit's limits.** `Nice=10`, `CPUWeight=20`, `IOWeight=20`, I/O best-effort 7
 (not idle, as above), `MemoryHigh` (default 4G, `--memory-high`), `MemoryMax` 1.5× that,
-`ULSP_MEMORY_BUDGET` half of it, `TasksMax=1024`. Sandbox: `ProtectSystem=strict`,
+`ULSP_MEMORY_BUDGET` half of it, `TasksMax=4096`. Sandbox: `ProtectSystem=strict`,
 `ProtectHome=read-only` with `CacheDirectory=ulsp` and `ReadWritePaths=%t/ulsp` — it
 reads any repository and writes only its cache and runtime directory —
 `RestrictAddressFamilies=AF_UNIX` (no network, enforced), `SystemCallFilter=@system-service`,

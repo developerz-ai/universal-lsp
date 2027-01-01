@@ -1,5 +1,5 @@
 // One save of a project, and the updated graph against a fresh one: a row of a table says what
-// is there, what the save writes, and that it changes an answer of a file it does not write.
+// is there, what the save writes, and what that changes for the files it does not write.
 #ifndef ULSP_TESTS_ANALYSIS_ONE_SAVE_HPP
 #define ULSP_TESTS_ANALYSIS_ONE_SAVE_HPP
 
@@ -9,11 +9,10 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <iterator>
 #include <memory>
 #include <ostream>
-#include <ranges>
-#include <set>
 #include <span>
 #include <string>
 #include <utility>
@@ -22,19 +21,24 @@
 namespace ulsp::analysis::test {
 
 struct Save {
+    /// For the files it does not write. A save that changes nothing there is a row where a fresh
+    /// graph would note something else, by the order in which it asks for the same.
+    enum class Changes : std::uint8_t { answers, waits, nothing };
+
     friend void PrintTo(const Save& save, std::ostream* out) { *out << save.name; }
 
     std::string name;
     Project before;
     /// What the save writes, in this order; a file without text is gone.
     std::vector<std::pair<std::string, std::string>> written;
-    /// It changes what the other files wait for, and no answer of theirs yet.
-    bool only_waits = false;
+    Changes changes = Changes::answers;
 };
 
-/// What `files` say of the project: their edges, and what their names and imports came to. Of
-/// several definitions of one name in a file, which one is meant, not at what line.
-inline std::vector<std::string> says(const graph::CodeGraph& g, const Project& files) {
+/// What `files` say of the project: their edges, what a rename goes by beside them (Tables), and
+/// what their names and imports came to. Of several definitions of one name in a file, which one
+/// is meant, not at what line.
+inline std::vector<std::string> says(const graph::CodeGraph& g, const Project& files,
+                                     const Kept& kept) {
     const auto& resolver = g.resolver();
     const auto named = [&](resolve::SymRef at) {
         std::string out(resolver.path(at.file));
@@ -60,10 +64,25 @@ inline std::vector<std::string> says(const graph::CodeGraph& g, const Project& f
                           std::to_string(static_cast<int>(e.provenance)) + "/" +
                           std::to_string(e.candidates) + "-> " + named(e.to));
         }
-        const auto kept = resolver.resolution(*file);
-        out.push_back(path + " parked=" + std::to_string(kept.parked) +
-                      " external=" + std::to_string(kept.external));
-        for (const auto& import : kept.imports) {
+        const auto tables = tables_of(g, kept, path);
+        const auto by_row = [&](const Tables::Row& row, const std::string& said) {
+            const auto to = g.materializer().symbol_of(row.node);
+            out.push_back(path + " #" + std::to_string(row.reference) + said +
+                          (to ? named(*to) : "nothing"));
+        };
+        for (const auto& row : tables.labels) {
+            by_row(row, " names parameter " + std::to_string(row.parameter) + " of ");
+        }
+        for (const auto& row : tables.proven) {
+            by_row(row, " means ");
+        }
+        for (const auto reference : tables.trusted) {
+            out.push_back(path + " trusts #" + std::to_string(reference));
+        }
+        const auto its = resolver.resolution(*file);
+        out.push_back(path + " parked=" + std::to_string(its.parked) +
+                      " external=" + std::to_string(its.external));
+        for (const auto& import : its.imports) {
             for (const auto target : import.targets) {
                 out.push_back(path + " imports " + std::string(resolver.path(target)));
             }
@@ -78,10 +97,10 @@ inline void leaves_what_a_fresh_graph_says(const Save& save, Start start) {
     ExtractedFiles extracted;
     auto graph = std::make_unique<graph::CodeGraph>(parse::LanguageRegistry::builtin());
     load(*graph, files, extracted);
-    std::set<std::string> unlabelled;
+    Kept kept;
     if (start == Start::restored) {
+        kept = kept_of(*graph, files);
         graph = restored(*graph, files, extracted);
-        std::ranges::copy(files | std::views::keys, std::inserter(unlabelled, unlabelled.end()));
     }
     auto& updated = *graph;
     auto others = files; // the save writes none of them
@@ -89,7 +108,15 @@ inline void leaves_what_a_fresh_graph_says(const Save& save, Start start) {
         others.erase(path);
     }
     const auto told = [&] {
-        return save.only_waits ? waits(updated, others) : says(updated, others);
+        auto out = waits(updated, others);
+        if (save.changes != Save::Changes::waits) {
+            auto said = says(updated, others, kept);
+            if (save.changes == Save::Changes::answers) {
+                return said;
+            }
+            std::ranges::move(said, std::back_inserter(out));
+        }
+        return out;
     };
     const auto before = told();
     for (const auto& [path, text] : save.written) {
@@ -102,11 +129,15 @@ inline void leaves_what_a_fresh_graph_says(const Save& save, Start start) {
         }
     }
     for (const auto file : updated.settle()) {
-        unlabelled.erase(std::string(updated.resolver().path(file)));
+        kept.erase(std::string(updated.resolver().path(file)));
     }
-    EXPECT_EQ(differs(updated, files, unlabelled, extracted), "");
-    EXPECT_NE(told(), before) << "the save changes nothing for the other files: this row can "
-                                 "find no stale answer";
+    EXPECT_EQ(differs(updated, files, kept, extracted), "");
+    if (save.changes == Save::Changes::nothing) {
+        EXPECT_EQ(told(), before);
+    } else {
+        EXPECT_NE(told(), before) << "the save changes nothing for the other files: this row can "
+                                     "find no stale answer";
+    }
 }
 
 } // namespace ulsp::analysis::test

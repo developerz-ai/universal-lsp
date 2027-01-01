@@ -26,8 +26,8 @@ def class UsersController @17:8-24:2 name@17:14-17:29 mods=export sig="class Use
   def route GET /users/:id @20:3-20:14 name@20:9-20:12 sig="@Get(\":id\")"
   def method UsersController.show @21:3-23:4 name@21:9-21:13 mods=async type=Promise<User> sig="async show(id: UserId): Promise<User>"
 def constant region @26:7-26:61 name@26:7-26:13 mods=const sig="region: string = process.env.AWS_REGION ?? \"eu-west-1\""
-def constant token @27:7-27:40 name@27:7-27:12 mods=const type=Deno . env get() sig="token = Deno.env.get(\"API_TOKEN\")"
-def constant rows @28:7-28:51 name@28:7-28:11 mods=const type=supabase . from() select() sig="rows = supabase.from(\"profiles\").select(\"*\")"
+def constant token @27:7-27:40 name@27:7-27:12 mods=const type=Deno . env get;'API_TOKEN'() sig="token = Deno.env.get(\"API_TOKEN\")"
+def constant rows @28:7-28:51 name@28:7-28:11 mods=const type=supabase . from;'profiles'() select;s() sig="rows = supabase.from(\"profiles\").select(\"*\")"
 def function shows a user @30:1-30:36 name@30:11-30:25 sig="test.only(\"shows a user\", () => {})"
 ref import Controller @1:10-1:20
 ref import Get @1:22-1:25
@@ -51,7 +51,7 @@ ref read env @27:20-27:23 in=token recv=Deno
 ref call get @27:24-27:27 in=token recv=Deno.env rpath=Deno . env
 ref read supabase @28:14-28:22 in=rows
 ref call from @28:23-28:27 in=rows recv=supabase
-ref call select @28:40-28:46 in=rows recv=? rpath=supabase . from()
+ref call select @28:40-28:46 in=rows recv=? rpath=supabase . from;'profiles'()
 ref read test @30:1-30:5 in=shows a user
 ref call only @30:6-30:10 in=shows a user recv=test
 bind repo: Repository in=UsersController

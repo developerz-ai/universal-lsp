@@ -19,7 +19,7 @@ ulsp_add_test(engine_update_release_test
     LINK    ulsp::update)
 
 ulsp_add_test(engine_update_local_test
-    SOURCES local_test.cpp
+    SOURCES local_test.cpp rollback_test.cpp
     LINK    ulsp::update)
 
 ulsp_add_test(engine_update_policy_test

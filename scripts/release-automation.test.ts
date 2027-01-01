@@ -4,17 +4,18 @@ import { join } from 'node:path';
 
 import { REPO_ROOT } from './lib/git.ts';
 import { scratchDir } from './lib/scratch.ts';
+import { runsAt } from './release/cut.ts';
 
 /**
- * How a release is cut, end to end, asserted because it runs unattended and a
- * mistake in it is permanent: conventional PR titles → the release PR
- * (release-please.yml) → a tag and a DRAFT release → release.yml fills the draft
- * and publishes it. Each hand-off below is a place the chain has broken for
- * someone: a tag that triggers nothing, a release visible before its binaries, a
- * prerelease that took "latest".
+ * How a release is cut, end to end, asserted because a mistake in it is permanent:
+ * conventional PR titles → the release PR (bin/release pr) → a tag and a DRAFT release
+ * (bin/release tag, scripts/release/main.test.ts) → release.yml fills the draft and publishes
+ * it. Each hand-off below is a place the chain has broken for someone: a release visible
+ * before its binaries, a prerelease that took "latest".
  */
 interface Step {
   id?: string;
+  if?: string;
   name?: string;
   uses?: string;
   run?: string;
@@ -58,66 +59,36 @@ const release = await workflow('release.yml');
 // Runs the workflow's own shell, several times a test: past 5 s on a loaded machine.
 setDefaultTimeout(60_000);
 
-describe('release PR workflow', () => {
-  const { check, dispatch } = releasePlease.jobs as Record<string, Job>;
-  const job = releasePlease.jobs['release-please'] as Job;
-
-  it('runs on main only; write scopes only on the jobs that use them', () => {
-    expect(releasePlease.on).toEqual({ push: { branches: ['main'] } });
-    expect(releasePlease.permissions).toEqual({ contents: 'read' });
-    expect(check?.permissions).toBeUndefined();
-    expect(job.permissions).toEqual({
-      contents: 'write',
-      'pull-requests': 'write',
-      issues: 'write',
-    });
-    expect(dispatch?.permissions).toEqual({ actions: 'write' });
-  });
-
-  it('acts with GITHUB_TOKEN: no stored credential, nothing to expire', async () => {
-    expect(job.steps).toHaveLength(1);
-    expect(job.steps[0]?.uses).toStartWith('googleapis/release-please-action@');
-    expect(job.steps[0]?.with).toEqual({
-      token: '$' + '{{ github.token }}',
-      'config-file': 'release-please-config.json',
-      'manifest-file': '.release-please-manifest.json',
-    });
-    expect(await read('.github/workflows/release-please.yml')).not.toContain('secrets.');
-  });
-
-  it('starts what GITHUB_TOKEN cannot: release.yml at each tag, and what it waits for', () => {
-    // A tag made by GITHUB_TOKEN fires no workflow; a dispatch is the documented
-    // exception. Without these the tag never becomes a release.
-    expect(dispatch?.steps.every((s) => s.uses === undefined)).toBe(true);
-    const run = dispatch?.steps.map((s) => s.run ?? '').join('\n') ?? '';
-    // A dispatched CI run never attaches to the release PR: its `Aggregate CI` is
-    // not the PR's. The PR's own pull_request run is the one, approved below.
-    expect(run).not.toContain('gh workflow run ci.yml');
-    expect(run).toContain('gh workflow run release.yml --ref "$tag" -f tag="$tag"');
-    expect(run).toContain('gh workflow run rust-truth.yml --ref "$ULSP_TAG"');
-    expect(run).toContain('for bench in micro.yml perf.yml; do');
-    expect(run).toContain('gh workflow run "$bench" --ref "$ULSP_TAG"');
-    const needs = (j: Job | undefined) => (j as { needs?: string } | undefined)?.needs;
-    expect(needs(dispatch)).toBe('release-please');
-  });
-
-  it('dispatch targets exist: each accepts workflow_dispatch', async () => {
-    const started = ['release.yml', 'micro.yml', 'perf.yml'];
-    for (const file of [...started, 'rust-truth.yml']) {
-      expect(Object.keys((await workflow(file)).on)).toContain('workflow_dispatch');
+describe('who makes a release', () => {
+  it('no workflow makes a release PR, a tag or a draft: its bot would be their author', () => {
+    const dir = `${REPO_ROOT}/.github/workflows`;
+    for (const file of new Bun.Glob('*.yml').scanSync(dir)) {
+      const text = readFileSync(join(dir, file), 'utf8').replace(/^\s*#.*$/gm, '');
+      const makes =
+        /release-please-action|pull-requests: write|gh (?:pr|release) create|git\/refs|git (?:push|tag)\b/;
+      expect({ file, makes: makes.exec(text)?.[0] }).toEqual({ file, makes: undefined });
     }
   });
 
-  it('refuses a stale release-as pin before opening a PR from it, without a write token', () => {
-    expect(check?.steps.some((s) => s.run?.includes('scripts/release/release-as-check.ts'))).toBe(
-      true,
-    );
-    expect((job as { needs?: string }).needs).toBe('check');
+  it('refuses a stale release-as pin on main, with a job that only reads', () => {
+    expect(releasePlease.on).toEqual({ push: { branches: ['main'] } });
+    expect(releasePlease.permissions).toEqual({ contents: 'read' });
+    expect(Object.keys(releasePlease.jobs)).toEqual(['check']);
+    const { check } = releasePlease.jobs;
+    expect(check?.permissions).toBeUndefined();
+    expect(check?.steps.at(-1)?.run).toContain('scripts/release/release-as-check.ts');
+  });
+
+  it('what bin/release starts at a tag is there, and accepts to be started', async () => {
+    expect(runsAt('graph-lite-v0.3.0')).toEqual(['release.yml']);
+    expect(runsAt('v1.2.3')).toContain('deep.yml');
+    for (const file of runsAt('v1.2.3'))
+      expect(Object.keys((await workflow(file)).on)).toContain('workflow_dispatch');
   });
 });
 
 describe('release-please config', () => {
-  it('refreshes every open release PR on each push', () => {
+  it('refreshes every open release PR each time', () => {
     // Both PRs edit neighbouring manifest lines, so merging one conflicts the
     // other. Without this, release-please leaves a PR whose notes did not change
     // as it was, and the second release cannot be merged.
@@ -127,7 +98,7 @@ describe('release-please config', () => {
   it('opens a draft with its tag, one PR per product', () => {
     // draft: the release is invisible until release.yml has attached every asset.
     // force-tag-creation: GitHub creates a draft's tag only on publish, and
-    // release.yml is dispatched at that tag.
+    // `bin/release tag` starts release.yml at that tag.
     expect(config.draft).toBe(true);
     expect(config['force-tag-creation']).toBe(true);
     expect(config['separate-pull-requests']).toBe(true);
@@ -226,7 +197,7 @@ esac
     expect(edit).toContain('--notes-file notes/release-notes.md');
     expect(edit).toContain('--draft=false');
     expect(edit).toContain('--title Universal LSP v1.2.3');
-    // Nothing creates a release here: release-please opened it.
+    // Nothing creates a release here: `bin/release tag` opened it.
     expect(step.run).not.toContain('gh release create');
     expect(step.run).not.toContain('--generate-notes');
   });
@@ -254,7 +225,7 @@ esac
   });
 
   // `gh release edit --draft=false` can take effect and lose its answer. That run is red, and
-  // npm, Homebrew and `latest` wait for the re-run, which finds the release public.
+  // npm and the image wait for the re-run, which finds the release public.
   it('is done when the public release holds the very assets of this run', async () => {
     const { code, calls } = await run('v1.2.3', 'published', 'x');
     expect(code).toBe(0);
@@ -265,7 +236,7 @@ esac
     const { code, calls } = await run('v1.2.3', 'missing');
     expect(code).toBe(1);
     expect(calls).toHaveLength(1);
-    expect(step.run).toContain('a release is cut by merging its release PR');
+    expect(step.run).toContain('A tag pushed by hand has none');
   });
 
   it('renders the notes in a job without the write token, from the signed checksums', () => {

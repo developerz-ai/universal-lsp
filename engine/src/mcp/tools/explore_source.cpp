@@ -1,8 +1,11 @@
 #include "mcp/tools/explore_source.hpp"
 
+#include "index/explore_walk.hpp"
+
 #include <algorithm>
 #include <map>
 #include <ranges>
+#include <set>
 #include <string>
 #include <string_view>
 
@@ -12,13 +15,16 @@ namespace {
 using indexer::RankedSymbol;
 using indexer::Row;
 
-/// A body longer than this shows its head and its last line.
-constexpr std::uint32_t max_body_lines = 60;
+/// What a body of more than indexer::whole_body_lines shows: its head and its last line, or where
+/// the query's words are in it, with some lines around each.
 constexpr std::uint32_t body_head_lines = 40;
+constexpr std::uint32_t head_before_words = 12;
+constexpr std::uint32_t lines_around_words = 6;
 
 /// One "**Uses of `name`** (N; ...)" of call_sites.
 struct UseSection {
-    std::string_view name;    // as the heading has it
+    std::string_view name;    // as the heading has it, in its backticks
+    std::string_view place;   // ` at a.py`, of one of two that are called so; else ""
     std::string_view heading; // with the empty line after it
     std::vector<std::string_view> places;
     std::string_view whole; // what the list ends with: that it is all, and what no edge explains
@@ -36,6 +42,20 @@ std::string cut_line(std::string_view heading, std::string_view whole) {
            (unexplained == whole.npos ? "\n" : std::string(whole.substr(unexplained)));
 }
 
+/// The symbol whose section has the places that `line` is for: `- 4 of the uncertain uses of `x` at
+/// a.py: each may mean this one too`. "" for a line that has its place itself.
+std::string_view listed_with(std::string_view line) {
+    constexpr std::string_view of = " of the uncertain uses of ";
+    constexpr std::string_view end = ": each may mean this one too\n";
+    const auto digits = line.find_first_not_of("0123456789", 2);
+    if (!line.starts_with("- ") || !line.ends_with(end) || digits == line.npos ||
+        !line.substr(digits).starts_with(of)) {
+        return {};
+    }
+    line.remove_suffix(end.size());
+    return line.substr(digits + of.size());
+}
+
 std::vector<UseSection> sections_of(std::string_view uses) {
     constexpr std::string_view opens = "**Uses of ";
     std::vector<UseSection> out;
@@ -45,7 +65,10 @@ std::vector<UseSection> sections_of(std::string_view uses) {
         uses.remove_prefix(std::min(uses.size(), text.size() + 1));
         UseSection section;
         section.heading = text.substr(0, text.find("\n\n") + 2);
-        section.name = text.substr(opens.size(), text.find("**", opens.size()) - opens.size());
+        // To the backtick that closes it: an operator may be called `**` itself.
+        section.name = text.substr(opens.size(), text.find("`**", opens.size()) + 1 - opens.size());
+        const auto behind = section.heading.substr(opens.size() + section.name.size() + 2);
+        section.place = behind.substr(0, behind.rfind(" ("));
         for (auto lines = text.substr(section.heading.size()); !lines.empty();) {
             const auto line = lines.substr(0, lines.find('\n') + 1);
             lines.remove_prefix(line.size());
@@ -60,10 +83,6 @@ std::vector<UseSection> sections_of(std::string_view uses) {
 }
 
 } // namespace
-
-bool container(const analysis::index::SymbolTable& t, Row row) {
-    return t.kind[row] == analysis::graph::NodeKind::module;
-}
 
 std::vector<RankedOne> symbols_of(const indexer::IndexSnapshot& snap,
                                   const std::vector<Row>& rows) {
@@ -88,13 +107,27 @@ std::size_t run_chars(const render::SourceFile& src, std::uint32_t first, std::u
     return n;
 }
 
-std::vector<render::LineRun> body_runs(const analysis::index::SymbolTable& t, Row row) {
-    const std::uint32_t first = t.start_line[row] + 1;
-    const std::uint32_t last = t.end_line[row] + 1;
-    if (last - first + 1 <= max_body_lines) {
+std::vector<render::LineRun> body_runs(const analysis::index::SymbolTable& t,
+                                       const RankedSymbol& symbol) {
+    const std::uint32_t first = t.start_line[symbol.row] + 1;
+    const std::uint32_t last = t.end_line[symbol.row] + 1;
+    if (last - first + 1 <= indexer::whole_body_lines) {
         return {{first, last}};
     }
-    return {{first, first + body_head_lines - 1}, {last, last}};
+    const auto past_the_head = [&](std::uint32_t line) {
+        return line >= first + body_head_lines && line < last;
+    };
+    if (std::ranges::none_of(symbol.lines, past_the_head)) {
+        return {{first, first + body_head_lines - 1}, {last, last}};
+    }
+    std::vector<render::LineRun> out{{first, first + head_before_words - 1}, {last, last}};
+    for (const auto line : symbol.lines) {
+        if (line >= first && line <= last) { // else it is in the comment over the definition
+            out.push_back({std::max(first, line - std::min(line, lines_around_words)),
+                           std::min(last, line + lines_around_words)});
+        }
+    }
+    return render::merge_runs(std::move(out));
 }
 
 std::string fit_blast(const std::string& blast, std::size_t room) {
@@ -135,6 +168,10 @@ std::string fit_uses(const std::string& uses, std::size_t room) {
     }
     std::size_t spare = room > frames ? room - frames : 0;
     std::string out;
+    std::set<std::string> cut; // the symbols of which not every place is here
+    const auto has_all = [&](std::string_view line) {
+        return !cut.contains(std::string(listed_with(line)));
+    };
     for (const UseSection& section : sections | std::views::take(framed)) {
         out += section.heading;
         std::size_t listed = 0;
@@ -142,7 +179,13 @@ std::string fit_uses(const std::string& uses, std::size_t room) {
             out += section.places[listed];
             spare -= section.places[listed].size();
         }
-        out.append(listed == section.places.size() ? section.whole : section.cut).append("\n");
+        // A place that another section is said to list, and that was cut there, is nowhere.
+        const bool whole =
+            listed == section.places.size() && std::ranges::all_of(section.places, has_all);
+        out.append(whole ? section.whole : section.cut).append("\n");
+        if (!whole) {
+            cut.insert(std::string(section.name).append(section.place));
+        }
     }
     for (std::size_t i = framed; i < sections.size() && i < framed + named; ++i) {
         out += i == framed ? "The budget leaves out the uses of " : ", ";
@@ -198,12 +241,12 @@ SourceChoice::SourceChoice(const ToolEnv& env, const indexer::ExploreRanking& ra
         sources_.push_back(render::SourceFile::read(env.root, *env.snap->files()[files_[s].file]));
         for (const std::size_t i : files_[s].symbols) {
             const RankedSymbol& symbol = ranking.symbols[i];
-            if (container(t, symbol.row)) {
+            if (indexer::container(t, symbol.row)) {
                 continue;
             }
             std::size_t chars = 0;
             if (sources_.back().state() == render::SourceFile::State::fresh) {
-                for (const auto& run : body_runs(t, symbol.row)) {
+                for (const auto& run : body_runs(t, symbol)) {
                     chars += run_chars(sources_.back(), run.first, run.last);
                 }
             }

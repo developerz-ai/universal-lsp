@@ -7,6 +7,7 @@ import { COMMANDS as DEV } from './dev.ts';
 import { cli } from './lib/cli.ts';
 import { COMMANDS as PR } from './pr.ts';
 import { COMMANDS as QA } from './qa/main.ts';
+import { COMMANDS as RELEASE } from './release/main.ts';
 
 export const CATALOG: Array<[string, string]> = [
   ['bin/setup', 'prerequisites → configure build/dev (clangd reads its compile database)'],
@@ -19,7 +20,7 @@ export const CATALOG: Array<[string, string]> = [
   ['bin/check', 'everything, sanitizers included; 17-47 min. Before a release: no push needs it'],
   [
     'bin/check --deep',
-    'before a release: fuzz, soak, TSan, SCIP, corpus smoke. Hours; no workflow runs them',
+    'what deep.yml runs before a release (fuzz, soak, TSan, SCIP ..), here: hours. `--group <job>`: one job of it',
   ],
   [
     'bin/fmt [--check] [--all | files...]',
@@ -27,6 +28,7 @@ export const CATALOG: Array<[string, string]> = [
   ],
   // A pull request's review round, through gh: threads → template → reply, wait, ci, merge.
   ...PR.map(({ usage, about }): [string, string] => [usage, about]),
+  ...RELEASE.map(({ usage, about }): [string, string] => [usage, about]),
   ['bun run scripts/lint/index.ts', 'repo guards only'],
   ['bun test scripts/', "the guards' own tests + the change detector's"],
   [

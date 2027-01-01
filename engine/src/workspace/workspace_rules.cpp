@@ -5,32 +5,51 @@
 #include "engine/core/one_line.hpp"
 #include "engine/workspace/workspace.hpp"
 #include "workspace/dir_reader.hpp"
+#include "workspace/git_rules.hpp"
 #include "workspace/read_text.hpp"
 
 #include <algorithm>
+#include <filesystem>
+#include <iterator>
 #include <map>
+#include <set>
+#include <string_view>
 #include <utility>
 
 namespace ulsp::workspace {
 
-void Workspace::rebuild_ignores() {
-    static_cast<void>(refresh_tracked()); // everything is walked again as it is
-    auto tree = std::make_unique<IgnoreTree>();
-    const IgnoreLayer* top = git_ ? load_base_layers(*tree, *git_, git_env_)
-                                  : tree->adopt(std::make_unique<IgnoreLayer>());
+std::string detail::prefix_for(const std::filesystem::path& root,
+                               const std::optional<GitLayout>& git) {
+    if (!git) {
+        return {};
+    }
+    const std::string rel = root.lexically_relative(git->work_root).generic_string();
+    return rel.empty() || rel == "." ? std::string() : rel + "/";
+}
+
+const IgnoreLayer* detail::layers_above(IgnoreTree& tree, const std::optional<GitLayout>& git,
+                                        const GitEnv& env, std::string_view prefix) {
+    const IgnoreLayer* top =
+        git ? load_base_layers(tree, *git, env) : tree.adopt(std::make_unique<IgnoreLayer>());
     // `.gitignore` files between the git root and the workspace root apply too.
-    for (std::size_t slash = 0; git_ && slash < prefix_.size(); ++slash) {
-        if (slash != 0 && prefix_[slash - 1] != '/') {
+    for (std::size_t slash = 0; git && slash < prefix.size(); ++slash) {
+        if (slash != 0 && prefix[slash - 1] != '/') {
             continue;
         }
-        const std::string dir = prefix_.substr(0, slash);
-        if (auto text = read_config_if_exists(git_->work_root / dir / ".gitignore")) {
-            top = tree->adopt(
+        const std::string dir(prefix.substr(0, slash));
+        if (auto text = read_git_rules(git->work_root, std::filesystem::path(dir) / ".gitignore")) {
+            top = tree.adopt(
                 std::make_unique<IgnoreLayer>(IgnoreLayer{top, IgnoreRules::parse(*text, dir)}));
         }
     }
+    return top;
+}
+
+void Workspace::rebuild_ignores() {
+    static_cast<void>(refresh_tracked()); // everything is walked again as it is
+    auto tree = std::make_unique<IgnoreTree>();
+    above_root_ = detail::layers_above(*tree, git_, git_env_, prefix_);
     ignores_ = std::move(tree);
-    above_root_ = top;
 }
 
 std::optional<TrackedFiles> Workspace::refresh_tracked() {
@@ -119,7 +138,22 @@ std::size_t Workspace::look_at_unwatched() {
     for (const std::string& dir : unwatched_) {
         debouncer_.add(dir, watch::ChangeKind::subtree, watch::Priority::background);
     }
+    for (const std::string& dir : unlisted_) {
+        debouncer_.add(dir, watch::ChangeKind::subtree, watch::Priority::background);
+    }
+    for (const auto& [path, why] : unread_) {
+        if (detail::names_ignore_file(path)) { // it decides of what is in its directory again
+            debouncer_.add(path.substr(0, path.rfind('/') + 1), watch::ChangeKind::subtree,
+                           watch::Priority::background);
+        } else {
+            debouncer_.add(path, watch::ChangeKind::path, watch::Priority::background);
+        }
+    }
     return unwatched_.size();
+}
+
+void Workspace::look_everywhere() {
+    debouncer_.add("", watch::ChangeKind::subtree, watch::Priority::background);
 }
 
 void Workspace::forget_unwatched(std::string_view dir) {
@@ -127,6 +161,96 @@ void Workspace::forget_unwatched(std::string_view dir) {
     while (it != unwatched_.end() && it->starts_with(dir)) {
         it = unwatched_.erase(it);
     }
+}
+
+void Workspace::forget_unlisted(std::string_view dir) {
+    std::erase_if(unlisted_, [&](const std::string& each) { return each.starts_with(dir); });
+    std::erase_if(unread_, [&](const auto& each) { return each.first.starts_with(dir); });
+    std::erase_if(status_.problems,
+                  [&](const WalkProblem& each) { return each.path.starts_with(dir); });
+}
+
+const std::string* Workspace::unlisted_above(std::string_view path) const {
+    // None is below another: the last one not after `path` is the only one that can be above it.
+    const auto after = std::ranges::upper_bound(unlisted_, path);
+    const bool below = after != unlisted_.begin() && path.starts_with(*std::prev(after));
+    return below ? &*std::prev(after) : nullptr;
+}
+
+bool Workspace::stays_by_unread_rules(std::string_view path) const {
+    const bool below = std::ranges::any_of(unread_, [&](const auto& each) {
+        const std::string_view file = each.first;
+        return detail::names_ignore_file(file) &&
+               path.starts_with(file.substr(0, file.rfind('/') + 1)); // npos + 1 is 0
+    });
+    const std::string git_path = prefix_ + std::string(path);
+    return below && table_.find(path) && config_->wants_file(git_path) &&
+           config_->verdict(nullptr, tracked_, git_path, false) == Verdict::take;
+}
+
+std::vector<WalkProblem> Workspace::unread() const {
+    std::vector<WalkProblem> out;
+    for (const std::string& dir : unlisted_) {
+        const auto why = std::ranges::find(status_.problems, dir, &WalkProblem::path);
+        out.push_back({dir.empty() ? "./" : dir, why == status_.problems.end()
+                                                     ? "it cannot be listed" // one of too many
+                                                     : why->reason});
+    }
+    for (const auto& [path, why] : unread_) {
+        out.push_back({path, why});
+    }
+    return out;
+}
+
+std::string_view Workspace::language(std::string_view path) const {
+    return config_->language(prefix_ + std::string(path));
+}
+
+void Workspace::note_unread(const std::string& path, const std::string& why) {
+    unread_.insert_or_assign(path, why);
+    report({{path, why}});
+}
+
+void Workspace::forget_problem(const std::string& path) {
+    unread_.erase(path);
+    std::erase_if(status_.problems, [&](const WalkProblem& each) { return each.path == path; });
+}
+
+void Workspace::report(std::vector<WalkProblem> problems) {
+    if (!status_.problems.empty() && !problems.empty()) {
+        std::set<std::string_view> again;
+        for (const WalkProblem& problem : problems) {
+            again.insert(problem.path);
+        }
+        std::erase_if(status_.problems,
+                      [&](const WalkProblem& each) { return again.contains(each.path); });
+    }
+    for (WalkProblem& problem : problems) {
+        status_.problems.push_back(std::move(problem));
+    }
+    if (status_.problems.size() > max_problems) {
+        status_.problems.erase(status_.problems.begin(),
+                               status_.problems.end() - static_cast<std::ptrdiff_t>(max_problems));
+    }
+}
+
+std::string_view Workspace::lost_events_advice() noexcept {
+#if defined(__linux__)
+    return "raise fs.inotify.max_queued_events, or exclude directories in ulsp.toml";
+#else
+    return "exclude directories in ulsp.toml so fewer are watched";
+#endif
+}
+
+void Workspace::lost_events(std::string what) {
+    ++status_.overflows;
+    lost_events_ = std::move(what) + ". If it recurs: " + std::string(lost_events_advice());
+    degrade(lost_events_);
+}
+
+void Workspace::degrade(std::string reason) {
+    status_.watch = WorkspaceStatus::Watch::degraded;
+    status_.degraded_reason = std::move(reason);
 }
 
 void Workspace::follow_coverage() {

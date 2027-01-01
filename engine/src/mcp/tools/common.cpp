@@ -52,6 +52,13 @@ std::string node_line(const indexer::IndexSnapshot& snap, std::uint32_t node) {
            indexer::symbol_handle(snap, *v.row);
 }
 
+std::string node_in_file(const indexer::IndexSnapshot& snap, std::uint32_t node) {
+    const indexer::NodeView v = indexer::view(snap, node);
+    return v.row ? v.kind + " " + v.name + " :" + std::to_string(v.line) + " " +
+                       indexer::symbol_handle(snap, *v.row)
+                 : "file";
+}
+
 bool is_test_path(std::string_view path) {
     return (analysis::index::path_flags(path) & analysis::index::symbol_flags::test) != 0;
 }
@@ -118,16 +125,18 @@ std::string_view bare(std::string_view spec) {
 
 } // namespace
 
-std::vector<indexer::Row> lookup(const indexer::IndexSnapshot& snap, std::string_view spec) {
+std::vector<indexer::Row> lookup(const indexer::IndexSnapshot& snap, std::string_view spec,
+                                 indexer::Spelling spelling) {
     spec = bare(spec);
-    return spec.empty() ? std::vector<indexer::Row>{} : indexer::resolve_symbol(snap, spec);
+    return spec.empty() ? std::vector<indexer::Row>{}
+                        : indexer::resolve_symbol(snap, spec, spelling);
 }
 
 std::vector<std::vector<indexer::Row>> named(const indexer::IndexSnapshot& snap,
-                                             std::string_view spec) {
+                                             std::string_view spec, indexer::Spelling spelling) {
     spec = bare(spec);
     return spec.empty() ? std::vector<std::vector<indexer::Row>>{}
-                        : indexer::named_symbols(snap, spec);
+                        : indexer::named_symbols(snap, spec, spelling);
 }
 
 indexer::Meant meant(const indexer::IndexSnapshot& snap, std::string_view spec) {
@@ -237,7 +246,7 @@ bool asks_for_other_side(const ToolEnv& env, std::string_view spec,
 std::optional<indexer::Row> one_to_write(const ToolEnv& env, std::string_view spec,
                                          render::Frame& frame, bool qualified_exact) {
     const auto symbols = qualified_exact ? indexer::exactly_qualified_symbols(*env.snap, bare(spec))
-                                         : named(*env.snap, spec);
+                                         : named(*env.snap, spec, indexer::Spelling::exact);
     if (symbols.empty()) {
         frame = not_found(*env.snap, spec, env.call);
         return std::nullopt;

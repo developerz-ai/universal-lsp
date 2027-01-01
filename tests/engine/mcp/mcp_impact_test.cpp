@@ -107,6 +107,77 @@ protected:
 constexpr const char* kDiff = "--- a/pkg/crew.py\\n+++ b/pkg/crew.py\\n@@ -3 +3 @@\\n"
                               "-        return 1\\n+        return 2\\n";
 
+// An agent that writes a diff by hand gets the lines right and the numbers wrong: `near` stands at
+// line 6, and the answer was about it, with a risk class and its tests.
+TEST_F(EngineMcpImpactTests, ADiffIsAboutTheLinesItHasAndNotTheirNumbers) {
+    index({});
+    const auto of = [&](const std::string& hunk, const std::string& more = {}) {
+        return call("impact", R"({"diff":"--- a/pkg/crew.py\n+++ b/pkg/crew.py\n@@ -6 +6 @@\n)" +
+                                  hunk + "\"" + more + "}");
+    };
+    const auto changed = [](const ToolCall& r) { return r.text.substr(0, r.text.find("\nrisk:")); };
+    const auto moved = of("-        return 1\\n+        return 2\\n");
+    EXPECT_TRUE(has(moved, "\nchanged (1):\n")) << moved.text;
+    EXPECT_NE(changed(moved).find("Crew._aid (pkg/crew.py:2)"), std::string::npos) << moved.text;
+
+    const std::string elsewhere = "-        return 7\\n+        return 8\\n";
+    const auto whole = of(elsewhere);
+    EXPECT_TRUE(has(whole, "\nchanged (4):\n- file pkg/crew.py")) << whole.text;
+    EXPECT_NE(changed(whole).find("the lines of the diff are not those of pkg/crew.py as it is "
+                                  "indexed: every definition of it is taken as changed"),
+              std::string::npos)
+        << whole.text;
+    EXPECT_NE(
+        whole.text.substr(0, whole.text.find("\nindex:")).find("the diff does not fit 1 file"),
+        std::string::npos)
+        << whole.text;
+    const auto tests = of(elsewhere, R"(,"list":"tests")");
+    EXPECT_TRUE(has(tests, "the lines of the diff are not those of pkg/crew.py")) << tests.text;
+}
+
+// The index is of the text after the diff, where `aid` is `help`. Who still calls it breaks for
+// sure, and the answer was "0 dependents", and that no code of a test file writes a changed name.
+TEST_F(EngineMcpImpactTests, WhatTheDiffRenamesIsLookedForByTheNameItHad) {
+    index({{"pkg/ship.py", "def help():\n    return 1\n\n\ndef near():\n    return 2\n"},
+           {"tests/test_aid.py", "from pkg.ship import aid\n\n\ndef test_a():\n    aid()\n"}});
+    const std::string diff = R"("diff":"--- a/pkg/ship.py\n+++ b/pkg/ship.py\n@@ -1,2 +1,2 @@\n)"
+                             R"(-def aid():\n+def help():\n     return 1\n")";
+    const auto r = call("impact", "{" + diff + "}");
+    EXPECT_TRUE(has(r,
+                    "gone (1):\n- function aid (pkg/ship.py:1 before the diff), still written at "
+                    "tests/test_aid.py:1, 5\n"))
+        << r.text;
+    EXPECT_TRUE(has(r, "- possible: tests/test_aid.py:1, 5\n")) << r.text;
+    EXPECT_TRUE(has(r, "1 definition is gone, still written in 1 file")) << r.text;
+    EXPECT_FALSE(has(r, "no code of a test file in the index writes")) << r.text;
+    const auto tests = call("impact", "{" + diff + R"(,"list":"tests"})");
+    EXPECT_TRUE(has(tests, "\n- tests/test_aid.py\n")) << tests.text;
+    // Followed, it is a dependent like any other guess, and so is what the test is asked with.
+    const auto wide = call("impact", "{" + diff + R"(,"allow_heuristic":true})");
+    EXPECT_TRUE(has(wide, "function test_a ")) << wide.text;
+    ASSERT_FALSE(r.next().empty()) << r.text;
+    EXPECT_NE(r.next().front().arguments.find("pkg/ship.py"), std::string::npos)
+        << "no handle names what is gone: " << r.text;
+}
+
+// The header counts lines that an output limit took away: the answer is about a part of the diff.
+TEST_F(EngineMcpImpactTests, ADiffThatIsCutInAHunkSaysSo) {
+    index({{"tests/test_other.py", "def test_other():\n    assert 1\n"}});
+    const std::string diff = R"("diff":"--- a/pkg/crew.py\n+++ b/pkg/crew.py\n@@ -1,6 +1,6 @@\n)"
+                             R"( class Crew:\n     def _aid(self):\n-        return 1\n")";
+    const auto r = call("impact", "{" + diff + "}");
+    EXPECT_TRUE(has(r, "Crew._aid (pkg/crew.py:2)")) << r.text;
+    EXPECT_TRUE(has(r, "; the diff is cut short\n")) << r.text;
+    EXPECT_TRUE(has(r, "\nthe diff is cut short at pkg/crew.py: ")) << r.text;
+    const auto tests = call("impact", "{" + diff + R"(,"list":"tests"})");
+    EXPECT_TRUE(has(tests, "the diff is cut short at pkg/crew.py: ")) << tests.text;
+    EXPECT_TRUE(has(tests, "summary: every test file (1) to run, ")) << tests.text;
+    for (const auto& answer : {r, tests}) { // and the same call has no more to say in a second
+        EXPECT_TRUE(answer.text.starts_with("status: partial\n")) << answer.text;
+        EXPECT_FALSE(has(answer, "retry_after")) << answer.text;
+    }
+}
+
 // Three lines of a test call it, and no edge says so: the headline and the risk said "0 tests",
 // and an agent changed the method without running the one file that tests it.
 TEST_F(EngineMcpImpactTests, ATestThatOnlyWritesTheNameIsPossibleInEveryAnswer) {
@@ -136,12 +207,13 @@ TEST_F(EngineMcpImpactTests, NoTestFoundIsUnknownInEveryAnswer) {
     EXPECT_TRUE(has(impact, "; tests: unknown")) << impact.text;
     EXPECT_TRUE(has(impact, ", tests unknown)\n")) << impact.text;
     EXPECT_TRUE(has(impact, "\ntests (unknown):\n- no edge leads to a test, and no code of a test "
-                            "file writes a changed name."))
+                            "file in the index writes a changed name."))
         << impact.text;
     expect_no_zero(impact);
     const auto open = call("explore", R"({"query":"Crew._aid"})");
-    EXPECT_TRUE(
-        has(open, "; tests unknown: no proven call leads to one, and none writes the name  #"))
+    EXPECT_TRUE(has(
+        open,
+        "; tests unknown: no proven call leads to one, and none in the index writes the name  #"))
         << open.text;
     expect_no_zero(open);
 }

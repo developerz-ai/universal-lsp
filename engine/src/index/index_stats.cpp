@@ -1,5 +1,9 @@
 #include "engine/index/index_stats.hpp"
 
+#include <algorithm>
+#include <iterator>
+#include <utility>
+
 namespace ulsp::indexer {
 
 std::string_view declared_tier(const analysis::parse::Language& language) noexcept {
@@ -15,6 +19,7 @@ IndexStats index_stats(const IndexSnapshot& snap,
     out.files = snap.files().size();
     out.symbols = snap.symbol_count();
     out.edges = snap.graph().edge_count();
+    std::vector<UnreadFile> data;
     for (const auto& record : snap.files()) {
         if (record->is_config()) {
             ++out.languages["config"].files;
@@ -29,10 +34,14 @@ IndexStats index_stats(const IndexSnapshot& snap,
             out.failures.push_back({record->path, ex.failure});
         } else if (ex.summary().unparsed) {
             ++l.unparsed;
+            const auto* language = registry.find(ex.summary().language);
+            const bool code = language != nullptr && records_calls(*language);
+            (code ? out.unread : data).push_back({record->path, why_unread(*record)});
         } else if (ex.summary().syntax_errors) {
             ++l.parse_errors;
         }
     }
+    std::ranges::move(data, std::back_inserter(out.unread));
     for (auto& [id, l] : out.languages) {
         if (const auto* language = registry.find(id)) {
             l.tier = declared_tier(*language);

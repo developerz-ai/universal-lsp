@@ -250,6 +250,130 @@ TEST_F(Callers, AnotherImportsNameIsNoAliasOfThis) {
     EXPECT_EQ(sites[0].as, "start");
 }
 
+// One function makes a `Till` of each of two: both lines were given as certain for either. In each
+// of these the first runs the constructor of the other class.
+TEST_F(Callers, OfTwoClassesOfANameEachLineIsOfTheOneItMakes) {
+    struct Two {
+        std::string constructor;                                // "path:name"
+        std::vector<std::pair<std::string, std::string>> files; // the last one uses it
+        std::uint32_t line;                                     // of the use there, 0-based
+    };
+
+    const std::vector<Two> all{
+        {"rb/till.rb:Shop::Till::initialize",
+         {{"rb/till.rb", "module Shop\n  class Till\n    def initialize(a); end\n  end\nend\n"},
+          {"rb/use.rb", "require_relative 'till'\nclass Till\n  def initialize; end\nend\n"
+                        "def both\n  Till.new\n  Shop::Till.new(1)\nend\n"}},
+         6},
+        {"py/one.py:Till.__init__",
+         {{"py/one.py", "class Till:\n    def __init__(self, a): pass\n"},
+          {"py/two.py", "class Till:\n    def __init__(self): pass\n"},
+          {"py/use.py",
+           "from py import one, two\n\n\ndef both():\n    two.Till()\n    one.Till(1)\n"}},
+         5},
+        {"ts/one.ts:Till.constructor",
+         {{"ts/one.ts", "export class Till { constructor(a: number) {} }\n"},
+          {"ts/two.ts", "export class Till { constructor() {} }\n"},
+          {"ts/use.ts", "import * as one from './one';\nimport * as two from './two';\n"
+                        "export function both() {\n  new two.Till();\n  new one.Till(1);\n}\n"}},
+         4},
+        {"js/one.js:Till.constructor",
+         {{"js/one.js", "export class Till { constructor(a) {} }\n"},
+          {"js/two.js", "export class Till { constructor() {} }\n"},
+          {"js/use.js", "import * as one from './one';\nimport * as two from './two';\n"
+                        "export function both() {\n  new two.Till();\n  new one.Till(1);\n}\n"}},
+         4},
+        {"src/one/Till.java:Till.Till",
+         {{"src/one/Till.java", "package one;\npublic class Till {\n  public Till(int n) {}\n}\n"},
+          {"src/two/Till.java", "package two;\npublic class Till {\n  public Till() {}\n}\n"},
+          {"src/app/Use.java", "package app;\nclass Use {\n  void both() {\n    new two.Till();\n"
+                               "    new one.Till(1);\n  }\n}\n"}},
+         4},
+        {"kt/One.kt:Till.constructor",
+         {{"kt/One.kt", "package first\nclass Till {\n  constructor(n: Int) {}\n}\n"},
+          {"kt/Two.kt", "package second\nclass Till {\n  constructor() {}\n}\n"},
+          {"kt/Use.kt", "package app\nfun both() {\n  second.Till()\n  first.Till(1)\n}\n"}},
+         3},
+        // By the names their imports give them, of which none is `Till`.
+        {"as/one.ts:Till.constructor",
+         {{"as/one.ts", "export class Till { constructor(a: number) {} }\n"},
+          {"as/two.ts", "export class Till { constructor() {} }\n"},
+          {"as/use.ts",
+           "import { Till as One } from './one';\nimport { Till as Two } from './two';\n"
+           "export function both() {\n  new Two();\n  new One(1);\n}\n"}},
+         4},
+    };
+    for (const auto& c : all) {
+        for (const auto& [path, text] : c.files) {
+            spit(repo() / path, text);
+        }
+    }
+    settle();
+    for (const auto& c : all) {
+        SCOPED_TRACE(c.constructor);
+        const auto rows = indexer::resolve_symbol(*snap_, c.constructor);
+        ASSERT_EQ(rows.size(), 1U);
+        const auto sites = indexer::construction_sites(*snap_, snap_->row_node(rows.front()));
+        ASSERT_EQ(sites.size(), 1U);
+        EXPECT_EQ(snap_->files()[sites[0].file]->path, c.files.back().first);
+        EXPECT_EQ(sites[0].line, c.line);
+        EXPECT_TRUE(sites[0].certain);
+    }
+}
+
+// The same of functions that imports give another name. Where both come through one file that hands
+// them on, no import says which is which: neither line is certain.
+TEST_F(Callers, OfTwoFunctionsOfANameEachLineIsOfTheOneItsImportNames) {
+    spit(repo() / "a.ts", "export function open() {}\n");
+    spit(repo() / "b.ts", "export function open() {}\n");
+    spit(repo() / "use.ts", "import { open as first } from './a';\n"
+                            "import { open as second } from './b';\n"
+                            "export function both() {\n  second();\n  first();\n}\n");
+    spit(repo() / "hub.ts", "export { open as first } from './a';\n"
+                            "export { open as second } from './b';\n");
+    spit(repo() / "far.ts", "import { first, second } from './hub';\n"
+                            "export function both() {\n  second();\n  first();\n}\n");
+    settle();
+    using Sites = std::map<std::pair<std::string, std::uint32_t>, bool>;
+    Sites found;
+    for (const auto& s : indexer::alias_sites(*snap_, nodes("a.ts", "open").front())) {
+        found[{snap_->files()[s.file]->path, s.line}] = s.certain;
+    }
+    EXPECT_EQ(found,
+              (Sites{{{"far.ts", 2}, false}, {{"far.ts", 3}, false}, {{"use.ts", 4}, true}}));
+}
+
+// A name that one import takes from its file is not asked of what the file imports beside it: there
+// `build` is what another module calls this.
+TEST_F(Callers, WhatAnotherFileHandsOnByTheNameIsNotTaken) {
+    spit(repo() / "z.ts", "export function open() {}\n");
+    spit(repo() / "a.ts", "export { open as build, open } from './z';\n");
+    spit(repo() / "b.ts", "export function build() {}\n");
+    spit(repo() / "use.ts", "import { open } from './a';\n"
+                            "import { build as start } from './b';\n"
+                            "export function both() {\n  open();\n  start();\n}\n");
+    spit(repo() / "till/z.py", "def open_till():\n    return 1\n");
+    spit(repo() / "till/a.py",
+         "from till.z import open_till\nfrom till.z import open_till as build\n");
+    spit(repo() / "till/b.py", "def build():\n    return 2\n");
+    spit(repo() / "till/use.py",
+         "from till.a import open_till\nfrom till.b import build as start\n\n\n"
+         "def both():\n    open_till()\n    start()\n");
+    settle();
+    const auto sites = [&](const std::string& path, const std::string& name) {
+        std::map<std::string, std::uint32_t> out;
+        for (const auto& s : indexer::alias_sites(*snap_, nodes(path, name).front())) {
+            out[snap_->files()[s.file]->path] = s.line;
+        }
+        return out;
+    };
+    using Sites = std::map<std::string, std::uint32_t>;
+    EXPECT_EQ(sites("z.ts", "open"), Sites{});
+    EXPECT_EQ(sites("b.ts", "build"), (Sites{{"use.ts", 4}}));
+    EXPECT_EQ(sites("till/z.py", "open_till"), Sites{});
+    EXPECT_EQ(sites("till/b.py", "build"), (Sites{{"till/use.py", 6}}));
+}
+
 // `port.step()` may run any method that overrides Port's: it uses each of them, and none
 // for certain. Of what overrides Port's the certain edge leads the other way.
 TEST_F(Callers, ACallOfTheOverriddenMethodMayRunTheOverride) {

@@ -175,6 +175,36 @@ const std::vector<Program>& programs() {
           {"p10/make.py", "def make_ten(kinds, name):\n    return kinds[name](price=3)\n"}},
          {},
          "p10/make.py:2"},
+        // `total(price:)` hands on the variable `price` by the label of its name.
+        {"RubyLabelWithoutAValue",
+         "ruby",
+         {{"r10/bill.rb", "def bill_ten(|price:, tax: 1) = price * tax\n"
+                          "def use_ten(price) = bill_ten(price:)\nbill_ten(price: 4)\n"}},
+         {"r10/bill.rb:1", "r10/bill.rb:1", "r10/bill.rb:2", "r10/bill.rb:3"}},
+        {"RubyLabelWithoutAValueOfAConstructor",
+         "ruby",
+         {{"r11/crate.rb",
+           "class CrateEleven\n  def initialize(|price:)\n    @p = price\n  end\nend\n"
+           "def make_eleven(price) = CrateEleven.new(price:)\n"}},
+         {"r11/crate.rb:2", "r11/crate.rb:3", "r11/crate.rb:6"}},
+        {"RubyLabelWithoutAValueInAnotherFile",
+         "ruby",
+         {{"r12/bill.rb", "def bill_twelve(|price:) = price\n"},
+          {"r12/use.rb", "def use_twelve(price)\n  bill_twelve(price:)\nend\n"}},
+         {},
+         "r12/use.rb:2"},
+        {"RubyLabelWithoutAValueOfAnother",
+         "ruby",
+         {{"r13/bill.rb", "def bill_thirteen(|price:) = price\n"
+                          "def use_thirteen(price, other) = other.call(price:)\n"}},
+         {"r13/bill.rb:1", "r13/bill.rb:1"}},
+        // A package hands the function on under a second name.
+        {"PythonByTheNameThatAPackageGives",
+         "python",
+         {{"p13/bill.py", "def bill_thirteen(|price):\n    return price\n"},
+          {"p13/__init__.py", "from .bill import bill_thirteen as pay, bill_thirteen\n"},
+          {"p13_use.py", "from p13 import pay\n\npay(price=2)\n"}},
+         {"p13/bill.py:1", "p13/bill.py:2", "p13_use.py:3"}},
         // Counter-examples: calls of what the file does name.
         {"ATableForAnotherFunction",
          "python",
@@ -238,15 +268,8 @@ TEST_P(LspLabelRename, EditsTheProvenCallsOrRefuses) {
     }
     ASSERT_EQ(reply.error(), 0) << reply.message();
     std::vector<std::string> edits;
-    for (const auto& [file, unused] : p.files) {
-        const auto changes = reply.result().require("changes").field(uri(file));
-        if (!changes.present()) {
-            continue;
-        }
-        for (const auto& edit : changes.elements()) {
-            const auto start = edit.require("range").require("start");
-            edits.push_back(file + ":" + std::to_string(start.require("line").as_uint32() + 1));
-        }
+    for (const auto& [file, row_of, column] : edited_places(reply)) {
+        edits.push_back(file + ":" + std::to_string(row_of + 1));
     }
     std::ranges::sort(edits);
     EXPECT_EQ(edits, p.edits) << dump(reply);
@@ -254,6 +277,38 @@ TEST_P(LspLabelRename, EditsTheProvenCallsOrRefuses) {
 
 INSTANTIATE_TEST_SUITE_P(Programs, LspLabelRename, testing::ValuesIn(programs()),
                          [](const auto& test) { return test.param.name; });
+
+class LspLabelWithoutAValue : public LspNavigation {
+protected:
+    void SetUp() override {
+        spit(repo() / "bay/bill.rb", kText);
+        LspNavigation::SetUp();
+        open(uri("bay/bill.rb"), kText, "ruby");
+    }
+
+    static constexpr const char* kText =
+        "def bill(price:) = price\ndef use(price) = bill(price:)\n";
+};
+
+// The variable keeps its name, and stands behind the new label.
+TEST_F(LspLabelWithoutAValue, GetsTheVariableForItsValue) {
+    auto params = at(uri("bay/bill.rb"), 0, 9);
+    params.pop_back();
+    const auto reply = request("textDocument/rename", params + R"(,"newName":"fresh"})");
+    ASSERT_EQ(reply.error(), 0) << reply.message();
+    std::vector<std::string> writes;
+    for (const auto& edit :
+         reply.result().require("changes").require(uri("bay/bill.rb")).elements()) {
+        const auto range = edit.require("range");
+        if (range.require("start").require("line").as_uint32() == 1) {
+            const auto from = range.require("start").require("character").as_uint32();
+            const auto to = range.require("end").require("character").as_uint32();
+            writes.push_back(std::to_string(from) + "-" + std::to_string(to) + " " +
+                             std::string(edit.require("newText").as_string()));
+        }
+    }
+    EXPECT_EQ(writes, std::vector<std::string>{"22-28 fresh: price"});
+}
 
 } // namespace
 } // namespace ulsp::test

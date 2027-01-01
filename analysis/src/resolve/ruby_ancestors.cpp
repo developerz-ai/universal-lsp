@@ -63,6 +63,9 @@ std::vector<RubyLookup::Mixins> RubyLookup::mixed_into(SymRef owner, bool single
                 .rows.push_back(row);
         }
     }
+    // Its own file, then the others by what they are called, as in_own_order.
+    std::ranges::sort(out.begin() + 1, out.end(), {},
+                      [&](const Mixins& each) { return ws_.files.path(each.file); });
     return out;
 }
 

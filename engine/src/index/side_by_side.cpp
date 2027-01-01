@@ -1,0 +1,166 @@
+#include "index/side_by_side.hpp"
+
+#include "analysis/extract/block_scopes.hpp"
+#include "analysis/extract/vocabulary.hpp"
+#include "engine/index/symbol_parts.hpp"
+#include "index/workspace_words.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <initializer_list>
+#include <optional>
+#include <string>
+#include <string_view>
+
+namespace ulsp::indexer {
+namespace {
+
+using analysis::extract::callable;
+using analysis::extract::DefKind;
+using analysis::extract::names_type;
+using analysis::extract::names_value;
+using analysis::extract::owns_members;
+
+bool one_of(std::string_view language, std::initializer_list<std::string_view> languages) {
+    return std::ranges::find(languages, language) != languages.end();
+}
+
+/// Of PHP or Ruby, which no variable and no method is called like.
+bool is_constant(DefKind kind) {
+    return kind == DefKind::constant || kind == DefKind::enum_member;
+}
+
+bool is_function(DefKind kind) {
+    return callable(kind) || kind == DefKind::macro;
+}
+
+/// Whether a name of the one kind is none of the other, in one scope.
+bool kinds_are_apart(std::string_view language, DefKind a, DefKind b) {
+    if (speech(language) == speech("typescript")) {
+        return !(names_value(a) && names_value(b)) && !(names_type(a) && names_type(b));
+    }
+    const auto type = [](DefKind kind) { return owns_members(kind); };
+    const bool types = type(a) != type(b);
+    const bool functions = is_function(a) != is_function(b);
+    const bool constants = is_constant(a) != is_constant(b);
+    if (language == "ruby") { // what begins with a capital: a class, a constant
+        return (type(a) || is_constant(a)) != (type(b) || is_constant(b));
+    }
+    if (language == "rust") { // a field is read without the call that a method has
+        return types || (functions && (a == DefKind::field || b == DefKind::field)) ||
+               (a == DefKind::macro) != (b == DefKind::macro);
+    }
+    return (types && one_of(language, {"java", "php", "c", "kotlin", "haskell"})) ||
+           (functions &&
+            one_of(language, {"java", "php", "perl", "bash", "powershell", "elixir"})) ||
+           (constants && language == "php");
+}
+
+bool is_static(const DefinedIn& of) {
+    return (of.facts->defs.modifiers[of.def] & analysis::extract::modifier::static_) != 0;
+}
+
+/// The row of `of` in Arity, whose lists say how much it takes.
+std::optional<std::size_t> counted(const DefinedIn& of) {
+    const auto& arity = *of.facts->arity;
+    const auto at = std::ranges::lower_bound(arity.function, of.def);
+    return at == arity.function.end() || *at != of.def
+               ? std::nullopt
+               : std::optional(static_cast<std::size_t>(at - arity.function.begin()));
+}
+
+/// Whether both take the same, as far as their files say it.
+bool take_alike(const DefinedIn& a, const DefinedIn& b) {
+    const auto one = counted(a);
+    const auto other = counted(b);
+    if (one && other) {
+        const auto& its = *a.facts->arity;
+        const auto& theirs = *b.facts->arity;
+        const auto types = its.types(*one);
+        if ((its.most[*one] == 0 && theirs.most[*other] == 0) ||
+            (types != analysis::extract::kUnknownParameters &&
+             analysis::extract::cpp_alike(types, theirs.types(*other)))) {
+            return true;
+        }
+    }
+    const auto said = a.facts->parameters_of(a.def);
+    return !said.empty() && said == b.facts->parameters_of(b.def);
+}
+
+/// `(int)` of `(Till,int)`: what C#'s extension is called with.
+std::string without_first(std::string_view types) {
+    int depth = 0;
+    for (std::size_t i = 1; i < types.size(); ++i) {
+        const char c = types[i];
+        if (depth == 0 && (c == ',' || c == ')')) {
+            return "(" + std::string(types.substr(c == ',' ? i + 1 : i));
+        }
+        depth += std::string_view("<([").find(c) != std::string_view::npos ? 1 : 0;
+        depth -= std::string_view(">)]").find(c) != std::string_view::npos ? 1 : 0;
+    }
+    return std::string(types);
+}
+
+} // namespace
+
+SideBySide side_by_side(const DefinedIn& a, const DefinedIn& b) {
+    const auto& language = a.facts->language;
+    const auto one = a.facts->defs.kind[a.def];
+    const auto other = b.facts->defs.kind[b.def];
+    // JavaScript's `static load()` is the class's, and `kit.load = () => 1` that object's.
+    const bool script = speech(language) == speech("typescript");
+    const bool objects = (script || language == "ruby") &&
+                         (is_static(a) != is_static(b) ||
+                          (script && analysis::extract::given_to(*a.facts, a.def) !=
+                                         analysis::extract::given_to(*b.facts, b.def)));
+    if (kinds_are_apart(language, one, other) || objects) {
+        return SideBySide::apart;
+    }
+    if (analysis::extract::named_by_arity(language) && is_function(one)) { // `load/1`, `load/2`
+        const auto takes = analysis::extract::takes_of(*a.facts, a.def);
+        const auto others = analysis::extract::takes_of(*b.facts, b.def);
+        if (!takes || !others) {
+            return SideBySide::perhaps;
+        }
+        // `load(x, y \\ 1)` is `load/1` and `load/2`.
+        return takes->least <= others->most && others->least <= takes->most ? SideBySide::hidden
+                                                                            : SideBySide::apart;
+    }
+    if (callable(one) != callable(other) && language == "kotlin") {
+        return SideBySide::perhaps; // a property may hold a function, and be called
+    }
+    if (!callable(one) || !callable(other) || one_meaning(language)) {
+        return SideBySide::hidden;
+    }
+    const bool traits = a.facts->receiver_of(a.def) != b.facts->receiver_of(b.def); // of Rust
+    return !traits && (!overloads(language) || take_alike(a, b)) ? SideBySide::hidden
+                                                                 : SideBySide::perhaps;
+}
+
+bool can_take(const DefinedIn& of, unsigned passed) {
+    if (const auto takes = analysis::extract::takes_of(*of.facts, of.def)) {
+        return takes->least <= passed && passed <= takes->most;
+    }
+    const auto row = counted(of);
+    const auto& arity = *of.facts->arity;
+    return !row || (arity.least[*row] <= passed && passed <= arity.most[*row]); // kAnyArity is most
+}
+
+SideBySide beside_a_member(const DefinedIn& extension, const DefinedIn& member) {
+    const auto kind = member.facts->defs.kind[member.def];
+    if (names_type(kind)) {
+        return SideBySide::apart;
+    }
+    const bool runs = callable(extension.facts->defs.kind[extension.def]);
+    if (runs != callable(kind)) {
+        return SideBySide::perhaps; // a property that may hold a function
+    }
+    const auto takes = extension.facts->parameters_of(extension.def);
+    const bool alike =
+        extension.facts->language == "csharp"
+            ? !takes.empty() && without_first(takes) == member.facts->parameters_of(member.def)
+            : take_alike(extension, member);
+    return !runs || alike ? SideBySide::hidden : SideBySide::perhaps;
+}
+
+} // namespace ulsp::indexer

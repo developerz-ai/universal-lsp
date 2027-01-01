@@ -61,6 +61,10 @@ void advertise_navigation(rpc::MutDoc& out, rpc::MutVal capabilities);
 void register_rename(Service& service, rpc::Dispatcher& dispatcher);
 void advertise_rename(rpc::MutDoc& out, rpc::MutVal capabilities);
 
+// file_renames.cpp: workspace/willRenameFiles.
+void register_file_renames(Service& service, rpc::Dispatcher& dispatcher);
+void advertise_file_renames(const Service& service, rpc::MutDoc& out, rpc::MutVal capabilities);
+
 // hierarchy.cpp: workspace/symbol, callHierarchy/*, typeHierarchy/*.
 void register_hierarchy(Service& service, rpc::Dispatcher& dispatcher);
 void advertise_hierarchy(rpc::MutDoc& out, rpc::MutVal capabilities);
@@ -125,8 +129,11 @@ struct IndexDiagnostic {
 /// reports nothing for a tree with one). Throws `Cancelled` when `stop` fires.
 std::vector<IndexDiagnostic> type_diagnostics(const DocView& view, const std::stop_token& stop);
 
-/// `params` of `textDocument/publishDiagnostics` for `view`: its syntax
-/// errors, then `extra`.
+/// The diagnostics of `view` as a client has them: its syntax errors, then `extra`.
+rpc::MutVal diagnostic_items(rpc::MutDoc& out, const DocView& view, text::PositionEncoding encoding,
+                             const std::vector<IndexDiagnostic>& extra);
+
+/// `params` of `textDocument/publishDiagnostics` for `view`, with the same.
 rpc::MutVal diagnostics_params(rpc::MutDoc& out, const DocView& view,
                                text::PositionEncoding encoding,
                                const std::vector<IndexDiagnostic>& extra = {});

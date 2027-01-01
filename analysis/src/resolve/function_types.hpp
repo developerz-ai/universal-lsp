@@ -33,6 +33,9 @@ public:
         return of(type, at, 0).type;
     }
 
+    /// `a`, where `b` is the same type, or both are one of a library.
+    std::optional<TypeIn> same(TypeIn a, const TypeIn& b);
+
 private:
     /// What one type says of the parameter. `told` without a type: it is no function, or has no
     /// such parameter, and another says what there is.
@@ -50,9 +53,10 @@ private:
     /// The type `spelled` in it; kGivenArgument is what `where` is given.
     Said read(std::string_view spelled, const TypeIn& where);
     Said both(Said a, const Said& b);
-    /// `a`, where `b` is the same type.
-    std::optional<TypeIn> same(TypeIn a, const TypeIn& b);
     std::optional<SymRef> definition(const TypeIn& type);
+    /// Whether two files that call a type alike, which is not here, can mean one of it: not where
+    /// they take it from two modules, or two of one (`Foo as Item` and `Bar as Item`).
+    bool one_import(const TypeIn& a, const TypeIn& b);
 
     /// No deeper, and no more types looked at, than anybody writes: what one of several leads to
     /// may be several again, or the first of them.

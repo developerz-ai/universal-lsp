@@ -1,5 +1,7 @@
 #include "analysis/extract/facts_dump.hpp"
 
+#include "analysis/extract/own_blocks.hpp"
+
 #include <cstddef>
 #include <limits>
 #include <string>
@@ -106,7 +108,8 @@ std::string dump(const FileFacts& f, std::string_view source) {
         out += "param " + std::string(f.str(d.qualified_name[params.owner[i]])) + " " +
                std::string(f.str(params.name[i])) + " @" + std::to_string(params.span[i].begin) +
                "-" + std::to_string(params.span[i].end) +
-               (params.keyword[i] != 0 ? " keyword\n" : "\n");
+               ((params.keyword[i] & Params::kByLabel) != 0 ? " keyword" : "") +
+               ((params.keyword[i] & Params::kCalledOn) != 0 ? " called-on\n" : "\n");
     }
     for (std::size_t i = 0; i < f.refs.size(); ++i) {
         out += "ref " + std::string(to_string(f.refs.context[i])) + " " +
@@ -128,9 +131,11 @@ std::string dump(const FileFacts& f, std::string_view source) {
             out += " guarded";
         }
         const auto row = static_cast<std::uint32_t>(i);
-        const auto passed = f.refs.passed(row);
+        out += heads_own_block(f.refs, row) ? " own_block" : "";
+        const auto passed = counts_types(f.language) ? std::nullopt : f.refs.passed(row);
         out += passed ? " passes=" + std::to_string(*passed) : "";
-        const auto mixin = passed ? Mixin::none : f.refs.mixed(row);
+        const bool call = f.refs.context[i] == RefContext::call;
+        const auto mixin = call ? Mixin::none : f.refs.mixed(row);
         out += of_singleton_class(mixin) ? " singleton" : "";
         out += mixin == Mixin::prepended || mixin == Mixin::extended_first ? " prepended" : "";
         if (f.refs.context[i] == RefContext::inherit && f.refs.enclosing[i] == kNone &&

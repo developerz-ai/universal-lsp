@@ -1,3 +1,4 @@
+#include "base_order.hpp"
 #include "cpp_paths.hpp"
 #include "imports.hpp"
 #include "lookup.hpp"
@@ -7,10 +8,8 @@
 #include "shared_packages.hpp"
 
 #include <algorithm>
-#include <array>
 #include <iterator>
 #include <utility>
-#include <variant>
 
 namespace ulsp::analysis::resolve {
 namespace {
@@ -25,48 +24,6 @@ bool interface_member(const FileRecord& record, std::uint32_t member) {
     return owner != extract::kNone && defs.kind[owner] == DefKind::interface;
 }
 
-// JLS 8.4.8: a private member is not inherited, nor one another package does
-// not see, nor an interface's static method.
-bool inherits_jvm(const FileRecord& derived, const FileRecord& declaring, std::uint32_t member) {
-    const auto& defs = declaring.surface().defs;
-    if (declaring.language == "java" && interface_member(declaring, member) &&
-        defs.kind[member] == DefKind::method && declaring.is_static(member)) {
-        return false;
-    }
-    return defs.visibility[member] != Visibility::private_ &&
-           (!package_only(declaring, member) || derived.package == declaring.package);
-}
-
-// C# record parameters: an inherited member stands for the positional property
-// only when the derived record sees it as an instance member; a private one, a
-// static one or an interface's leaves the property to the record.
-bool supplies_property(const FileRecord& declaring, std::uint32_t member) {
-    const auto visibility = declaring.surface().defs.visibility[member];
-    return (visibility == Visibility::public_ || visibility == Visibility::protected_ ||
-            visibility == Visibility::internal) &&
-           !declaring.is_static(member) && !interface_member(declaring, member);
-}
-
-bool primitive(std::string_view type) {
-    static constexpr std::array<std::string_view, 8> types{"boolean", "byte", "short", "char",
-                                                           "int",     "long", "float", "double"};
-    return std::ranges::find(types, type) != types.end();
-}
-
-// Platform types whose implicit source spelling has a known canonical name.
-std::string_view java_lang_type(std::string_view name) {
-    static constexpr std::array types{
-        std::string_view{"java.lang.String"},  std::string_view{"java.lang.Object"},
-        std::string_view{"java.lang.Class"},   std::string_view{"java.lang.CharSequence"},
-        std::string_view{"java.lang.Integer"}, std::string_view{"java.lang.Long"},
-        std::string_view{"java.lang.Double"},  std::string_view{"java.lang.Float"},
-        std::string_view{"java.lang.Boolean"}, std::string_view{"java.lang.Character"},
-        std::string_view{"java.lang.Byte"},    std::string_view{"java.lang.Short"}};
-    const auto match = std::ranges::find_if(
-        types, [&](std::string_view type) { return name == type || name == type.substr(10); });
-    return match == types.end() ? std::string_view{} : *match;
-}
-
 /// TypeScript, JavaScript: `member` has the qualified name of one of class `owner`, and is of
 /// another thing: two callbacks of a file each have a `Fake`, and what `const Till = make({ open()
 /// {} })` is made of is nothing of the `interface Till` beside it.
@@ -79,18 +36,14 @@ bool of_a_namesake(const FileRecord& record, std::uint32_t owner, std::uint32_t 
     }
     const auto beside = [&](std::uint32_t type, std::uint32_t value) {
         const auto kind = facts.defs.kind[value];
-        return facts.defs.kind[type] == DefKind::interface &&
+        const auto of_type = facts.defs.kind[type];
+        const auto same = extract::name_itself(facts.str(facts.defs.type[type]));
+        return extract::names_type(of_type) && !extract::names_value(of_type) &&
+               same != facts.str(facts.defs.name[value]) && // `type Till = typeof Till`
                (kind == DefKind::constant || kind == DefKind::variable);
     };
     return !facts.block_of(owner).empty() || !facts.block_of(of).empty() || beside(owner, of) ||
            beside(of, owner);
-}
-
-std::string_view take_parameter(std::string_view& parameters) {
-    const auto comma = parameters.find(',');
-    const auto first = parameters.substr(0, comma);
-    parameters.remove_prefix(comma == std::string_view::npos ? parameters.size() : comma + 1);
-    return first;
 }
 
 } // namespace
@@ -143,86 +96,6 @@ std::vector<SymRef> Lookup::java_static_members(std::span<const FileId> files,
     return found;
 }
 
-Tri Lookup::same_java_parameters(SymRef derived, SymRef inherited) {
-    ws_.candidates_examined.step(); // asked of every two
-    auto left = rec(derived.file).surface().parameters_of(derived.def);
-    auto right = rec(inherited.file).surface().parameters_of(inherited.def);
-    if (left.empty() || right.empty()) {
-        return Tri::maybe;
-    }
-    if (std::ranges::count(left, ',') != std::ranges::count(right, ',') ||
-        (left == "()") != (right == "()")) {
-        return Tri::no;
-    }
-    left = left.substr(1, left.size() - 2);
-    right = right.substr(1, right.size() - 2);
-    using TypeIdentity = std::variant<std::monostate, SymRef, std::string_view>;
-    const auto named = [&](SymRef from, std::string_view name) -> TypeIdentity {
-        const auto& scope = rec(from.file);
-        Lookup there(ws_, from.file, scope.surface(), consulted_, stems_);
-        there.member_depth_ = member_depth_;
-        const auto outcome = there.by_name(name, RefContext::type, from.def);
-        if (outcome.certain() && outcome.provenance == graph::Provenance::resolved) {
-            return outcome.targets.front();
-        }
-        if (outcome.kind == Outcome::Kind::candidates || outcome.kind == Outcome::Kind::over_cap) {
-            return {};
-        }
-        const auto sid = there.consult(name);
-        const auto imports = scope.imports_by_name.find(sid);
-        if (!imports.empty()) {
-            if (imports.size() == 1 && scope.imports[imports.front()].external &&
-                scope.imports[imports.front()].declaring_only) {
-                return scope.surface().str(scope.surface().imports.spec[imports.front()]);
-            }
-            return {};
-        }
-        const auto platform = java_lang_type(name);
-        if (platform.empty()) {
-            return {};
-        }
-        if (platform == name) {
-            return platform;
-        }
-        // Another on-demand import or a same-package declaration can shadow java.lang.
-        if (std::ranges::any_of(scope.wildcard_imports,
-                                [&](std::uint32_t row) {
-                                    return scope.surface().str(scope.surface().imports.spec[row]) !=
-                                           "java.lang.*";
-                                }) ||
-            std::ranges::any_of(ws_.names.by_name(sid), [&](const NameEntry& entry) {
-                return entry.global && accepts(RefContext::type, entry.kind) &&
-                       rec(entry.ref.file).package == scope.package;
-            })) {
-            return {};
-        }
-        return platform;
-    };
-    auto same = Tri::yes;
-    while (!left.empty()) {
-        const auto a = take_parameter(left);
-        const auto b = take_parameter(right);
-        const auto a_type = a.substr(0, a.find('['));
-        const auto b_type = b.substr(0, b.find('['));
-        const bool dimensions = a.substr(a_type.size()) == b.substr(b_type.size());
-        if (primitive(a_type) && primitive(b_type)) {
-            if (a_type != b_type || !dimensions) {
-                return Tri::no;
-            }
-            continue;
-        }
-        const auto a_named = primitive(a_type) ? TypeIdentity(a_type) : named(derived, a_type);
-        const auto b_named = primitive(b_type) ? TypeIdentity(b_type) : named(inherited, b_type);
-        if (std::holds_alternative<std::monostate>(a_named) ||
-            std::holds_alternative<std::monostate>(b_named)) {
-            same = Tri::maybe; // a type parameter stands for any type, an array's too
-        } else if (a_named != b_named || !dimensions) {
-            return Tri::no;
-        }
-    }
-    return same;
-}
-
 /// `get size() {}` and `set size(v) {}`, Python's `@property` and `@size.setter`: methods of the
 /// property's name are what a read and a write of it run, and hide what a base has.
 static bool names_accessors_alike(const FileRecord& r) {
@@ -242,6 +115,9 @@ static void keep_accessors(Workspace& ws, std::vector<SymRef>& found, bool writt
 
 std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, RefContext context,
                                            bool static_only) {
+    // Whoever asks: a name that a type leads to (`App['scene']`, the `then` of what is awaited, a
+    // `constructor`) is written in no reference of the file.
+    const auto name_sid = consult(name);
     const auto& o = rec(owner.file);
     const auto& defs = o.surface().defs;
     std::vector<SymRef> local;
@@ -250,7 +126,7 @@ std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, 
         (static_only && o.language == "csharp") || quoted) {
         const bool elsewhere = !quoted && shares_packages(rec(ws_.speaker), o);
         const bool any = !static_only || (elsewhere && !marks_statics(o.language));
-        for (const auto row : o.named_beside(owner.def, consult(name))) {
+        for (const auto row : o.named_beside(owner.def, name_sid)) {
             ++ws_.candidates_examined;
             if (defs.parent[row] == owner.def && accepts(context, defs.kind[row], reading_) &&
                 !constructor_unmeant(o, row, context) && (any || o.is_static(row))) {
@@ -297,6 +173,9 @@ std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, 
             passed_over(ws_, e.ref, side_, owner.file)) {
             continue;
         }
+        if (e.ref.file == owner.file && detail::of_another_class(ws_, owner, e.ref, consulted_)) {
+            continue;
+        }
         if (o.members_only) {
             const auto& facts = rec(e.ref.file).surface();
             if (in_class(facts, e.ref.def)) {
@@ -317,11 +196,13 @@ std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, 
         prefer_inherent(local);
         return local;
     }
-    if (!local.empty()) {
+    // `open(url:)` in a part of it elsewhere, beside an `open(file:)` that is no such call.
+    if (!local.empty() && (!detail::in_parts(o, owner.def) || Overloads(*this).any_takes(local))) {
         return local;
     }
     drop_of_another(out_of_line, owner);
-    return out_of_line;
+    local.insert(local.end(), out_of_line.begin(), out_of_line.end());
+    return local;
 }
 
 // A later direct base can precede a grandparent in Python's C3 order.
@@ -410,8 +291,7 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
         return members;
     };
     const std::size_t declared = found.size();
-    const bool java_static = static_only && o.language == "java";
-    const bool java_overloads = java_static && context == RefContext::call;
+    const bool java_overloads = static_only && o.language == "java" && context == RefContext::call;
     // A C# record parameter handed to its base is the base's member when one has it.
     const bool handed = !found.empty() && std::ranges::all_of(found, [&](SymRef member) {
         return (rec(member.file).surface().defs.modifiers[member.def] &
@@ -420,18 +300,18 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
     if (!found.empty() && !java_overloads && !handed) {
         return with_extended(std::move(found));
     }
+    const BaseOrder order(*this, owner);
+    if (o.language == "scala") {
+        return order.linear(name, context, static_only, std::move(refused));
+    }
     // Resolve bases in the owner's scope, including inherited static overloads.
     Lookup there(ws_, owner.file, o.surface(), consulted_, stems_);
     there.member_depth_ = depth + 1;
-    const auto written = o.bases.find(owner.def);
-    std::vector<BaseRow> parents(written.begin(), written.end());
-    if (o.language == "php") {
-        // `class C implements I { use T; }`: what T defines, I only declares.
-        std::ranges::stable_partition(parents, [&](BaseRow r) {
-            const auto base = there.proven_base(r);
-            return base && rec(base->file).surface().defs.kind[base->def] != DefKind::interface;
-        });
-    }
+    const auto parents = order.rows();
+    bool gone = false;             // a base is not here, and none has been found to have it
+    bool may_write = false;        // and it is more than an interface, which has no body for it
+    std::vector<SymRef> asked_for; // by a trait or a mixin that does not write it
+    bool hidden = false;           // and that one may have it before those behind it
     // An attribute that a Python class assigns is its own where no base here declares it.
     const bool assigned = handed && o.language == "python";
     for (const auto r : parents) {
@@ -452,7 +332,13 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
             if (java_overloads) {
                 continue;
             }
-            return std::nullopt;
+            gone = true;
+            may_write = may_write || !o.base(r).implemented;
+            hidden = hidden || order.hides(r);
+            if (hidden && !guesses_past(o.language)) {
+                return std::nullopt;
+            }
+            continue;
         }
         if (o.unseen_names == extract::UnseenNames::package) {
             std::erase_if(*inherited, [&](SymRef member) {
@@ -464,6 +350,12 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
                 return !supplies_property(rec(member.file), member.def);
             });
         }
+        if (order.asks(r, *inherited)) {
+            if (asked_for.empty()) {
+                asked_for = std::move(*inherited);
+            }
+            continue;
+        }
         if (inherited->empty()) {
             continue;
         }
@@ -472,6 +364,10 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
                 refused = std::move(*inherited);
             }
             continue;
+        }
+        if (hidden) {
+            ws_.behind = std::move(*inherited);
+            return std::nullopt;
         }
         if (java_overloads) {
             for (const auto member : *inherited) {
@@ -487,6 +383,16 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
             }
             return with_extended(overloads.above(refused, std::move(*inherited)));
         }
+    }
+    if (!asked_for.empty() && may_write) {
+        ws_.behind = std::move(asked_for);
+        return std::nullopt;
+    }
+    if (!asked_for.empty()) {
+        return with_extended(std::move(asked_for));
+    }
+    if (gone && found.empty() && extended.empty()) {
+        return std::nullopt;
     }
     return with_extended(found.empty() && extended.empty() && !refused.empty()
                              ? overloads.none_above(owner, name, std::move(refused))

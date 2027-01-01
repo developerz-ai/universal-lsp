@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <condition_variable>
 #include <future>
 #include <latch>
@@ -124,6 +125,53 @@ TEST(EnginePool, ATaskWaitingOnWorkItSubmittedDuringShutdownDoesNotHang) {
     EXPECT_TRUE(cleanup_cancelled);
 }
 
+// The one that waits runs the other itself: both are running then, and both are stopped.
+TEST(EnginePool, ShutdownStopsATaskThatItsWaiterRunsAndTheWaiter) {
+    std::promise<void> started;
+    bool inner_stopped = false;
+    bool outer_stopped = false;
+    {
+        BackgroundPool pool(1);
+        pool.submit(0, [&](const std::stop_token& outer) {
+            pool.submit(0,
+                        [&](const std::stop_token& inner) {
+                            started.set_value();
+                            wait_for_stop(inner);
+                            inner_stopped = inner.stop_requested();
+                        })
+                .wait();
+            wait_for_stop(outer);
+            outer_stopped = outer.stop_requested();
+        });
+        EXPECT_EQ(started.get_future().wait_for(std::chrono::seconds{30}),
+                  std::future_status::ready)
+            << "nobody runs it";
+    }
+    EXPECT_TRUE(inner_stopped);
+    EXPECT_TRUE(outer_stopped);
+}
+
+TEST(EnginePool, ATaskThatWaitsForAnotherLeavesTheRestOfTheQueueInOrder) {
+    std::vector<int> ran;
+    std::promise<void> ended;
+    BackgroundPool pool(1);
+    pool.submit(0, [&](const std::stop_token&) {
+        pool.submit(0, [&](const std::stop_token&) { ran.push_back(1); });
+        const TaskHandle failing = pool.submit(0, [&](const std::stop_token&) {
+            ran.push_back(2);
+            throw ulsp::core::IoError("test", "boom", "none");
+        });
+        pool.submit(0, [&](const std::stop_token&) {
+            ran.push_back(3);
+            ended.set_value();
+        });
+        EXPECT_THROW(failing.wait(), ulsp::core::IoError);
+        ran.push_back(0);
+    });
+    ASSERT_EQ(ended.get_future().wait_for(std::chrono::seconds{30}), std::future_status::ready);
+    EXPECT_EQ(ran, (std::vector<int>{2, 0, 1, 3}));
+}
+
 TEST(EnginePool, SubmittingDuringShutdownIsCancelledNotRun) {
     std::promise<void> started;
     TaskHandle late;
@@ -180,6 +228,31 @@ TEST(EnginePool, BackgroundThreadsRunTenNiceStepsLowerAtTheLowestBestEffortIoPri
     // Best effort (class 2), level 7: lowest that still gets the disk under
     // contention. Not the idle class: demand indexing for a request runs here.
     EXPECT_EQ(seen.ioprio, (2L << 13) | 7);
+}
+
+// Who pushes starts the thread, which begins with that one's priority: here a lowered worker.
+TEST(EnginePool, ABackgroundThreadThatAnotherOneStartsIsNoLowerThanThat) {
+    const int caller = this_thread_priority().nice;
+    int first = 0;
+    int second = 0;
+    bool started = false;
+    std::promise<void> ran;
+    ulsp::core::BackgroundPool pool(2, ulsp::core::Priority::background); // joined before those go
+    pool.submit(0,
+                [&](const std::stop_token&) {
+                    first = this_thread_priority().nice;
+                    pool.submit(0, [&](const std::stop_token&) {
+                        second = this_thread_priority().nice;
+                        ran.set_value();
+                    });
+                    // Held here, so another thread runs it, unless the system gives none.
+                    started = ran.get_future().wait_for(std::chrono::seconds{30}) ==
+                              std::future_status::ready;
+                })
+        .wait();
+    ASSERT_TRUE(started) << "no second thread came";
+    EXPECT_EQ(first, std::min(caller + 10, 19));
+    EXPECT_EQ(second, first);
 }
 
 TEST(EnginePool, NormalPriorityThreadsKeepTheCallersPriority) {

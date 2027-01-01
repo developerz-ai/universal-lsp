@@ -28,11 +28,14 @@ bool MadeByName::holds(Row type) {
 }
 
 bool MadeByName::of_member(std::uint32_t node, Row owner) {
+    if (!holds(owner) || !overridden_by(snap_, node).empty()) {
+        return false; // before a file is opened: a walk asks this of every method it comes by
+    }
     const Row row = snap_.graph().ref(node).row;
     const auto& defs = snap_.files()[snap_.row_file(row)]->extracted->surface().defs;
     const bool extension =
         (defs.modifiers[snap_.row_def(row)] & analysis::extract::modifier::receiver) != 0;
-    return !extension && holds(owner) && overridden_by(snap_, node).empty();
+    return !extension;
 }
 
 /// No base, none that has it for one, and no mark on it.

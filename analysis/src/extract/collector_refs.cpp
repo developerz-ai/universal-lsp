@@ -4,6 +4,7 @@
 #include "analysis/parse/parent_cache.hpp"
 #include "argument_counts.hpp"
 #include "associations.hpp"
+#include "checked_classes.hpp"
 #include "collector.hpp"
 #include "collector_nodes.hpp"
 #include "constructors.hpp"
@@ -16,10 +17,12 @@
 #include "keyword_owner.hpp"
 #include "lexical_hints.hpp"
 #include "nested_spans.hpp"
+#include "own_block_heads.hpp"
 #include "python_super.hpp"
 #include "python_values.hpp"
 #include "refs_rows.hpp"
 #include "ruby_rebinds.hpp"
+#include "swift_labels.hpp"
 #include "text_scan.hpp"
 
 #include <algorithm>
@@ -73,25 +76,6 @@ Receiver stated_receiver(TSNode qualifier, std::string_view source, bool rust, b
     return {.text = text,
             .path = rust ? call : text.find_first_of(".\\") != std::string_view::npos};
 }
-
-} // namespace
-
-// The type in this file an `extension Outer.Inner: Base` gives its base to.
-std::uint32_t Collector::extended_type(const FileFacts& f, TSNode owner, TSNode more) const {
-    std::string type(parse::node_text(owner, source_));
-    if (!ts_node_is_null(more)) {
-        type += ".";
-        type += parse::node_text(more, source_);
-    }
-    for (std::uint32_t d = 0; d < f.defs.size(); ++d) {
-        if (names_type(f.defs.kind[d]) && f.str(f.defs.qualified_name[d]) == type) {
-            return d;
-        }
-    }
-    return kNone;
-}
-
-namespace {
 
 /// Swift's `return .red`: of whatever type is wanted there, so any enum's case may be
 /// meant. The grammar takes a variable called `copy` for the operator, and `copy.count`
@@ -172,6 +156,8 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
     // ECMAScript: where a name an import binds is read. It is no local's there, which
     // leaves no reference (facts.scm).
     const bool script = ecmascript(f.language);
+    CheckedClasses checked(script ? source_ : std::string_view{});
+    ExtendedTypes extended(f, source_);
     const bool counted = counts_arguments(f.language);
     JavaSwitches switches(source_);
     std::pmr::vector<std::uint32_t> stack(scratch_);
@@ -183,7 +169,8 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
                               .global = f.language == "cpp" || f.language == "rust"
                                             ? GlobalPath::after_operator
                                         : ruby ? GlobalPath::after_space
-                                               : GlobalPath::none};
+                                               : GlobalPath::none,
+                              .plain_self = f.language == "c"};
     // `auto size() const -> Size;`: in C++ a type behind an arrow is what is returned, and no
     // member.
     auto type_syntax = syntax;
@@ -349,8 +336,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
             : !made.name.empty() ? intern(made.receiver)
             : unnamed_receiver   ? intern("?" + std::string(receiver.text))
                                  : intern(past_class ? std::string_view{"super"} : receiver.text);
-        // Where it is spelled, kept: found again by a search, a long line of
-        // calls is read once per call (libc++'s rfind scans from the start).
+        // Where it is spelled, kept: a search for it reads a long line of calls once per call.
         const auto receiver_at = unnamed_receiver || r.delegate ? at : spelled;
         // A guarded base (`include M` in an arm of a class body) is the class's
         // around it; one in a method, or in a block whose `self` is another
@@ -374,24 +360,32 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
                                                                      : r.context;
         auto owner = owned ? owning.first : kNone;
         // Every type has what `impl<T> Shop for T` gives, and a `struct T` no more than another.
-        if (owner == kNone && r.context == RefContext::inherit && !ts_node_is_null(r.owner) &&
+        // What stands around an `impl` is a module or a function, and neither has a base.
+        if ((owner == kNone || rust) && r.context == RefContext::inherit &&
+            !ts_node_is_null(r.owner) &&
             !type_parameter(parse::node_text(r.owner, source_), r.owner)) {
-            owner = extended_type(f, r.owner, r.owner_more);
+            const auto type = extended.of(r.owner, r.owner_more, rust ? named_around : kNone);
+            owner = type == kNone ? owner : type;
         }
         const auto into = ruby && r.unnamed && context == RefContext::inherit
                               ? ruby_mixed_into(r.name, source_)
                               : TSNode{};
         const bool mixes = owned || singleton || !ts_node_is_null(into);
+        const bool as_value =
+            script && ((r.context == RefContext::inherit && script_base(r.name)) ||
+                       (r.context == RefContext::read && checked.has(r.name)));
         const std::uint8_t mixin =
             ruby && mixes && r.context == RefContext::inherit
                 ? ruby_mixin(r.name, source_, singleton)
-            : f.language == "php" && r.context == RefContext::inherit ? php_mixin(r.name)
-            : r.context == RefContext::call ? arguments_passed(f.language, r.name, source_)
+            : script                           ? (as_value ? kBaseValue : std::uint8_t{0})
+            : r.context == RefContext::inherit ? mixed_in(f.language, r.name)
+            : r.context == RefContext::call    ? arguments_passed(f.language, r.name, source_)
             : context == RefContext::read && (kotlin || java) && behind_colons(source_, r.name)
                 ? std::uint8_t{1}
             : python && (context == RefContext::read || context == RefContext::type)
                 ? in_annotation(source_, r.name, context, postponed_)
-                : std::uint8_t{0};
+            : context == RefContext::type ? own_block_mark(f.language, r.name, source_)
+                                          : std::uint8_t{0};
         if (const auto on = r.provided ? decorated_by(r.name) : TSNode{}; !ts_node_is_null(on)) {
             const auto row = rows.by_node_span.find(span_key(on));
             owner = row == rows.by_node_span.end() ? owner : rows.emitted[row->second];
@@ -428,6 +422,8 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
             }
             if (counted && context == RefContext::call) {
                 add_call(f.arity.edit(), static_cast<std::uint32_t>(f.refs.size() - 1), r.name);
+            } else if (swift && context == RefContext::call) {
+                add_labels(f, intern, r.name, source_);
             }
             f.refs.receiver.push_back(receiver_name);
             f.refs.receiver_is_path.push_back(

@@ -5,8 +5,8 @@ import { REPO_ROOT } from './lib/git.ts';
 /**
  * What may start a workflow, and how long it keeps what it made. A clock may start none: a
  * scheduled run spends its minutes whether or not anything changed, and a red one is read by
- * nobody. What needs a slow run has a place that a person or a change starts: `bin/check --deep` before a release (scripts/lib/deep.ts),
- * a pull request's paths, or the release itself.
+ * nobody. What needs a slow run has a place that a person or a change starts: deep.yml before a
+ * release (scripts/lib/deep.ts), a pull request's paths, or the release itself.
  */
 const dir = `${REPO_ROOT}/.github/workflows`;
 const files = [...new Bun.Glob('*.{yml,yaml}').scanSync(dir)].sort();
@@ -82,17 +82,13 @@ describe('workflow triggers', () => {
     expect(main?.['cancel-in-progress']).toContain("github.ref != 'refs/heads/main'");
   });
 
-  // GITHUB_TOKEN opens a release PR, so GitHub holds each of its runs until one is approved, and
-  // release-please.yml approves those it expects. Micro was no such one: its `paths` named the
-  // CMakeLists.txt that a release bumped, and every release PR kept a red run with no job in it.
-  it('a release PR starts only the runs that release-please.yml approves', async () => {
-    const release = await Bun.file(`${dir}/release-please.yml`).text();
-    const expected = /^ +expected='([^']+)'$/m.exec(release)?.[1]?.split(' ') ?? [];
-    expect(expected).toContain('ci.yml');
+  // A version and a changelog are nothing to measure or to build. Micro did: its `paths` named the
+  // CMakeLists.txt that a release bumped.
+  it('a release PR starts CI and the check of its title, and no other workflow', async () => {
     const bumped = await releaseFiles();
     expect(bumped).toContain('engine/include/engine/version.h');
     const started = workflows.filter(({ on }) => startedBy(on, bumped)).map(({ file }) => file);
-    expect(started.sort()).toEqual(expected.sort());
+    expect(started.sort()).toEqual(['ci.yml', 'pr-title.yml']);
 
     expect(startedBy({ pull_request: { paths: ['engine/**'] } }, bumped)).toBe(true);
     expect(startedBy({ pull_request: { paths: ['cmake/**'] } }, bumped)).toBe(false);

@@ -113,19 +113,8 @@ protected:
         if (reply.error() != 0) {
             return at->second;
         }
-        std::set<Loc> places;
-        for (const auto& path : files_) {
-            const auto edits = reply.result().require("changes").field(uri(path));
-            if (!edits.present()) {
-                continue;
-            }
-            for (const auto& edit : edits.elements()) {
-                const auto start = edit.require("range").require("start");
-                places.emplace(path, start.require("line").as_uint32(),
-                               start.require("character").as_uint32());
-            }
-        }
-        at->second = std::move(places);
+        const auto places = edited_places(reply);
+        at->second.emplace(places.begin(), places.end());
         return at->second;
     }
 

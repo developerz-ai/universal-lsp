@@ -14,31 +14,65 @@ set(_polyglot "${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot")
 set(_goldens "${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 # One a line, by name: what two branches add meets in no line.
 set(_suites
+    absent_file
     agent
+    base_names
+    before_a_name
+    block_heads
     budget
     call_sites
+    class_body_rename
+    code_halves
     conformance
     dedup
     edit_extent
+    elixir_clauses
     elixir_modules
     explore
     explore_order
+    extensions
     federation
+    fixed_name
     framework_rename
     fresh
+    given_anew
     guesses
     handed_out_rename
     hostile
     impact
+    import_rename
+    indent
+    keep
     known_places
     late
     memory
+    module_rename
+    module_uses
+    move_closed
+    move_disk
+    move_doubt
+    move_mentions
+    move_names
+    move_outcome
+    move_paths
+    move_python
+    move_python_open
+    move_refusals
+    move_script
+    move_split
+    move_stopped
+    named_file
     naming
+    new_name
     next
+    other_case
     overrides
+    own_file
     paging
     passed_over
+    presumed
     qualified_rename
+    quoted_rename
     rails_rename
     rank_lower
     reopened
@@ -47,17 +81,32 @@ set(_suites
     rival_scopes
     rival_types
     root
+    rust_rename
     same_name_rename
+    short_attribute
     struct_key_rename
+    taken_far
+    taken_kept
+    taken_name
+    taken_package
     tools
+    trusted_rename
     type_rename
     unfinished
+    unread_file
+    unsaid_owner
+    unseen_write
     verdicts
     whole_answers
+    wide_rename
     write
     write_guard
+    write_turns
     zero
 )
+if(NOT WIN32) # the modes of a directory
+    list(APPEND _suites unreadable)
+endif()
 foreach(suite IN LISTS _suites)
     ulsp_add_test(engine_mcp_${suite}_test
         SOURCES mcp_${suite}_test.cpp
@@ -67,7 +116,10 @@ foreach(suite IN LISTS _suites)
         ULSP_POLYGLOT_FIXTURE="${_polyglot}" ULSP_CLI_GOLDEN="${_goldens}")
 endforeach()
 target_include_directories(engine_mcp_write_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+target_include_directories(engine_mcp_wide_rename_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_include_directories(engine_mcp_budget_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+target_include_directories(engine_mcp_move_outcome_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+target_include_directories(engine_mcp_move_stopped_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_include_directories(engine_mcp_qualified_rename_test PRIVATE
     ${PROJECT_SOURCE_DIR}/engine/src)
 

@@ -5,10 +5,8 @@
  * PR reviews them. The intended values are written once, in the "Repo settings"
  * section of docs/engine/releasing.md; this compares the live repository to that
  * list. It also checks what a release cannot run without and no PR can show:
- * the secret `sign` uses (by name; values are never readable), that Actions may
- * open pull requests (release-please acts with GITHUB_TOKEN), and the
- * `npm-publish` environment, restricted to `v*` tags, that npm trusted publishing
- * is bound to. And that GitHub looks for holes: its alerts were off for months, beside a
+ * the secret `sign` uses (by name; values are never readable), and the `npm-publish`
+ * environment, restricted to `v*` tags, that npm trusted publishing is bound to. And that GitHub looks for holes: its alerts were off for months, beside a
  * dependabot.yml that spoke of security updates.
  *
  *   bun run scripts/repo-settings.ts --check                    reads, never writes
@@ -107,8 +105,8 @@ export function intendedSettings(doc: string): RepoSettings {
 
 /**
  * Secrets the release fails without (docs/engine/releasing.md, One-time
- * repository setup). The only one: the minisign key `sign` uses. Releases run on
- * GITHUB_TOKEN and npm on trusted publishing, so nothing else is stored.
+ * repository setup). The only one: the minisign key `sign` uses. Whoever cuts a release brings their
+ * own login, its runs have GITHUB_TOKEN and npm trusted publishing, so nothing else is stored.
  */
 export const REQUIRED_SECRETS = ['ULSP_MINISIGN_KEY'];
 
@@ -301,9 +299,6 @@ if (import.meta.main) {
     const list = (await ghApi([path, '--paginate', '--jq', '[.secrets[].name]'])) as string[];
     secrets.push(...list);
   }
-  const actions = (await ghApi([`repos/${REPO}/actions/permissions/workflow`])) as {
-    can_approve_pull_request_reviews: boolean;
-  };
   const drift = [
     ...settingsDrift(want, live),
     ...securityDrift(want.security, await liveSecurity(live)),
@@ -311,12 +306,6 @@ if (import.meta.main) {
       (name) =>
         `secret ${name}: not visible to ${REPO} (neither a repository secret nor a granted organisation secret)`,
     ),
-    ...(actions.can_approve_pull_request_reviews
-      ? []
-      : [
-          'actions: "Allow GitHub Actions to create and approve pull requests" is off, so release-please cannot open the release PR. Turn it on: gh api -X PUT repos/' +
-            `${REPO}/actions/permissions/workflow -F can_approve_pull_request_reviews=true`,
-        ]),
     ...environmentDrift(...(await liveEnvironment())),
   ];
   for (const line of drift) fail(line);
@@ -327,6 +316,6 @@ if (import.meta.main) {
     process.exit(1);
   }
   ok(
-    `${REPO}: description, homepage, topics, merge and security settings, release secret, Actions PR permission and ${NPM_ENVIRONMENT} match ${SETTINGS_DOC}`,
+    `${REPO}: description, homepage, topics, merge and security settings, release secret and ${NPM_ENVIRONMENT} match ${SETTINGS_DOC}`,
   );
 }

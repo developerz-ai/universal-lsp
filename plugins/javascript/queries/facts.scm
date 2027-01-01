@@ -44,13 +44,13 @@
      name: (identifier) @import.name
      value: (call_expression
        function: (identifier) @_req
-       arguments: (arguments . (string) @import.source))))
+       arguments: (arguments . (comment)* . [(string) @import.source (template_string . (string_fragment) @import.source .)]))))
   (variable_declaration
    (variable_declarator
      name: (identifier) @import.name
      value: (call_expression
        function: (identifier) @_req
-       arguments: (arguments . (string) @import.source))))] @import
+       arguments: (arguments . (comment)* . [(string) @import.source (template_string . (string_fragment) @import.source .)]))))] @import
   (#eq? @_req "require") (#is-not? local @_req))
 (assignment_expression left: (identifier) @name) @reference.write
 ; `count = 2` with a parameter or local `count` around it writes that, not an outer `count`.
@@ -79,24 +79,31 @@
 ([(identifier) (shorthand_property_identifier)] @name @reference.read @reference.local)
 
 ; Constants of a module: `const` at its top level, exported or not. Functions
-; are functions (tags.scm) and `require` is an import.
+; are functions (tags.scm). What starts at `(program ...)` is run apart from the rest, and only as
+; deep as it reaches (parse/rooted_patterns.hpp).
 (program [
   (lexical_declaration "const" (variable_declarator name: (identifier) @name value: [
     (string) (template_string) (number) (true) (false) (null) (regex) (object) (array)
     (identifier) (undefined) (member_expression) (subscript_expression) (new_expression)
     (binary_expression) (unary_expression) (ternary_expression) (await_expression)
-    (parenthesized_expression)]) @definition.constant)
+    (parenthesized_expression) (call_expression)]) @definition.constant)
   (export_statement (lexical_declaration "const" (variable_declarator name: (identifier) @name value: [
     (string) (template_string) (number) (true) (false) (null) (regex) (object) (array)
     (identifier) (undefined) (member_expression) (subscript_expression) (new_expression)
     (binary_expression) (unary_expression) (ternary_expression) (await_expression)
-    (parenthesized_expression)]) @definition.constant))])
+    (parenthesized_expression) (call_expression)]) @definition.constant))])
+; What `require("./api")` gives is an import, by the pattern above, and no constant or variable of the
+; file. What `require(path)` gives is one, and in a TypeScript namespace it is both: `N.fs`.
 ((program [
-  (lexical_declaration "const" (variable_declarator name: (identifier) @name
-    value: (call_expression function: (_) @_callee)) @definition.constant)
-  (export_statement (lexical_declaration "const" (variable_declarator name: (identifier) @name
-    value: (call_expression function: (_) @_callee)) @definition.constant))])
-  (#not-eq? @_callee "require"))
+  (lexical_declaration (variable_declarator name: (identifier)
+    value: (call_expression function: (identifier) @_req arguments: (arguments . (comment)* . [(string) (template_string . (string_fragment) .)]))) @definition.skip)
+  (variable_declaration (variable_declarator name: (identifier)
+    value: (call_expression function: (identifier) @_req arguments: (arguments . (comment)* . [(string) (template_string . (string_fragment) .)]))) @definition.skip)
+  (export_statement (lexical_declaration (variable_declarator name: (identifier)
+    value: (call_expression function: (identifier) @_req arguments: (arguments . (comment)* . [(string) (template_string . (string_fragment) .)]))) @definition.skip))
+  (export_statement (variable_declaration (variable_declarator name: (identifier)
+    value: (call_expression function: (identifier) @_req arguments: (arguments . (comment)* . [(string) (template_string . (string_fragment) .)]))) @definition.skip))])
+  (#eq? @_req "require") (#is-not? local @_req))
 
 ; `const Square = class extends Shape { ... }` declares a class.
 (program [
@@ -184,39 +191,31 @@
     (string) (template_string) (number) (true) (false) (null) (regex) (object) (array)
     (identifier) (undefined) (member_expression) (subscript_expression) (new_expression)
     (binary_expression) (unary_expression) (ternary_expression) (await_expression)
-    (parenthesized_expression)]) @definition.variable)
+    (parenthesized_expression) (call_expression)]) @definition.variable)
   (lexical_declaration "let" (variable_declarator name: (identifier) @name !value) @definition.variable)
   (variable_declaration (variable_declarator name: (identifier) @name value: [
     (string) (template_string) (number) (true) (false) (null) (regex) (object) (array)
     (identifier) (undefined) (member_expression) (subscript_expression) (new_expression)
     (binary_expression) (unary_expression) (ternary_expression) (await_expression)
-    (parenthesized_expression)]) @definition.variable)
+    (parenthesized_expression) (call_expression)]) @definition.variable)
   (variable_declaration (variable_declarator name: (identifier) @name !value) @definition.variable)
   (export_statement (lexical_declaration "let" (variable_declarator name: (identifier) @name value: [
     (string) (template_string) (number) (true) (false) (null) (regex) (object) (array)
     (identifier) (undefined) (member_expression) (subscript_expression) (new_expression)
     (binary_expression) (unary_expression) (ternary_expression) (await_expression)
-    (parenthesized_expression)]) @definition.variable))
+    (parenthesized_expression) (call_expression)]) @definition.variable))
   (export_statement (lexical_declaration "let" (variable_declarator name: (identifier) @name !value) @definition.variable))
   (export_statement (variable_declaration (variable_declarator name: (identifier) @name value: [
     (string) (template_string) (number) (true) (false) (null) (regex) (object) (array)
     (identifier) (undefined) (member_expression) (subscript_expression) (new_expression)
     (binary_expression) (unary_expression) (ternary_expression) (await_expression)
-    (parenthesized_expression)]) @definition.variable))
+    (parenthesized_expression) (call_expression)]) @definition.variable))
   (export_statement (variable_declaration (variable_declarator name: (identifier) @name !value) @definition.variable))])
-((program [
-  (lexical_declaration "let" (variable_declarator name: (identifier) @name
-    value: (call_expression function: (_) @_callee)) @definition.variable)
-  (variable_declaration (variable_declarator name: (identifier) @name
-    value: (call_expression function: (_) @_callee)) @definition.variable)
-  (export_statement (lexical_declaration "let" (variable_declarator name: (identifier) @name
-    value: (call_expression function: (_) @_callee)) @definition.variable))
-  (export_statement (variable_declaration (variable_declarator name: (identifier) @name
-    value: (call_expression function: (_) @_callee)) @definition.variable))])
-  (#not-eq? @_callee "require"))
 ; `const { a, b: c, ...rest } = load()`, `const [x, ...ys] = pair` at the top
-; level: each name it binds. From `require` they are imports, `@definition.skip`. The
-; value stands after the names: no pattern goes through the names and waits for it.
+; level: each name it binds. Those of `require("./api")` and `await import("./api")` are imports
+; instead, by the patterns below that take them as that and no others (`@definition.skip`): not of
+; `require(path)`, `import(`./${name}`)` or `require("path").posix`. The value stands after the
+; names: no pattern goes through the names and waits for it.
 ((program [
   (lexical_declaration "const" (variable_declarator
     name: [
@@ -249,20 +248,18 @@
         (rest_pattern (identifier) @name)])
       (array_pattern [(identifier) @name (rest_pattern (identifier) @name)])]) @definition.variable))])
   (#has-field? @definition.variable value))
-((variable_declarator name: [(object_pattern) (array_pattern)] value: (_) @_value) @definition.skip
-  (#match? @_value "^(require\\(|await\\s+import\\(\\s*['\"])"))
 ([(lexical_declaration
    (variable_declarator
      name: (object_pattern)
      value: (call_expression
        function: (identifier) @_req
-       arguments: (arguments . (string) @import.source))) @import.part)
+       arguments: (arguments . (comment)* . [(string) @import.source (template_string . (string_fragment) @import.source .)]))) @import.part @definition.skip)
   (variable_declaration
    (variable_declarator
      name: (object_pattern)
      value: (call_expression
        function: (identifier) @_req
-       arguments: (arguments . (string) @import.source))) @import.part)] @import
+       arguments: (arguments . (comment)* . [(string) @import.source (template_string . (string_fragment) @import.source .)]))) @import.part @definition.skip)] @import
   (#eq? @_req "require") (#is-not? local @_req))
 (variable_declarator name: (object_pattern [
   (shorthand_property_identifier_pattern) @import.name
@@ -273,22 +270,34 @@
      name: (object_pattern)
      value: (await_expression (call_expression
        function: (import)
-       arguments: (arguments . (string) @import.source)))) @import.part)
+       arguments: (arguments . (comment)* . [(string) @import.source (template_string . (string_fragment) @import.source .)])))) @import.part @definition.skip)
   (variable_declaration
    (variable_declarator
      name: (object_pattern)
      value: (await_expression (call_expression
        function: (import)
-       arguments: (arguments . (string) @import.source)))) @import.part)] @import)
+       arguments: (arguments . (comment)* . [(string) @import.source (template_string . (string_fragment) @import.source .)])))) @import.part @definition.skip)] @import)
 ; `import("./lazy")`: the module is loaded when the call runs.
-(call_expression function: (import) arguments: (arguments . (string) @import.source)) @import
-; `require("./till")(1)`, `app.use(require("./till"))`: used where it is loaded, it has no
-; name here. A declarator's is above; a statement of its own only runs the module.
+(call_expression function: (import) arguments: (arguments . (comment)* . [(string) @import.source (template_string . (string_fragment) @import.source .)])) @import
+; `require("./till")(1)`, `app.use(require("./till"))`, and `require("./till");`, which runs the
+; module: it has no name here. A declarator's is above, but for one of `module.require`.
 ((call_expression
   function: (identifier) @_req
-  arguments: (arguments . (string) @import.source)) @import
+  arguments: (arguments . (comment)* . [(string) @import.source (template_string . (string_fragment) @import.source .)])) @import
   (#eq? @_req "require") (#is-not? local @_req)
-  (#not-has-parent? @import variable_declarator expression_statement))
+  (#not-has-parent? @import variable_declarator))
+; `const [a, b] = require("./pair")`: they are what the module's value has first and second, no names
+; that it exports.
+((variable_declarator name: (array_pattern) value: (call_expression
+  function: (identifier) @_req
+  arguments: (arguments . (comment)* . [(string) @import.source (template_string . (string_fragment) @import.source .)])) @import)
+  (#eq? @_req "require") (#is-not? local @_req))
+((call_expression
+  function: (member_expression
+    object: (identifier) @_module
+    property: (property_identifier) @_req)
+  arguments: (arguments . (comment)* . [(string) @import.source (template_string . (string_fragment) @import.source .)])) @import
+  (#eq? @_module "module") (#is-not? local @_module) (#eq? @_req "require"))
 
 ; Routes. Express, Koa, Fastify, Hono: app.get("/users/:id", auth, show), on
 ; what is called an app or a router, or on what this block makes one
@@ -471,6 +480,10 @@
       (identifier) @route.handler
       (member_expression property: (property_identifier) @route.handler)
     ])) @route.part)
+
+; `new shop.Till()`, as `new Till()` (tags.scm).
+(new_expression constructor: (member_expression
+  property: [(property_identifier) (private_property_identifier)] @name)) @reference.class
 
 ; Property reads: `order.total`, `this.#total`, `order?.total`, and writes:
 ; `order.total = 1`. A call of the name is the more specific reference.

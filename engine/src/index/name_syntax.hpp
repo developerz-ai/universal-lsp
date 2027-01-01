@@ -10,7 +10,9 @@
 #include "analysis/extract/prose.hpp"
 #include "analysis/parse/language_registry.hpp"
 #include "analysis/parse/locals.hpp"
+#include "analysis/parse/quoted_types.hpp"
 #include "engine/index/read_places.hpp"
+#include "index/file_tables.hpp"
 #include "index/module_objects.hpp"
 #include "index/syntax_answers.hpp"
 #include "index/syntax_text.hpp"
@@ -22,6 +24,7 @@
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -31,10 +34,6 @@ using analysis::extract::name_byte;
 
 /// Whether text[begin, end) is a word by itself, no part of a longer name.
 bool whole_word(std::string_view text, std::size_t begin, std::size_t end) noexcept;
-
-/// Whether something that is written `x.`, `x->` or `x::` is before `at`, spaces between or not.
-bool behind_an_accessor(std::string_view text, std::size_t at,
-                        const analysis::extract::ReceiverRules& rules);
 
 /// Whether `word` is one somewhere in `text`, whatever longer name has it before.
 bool has_word(std::string_view text, std::string_view word) noexcept;
@@ -47,9 +46,40 @@ bool holds_module(std::string_view text, std::string_view name);
 /// Swift's and Ruby's labels are nodes of their own, and Python's are references.
 std::optional<std::string_view> labelled_call(std::string_view text, TSNode name);
 
+/// The member that a clause of C# or PHP names with nothing before it (name_clauses.cpp), with the
+/// type it is of as `receiver` where the clause says it. Nothing for any other place.
+std::optional<NamePlace> named_in_a_clause(std::string_view text, TSNode name,
+                                           std::string_view language);
+
+/// What is called with `name` among what it is given, "" for a macro of Rust: NamePlace::given.
+/// Nothing for any other place.
+std::optional<std::string_view> given_bare(std::string_view text, TSNode name,
+                                           std::string_view language);
+
+/// Whether text[begin, begin + length) may be a shorthand, `{ price }`: it stands alone between a
+/// brace or comma and the next. What may be a comment on either side of it says nothing: the syntax
+/// tells then.
+bool may_be_shorthand(std::string_view text, std::uint32_t begin, std::size_t length);
+
+/// Rust: whether `name` is one among what a macro is given, `vec![Till { run }]`, for which the
+/// grammar has no node: the extraction reads the same (rust_token_refs).
+bool shorthand_in_a_macro(std::string_view text, TSNode name);
+
+/// Whether text[begin, begin + length) may be the last name of a member of C#'s `new { till.Level
+/// }`: it ends what it is read of, and a brace or a comma follows.
+bool may_be_projected(std::string_view text, std::uint32_t begin, std::size_t length);
+
+/// Where what a member of C#'s `new { Level }` reads begins, if `name` is all that says how the
+/// member is called: `till` of `new { till.Level }`. Nothing for any other place.
+std::optional<std::uint32_t> projected(TSNode name);
+
 /// The last word or sign of `code`, the head of an import statement, "" for none: `as` of
 /// `{ low as /* keep */`. A comment is neither. `hash`: `#` begins one, as in Python.
 std::string_view last_token(std::string_view code, bool hash);
+
+/// Whether the name at `at`, not 0, is run on what a cascade of Dart is of: `till..run()`,
+/// `till?..run()`, and not the `...run` of a spread.
+bool cascaded(std::string_view text, std::size_t at);
 
 /// The calls whose labels are the fields of an object they are given, or ask for:
 /// `replace(till, run=3)`, `till.copy(run = 3)`, `rows.filter(run=3)`.
@@ -77,6 +107,25 @@ struct SwiftArgument {
     std::string label; // "" for none
     /// What the grammar calls it, as `line_string_literal`; "" for what is no literal.
     std::string_view literal;
+};
+
+/// What a method is given to that stands in no type (index/name_given.hpp): `till` of Ruby's `def
+/// till.open`, `Till` of `Till.class_eval { def open }`.
+struct GivenTo {
+    std::string_view object; // as written
+    bool itself = true;      // else it is a type, whose objects have the method
+};
+
+/// The value of something, as written, and what the grammar calls it.
+struct ValueWritten {
+    std::string_view type;
+    std::string_view text;
+};
+
+/// A variable that is in sight somewhere.
+struct InSight {
+    std::uint32_t at = 0;           // where it is declared
+    analysis::extract::Span within; // the scope that has it
 };
 
 /// What the syntax of one file's text says of places in it: known from `places`, or read from
@@ -116,6 +165,18 @@ public:
     /// Some scope of the file, the file's own included, has a variable `name`.
     bool declares(std::string_view name);
 
+    /// The variable that `name` would mean at byte `at`, a definition or an import too where the
+    /// language's query of its scopes has them.
+    std::optional<InSight> in_sight(std::string_view name, std::uint32_t at);
+
+    /// The type parameter `name` of the innermost declaration around byte `at` that has one, `T` in
+    /// `class Box<T>`, and all of that declaration. Read from the tree each time.
+    std::optional<InSight> type_parameter(std::string_view name, std::uint32_t at);
+
+    /// Whether byte `at` is in a block that may run on another object, whose members a bare name
+    /// means first: Kotlin's `with(till) { }`, Ruby's `till.instance_eval { }`. Read each time too.
+    bool in_block(std::uint32_t at);
+
     /// The scope that has the definition at bytes [begin, end), not one it opens itself;
     /// nothing where no tree describes it.
     std::optional<SyntaxScope> scope_of(std::uint32_t begin, std::uint32_t end);
@@ -124,9 +185,32 @@ public:
     /// `default` for the module's own value, nothing where it is not or by its own name.
     std::optional<std::string> exported_as(std::uint32_t begin, std::uint32_t end);
 
+    /// Where the code before `at` ends: past blanks, and the comments among them.
+    std::size_t code_before(std::uint32_t at);
+
+    /// Whether hand_out() may say something of the name there, as far as what stands before it
+    /// tells: most places are calls.
+    bool may_hand_out(std::uint32_t begin, std::uint32_t end);
+
     /// What JavaScript, TypeScript or Lua hands out by the name spelled at bytes [begin, end).
     /// Nothing where it is no such name. Read from the tree each time: only a rename asks.
     std::optional<HandOut> hand_out(std::uint32_t begin, std::uint32_t end);
+
+    /// Where another key `name` of the object begins that the one at `at` is of, `{ load() {},
+    /// fetch: 1 }` of JavaScript or TypeScript. Read from the tree each time.
+    std::optional<std::uint32_t> key_beside(std::string_view name, std::uint32_t at);
+
+    /// What the method of Ruby whose name is at bytes [begin, end) is given to; nothing where that
+    /// is the class around it, or nobody. Read from the tree each time (name_given.cpp).
+    std::optional<GivenTo> given_to(std::uint32_t begin, std::uint32_t end);
+
+    /// The value that the name at bytes [begin, end) is given there: `1` of Elixir's `[open: 1]`,
+    /// `Shape.new` of Ruby's `S = Shape.new`; nothing for any other place. Read each time too.
+    std::optional<ValueWritten> value_of(std::uint32_t begin, std::uint32_t end);
+
+    /// What Elixir's innermost call around bytes [begin, end) is of, as written: `@compile` of
+    /// `@compile {:inline, open: 1}`; "" where none is. Read each time too (name_elixir.cpp).
+    std::string_view called_around(std::uint32_t begin, std::uint32_t end);
 
     /// What Swift's call of the name at bytes [begin, end) gives in parentheses; nothing where it
     /// is not called so. Read from the tree each time.
@@ -156,7 +240,7 @@ private:
 
     NamePlace read(const Tree& tree, std::uint32_t begin, std::uint32_t end);
     /// What `name` is in a string that the language reads it from: `println!("{LIMIT}")`,
-    /// `__all__ = ["run"]`. Nothing for any other.
+    /// `__all__ = ["run"]`, `till: "run | None"`. Nothing for any other.
     std::optional<NamePlace> read_by_a_string(const Tree& tree, TSNode node, std::uint32_t begin,
                                               std::string_view name);
     bool beside_import(const Tree& tree, std::uint32_t begin, std::uint32_t end) const;
@@ -180,8 +264,12 @@ private:
     analysis::extract::ProseMap prose_;
     std::optional<bool> lists_names_; // Python's `__all__`, once asked
     std::shared_ptr<SyntaxAnswers> answers_;
-    std::shared_ptr<const SyntaxText> text_read_; // null until something is not known
+    std::shared_ptr<const SyntaxText> text_read_;        // null until something is not known
+    std::optional<analysis::parse::QuotedTypes> quoted_; // Python's, once asked for one
     std::map<const Tree*, syntax::ModuleVariables> modules_;
+    FileTables tables_;
+    /// Whether a scope of a tree has `global run`, by the name.
+    std::map<std::tuple<const Tree*, std::size_t, std::string>, bool> outer_;
 };
 
 } // namespace ulsp::indexer

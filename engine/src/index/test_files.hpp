@@ -22,7 +22,8 @@ namespace ulsp::indexer {
 class TestFiles {
 public:
     explicit TestFiles(const IndexSnapshot& snap)
-        : snap_(snap), by_path_(snap.files().size(), Known::unasked) {}
+        : snap_(snap), by_path_(snap.files().size(), Known::unasked),
+          runs_by_path_(snap.files().size(), Known::unasked) {}
 
     /// Whether its path says that it is a test, or helps one: it is in `tests/`, or it is called as
     /// the plugin of its language says that a test is (`tests.files`). `test_send.rb` in `app/` is
@@ -127,7 +128,8 @@ public:
     std::vector<std::string> languages_without_a_rule() const;
 
     /// Whether `path`, which the index does not have, may be a test that stands below `root`: no
-    /// plugin reads it, or it was left out. One that was deleted is none.
+    /// plugin reads it, or it was left out. One that was deleted is none, and a link is not
+    /// followed: its name says whether it may.
     bool may_be_unseen(const std::filesystem::path& root, const std::string& path) const;
 
 private:
@@ -145,7 +147,8 @@ private:
     mutable std::map<std::string, Rule, std::less<>> rules_;
     /// By language: `tests.files`, compiled.
     mutable std::map<std::string, std::optional<workspace::IgnoreRules>, std::less<>> declared_;
-    mutable std::vector<Known> by_path_; // by file: asked of each edge of a walk
+    mutable std::vector<Known> by_path_;      // by file: asked of each edge of a walk
+    mutable std::vector<Known> runs_by_path_; // by file: asked again for each that gives something
 };
 
 } // namespace ulsp::indexer

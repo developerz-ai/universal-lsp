@@ -1,8 +1,10 @@
-// Python declares an instance's attributes by assigning them: `self.side = 1`. Which of those
-// assignments is the definition, for a class has one `side` however often it is assigned.
-// One with a type, `self.side: int`, declares it whatever a base has. One without, in a class
-// with a base, is that base's where its body declares it, and that may be in another file:
-// modifier::handed leaves it to the resolver (Lookup::find_member).
+// Python declares an instance's attributes by assigning them: `self.side = 1`, and a class's own by
+// `cls.side = 1` in a method that is called on it. Which of those assignments is the definition,
+// for a class has one `side` however often it is assigned. One with a type, `self.side: int`,
+// declares it whatever a base has. One without, in a class with a base, is that base's where its
+// body declares it, and that may be in another file: modifier::handed leaves it to the resolver
+// (Lookup::find_member).
+#include "analysis/extract/python_cls.hpp"
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
@@ -10,10 +12,12 @@
 #include "collector_nodes.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <map>
 #include <set>
 #include <string_view>
 #include <tuple>
+#include <unordered_map>
 #include <utility>
 
 namespace ulsp::analysis::extract::detail {
@@ -62,6 +66,28 @@ bool attribute_name(TSNode name) {
     return !ts_node_is_null(around) && std::string_view(ts_node_type(around)) == "attribute";
 }
 
+/// By the node of its list, each parameter `cls`: whether it is what its method is called on.
+using CalledOn = std::pmr::unordered_map<const void*, bool>;
+
+/// Whether the `self` or `cls` of attribute `name` is what the method of `home` is called on. A
+/// `self` is taken for it, a `cls` where called_on.hpp says so of the method's; one of a function
+/// in it is another.
+bool on_its_own(TSNode name, const Home& home, const CalledOn& called_on, std::string_view source) {
+    const auto on = parse::field(parse::parent_of(name), "object");
+    if (parse::node_text(on, source) != kCls) {
+        return true;
+    }
+    for (auto up = parse::parent_of(name); !ts_node_is_null(up); up = parse::parent_of(up)) {
+        const auto cls = parse::type_of(up) == "function_definition"
+                             ? called_on.find(parse::field(up, "parameters").id)
+                             : called_on.end();
+        if (cls != called_on.end()) {
+            return cls->second && ts_node_eq(up, home.method);
+        }
+    }
+    return false;
+}
+
 /// `self.side: int = 1`, `self.side: int`.
 bool says_type(TSNode assignment) {
     return !ts_node_is_null(parse::field(assignment, "type"));
@@ -94,6 +120,12 @@ void Collector::keep_attributes() {
     using Place = std::tuple<bool, bool, std::uint32_t>;
     std::pmr::map<Attribute, Place> first(scratch_);
     std::pmr::map<const void*, bool> based(scratch_);
+    CalledOn called_on(scratch_);
+    for (const auto& p : params_) {
+        if (parse::node_text(p.name, source_) == kCls) {
+            called_on.emplace(p.list.id, p.called_on);
+        }
+    }
     const auto beside_a_base = [&](TSNode cls) {
         const auto [base, asked] = based.try_emplace(cls.id, false);
         if (asked) {
@@ -103,7 +135,8 @@ void Collector::keep_attributes() {
     };
     const auto placed = [&](const RawDef& d) -> std::pair<Attribute, Place> {
         const auto home = home_of(d.node);
-        if (ts_node_is_null(home.cls) || ts_node_is_null(home.method)) {
+        if (ts_node_is_null(home.cls) || ts_node_is_null(home.method) ||
+            !on_its_own(d.name, home, called_on, source_)) {
             return {};
         }
         const auto method = parse::field(home.method, "name");

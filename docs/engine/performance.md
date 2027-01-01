@@ -52,7 +52,7 @@ What runs today:
   cannot walk a met target back out of reach. `indexed_kloc` is the lines of the files
   the index parsed; `live_anon_mb_per_mloc` divides the committer's anonymous RSS by it —
   the unit of the memory target. At every engine release; on a PR only when it touches the
-  gate itself (`bench/**`, `scripts/perf/**`, the bench sources
+  gate itself (`bench/index_bench.ts`, `scripts/perf/gate.ts`, the two baselines, the bench sources
   `tests/engine/index/settle_bench.cpp`, `tests/engine/mcp/mcp_bench.cpp` and
   `tests/analysis/search_bench.cpp`, the workflow). What measured nothing is no pass: a name the
   corpus does not have, a save that no settle took in, an index that is not whole, a time of 0. The
@@ -101,6 +101,9 @@ What runs today:
   parsed; two runs of one binary are within 0.1 %, and the generated projects above count the same
   in both versions. Not django, nor `explore Searcher` here: under callgrind they reach the eight
   seconds an answer has and are cut. Another compiler's counts are not compared; in CI that fails.
+  The index of ripgrep is counted too and held within 5 %: four runs were within 0.05 %, by one thread
+  and by four. By the clock one binary took 1,136, 1,368 and 2,042 ms for FastAPI on three runners, so
+  the pin of `bin/qa smoke` on its time leaves room for 2.7 times, and only says that nothing is far off.
 - **Trend (release dashboard)**: after the macro bench, `scripts/perf/trend.ts` lays the
   run beside the last 14 successful runs at an engine tag (their `perf` artifacts, kept 90
   days): a table in the run summary, `⚠` and a workflow warning for a metric more than 10%
@@ -1402,3 +1405,134 @@ Limits that remain:
 - **The parses of `explore` run on one thread**, and they make its slowest answers. That stays so: to have
   other threads parse the next files ahead (`wip/warm-latency`) took a third more processor time for a tenth
   of the time in all first explores of six projects, on four threads against one, and gin was slower.
+
+## Measured: what an editor asks of a large file (2026-12-30)
+
+An editor asks for the code lenses of a file by itself, each time it is shown. In 1.6.0 that took 0.4 s on
+a module of 200 definitions that one test file uses, 7.4 s on one of 400, and had no answer after 55 s
+on one of 800: for each definition the server went through every reference of each file that uses it,
+and for each reference of a constructor through those of its type. The highlights of a name, the
+references in a buffer that is not saved, and the two ends of the call hierarchy each had one such walk
+in them. In a file of 800 functions the highlights of a name that each function has for itself took
+79 ms, and the callers of one that all of them call 2.7 s while the file was not saved (1.3 and 37 ms
+with 100 functions).
+
+The files that a request reads are read once for all of its answer now (`engine/src/index/file_refs.hpp`):
+their references by name and by the symbol they are of. The settled references of a symbol, the lines of
+its users and `ulsp export` ask the same table. Who asks once by a name has the file gone through for that
+name alone, and who asks of thousands of files, as the rename of a hub does, keeps 4 M references at most.
+
+Guards: `LspSteps` and `LspCallSteps` in `engine_steps_test` (a file 8 times as large takes at most 12
+times the steps), and `engine_file_refs_test` (what is asked of many symbols together is what each is
+told alone, over the fixtures of every language).
+
+## Measured: what 1.7 asks of a file (2026-12-30)
+
+`ulsp init` of vscode's `src/vs/editor` and `src/vs/base` (1,780 files) took 81.5 G instructions when 1.7 had
+all that it finds out about calls, and the published 1.6.0 takes 72.4 G. Nearly all of the difference was in reading a file, in looks
+that are asked of each reference, call or definition, and that say no:
+
+| Asked                                                                      |  Took | Now                                                                 |
+| -------------------------------------------------------------------------- | ----: | ------------------------------------------------------------------- |
+| is this `const` of a function one of the top? (below)                      | 4.3 G | not asked of it                                                     |
+| which field is `value`? 1.24 M times, against each name of the grammar     | 1.5 G | a thread remembers (`parse::field_id`)                              |
+| what is the node's parent? 1.39 M times, a definition's by each reader     | 2.9 G | the extraction remembers (`parse::ParentCache`)                     |
+| does `instanceof` stand before the name? Its parent says so                | 0.8 G | the classes are found from the word (`extract::CheckedClasses`)     |
+| is there a comment behind `this.row`? A list of them is a walk of the tree | 0.8 G | not where an `=` follows, which starts none (`types::value_writes`) |
+
+With these it is 76.4 G, and 1.6.0 built by the same compiler from its own source takes 75.0 G: **1.9% more**. The
+published 1.6.0 is no measure for that: clang compiles it with `-O3` and a link that sees the whole program
+(`release-static`), and GCC the build that was counted, with `-O2` (`release`). The parser alone, which is the same
+code and reads the same, takes 17.0 G there and 19.2 G here. Count two builds of one preset.
+
+| Part of `init`, in G instructions                  | 1.6.0 |  1.7 |
+| -------------------------------------------------- | ----: | ---: |
+| tree-sitter's parser                               |  19.2 | 19.2 |
+| the queries                                        |  19.0 | 19.5 |
+| the types: what each call passes is read, and more |   9.1 | 10.4 |
+| writing the types down (`types::annotate`)         |   1.9 |  1.3 |
+| the index and who means whom                       |   8.8 |  9.3 |
+| all of it                                          |  75.0 | 76.4 |
+
+The profile of the compiler is not in these numbers, and takes off ten times as much
+([below](#measured-a-profile-for-the-compiler-2026-12-30)).
+
+What a call passes is read in the tree, 3,000 instructions each. A function that is called in more than eight
+ways is told of none (`CalledTypes`), so since then its other calls are not read.
+
+**What is only at the top starts at the root.** `(program [(lexical_declaration ...) ...])` is run apart from the
+other patterns, and only as deep as it reaches ([rooted patterns](../analysis/README.md)). For some days of 1.7
+these patterns started at the declaration and asked `#has-parent?` where it stands: 0.87 of the time in
+tree-sitter's WebAssembly build, which runs all patterns together, and 1.27 in `ulsp`. A `const` in a
+function had twenty matches open behind its name, one for each kind of value. Instructions of all queries over
+60 files of vscode (1.27 MB):
+
+| `facts` query of TypeScript                                                          | Instructions | To 1.6.0 |
+| ------------------------------------------------------------------------------------ | -----------: | -------: |
+| 1.6.0                                                                                |      1,389 M |          |
+| 1.7, starting at the declaration                                                     |      1,763 M |   +26.9% |
+| 1.7, starting at the root                                                            |      1,419 M |    +2.1% |
+| of these: `require` and `import()` of a template, `module.require`, a bare `require` |       17.8 M |    +1.3% |
+| `declare const`, and what a `.d.ts` says of its file                                 |        5.3 M |    +0.4% |
+| `let x = y as T`                                                                     |        2.9 M |    +0.2% |
+| what a namespace and a `declare module` hold                                         |        2.2 M |    +0.2% |
+| `new shop.Till()`                                                                    |        1.2 M |    +0.1% |
+
+Both forms of 1.7 found the same 68,696 definitions and 396,934 edges in the 1,780 files. In 23,600 more of bun, React, the
+TypeScript compiler and its test cases they differ in four files, by an exported variable that is not at the
+top: inside of an error, or behind `if (x)`, `with (x)` or a label. 1.6.0 did not have those either.
+`query_steps_test` holds the three queries to it: a local `const a = b` costs at most twice what `a = b` does.
+
+**Count a query in `ulsp`, not alone.** Its text lies in the binary as it is: a copy of the binary with another
+text there, blanks up to the old length, counts a change with no build, by `valgrind --tool=callgrind` and what
+`parse::run_query` takes in it. (The process then analyzes that query itself, which is no part of a run.)
+
+**Matches that wait are not compared again.** tree-sitter compares all that one pattern has in progress from
+one node, at every node where some pattern starts: 39% of what C#'s queries took over 60 files of aspnetcore,
+9% of Elixir's. The patched walk does it when one of them has moved (`cmake/patches/tree-sitter-query.cmake`).
+
+The queries of the other languages, 1.7 against 1.6.0, on some 60 files of one project each: Elixir +4.8% (the
+module that a function is called of 2.4%, `defmacro __using__` and `defimpl` 1.2% each; 2% of reading a file),
+Rust +1.6%, Ruby +1.4%, Scala +1.1%, Java +0.9%, Swift +0.6%, Kotlin and Go +0.5%, C#, Dart and C++ +0.3% or
+less, PHP 0, Python −0.5%, Lua −0.7%.
+
+## Measured: a profile for the compiler (2026-12-30)
+
+The release binary is compiled with the counts of an earlier run
+([how they are made](releasing.md#the-profile)). The published 1.6.0 against the same source, built in the
+same container with the profile: one GitHub runner, the two by turns, medians of seven runs each. The
+profile is from fastapi, ripgrep, hono, rack, chi, javapoet, fmt, this repository and our samples; it never
+saw the five projects below.
+
+| Less than 1.6.0 | `init`, CPU time | `init`, by the clock | `explore`, by the clock |
+| --------------- | ---------------: | -------------------: | ----------------------: |
+| django          |           18.1 % |               16.5 % |                  13.6 % |
+| neovim          |           19.8 % |               19.4 % |                  12.5 % |
+| swift-nio       |           17.4 % |               17.4 % |                  10.0 % |
+| tokio           |           18.6 % |               16.4 % |                  16.7 % |
+| zod             |           18.8 % |               18.9 % |                  16.1 % |
+
+`explore` is read to 0.01 s of 0.1 to 0.3, so its shares are rough; `search` is too short to tell. The peak
+of the memory is the same.
+
+**The binary is smaller too**, because the profile says what never runs:
+
+| The same source, built with                         |    Size |
+| --------------------------------------------------- | ------: |
+| no profile: 1.6.0 as published                      | 97.5 MB |
+| a profile without what never ran (`--sparse`)       | 99.7 MB |
+| the whole profile                                   | 94.7 MB |
+| the whole profile, what never ran compiled for size | 94.1 MB |
+
+- **So do not make the profile smaller.** Without the functions that never ran it packs to 0.7 MB and not
+  1.2, and of a function that is not in it the compiler knows nothing: it is compiled for speed. With counts
+  of zero it is known to be cold. It costs no speed: `init` took 14.5 to 17.8 % less CPU than 1.6.0 with the
+  first, 15.1 to 18.1 % with the second. Each was measured on a runner of its own, and those differ in speed,
+  so which of the three is the fastest is not known.
+- **It is mostly tree-sitter**: 39 % of all that was counted is in its `lib.c`, 14 % in one function,
+  `ts_query_cursor__advance`.
+- **What does not have it**: the `perf`, `bench` and `micro` presets, whose numbers are compared with their own
+  from before. So no number of theirs is the published binary's.
+
+Limits that remain: this was measured on Linux x86-64 alone. arm64 takes the same counts: clang gives 320 of the
+338 functions of `lib.c` the same hash there. How much macOS and Windows gain is not measured.

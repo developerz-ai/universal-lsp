@@ -10,6 +10,7 @@
  *   it passes there a neighbour left something behind, or it fails now and then: the report says so.
  */
 import type { Test } from './ctest-list.ts';
+import { ctestPattern } from './ctest-regex.ts';
 import type { Batch } from './test-batches.ts';
 import { type Ended, outputOf, type ProcessResult, TestRecordError } from './test-process.ts';
 
@@ -34,7 +35,7 @@ const said = (test: Test, { died, hung, output }: ProcessResult) =>
   test.passes.length > 0
     ? !hung &&
       (died === undefined || CHOSEN.test(died)) &&
-      test.passes.some((expression) => new RegExp(expression).test(output))
+      test.passes.some((expression) => ctestPattern(expression).test(output))
     : died === undefined;
 
 /** The verdict on a test that had the process to itself: its exit counts, whatever the test said. */

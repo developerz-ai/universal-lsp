@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace ulsp::analysis::resolve {
@@ -115,7 +116,70 @@ Outcome CppLookup::c_name(std::string_view name, RefContext context, Site site, 
     if (!sure) {
         out.demote();
     }
-    return out;
+    return out.kind == Outcome::Kind::none && context == RefContext::type
+               ? of_absent_header(sid, tag)
+               : out;
+}
+
+bool CppLookup::starts_outside(std::string_view receiver, std::uint32_t offset) const {
+    const auto& facts = lookup_.facts_; // the record may have a surface, which holds no read
+    const auto& refs = facts.refs;
+    const auto begin = [](const extract::Range& range) { return range.bytes.begin; };
+    const auto member = std::ranges::lower_bound(refs.range, offset, {}, begin);
+    // Every name of it but a variable of the function has a row, right in front of the member's.
+    for (auto row = member - refs.range.begin(); row-- > 0;) {
+        const auto cut = receiver.find_last_of(".>") + 1; // npos + 1 is 0
+        const auto name = receiver.substr(cut);
+        receiver = receiver.substr(0, cut);
+        receiver = receiver.substr(0, receiver.find_last_not_of(".->") + 1);
+        const auto at = static_cast<std::size_t>(row);
+        if (facts.str(refs.name[at]) != name || facts.str(refs.receiver[at]) != receiver) {
+            return false;
+        }
+        if (receiver.empty()) {
+            // Or this one is of `use(it)`, and the function's `it` stands in between.
+            return offset - begin(refs.range[at]) < 2 * (name.size() + 1);
+        }
+        offset = begin(refs.range[at]);
+    }
+    return false;
+}
+
+Outcome CppLookup::c_member(std::string_view receiver, std::string_view name, RefContext context,
+                            Site site) {
+    // Of a parameter or a variable of the function, whoever knows its type or not, the facts have
+    // no read (extract/cpp_locals.cpp): `it` of `it->port` is that one, whatever a header calls so.
+    if (!starts_outside(receiver, site.offset)) {
+        return {};
+    }
+    const auto next = [&receiver] {
+        const auto end = std::min(receiver.find_first_of(".-"), receiver.size());
+        const auto out = receiver.substr(0, end);
+        receiver.remove_prefix(std::min(receiver.find_first_not_of(".->", end), receiver.size()));
+        return out;
+    };
+    const auto first = next();
+    if (macros(lookup_.consult(first), RefContext::read, site).expands) {
+        return {}; // `#define server (*srv)`: another expression stands there
+    }
+    const auto value = c_name(first, RefContext::read, site);
+    if (!value.certain()) {
+        return {};
+    }
+    const auto variable = value.targets.front();
+    if (!extract::holds_value(rec(variable.file).surface().defs.kind[variable.def])) {
+        return {}; // a function: `index` is another one here, that no declaration in view says
+    }
+    auto type = lookup_.type_of(variable);
+    while (type && !receiver.empty()) {
+        type = lookup_.step(*type, next());
+    }
+    if (!type) {
+        return {};
+    }
+    Lookup there(ws_, type->file, rec(type->file).surface(), lookup_.consulted_, lookup_.stems_);
+    there.at_ = type->at;
+    return there.member_of_type(*type, name, context);
 }
 
 Outcome CppLookup::c_tag(std::string_view name, Site site) {
@@ -205,6 +269,34 @@ bool CppLookup::may_be_a_librarys(Sid name) {
                           return ends_in(path, without_endings(spec));
                       });
            });
+}
+
+Outcome CppLookup::of_absent_header(Sid name, bool tag) {
+    const auto all = ws_.names.by_name(name);
+    if (all.size() > std::size_t{4} * kCandidateCap) {
+        return {};
+    }
+    std::vector<SymRef> types;
+    for (const auto& e : all) {
+        ++ws_.candidates_examined;
+        if (e.family == rec(root_).family && e.global &&
+            names(rec(e.ref.file).surface(), e.ref.def, RefContext::type, tag)) {
+            types.push_back(e.ref);
+        }
+    }
+    const auto included = [&](SymRef type) {
+        return std::ranges::any_of(absent().specs, [&](const std::string& spec) {
+            return ends_in(ws_.files.path(type.file), spec);
+        });
+    };
+    if (types.size() != 1 || !included(types.front())) {
+        return {};
+    }
+    auto out = Outcome::of(std::move(types), graph::Provenance::name_unique);
+    if (ws_.config.compiled(ws_.files.path(root_))) {
+        out.demote(); // its command says where a compiler finds the header, and that is not here
+    }
+    return out;
 }
 
 std::vector<SymRef> CppLookup::in_absent_headers(Sid name) {

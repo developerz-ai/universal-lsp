@@ -138,9 +138,11 @@ TEST_F(EngineMcpExplore, CodeComesBeforeItsDocumentsAndSettings) {
         EXPECT_TRUE(leads(r, "**`app/errors.py`**", "**`config/authentication.yml`**"));
         EXPECT_FALSE(has(r, "- `Authentication` (")) << "nothing calls a heading\n" << r.text;
     }
-    // Asked for by its whole name, the key is what is meant.
-    EXPECT_TRUE(leads(call("explore", R"({"query":"authentication.ttl"})"),
-                      "- `authentication.ttl` (config/authentication.yml:2)", "app/errors.py"));
+    // Asked for by its whole name, the key is what is meant, and code that is called nearly so is
+    // no part of the answer.
+    EXPECT_TRUE(leads_or_stands_alone(call("explore", R"({"query":"authentication.ttl"})"),
+                                      "- `authentication.ttl` (config/authentication.yml:2)",
+                                      "app/errors.py"));
     // Nothing else is called so: then the heading is the answer.
     const auto r = call("explore", R"({"query":"installation"})");
     EXPECT_TRUE(has(r, "status: ok")) << r.text;
@@ -174,9 +176,9 @@ TEST_F(EngineMcpExplore, OneWrongLetterStillFindsALongName) {
 TEST_F(EngineMcpExplore, AWordNothingHereSaysIsNamedBesideTheAnswer) {
     const auto r = call("explore", R"({"query":"how does the session flurb expire"})");
     EXPECT_TRUE(has(r, "status: ok")) << r.text;
-    EXPECT_TRUE(has(r, "; nothing here says \"flurb\"\n")) << r.text;
+    EXPECT_TRUE(has(r, "; no name, path or doc comment here has \"flurb\"\n")) << r.text;
     EXPECT_FALSE(has(call("explore", R"({"query":"what calls check_authentication"})"),
-                     "nothing here says"));
+                     "no name, path or doc comment here has"));
 }
 
 TEST_F(EngineMcpExplore, OfTwoCopiesOfAFileOneIsShownAndTheOtherNamed) {
@@ -191,6 +193,25 @@ TEST_F(EngineMcpExplore, OfTwoCopiesOfAFileOneIsShownAndTheOtherNamed) {
     const auto named = call("explore", R"({"query":"open_valve"})");
     EXPECT_TRUE(has(named, "(plant/pump/valve.py:2)")) << named.text;
     EXPECT_TRUE(has(named, "(plant/pump_alt/valve.py:2)")) << named.text;
+}
+
+// The source of three of a name is shown. The call for the rest was the same question once more.
+TEST_F(EngineMcpExplore, WhatIsLeftOutOfANameIsAskedForByItsHandle) {
+    std::vector<std::string> files;
+    for (const std::string dir : {"a", "b", "c", "d", "e"}) {
+        files.push_back("bells/" + dir + "/bell.py");
+        write_file(files.back(), "def ring():\n    return '" + dir + "'\n");
+    }
+    ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
+    const auto r = call("explore", R"({"query":"ring"})");
+    const auto next = r.next();
+    ASSERT_FALSE(next.empty()) << r.text;
+    ASSERT_EQ(next.front().tool, "explore") << r.text;
+    const auto rest = call("explore", next.front().arguments);
+    for (const auto& file : files) {
+        const std::string source = "\n**`" + file + "`** — ring(function)\n";
+        EXPECT_NE(has(r, source), has(rest, source)) << file << "\n" << r.text << rest.text;
+    }
 }
 
 // `path:name` is how every other tool takes a symbol, and how answers write one.

@@ -3,10 +3,13 @@
 #include "analysis/extract/type_hints.hpp"
 #include "analysis/extract/vocabulary.hpp"
 #include "lookup.hpp"
+#include "paths.hpp"
+#include "records.hpp"
 #include "wrappers.hpp"
 
 #include <algorithm>
 #include <string_view>
+#include <tuple>
 #include <utility>
 
 namespace ulsp::analysis::resolve {
@@ -51,6 +54,31 @@ std::optional<SymRef> FunctionTypes::definition(const TypeIn& type) {
     return named.targets.size() == 1 ? std::optional(named.targets.front()) : std::nullopt;
 }
 
+bool FunctionTypes::one_import(const TypeIn& a, const TypeIn& b) {
+    // The module, the folder that a relative one is seen from, and what the module calls it.
+    using Imported = std::tuple<std::string_view, std::string_view, std::string_view>;
+    const auto imported = [&](const TypeIn& in) -> std::optional<Imported> {
+        const auto& record = in_.rec(in.file);
+        const auto name = in_.ws_.strings.find(in.type.substr(0, in.type.find('.')));
+        if (!name || record.imports_by_name.find(*name).empty()) {
+            return std::nullopt;
+        }
+        const auto row = record.imports_by_name.find(*name).front();
+        const auto& facts = record.surface();
+        const auto module = facts.str(facts.imports.spec[row]);
+        const auto folder = module.starts_with('.') ? paths::dirname(in_.ws_.files.path(in.file))
+                                                    : std::string_view{};
+        const auto called = exported_name(record, row, *name);
+        return Imported{module, folder,
+                        takes_default(facts, row, called) ? kDefaultExport : called};
+    };
+    const auto from = imported(a);
+    const auto other = imported(b);
+    // Elsewhere `import java.util.*;` may have brought it, or the package.
+    const bool told = in_.rec(a.file).unseen_names == extract::UnseenNames::es_module;
+    return from == other || (!told && (!from || !other));
+}
+
 std::optional<TypeIn> FunctionTypes::same(TypeIn a, const TypeIn& b) {
     if (a.itself != b.itself) {
         return std::nullopt;
@@ -82,7 +110,10 @@ std::optional<TypeIn> FunctionTypes::same(TypeIn a, const TypeIn& b) {
     }
     if (!spelled) {
         const auto one = definition(a);
-        if (!one || one != definition(b)) {
+        // `String` in two files, neither of which has a type of the name, is the library's. The
+        // `Request` of express is not the one of the browser.
+        const bool library = !one && a.file != b.file && a.type == b.type && one_import(a, b);
+        if (one != definition(b) || (!one && !library)) {
             return std::nullopt;
         }
     }
@@ -255,7 +286,7 @@ std::optional<TypeIn> FunctionTypes::taken(std::span<const SymRef> targets, std:
         return std::nullopt;
     }
     Said out{.told = true};
-    for (const auto target : targets) {
+    for (const auto target : in_own_order(in_.ws_, {targets.begin(), targets.end()})) {
         out = both(out, of_function(target, at, on));
         if (!out.told) {
             return std::nullopt;

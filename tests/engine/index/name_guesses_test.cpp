@@ -47,6 +47,22 @@ TEST_F(NameGuesses, ANameWithMoreDefinitionsThanCandidates) {
     EXPECT_TRUE(on(7) == sites.end() || !on(7)->certain) << "far.get().run() is not proven";
 }
 
+// Two calls that pass two texts are still one way to write it: the edge of the function speaks for
+// both, and no other `run` hears of them.
+TEST_F(NameGuesses, WhatACallPassesMakesNoOtherWayToWriteIt) {
+    std::string others;
+    for (int i = 0; i < 40; ++i) {
+        others += "export class C" + std::to_string(i) + " { run() {} }\n";
+    }
+    load({{"others.ts", others},
+          {"find.ts", "export class Row { run() {} }\n"
+                      "export function find(at: string): Row { return new Row(); }\n"},
+          {"a.ts", "import { find } from './find';\nexport function go() {\n"
+                   "  find('a').run();\n  find('b').run();\n}\n"}});
+    EXPECT_EQ(told("C7.run"), Lines{});
+    EXPECT_EQ(told("Row.run"), (Lines{"a.ts:3", "a.ts:4"}));
+}
+
 // Counter-example: a proven edge does say what the call means.
 TEST_F(NameGuesses, AProofToANamesakeExplains) {
     load({{"a.ts", "class First { run() { return 1; } }\nclass Second { run() { return 2; } }\n"

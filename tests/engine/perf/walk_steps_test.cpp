@@ -7,6 +7,7 @@
 #include "engine/index/queries.hpp"
 #include "engine/index/test_evidence.hpp"
 #include "index/made_by_name.hpp"
+#include "index/shapes.hpp"
 #include "steps.hpp"
 
 #include <gtest/gtest.h>
@@ -46,6 +47,34 @@ protected:
             out.push_back(snap.row_node(row));
         }
         return out;
+    }
+
+    /// The steps of `affected` on what the `get` of each of `classes` calls, which a test runs one
+    /// of.
+    std::uint64_t cost_of_classes(bool script, int classes) {
+        fs::remove_all(repo());
+        std::string text =
+            script ? "function leaf() { return 1; }\n" : "def leaf():\n    return 1\n";
+        for (int i = 0; i < classes; ++i) {
+            const auto n = std::to_string(i);
+            text += script ? "class C" + n + " { get() { return leaf(); } own" + n +
+                                 "() {} }\nexport function u" + n + "(c: C" + n +
+                                 ") { return c.get(); }\n"
+                           : "\n\nclass C" + n + ":\n    def get(self):\n        return leaf()\n" +
+                                 "\n\ndef u" + n + "(c: C" + n + "):\n    return c.get()\n";
+        }
+        const std::string test = script ? "src/shop.test.ts" : "tests/test_shop.py";
+        spit(repo() / (script ? "src/shop.ts" : "shop.py"), text);
+        spit(repo() / test, script
+                                ? "import { u0 } from './shop';\ntest('it', () => { u0(null); });\n"
+                                : "from shop import u0\n\n\ndef test_it():\n    u0(1)\n");
+        const auto snap = reopened("shapes" + std::to_string(classes) + test.substr(0, 3));
+        const auto changed = nodes(*snap, "leaf");
+        indexer::AffectedTests found;
+        const auto taken =
+            steps_of([&] { found = indexer::affected_tests(*snap, changed, repo()); });
+        EXPECT_EQ(found.files, std::vector<std::string>{test});
+        return taken;
     }
 
     std::unique_ptr<indexer::WorkspaceIndex> index_;
@@ -296,6 +325,18 @@ TEST_F(WalkSteps, FunctionsOfOneNameAreLookedForOnce) {
     EXPECT_LE(growth(cost, 30), linear);
 }
 
+// Hundreds of Django's classes have a `get`, thousands of vscode's a `dispose`, and each was
+// compared with all the others for who may stand for whom: a third of `affected`. In Python only a
+// `Protocol` is given what has its members, and in TypeScript a type is asked of who has its rarest
+// one.
+TEST_F(WalkSteps, ClassesOfPythonWithOneMethodAreNotEachComparedWithAll) {
+    EXPECT_LE(growth([&](int n) { return cost_of_classes(false, n); }, 40), linear);
+}
+
+TEST_F(WalkSteps, ClassesOfTypeScriptWithOneMethodAreNotEachComparedWithAll) {
+    EXPECT_LE(growth([&](int n) { return cost_of_classes(true, n); }, 40), linear);
+}
+
 // A lockfile has a thousand definitions and as many places that write a name of one: what each
 // place is in was looked for among all of them, and whether a decorator is on a function among all
 // references of the file.
@@ -324,8 +365,9 @@ TEST_F(WalkSteps, AffectedAsksOnceWhatAFilesPlacesAreIn) {
 }
 
 // An attribute has the one above it from what its file's facts say, a method from an edge: asked of
-// every method a walk came by, that decoded half of django's files for one `impact`.
-TEST_F(WalkSteps, WhatAMethodOverridesIsKnownWithoutTheFactsOfItsFile) {
+// every method a walk came by, that decoded half of django's files for one `impact`. So did what
+// its class stands for by shape, where no type takes one.
+TEST_F(WalkSteps, WhatAMethodOverridesOrStandsForIsKnownWithoutTheFactsOfItsFile) {
     fs::remove_all(repo());
     std::string filler;
     for (int i = 0; i < 30; ++i) {
@@ -344,8 +386,12 @@ TEST_F(WalkSteps, WhatAMethodOverridesIsKnownWithoutTheFactsOfItsFile) {
         }
     }
     ASSERT_EQ(methods.size(), 20U);
+    const indexer::NameScan scan{.root = repo()};
+    indexer::ScanTime time{scan};
+    indexer::Shapes shapes(*snap, scan, time);
     for (const auto node : methods) {
         EXPECT_TRUE(indexer::overridden_by(*snap, node).empty());
+        EXPECT_EQ(shapes.stood_for(node), std::vector<std::uint32_t>{});
     }
     const auto decode = [&] {
         for (const auto& record : snap->files()) {

@@ -1,19 +1,18 @@
 name: Release
 
-# Tags are not pushed by hand. Merging a release PR makes release-please.yml tag
-# the merge commit, open that tag's GitHub release as a DRAFT, and dispatch this
-# workflow at the tag: a tag created with GITHUB_TOKEN fires no push event, and
-# `workflow_dispatch` is GitHub's documented exception. This workflow builds
-# (release-build.yml), signs, fills the draft, and publishes it as its last act.
+# Tags are not pushed by hand. After a release PR is merged, `bin/release tag` tags the
+# merge commit, opens that tag's GitHub release as a DRAFT, and dispatches this workflow at
+# the tag. This workflow builds (release-build.yml), signs, fills the draft, and publishes it
+# as its last act. The release stays one of the account that made the draft.
 #
 # Engine releases are tagged v0.1.0. graph-lite is versioned independently and
 # tagged graph-lite-v0.2.0, so an embedder tracking the library is never forced
 # to reason about engine version numbers. Each tag kind releases only its own
 # product. A run from anything but such a tag is refused by the first step of `tag`.
 #
-#   tag ─┬─ verify                 CI's verdict on what is tagged
+#   tag ─┬─ verify                 the verdicts on what is tagged: CI's, and an engine's deep checks
 #        ├─ build, macos           an engine tag
-#        └─ graph-lite             a graph-lite tag
+#        └─ graph-lite, -deep      a graph-lite tag: its archive, and its fuzzers and thread check
 #   sign, once all of those of its kind are green, and only then what writes and publishes
 #
 # They run side by side: waiting for the verdict before the first build made 1.4.0 take 48
@@ -38,7 +37,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # Same dependency cache as ci.yml, restored by `macos` alone and never saved here:
+  # Same dependency cache as ci.yml, restored by the two jobs that ship nothing and never saved here:
   # third-party archives are fetched at configure time, pinned by sha256 in
   # third_party/manifest.json (cmake/ThirdParty.cmake).
   CPM_SOURCE_CACHE: ~/.cache/CPM
@@ -68,7 +67,7 @@ jobs:
           case "$REF" in
             refs/tags/v[0-9]* | refs/tags/graph-lite-v[0-9]*) ;;
             *)
-              echo "::error::refusing to release from ${REF}: a release runs at its vX.Y.Z or graph-lite-vX.Y.Z tag only. Merging a release PR makes the tag and starts this workflow there; to re-run one: gh workflow run release.yml --ref <tag> -f tag=<tag>"
+              echo "::error::refusing to release from ${REF}: a release runs at its vX.Y.Z or graph-lite-vX.Y.Z tag only. \`bin/release tag\` makes the tag of a merged release PR and starts this workflow there; to re-run one: gh workflow run release.yml --ref <tag> -f tag=<tag>"
               exit 1
               ;;
           esac
@@ -95,7 +94,8 @@ jobs:
     name: CI passed on what is tagged
     needs: tag
     runs-on: ubuntu-latest
-    timeout-minutes: 110
+    # More than its steps wait together: each says itself what never came.
+    timeout-minutes: 230
     permissions:
       contents: read
       checks: read
@@ -118,14 +118,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.sha }}
         run: bun run scripts/release/ci-passed.ts --sha "$SHA" --timeout-min 60
-      # The one check before a release that no machine of ours may run (rust-truth.yml says
-      # why), started at this tag beside this workflow.
+      # The one check that no machine of ours may run (rust-truth.yml says why), started at this
+      # tag beside this workflow.
       - name: Rust ground truth passed at the tag
         if: startsWith(github.ref_name, 'v')
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.sha }}
         run: bun run scripts/release/ci-passed.ts --sha "$SHA" --check 'SCIP ground truth (Rust)' --timeout-min 45
+      # Fuzzing, the soak, the thread check and the rest of deep.yml, started at this tag as well.
+      # Green at once when they passed on main before the release PR was merged; else it is an hour.
+      - name: The deep checks passed on this code
+        if: startsWith(github.ref_name, 'v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: bun run scripts/release/ci-passed.ts --sha "$SHA" --check 'Deep checks' --timeout-min 120
 
   # Every file of the release but its signatures. The same workflow is its own rehearsal, on a
   # pull request that changes the recipe.
@@ -205,6 +213,45 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  # The part of the deep checks that is graph-lite's. All of deep.yml is eleven machines for up to an
+  # hour, nearly all of it for the engine, and a defect there is no reason to hold the library back.
+  graph-lite-deep:
+    name: Fuzzers and thread check (graph-lite)
+    needs: tag
+    if: startsWith(github.ref_name, 'graph-lite-v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CC: clang
+      CXX: clang++
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true
+      - name: Install toolchain
+        run: scripts/ci/apt-install.sh "${RUNNER_TEMP}/apt-deep" ninja-build mold
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CPM_SOURCE_CACHE }}
+          key: cpm-${{ runner.os }}-${{ hashFiles('third_party/manifest.json', 'cmake/GetCPM.cmake', 'cmake/Dependencies.cmake') }}
+      # Every suite of it that starts a thread (scripts/release-gate.test.ts reads which).
+      - name: Thread check
+        run: bin/dev tsan '^graph_lite_(persistence|concurrency|op_sequence|walk_kernels)_test\.'
+      - name: Fuzzers
+        run: bin/dev fuzz graph-lite 1800
+      # What a fuzzer found is in no other place. Of a job that ran out of time as well.
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: graph-lite-crashes
+          path: tmp/fuzz/crashes/
+          if-no-files-found: ignore
+          retention-days: 30
+
   # Holds an OIDC token, so it checks out no code, runs no script from the tree
   # and restores no cache: its inputs are the artifacts the jobs above uploaded in
   # this run, and nothing else can reach the signing identity. The minisign key
@@ -212,7 +259,7 @@ jobs:
   # release without that signature is not made.
   sign:
     name: Checksums, signature, provenance
-    needs: [verify, build, macos, graph-lite]
+    needs: [verify, build, macos, graph-lite, graph-lite-deep]
     # The gate of the whole release. It names what a tag of its kind asks for and wants each
     # green, not "nothing failed": a job that ran out of time ends `cancelled`, one whose own
     # `needs` failed is `skipped`, and `failure()` is false for both. `cancelled()` asks about
@@ -220,7 +267,7 @@ jobs:
     if: >-
       ${{ !cancelled() && needs.verify.result == 'success' &&
       ((startsWith(github.ref_name, 'v') && needs.build.result == 'success' && needs.macos.result == 'success') ||
-      (startsWith(github.ref_name, 'graph-lite-v') && needs.graph-lite.result == 'success')) }}
+      (startsWith(github.ref_name, 'graph-lite-v') && needs.graph-lite.result == 'success' && needs.graph-lite-deep.result == 'success')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -248,7 +295,9 @@ jobs:
           version="${REF_NAME#v}"
           for file in ulsp.cdx.json ulsp-windows-x64.zip install.sh install.ps1 \
                       "ulsp_${version}_amd64.deb" "ulsp_${version}_arm64.deb" \
-                      "ulsp-${version}-1.x86_64.rpm" "ulsp-${version}-1.aarch64.rpm"; do
+                      "ulsp-${version}-1.x86_64.rpm" "ulsp-${version}-1.aarch64.rpm" \
+                      ulsp.rb ulsp.json server.json DeveloperzAI.ulsp.yaml \
+                      DeveloperzAI.ulsp.installer.yaml DeveloperzAI.ulsp.locale.en-US.yaml; do
             [ -s "$file" ] || { echo "::error::$file is missing: a release ships every channel's asset or none"; exit 1; }
           done
       - name: SHA256SUMS
@@ -301,38 +350,6 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  # Homebrew, Scoop and winget manifests, rendered from the signed SHA256SUMS
-  # (scripts/release/manifests.ts over packaging/*/ templates) and attached to the
-  # release by `publish`. The homebrew job below pushes the formula to the tap.
-  manifests:
-    name: Package-manager manifests
-    needs: sign
-    if: ${{ !cancelled() && needs.sign.result == 'success' && startsWith(github.ref_name, 'v') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .bun-version
-          no-cache: true
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: dist-signed
-          path: signed
-      - name: Render
-        env:
-          REF_NAME: ${{ github.ref_name }}
-        run: bun run scripts/release/manifests.ts --version "${REF_NAME#v}" --sums signed/SHA256SUMS --out manifests
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-manifests
-          path: manifests/
-          if-no-files-found: error
-          retention-days: 30
-
   # The release body: this version's CHANGELOG section (the release PR wrote it),
   # install, upgrade and verify instructions from .github/release-notes/, and the
   # signed checksums as a table. Its own job because `publish` holds the write
@@ -368,9 +385,8 @@ jobs:
 
   publish:
     name: Publish the release
-    needs: [sign, manifests, notes]
-    # graph-lite tags skip `manifests`; an engine release without them is not made.
-    if: ${{ !cancelled() && needs.sign.result == 'success' && needs.notes.result == 'success' && (needs.manifests.result == 'success' || startsWith(github.ref_name, 'graph-lite-v')) }}
+    needs: [sign, notes]
+    if: ${{ !cancelled() && needs.sign.result == 'success' && needs.notes.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -381,11 +397,6 @@ jobs:
           path: dist
           pattern: dist-*
           merge-multiple: true
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: startsWith(github.ref_name, 'v')
-        with:
-          name: release-manifests
-          path: manifests
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-notes
@@ -411,14 +422,14 @@ jobs:
             echo "::error::${newest} is already published, so ${REF_NAME} stays a draft: publishing it would move latest, npm and Homebrew back. Delete the draft; its changes are in ${newest}."
             exit 1
           fi
-      # The release already exists, as the draft release-please opened when the
-      # release PR merged. A draft is invisible to `releases/latest`, to
+      # The release already exists, as the draft that `bin/release tag` opened once the
+      # release PR was merged. A draft is invisible to `releases/latest`, to
       # install.sh and to `ulsp update`, so the assets are attached to it
       # first and publishing is one last atomic step: nobody ever sees a release
       # without its binaries or its signature. A release that is no longer a
       # draft is refused: a published version is never overwritten. Unless it is this
-      # run's own: the edit can take effect and its answer be lost, and npm, Homebrew and
-      # `latest` wait for the re-run that finds it public.
+      # run's own: the edit can take effect and its answer be lost, and npm and the
+      # image wait for the re-run that finds it public.
       - name: Fill the draft and publish it
         env:
           GH_TOKEN: ${{ github.token }}
@@ -436,9 +447,8 @@ jobs:
             *)             title="Universal LSP ${REF_NAME}"; kind=(--latest) ;;
           esac
           assets=(dist/*)
-          if [ -d manifests ]; then assets+=(manifests/*/*); fi
           draft="$(gh release view "$REF_NAME" --repo "$REPO" --json isDraft --jq .isDraft)" || {
-            echo "::error::no release exists for ${REF_NAME}: a release is cut by merging its release PR, which tags the commit and opens the draft this job fills. A tag pushed by hand has none (docs/engine/releasing.md)."
+            echo "::error::no release exists for ${REF_NAME}: \`bin/release tag\` tags a merged release PR and opens the draft that this job fills. A tag pushed by hand has none (docs/engine/releasing.md)."
             exit 1
           }
           if [ "$draft" != "true" ]; then
@@ -625,54 +635,6 @@ jobs:
     uses: ./.github/workflows/mcp-registry.yml
     with:
       tag: ${{ github.ref_name }}
-
-  # Optional channel: without the HOMEBREW_TAP_TOKEN secret it says so and
-  # succeeds. The token needs contents:write on the tap repository only.
-  homebrew:
-    name: Update the Homebrew tap
-    needs: [publish, manifests]
-    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.manifests.result == 'success' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: HOMEBREW_TAP_TOKEN is set
-        id: token
-        env:
-          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-        run: |
-          if [ -z "$HOMEBREW_TAP_TOKEN" ]; then
-            echo "::notice::HOMEBREW_TAP_TOKEN is not set: skipping the Homebrew tap. Add a token with contents:write on the homebrew-tap repository as the HOMEBREW_TAP_TOKEN repository secret."
-            echo "present=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "present=true" >> "$GITHUB_OUTPUT"
-          fi
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: steps.token.outputs.present == 'true'
-        with:
-          name: release-manifests
-          path: manifests
-      - name: Push Formula/ulsp.rb
-        if: steps.token.outputs.present == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-          TAP: ${{ github.repository_owner }}/homebrew-tap
-          REF_NAME: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          gh auth setup-git
-          git clone --depth 1 "https://github.com/${TAP}.git" "$RUNNER_TEMP/tap"
-          mkdir -p "$RUNNER_TEMP/tap/Formula"
-          cp manifests/homebrew/ulsp.rb "$RUNNER_TEMP/tap/Formula/ulsp.rb"
-          cd "$RUNNER_TEMP/tap"
-          git add Formula/ulsp.rb
-          if git diff --cached --quiet; then
-            echo "::notice::Formula/ulsp.rb already describes ${REF_NAME}"
-            exit 0
-          fi
-          git -c user.name='github-actions[bot]' \
-              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-              commit -m "ulsp ${REF_NAME#v}"
-          git push origin HEAD
 
   # The container image, of the tarballs that were signed: nothing is compiled for it. Once the
   # release is published and not before, so that `vX.Y.Z`, which never moves, and `latest` name no

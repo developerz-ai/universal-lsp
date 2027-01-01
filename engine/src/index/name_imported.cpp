@@ -259,20 +259,28 @@ std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::u
     const auto& refs = facts_->refs;
     const auto ref = reference(subject.name, begin);
     if (ref) {
+        if (const auto passed = refs.passed(*ref);
+            passed && calls_another(snap_, subject, *passed)) {
+            return SiteMeaning::other; // of a scope that calls both
+        }
         const bool import = refs.context[*ref] == RefContext::import;
         // `from os import run` in this function: the name is not ours here, whatever
         // the edge says.
-        if (const auto told = elixir_meaning(subject, *ref)) {
+        if (const auto told = subject.given_out ? std::nullopt : elixir_meaning(subject, *ref)) {
             return told;
         }
         if (import) {
             return listed_import(subject, begin);
         }
+        if (of_another_kind(subject, *ref, begin)) {
+            return SiteMeaning::other;
+        }
         // `buffer(capacity: 1)` is no `buffer(string:)`, whichever of them the edge goes to.
         if (language_->id() == "swift" && may_ask(begin, budget) && other_labels(subject, begin)) {
             return SiteMeaning::other;
         }
-        if (refs.receiver[*ref].length == 0 && !imported(subject, begin).value_or(true)) {
+        if (refs.receiver[*ref].length == 0 &&
+            (out_of_scope(subject, begin) || !imported(subject, begin).value_or(true))) {
             return SiteMeaning::other;
         }
         // A buffer that is not what was indexed has it of all that the scope writes.
@@ -288,9 +296,9 @@ std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::u
             const auto told = proven_type(subject, *ref);
             if (const auto type = told.empty() ? type_itself(*ref) : told; !type.empty()) {
                 const bool so = last_part(type) == subject.owner;
-                return so && of_its_owner(subject, type, begin) ? SiteMeaning::subject
-                       : !so && excludes(type, subject)         ? SiteMeaning::other
-                                                                : SiteMeaning::open;
+                return so && of_its_owner(subject, type, begin)           ? SiteMeaning::subject
+                       : !so && by_type(type, subject) == ByType::another ? SiteMeaning::other
+                                                                          : SiteMeaning::open;
             }
         }
         if (unspelled(*ref) || may_initialize(subject, begin)) {

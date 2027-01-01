@@ -70,17 +70,6 @@ bool hides_private(std::string_view language) {
     return language != "python" && language != "cpp" && language != "ruby";
 }
 
-/// Types of C#, Kotlin and Swift that no file defines.
-bool built_in(std::string_view type) {
-    static constexpr auto kTypes = std::to_array<std::string_view>(
-        {"Any",    "Bool",  "Boolean", "Byte",  "Char",  "Character", "Double",  "Float",
-         "Int",    "Int16", "Int32",   "Int64", "Int8",  "Long",      "Short",   "String",
-         "UInt",   "Unit",  "Void",    "bool",  "byte",  "char",      "decimal", "double",
-         "float",  "int",   "long",    "nint",  "nuint", "object",    "sbyte",   "short",
-         "string", "uint",  "ulong",   "ushort"});
-    return std::ranges::find(kTypes, type) != kTypes.end();
-}
-
 /// `T`, `TKey`: what it stands for is said where the class is named as a base.
 bool type_parameter(std::string_view name) {
     const auto upper = [&](std::size_t i) {
@@ -105,6 +94,20 @@ std::pair<std::string_view, std::string_view> manner(std::string_view language,
 }
 
 } // namespace
+
+bool built_in(std::string_view type) {
+    static constexpr auto kTypes = std::to_array<std::string_view>(
+        {"Any",    "Bool",  "Boolean", "Byte",  "Char",  "Character", "Double",  "Float",
+         "Int",    "Int16", "Int32",   "Int64", "Int8",  "Long",      "Short",   "String",
+         "UInt",   "Unit",  "Void",    "bool",  "byte",  "char",      "decimal", "double",
+         "float",  "int",   "long",    "nint",  "nuint", "object",    "sbyte",   "short",
+         "string", "uint",  "ulong",   "ushort"});
+    return std::ranges::find(kTypes, type) != kTypes.end();
+}
+
+bool array_type(std::string_view type) {
+    return type.starts_with('[') || type.ends_with(']');
+}
 
 bool type_word(char c) {
     const auto byte = static_cast<unsigned char>(c);
@@ -273,6 +276,11 @@ Tri Overrides::same_type(SymRef own, std::string_view a, SymRef base, std::strin
                        ? std::optional(o.targets.front())
                        : std::nullopt;
         };
+        if (array_type(a) != array_type(b)) {
+            const bool class_a = array_type(b) && (built_in(a) || named(own, a));
+            const bool class_b = array_type(a) && (built_in(b) || named(base, b));
+            return class_a || class_b ? Tri::no : Tri::maybe;
+        }
         const auto left = named(own, a);
         const auto right = left ? named(base, b) : std::nullopt;
         return left && right && *left != *right ? Tri::no : Tri::maybe;

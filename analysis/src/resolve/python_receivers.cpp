@@ -47,7 +47,12 @@ Outcome PythonUses::or_assigned(Outcome o, std::string_view receiver, std::strin
         !in_.held_in_function(first, enclosing)) {
         // `class Till` below the import: the statements at the top say which of the two it is.
         const auto* has = this->bound(bound, context, enclosing);
-        if (has == nullptr || has->one()) {
+        // Of one variable above the import nobody says which of its values it has there.
+        const auto variable = [&](SymRef def) {
+            return extract::keeps_its_values(in_.rec(def.file).surface().defs.kind[def.def]);
+        };
+        if (has == nullptr ||
+            (has->one() && (o.found() || std::ranges::none_of(has->defs, variable)))) {
             return o;
         }
     }
@@ -136,6 +141,7 @@ Outcome PythonUses::or_above(const Outcome& o, SymRef owner, std::string_view na
 Outcome PythonUses::of_guessed_bases(std::vector<SymRef> classes, bool above, std::string_view name,
                                      RefContext context) {
     constexpr std::size_t most = 32; // classes; more are no list of candidates
+    classes = in_own_order(in_.ws_, std::move(classes));
     std::vector<SymRef> found;
     const auto add = [](std::vector<SymRef>& all, std::span<const SymRef> more) {
         std::ranges::copy_if(more, std::back_inserter(all), [&](SymRef each) {
@@ -148,7 +154,7 @@ Outcome PythonUses::of_guessed_bases(std::vector<SymRef> classes, bool above, st
                                             : in_.direct_members(each, name, context, false);
         add(found, own);
         if (own.empty()) { // else it hides those above
-            add(classes, in_.python_super().named_bases(each));
+            add(classes, in_own_order(in_.ws_, in_.python_super().named_bases(each)));
         }
     }
     auto either = Outcome::of(std::move(found), graph::Provenance::heuristic);
@@ -236,7 +242,7 @@ Outcome PythonUses::member(Outcome o, std::string_view receiver, std::string_vie
     // Most are `self`, a variable or a class of the file: nothing that the module says is another,
     // and nobody else has a say.
     if (const auto& its = python_name(in_.ws_, in_.file_, sid);
-        !its.imported && !its.of_package && in_.self_.star_exports.empty() &&
+        !its.imported && !its.of_package && !its.in_arms && in_.self_.star_exports.empty() &&
         its.only_defined == (its.defined || its.given)) {
         return o;
     }

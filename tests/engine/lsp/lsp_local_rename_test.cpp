@@ -2,6 +2,8 @@
 // means something else there, a use that is not proven, a name other files may use.
 #include "lsp_navigation_fixture.hpp"
 
+#include <set>
+
 namespace ulsp::test {
 namespace {
 
@@ -27,8 +29,10 @@ const std::vector<Refusal>& refusals() {
         {"ANameTheClosureReads", "src/r3.ts", "typescript",
          "function f(outer: number) { return (|a: number) => a + outer; }\n", "outer",
          "already means"},
-        {"AKeyword", "src/r4.ts", "typescript", "function f(|a: number) { return a; }\n", "class",
-         "no longer parse"},
+        {"AKeyword", "src/r4.js", "javascript", "function f(|a) { return a; }\n", "class",
+         "is a word of the language itself"},
+        {"AKeywordTypeScript", "src/r4.ts", "typescript", "function f(|a: number) { return a; }\n",
+         "class", "is no name here"},
         {"PythonShadowing", "pkg/r6.py", "python",
          "def f(|a):\n    total = 1\n    return a + total\n", "total", "already means"},
         {"APytestFixture", "pkg/test_r11.py", "python",
@@ -125,8 +129,8 @@ INSTANTIATE_TEST_SUITE_P(Cases, LspLocalRenameRefusal, testing::ValuesIn(refusal
 TEST_F(LspLocalRename, AParameterPropertyIsRenamedAsBoth) {
     const auto reply = rename("src/both.ts", "typescript", kBoth, "held");
     ASSERT_EQ(reply.error(), 0) << reply.message();
-    EXPECT_EQ(reply.result().require("changes").require(uri("src/both.ts")).elements().size(), 3U)
-        << dump(reply);
+    EXPECT_EQ(changed(reply), std::set{uri("src/both.ts")});
+    EXPECT_EQ(edited_places(reply).size(), 3U) << dump(reply);
 }
 
 // `{ total }` of a file's own constant: the key is no part of the name either, here or
@@ -134,6 +138,7 @@ TEST_F(LspLocalRename, AParameterPropertyIsRenamedAsBoth) {
 TEST_F(LspLocalRename, AFilesOwnNameKeepsAShorthandKey) {
     const auto reply = rename("src/own_name.ts", "typescript", kOwnName, "sum");
     ASSERT_EQ(reply.error(), 0) << reply.message();
+    EXPECT_EQ(changed(reply).size(), 2U) << dump(reply);
     for (const std::string file : {"src/own_name.ts", "src/imports_own.ts"}) {
         std::vector<std::string> written;
         for (const auto& edit : reply.result().require("changes").require(uri(file)).elements()) {
@@ -148,14 +153,15 @@ TEST_F(LspLocalRename, AFilesOwnNameKeepsAShorthandKey) {
 TEST_F(LspLocalRename, AMemberOfAnotherValueBesideAFilesOwnNameStays) {
     const auto reply = rename("src/beside.ts", "typescript", kBeside, "sums");
     ASSERT_EQ(reply.error(), 0) << reply.message();
-    EXPECT_EQ(reply.result().require("changes").require(uri("src/beside.ts")).elements().size(), 2U)
-        << dump(reply);
+    EXPECT_EQ(changed(reply), std::set{uri("src/beside.ts")});
+    EXPECT_EQ(edited_places(reply).size(), 2U) << dump(reply);
 }
 
 // In a file that imports the name the text tells them apart: `lone` is the import.
 TEST_F(LspLocalRename, AMemberBesideAnImportedNameStays) {
     const auto reply = rename("src/lone.ts", "typescript", kLone, "only");
     ASSERT_EQ(reply.error(), 0) << reply.message();
+    EXPECT_EQ(changed(reply), (std::set{uri("src/lone.ts"), uri("src/lone_beside.ts")}));
     std::vector<std::string> edited;
     for (const auto& edit :
          reply.result().require("changes").require(uri("src/lone_beside.ts")).elements()) {
@@ -171,9 +177,8 @@ TEST_F(LspLocalRename, AMemberBesideAnImportedNameStays) {
 TEST_F(LspLocalRename, AJavaRecordComponentTakesItsAccessorWithIt) {
     const auto reply = rename("src/Point.java", "java", kRecord, "left");
     ASSERT_EQ(reply.error(), 0) << reply.message();
-    EXPECT_EQ(reply.result().require("changes").require(uri("src/Point.java")).elements().size(),
-              3U)
-        << dump(reply);
+    EXPECT_EQ(changed(reply), std::set{uri("src/Point.java")});
+    EXPECT_EQ(edited_places(reply).size(), 3U) << dump(reply);
 }
 
 // Its parameter, a member, and a macro that the function does not use: none is the variable.
@@ -184,8 +189,8 @@ TEST_F(LspLocalRename, AMacroThatMeansSomethingElseIsNoUse) {
                               "  int |len = SIZE_M4(v);\n  return len + LEN_M4(v);\n}\n",
                               "n");
     ASSERT_EQ(reply.error(), 0) << reply.message();
-    EXPECT_EQ(reply.result().require("changes").require(uri("src/m4.c")).elements().size(), 2U)
-        << dump(reply);
+    EXPECT_EQ(changed(reply), std::set{uri("src/m4.c")});
+    EXPECT_EQ(edited_places(reply).size(), 2U) << dump(reply);
 }
 
 TEST_F(LspLocalRename, AShorthandPropertyKeepsItsKey) {

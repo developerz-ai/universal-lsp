@@ -31,11 +31,8 @@ bool PythonUses::declared(std::span<const SymRef> found) const {
 bool PythonUses::assigned(SymRef member) const {
     const auto& defs = in_.rec(member.file).surface().defs;
     const auto cls = defs.parent[member.def];
-    const auto at = defs.name_range[member.def].bytes.begin;
-    // The method it is written in is the last of the class before it.
-    const auto& methods = in_.python_super().methods({member.file, cls});
-    const auto after = std::ranges::lower_bound(methods, member.def);
-    return after != methods.begin() && at < defs.range[*std::prev(after)].bytes.end;
+    const auto& body = python_class_body(in_.ws_, {member.file, cls});
+    return assigned_in(defs, body.method_before(member.def), member.def);
 }
 
 Outcome PythonUses::value(std::uint32_t ref) {
@@ -46,9 +43,23 @@ Outcome PythonUses::value(std::uint32_t ref) {
     }
     const auto name = in_.facts_.str(refs.name[ref]);
     const auto receiver = in_.facts_.str(refs.receiver[ref]);
-    const auto enclosing = scope_of(in_.facts_, ref);
+    auto enclosing = scope_of(in_.facts_, ref);
+    const auto& defs = in_.facts_.defs;
+    const auto begin = refs.range[ref].bytes.begin;
+    const auto cls = extract::read_in(in_.facts_, begin, enclosing);
+    if (context == RefContext::type && receiver.empty() && cls != extract::kNone &&
+        extract::names_type(defs.kind[cls])) {
+        // `def turn(self) -> Size` below `Size = int` in the class; above it, the module's.
+        for (const auto d : in_.self_.by_name.find(in_.consult(name))) {
+            if (defs.parent[d] == cls && extract::holds_value(defs.kind[d]) &&
+                defs.range[d].bytes.end <= begin) {
+                return Outcome::of({{in_.file_, d}}, graph::Provenance::resolved);
+            }
+        }
+        enclosing = defs.parent[cls];
+    }
     // An annotation is read once the module is there, a base where it stands.
-    in_.at_ = context == RefContext::type ? extract::kNone : refs.range[ref].bytes.begin;
+    in_.at_ = context == RefContext::type ? extract::kNone : begin;
     auto o = receiver.empty() ? in_.by_name(name, RefContext::read, enclosing)
                               : in_.member(receiver, false, name, RefContext::read, enclosing, {});
     const auto variable = [&](SymRef target) {
@@ -93,7 +104,6 @@ Outcome PythonUses::annotated(Outcome o, std::uint32_t ref) {
         (bare || same)) { // a module alone is no type
         return o;
     }
-    const bool nothing = there.empty() && there.folders == 0 && !there.guessed;
     Outcome other;
     if (bare) {
         other = in_.of_walk(type ? there : late, refs.context[ref]);
@@ -104,7 +114,7 @@ Outcome PythonUses::annotated(Outcome o, std::uint32_t ref) {
     if (!other.found()) {
         other.kind = Outcome::Kind::external;
     }
-    if (nothing || read == extract::Annotation::late) {
+    if (there.nothing() || read == extract::Annotation::late) {
         return type ? o : other;
     }
     if (o.certain() && other.targets == o.targets) { // `m.Till` of a module that hands on a's
@@ -164,6 +174,9 @@ bool PythonUses::plainly_taken(Sid name, std::uint32_t row) {
     if (in_.self_.imports[row].targets.empty()) {
         return true; // of a module that is not here
     }
+    if (in_.self_.imports[row].perhaps) {
+        return false;
+    }
     if (item.empty()) {
         return spec.find('.') == std::string_view::npos; // `import a.b as c`: what `a` calls `b`
     }
@@ -173,11 +186,16 @@ bool PythonUses::plainly_taken(Sid name, std::uint32_t row) {
         return from.size() == 1 && !watched(from.front(), sid).again;
     }
     const auto list = in_.ws_.strings.intern("__all__");
-    return !from.empty() && !item.starts_with('_') && std::ranges::all_of(from, [&](FileId file) {
+    if (from.empty() || item.starts_with('_')) {
+        return false;
+    }
+    bool every = true;
+    for (const auto file : from) { // each is asked, or the files decide which are waited for
         in_.consulted_.insert(python_binding(in_.ws_, file, list));
-        return in_.rec(file).language == "python" && defines(file, sid) &&
-               in_.rec(file).exports.find(list).empty();
-    });
+        every = in_.rec(file).language == "python" && defines(file, sid) &&
+                in_.rec(file).exports.find(list).empty() && every;
+    }
+    return every;
 }
 
 std::optional<FileId> PythonUses::module_called(Sid name, std::uint32_t enclosing) {
@@ -262,7 +280,9 @@ bool PythonUses::told_by_name(Sid name, std::uint32_t enclosing) {
 
 const Workspace::ExportWalk* PythonUses::bound(Sid name, RefContext context,
                                                std::uint32_t enclosing) {
-    return told_by_name(name, enclosing) ? nullptr : &statements(name, context, enclosing);
+    return told_by_name(name, enclosing) && in_arm(name, enclosing) == extract::kNone
+               ? nullptr
+               : &statements(name, context, enclosing);
 }
 
 const Workspace::ExportWalk& PythonUses::statements(Sid name, RefContext context,
@@ -283,7 +303,15 @@ const Workspace::ExportWalk& PythonUses::statements(Sid name, RefContext context
     const auto at = context == RefContext::type
                         ? extract::kNone
                         : extract::runs_at(in_.self_.surface(), in_.at_, enclosing);
-    return in_.exported(std::array{in_.file_}, name, between(name, at));
+    const std::array files{in_.file_};
+    const WalkAsked key{
+        .files = files, .name = name, .at = between(name, at), .from = in_arm(name, enclosing)};
+    auto known = in_.ws_.export_walks.find(key);
+    if (known == in_.ws_.export_walks.end()) {
+        auto walk = python_exports(in_.ws_, files, name, key.at, key.from);
+        known = in_.ws_.export_walks.emplace(WalkKey(key), std::move(walk)).first;
+    }
+    return in_.asked(known->second);
 }
 
 bool PythonUses::of_library(Sid name, std::uint32_t enclosing) {
@@ -324,6 +352,28 @@ Outcome PythonUses::or_imported(Outcome o, std::uint32_t def, Sid name, RefConte
     return either;
 }
 
+Outcome PythonUses::or_outside(Outcome o, std::uint32_t def, std::string_view name,
+                               RefContext context) {
+    const auto& defs = in_.self_.surface().defs;
+    const auto cls = defs.parent[def];
+    if (!o.found() || !extract::names_type(defs.kind[cls]) ||
+        defs.range[def].start_col <= python_class_body(in_.ws_, {in_.file_, cls}).column) {
+        return o;
+    }
+    auto around = defs.parent[cls]; // no class further out is seen from the body of this one
+    while (around != extract::kNone && extract::names_type(defs.kind[around])) {
+        around = defs.parent[around];
+    }
+    const auto outside = in_.by_name(name, context, around);
+    if (!outside.found() && outside.kind != Outcome::Kind::external) {
+        return o;
+    }
+    o.targets.insert(o.targets.end(), outside.targets.begin(), outside.targets.end());
+    o = Outcome::of(std::move(o.targets), graph::Provenance::resolved);
+    o.demote();
+    return o;
+}
+
 Outcome PythonUses::as_bound(Outcome o, std::string_view name, RefContext context,
                              std::uint32_t enclosing) {
     const auto& self = in_.self_;
@@ -335,7 +385,8 @@ Outcome PythonUses::as_bound(Outcome o, std::string_view name, RefContext contex
     const auto sid = in_.consult(name);
     if (own != o.targets.end()) {
         const auto def = own->def;
-        return or_imported(std::move(o), def, sid, context, enclosing);
+        return or_outside(or_imported(std::move(o), def, sid, context, enclosing), def, name,
+                          context);
     }
     const auto* has = bound(sid, context, enclosing);
     if (has == &untold()) {
@@ -374,8 +425,10 @@ Outcome PythonUses::as_bound(Outcome o, std::string_view name, RefContext contex
 Outcome PythonUses::type_called(std::string_view name, std::uint32_t enclosing) {
     auto& its = python_name(in_.ws_, in_.file_, in_.ws_.strings.intern(name));
     // An import of a function is seen from there on alone, and a program in a string has names of
-    // its own. Else a type means the same in all of `enclosing`: nothing here asks where in it.
-    if (its.inside || in_.facts_.quoted_at(in_.at_) != extract::kNone) {
+    // its own. Else a type means the same in all of `enclosing`, but for the arms of the module:
+    // nothing here asks where in it.
+    if (its.inside || in_.facts_.quoted_at(in_.at_) != extract::kNone ||
+        (its.in_arms && enclosing == extract::kNone)) {
         return as_type(in_.by_name(name, RefContext::type, enclosing), name, enclosing);
     }
     if (const auto& [in, known] = found(its).type; known != nullptr && in == enclosing) {

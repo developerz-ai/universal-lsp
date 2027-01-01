@@ -13,9 +13,20 @@
 #include "engine/index/name_uses.hpp"
 
 #include <span>
+#include <string_view>
 #include <vector>
 
 namespace ulsp::indexer {
+
+/// Whether functions of one name and scope are several in the language, told apart by their
+/// parameters.
+bool overloads(std::string_view language);
+
+/// Whether a name of a scope means one thing there, whatever defines it again. In neither: the
+/// languages whose instances or blocks may give it several meanings (Haskell, Terraform), which
+/// nobody can tell from here, and those where a name and how many arguments it takes mean one thing
+/// (analysis::extract::named_by_arity): the clauses of `open/1` in Elixir are one function.
+bool one_meaning(std::string_view language);
 
 struct SymbolPart {
     analysis::index::Row row = analysis::index::SymbolTable::kNoRow;

@@ -25,6 +25,13 @@ struct ClientFeatures {
     bool hierarchical_symbols = true;
     /// It takes the edits of an answer with the version each document must have.
     bool document_changes = false;
+    /// It renames a file where an answer says so (`resourceOperations`), among those edits: who
+    /// says that takes them too, whatever it says of them.
+    bool renames_files = false;
+    /// It asks for diagnostics itself: none are pushed.
+    bool pulls_diagnostics = false;
+    /// The same, and it asks again when it is told to.
+    bool refreshes_diagnostics = false;
 };
 
 /// The last semantic tokens sent per document, for `/delta`.
@@ -91,11 +98,15 @@ public:
     /// when it is open, else built from the path.
     std::string uri_for(const Folder& folder, std::string_view relative) const;
 
+    /// Throws while a document of one of `folders` was lost: it may have what is asked about.
+    void refuse_lost(const std::vector<FolderPtr>& folders) const;
+
     /// `textDocument/<x>`: on the document's lane, past the tier gate (a
-    /// document `answers` refuses `minimum` for gets null). Which text of the other
-    /// open documents it sees: lsp/method_reads.hpp, for both.
-    void add_document_request(rpc::Dispatcher& dispatcher, const std::string& method, Tier minimum,
-                              DocumentHandler handler);
+    /// document `answers` refuses `minimum` for gets null; nullopt: every one is
+    /// answered, plain text too). Which text of the other open documents it sees:
+    /// lsp/method_reads.hpp, for both.
+    void add_document_request(rpc::Dispatcher& dispatcher, const std::string& method,
+                              std::optional<Tier> minimum, DocumentHandler handler);
     void add_workspace_request(rpc::Dispatcher& dispatcher, const std::string& method,
                                WorkspaceHandler handler);
 

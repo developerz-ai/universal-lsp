@@ -284,7 +284,8 @@ TEST(CaptureVocabulary, ADefinitionUntilAStatementIsNoneAfterIt) {
 }
 
 // The names come before what says whether they are imports or definitions: `require` a
-// parameter is no loader, and what it loads by no string has no spec.
+// parameter is no loader, and what it loads by no string has no spec: `p` is no import, so it is of
+// the file.
 TEST(CaptureVocabulary, NamesTakenFromAnObjectAreWhatItsValueSays) {
     for (const std::string language : {"javascript", "typescript", "tsx"}) {
         const auto f =
@@ -296,7 +297,7 @@ TEST(CaptureVocabulary, NamesTakenFromAnObjectAreWhatItsValueSays) {
         for (const auto name : f.defs.name) {
             defs.emplace_back(f.str(name));
         }
-        EXPECT_EQ(defs, (Lines{"d", "e", "g", "i"})) << language;
+        EXPECT_EQ(defs, (Lines{"d", "e", "p", "g", "i"})) << language;
         EXPECT_EQ(imports(f), (Lines{"./x as a as c", "./z as j"})) << language;
     }
 }

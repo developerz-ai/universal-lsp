@@ -9,6 +9,7 @@
 #include "index/test_files.hpp"
 
 #include <cstdint>
+#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -35,10 +36,14 @@ private:
     };
 
     void add(const Rule& rule, std::string_view path, std::vector<std::uint32_t>& out) const;
+    /// Every test file of `language` and what is one with it, ascending.
+    const std::vector<std::uint32_t>& tests_of(std::string_view language) const;
 
     const IndexSnapshot& snap_;
     const TestFiles& tests_;
     std::vector<Rule> rules_;
+    /// tests_of(), once: thousands of files may give something to all of them.
+    mutable std::map<std::string, std::vector<std::uint32_t>> by_speech_;
 };
 
 } // namespace ulsp::indexer

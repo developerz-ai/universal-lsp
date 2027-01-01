@@ -8,11 +8,14 @@
 #include "engine/render/source_block.hpp"
 #include "engine/render/text_frame.hpp"
 #include "engine/version.h"
+#include "index/file_refs.hpp"
 #include "index/protobuf.hpp"
 
 #include <algorithm>
 #include <cctype>
+#include <map>
 #include <tuple>
+#include <utility>
 
 namespace ulsp::indexer {
 namespace {
@@ -157,20 +160,23 @@ std::vector<std::int32_t> range(const std::vector<std::uint32_t>& starts, std::u
 
 } // namespace
 
-std::string scip_symbol(const IndexSnapshot& snap, analysis::index::Row row) {
+namespace {
+
+/// Overloads share a qualified name and kind; the ordinal among them (the symbol key's, ADR 0009)
+/// keeps their descriptors apart: `f().`, `f(+1).`. Of each row of `file`, into `out`, by row.
+void number_overloads(const IndexSnapshot& snap, std::uint32_t file,
+                      std::vector<std::uint32_t>& out) {
     const auto& t = snap.symbols();
-    // Overloads share a qualified name and kind; the ordinal among them (the
-    // symbol key's, ADR 0009) keeps their descriptors apart: `f().`, `f(+1).`.
-    std::size_t ordinal = 0;
-    for (const auto other : snap.rows_of_file(snap.row_file(row))) {
-        if (other == row) {
-            break;
+    std::map<std::pair<analysis::graph::NodeKind, std::uint32_t>, std::uint32_t> seen;
+    for (const auto row : snap.rows_of_file(file)) {
+        if (t.live(row)) {
+            out[row] = seen[{t.kind[row], t.qname_sid[row]}]++;
         }
-        ordinal += t.live(other) && t.kind[other] == t.kind[row] &&
-                           t.qualified_name(other) == t.qualified_name(row)
-                       ? 1U
-                       : 0U;
     }
+}
+
+std::string symbol_of(const IndexSnapshot& snap, analysis::index::Row row, std::uint32_t ordinal) {
+    const auto& t = snap.symbols();
     const std::string overload = ordinal == 0 ? "" : "+" + std::to_string(ordinal);
     std::string out = "ulsp . . . " + escaped(t.path(row)) + "/";
     const auto parts = name_parts(t.qualified_name(row));
@@ -185,6 +191,14 @@ std::string scip_symbol(const IndexSnapshot& snap, analysis::index::Row row) {
         }
     }
     return out;
+}
+
+} // namespace
+
+std::string scip_symbol(const IndexSnapshot& snap, analysis::index::Row row) {
+    std::vector<std::uint32_t> ordinals(snap.symbols().size());
+    number_overloads(snap, snap.row_file(row), ordinals);
+    return symbol_of(snap, row, ordinals[row]);
 }
 
 ExportCounts export_jsonl(const IndexSnapshot& snap, std::ostream& out) {
@@ -278,14 +292,22 @@ ExportCounts export_scip(const IndexSnapshot& snap, const std::filesystem::path&
         std::int32_t roles = 0;
     };
 
+    std::vector<std::uint32_t> ordinals(t.size());
+    for (std::uint32_t file = 0; file < snap.files().size(); ++file) {
+        number_overloads(snap, file, ordinals);
+    }
+    const auto symbol = [&](analysis::index::Row row) {
+        return symbol_of(snap, row, ordinals[row]);
+    };
     std::vector<std::vector<Site>> sites(snap.files().size());
+    FileRefs read(snap);
     for (analysis::index::Row r = 0; r < t.size(); ++r) {
         const std::uint32_t node = t.live(r) ? snap.row_node(r) : kNoIndex;
         if (node == kNoIndex) {
             continue;
         }
         sites[snap.row_file(r)].push_back({t.start_byte[r], t.end_byte[r], r, role_definition});
-        for (const auto& site : reference_sites(snap, node)) {
+        for (const auto& site : reference_sites(snap, node, {}, &read)) {
             if (site.certain) {
                 sites[site.file].push_back(
                     {site.begin, site.end, r, site.import ? role_import : role_read});
@@ -326,17 +348,14 @@ ExportCounts export_scip(const IndexSnapshot& snap, const std::filesystem::path&
             const auto starts = line_starts(source.text());
             for (const Site& site : sites[file]) {
                 if (site.roles != role_definition) {
-                    occurrences.push_back({range(starts, site.begin, site.end),
-                                           scip_symbol(snap, site.row),
-                                           site.roles,
-                                           {}});
+                    occurrences.push_back(
+                        {range(starts, site.begin, site.end), symbol(site.row), site.roles, {}});
                     continue;
                 }
                 const auto name =
                     rec.extracted->facts().defs.name_range[snap.row_def(site.row)].bytes;
-                occurrences.push_back({range(starts, name.begin, name.end),
-                                       scip_symbol(snap, site.row), site.roles,
-                                       range(starts, site.begin, site.end)});
+                occurrences.push_back({range(starts, name.begin, name.end), symbol(site.row),
+                                       site.roles, range(starts, site.begin, site.end)});
             }
         }
         std::sort(occurrences.begin(), occurrences.end(), [](const auto& a, const auto& b) {
@@ -360,7 +379,7 @@ ExportCounts export_scip(const IndexSnapshot& snap, const std::filesystem::path&
                 continue;
             }
             proto::Writer info;
-            info.bytes(1, scip_symbol(snap, r));
+            info.bytes(1, symbol(r));
             if (const auto said = docs.of(r); !said.empty()) {
                 info.bytes(3, said);
             }

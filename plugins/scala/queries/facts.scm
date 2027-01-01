@@ -5,6 +5,13 @@
 ; Its paths are read from the statement: no node spans one.
 (import_declaration) @import
 
+; `extends shop.Till`, `extends shop.Rack[Int]`: tags.scm has the names nothing is before.
+(extends_clause
+  [
+    (stable_type_identifier (type_identifier) @name .)
+    (generic_type . (stable_type_identifier (type_identifier) @name .))
+  ]) @reference.inherit
+
 ; `functions.pick(1)` and `functions(1)` of a variable: no object or method of its name.
 (field_expression value: (identifier) @reference.local)
 (call_expression function: (identifier) @reference.local)
@@ -48,3 +55,16 @@
 ([(function_definition name: (identifier) @definition.implicit)
   (function_declaration name: (identifier) @definition.implicit)]
   (#match? @definition.implicit "^(apply|unapply|unapplySeq|update|unary_.*)$"))
+
+; What starts a program: `def main(args: Array[String])`.
+((function_definition
+  name: (identifier) @definition.implicit
+  parameters: (parameters
+    .
+    (parameter type: (generic_type
+      type: (type_identifier) @_array
+      type_arguments: (type_arguments . (_) @_of .)))
+    .))
+  (#eq? @definition.implicit "main")
+  (#eq? @_array "Array")
+  (#any-of? @_of "String" "java.lang.String"))

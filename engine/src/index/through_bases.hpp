@@ -7,6 +7,7 @@
 #include "analysis/support/strings.hpp"
 #include "engine/index/index_snapshot.hpp"
 #include "engine/index/name_uses.hpp"
+#include "index/shapes.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -17,10 +18,11 @@ namespace ulsp::indexer {
 
 class ThroughBases {
 public:
-    explicit ThroughBases(const IndexSnapshot& snap) : snap_(snap) {}
+    ThroughBases(const IndexSnapshot& snap, const NameScan& scan, ScanTime& time)
+        : snap_(snap), shapes_(snap, scan, time) {}
 
-    /// Fills in what may run `node` by another name or by none: NameUses::overridden, through,
-    /// overrides_unseen and implicit.
+    /// Fills in what may run `node` by another name or by none: NameUses::overridden, by_shape,
+    /// through, overrides_unseen and implicit. Not `complete` where the time was up before.
     void tell(std::uint32_t node, NameUses& out);
 
 private:
@@ -32,6 +34,7 @@ private:
     const Users& users_of(const std::vector<std::uint32_t>& bases);
 
     const IndexSnapshot& snap_;
+    Shapes shapes_;
     std::map<std::vector<std::uint32_t>, Users> users_; // by the overridden methods
 };
 

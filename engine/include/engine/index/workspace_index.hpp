@@ -222,6 +222,10 @@ public:
     /// (Workspace::look_at_unwatched); how many there are.
     std::size_t look_at_unwatched();
 
+    /// Has the next `catch_up` compare the whole disk with the file table
+    /// (Workspace::look_everywhere).
+    void look_everywhere();
+
     /// Moves watcher events into the workspace without integrating them;
     /// publishes the new pending set when the disk moved. Drops an undecodable
     /// cache, as `catch_up` does.
@@ -421,6 +425,7 @@ private:
     /// `ws_->left_out()` at that version of it.
     std::shared_ptr<const workspace::LeftOutReport> left_out_;
     std::uint64_t left_out_version_ = 0;
+    std::uint64_t looks_ = 0;  // Workspace::looks, as of the last publish_since()
     std::uint64_t proofs_ = 0; // Workspace::proofs() as published
     HeldFiles held_;
     IncludedFiles included_;

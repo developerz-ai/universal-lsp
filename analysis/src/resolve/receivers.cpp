@@ -1,10 +1,12 @@
 // Resolve members through proven types, lexical bindings, or qualified paths.
+#include "analysis/extract/python_cls.hpp"
 #include "closed_sets.hpp"
 #include "cpp_lookup.hpp"
 #include "cpp_paths.hpp"
 #include "global_types.hpp"
 #include "kotlin_lookup.hpp"
 #include "lookup.hpp"
+#include "lua_modules.hpp"
 #include "overloads.hpp"
 #include "package_paths.hpp"
 #include "python_uses.hpp"
@@ -44,13 +46,20 @@ Outcome Lookup::members(Outcome o) const {
         return o;
     }
     // C, C++: a value's member (`x.f`, `x.y.f`) is never a namespace's free
-    // function, whatever the last name spells.
+    // function, whatever the last name spells. Nor is a value the class it is called as: whose
+    // `f` that is, `auto x = make();` does not say. A variable may have a struct of its own.
     std::erase_if(o.targets, [&](SymRef r) {
         const auto& f = rec(r.file).surface();
         return (f.defs.kind[r.def] == DefKind::function && !in_class(f, r.def)) ||
                namespace_function(r);
     });
-    return Outcome::of(std::move(o.targets), o.provenance);
+    o = Outcome::of(std::move(o.targets), o.alone);
+    o.demote_if([&](SymRef r) {
+        const auto& defs = rec(r.file).surface().defs;
+        const auto owner = defs.parent[r.def];
+        return owner == extract::kNone || extract::names_type(defs.kind[owner]);
+    });
+    return o;
 }
 
 Outcome Lookup::global_past(SymRef owner, Sid name, RefContext context, std::uint32_t enclosing) {
@@ -166,6 +175,12 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     if (receiver == "?" || run) {
         return global(name_sid, context, true, false, enclosing);
     }
+    if (self_.language == "c" && !path) {
+        const CppLookup::Site site{.offset = at_, .enclosing = enclosing};
+        if (auto o = cpp().c_member(receiver, name, context, site); o.certain()) {
+            return o;
+        }
+    }
     if (self_.language == "ruby" && receiver.starts_with("::")) {
         return ruby().rooted(receiver.substr(2), path, name, context);
     }
@@ -220,7 +235,8 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     auto with = [](std::vector<SymRef> targets, Provenance certain) {
         return Outcome::of(std::move(targets), certain);
     };
-    if (is_self(receiver)) {
+    if (is_self(receiver) || (self_.language == "python" && receiver == extract::kCls &&
+                              extract::class_of_cls(facts_, enclosing) != extract::kNone)) {
         if (const auto owner = owner_of(enclosing)) {
             if (auto o = of_this(*owner, receiver == "super", name, context, enclosing);
                 o.found()) {
@@ -271,8 +287,8 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             // `p.repo.run()` of a parameter `p`: its member, whatever class is called `repo`.
             // In Java and Kotlin a class stands there behind its package alone (PackagePaths).
             if (o.certain() &&
-                (outside == Tri::maybe || self_.language == "java" || self_.language == "kotlin" ||
-                 unimported(o.targets.front()) ||
+                (outside == Tri::maybe || self_.members_only || self_.language == "java" ||
+                 self_.language == "kotlin" || unimported(o.targets.front()) ||
                  held_in_function(receiver.substr(0, receiver.find_first_of(".-?!&")),
                                   enclosing))) {
                 o.demote();
@@ -433,7 +449,10 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         ClosedSets(*this).of_path(o);
         if (self_.language == "python") { // which knows what a star brings, too
             o = PythonUses(*this).held(std::move(o), receiver, context, enclosing, true);
-        } else if (own || !imported_too) {
+        } else if (imported_too && speaks_lua(self_.language)) {
+            o.demote_if(
+                [&](SymRef t) { return !LuaModules(*this).added(t, receiver_sid, enclosing); });
+        } else if (own || !imported_too || self_.unseen_names == extract::UnseenNames::module) {
             o.demote_if([&](SymRef t) { return unimported(t); });
         }
         if (o.kind != Outcome::Kind::none && !Overloads(*this).refuses(o)) {
@@ -453,6 +472,7 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             types = {}; // `mod route;` beside a variable `route`: `route.call()` is a value's
         }
         if (auto o = of_type(types); o.kind != Outcome::Kind::none) {
+            o.demote_if([&](SymRef) { return self_.members_only && !path; });
             return o;
         }
     }

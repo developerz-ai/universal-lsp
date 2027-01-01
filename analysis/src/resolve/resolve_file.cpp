@@ -14,6 +14,7 @@
 #include "records.hpp"
 #include "shared_packages.hpp"
 #include "synthesize.hpp"
+#include "type_guards.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -57,12 +58,16 @@ EdgeKind edge_to(Workspace& ws, const FileRecord& from, std::string_view name, E
         edge == EdgeKind::reads &&
         (language == "csharp" || language == "java" || language == "kotlin" || language == "swift");
     const bool initialized = edge == EdgeKind::writes && language == "cpp";
-    if (to.def == kNone || !(rust || read_of_a_type || initialized)) {
+    const bool made = edge == EdgeKind::instantiates; // or a field is read: `new this.model()`
+    if (to.def == kNone || !(rust || read_of_a_type || initialized || made)) {
         return edge;
     }
     const auto kind = ws.records[to.file].surface().defs.kind[to.def];
     if (rust) {
         return rust_edge(edge, kind);
+    }
+    if (made) {
+        return extract::names_type(kind) ? edge : EdgeKind::reads;
     }
     const auto of_a_type = initialized ? EdgeKind::calls : EdgeKind::references;
     return extract::names_type(kind) ? of_a_type : edge;
@@ -155,8 +160,9 @@ void import_edges(Workspace& ws, FileId file, FlatSet<Sid>& consulted,
         const auto spec = facts.str(facts.imports.spec[i]);
         detail::watch_import(ws, rec.language, spec, imp, consulted);
         for (const auto t : imp.targets) {
-            const bool sure = rec.language != "swift" ||
-                              ws.files.swift_home(file).package == ws.files.swift_home(t).package;
+            const bool sure = !imp.perhaps &&
+                              (rec.language != "swift" ||
+                               ws.files.swift_home(file).package == ws.files.swift_home(t).package);
             if (t != file && sure) {
                 edges.push_back({.from_def = kNone,
                                  .to = {t, kNone},
@@ -166,6 +172,15 @@ void import_edges(Workspace& ws, FileId file, FlatSet<Sid>& consulted,
             }
         }
     }
+}
+
+/// Whether definition `scope` has the base that a reference in it names. No type of the file has
+/// `Shop` of Rust's `impl Shop for u32` or Swift's `extension Int: Shop`, nor `Till` of `export
+/// default class extends Till {}`, and in Rust no module and no function has one: there it is a use
+/// of the name as any other.
+bool has_a_base(const extract::FileFacts& facts, std::uint32_t scope) {
+    return scope != kNone &&
+           (facts.language != "rust" || extract::names_type(facts.defs.kind[scope]));
 }
 
 } // namespace
@@ -196,7 +211,8 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
     ws.asking = ws.speaker = file;
     ++ws.turn;
     rec.parked = rec.over_cap = rec.external = 0;
-    rec.keyword_targets.clear();
+    forget_labels(ws, file);
+    rec.trusted_refs.clear();
     const auto take = [&](std::uint32_t from, EdgeKind edge, const Outcome& o,
                           std::string_view name = {}) {
         switch (o.kind) {
@@ -224,7 +240,8 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
             break;
         }
     };
-    ProvenRefs proven(ws, facts);
+    const TableReads::For noted(ws.names.reads, file);
+    ProvenRefs proven(ws, facts, rec.attribute_suffix);
     std::uint32_t r = 0;
     try {
         const parse::TimeLimit time(limit);
@@ -234,31 +251,31 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
         lookup.rust_imports(rec.imports);
         import_edges(ws, file, consulted, edges);
         RunBy run_by(facts, rules_of(ws, rec.language).runs);
+        const bool script = rec.unseen_names == extract::UnseenNames::es_module;
+        TypeGuards guards(lookup);
         for (; r < facts.refs.size(); ++r) {
             parse::TimeLimit::check();
             if (facts.refs.keyword_owner(r) != nullptr) {
                 // A label binds a parameter, which is no graph node: no edge.
                 if (const auto target = keyword_argument(lookup, r)) {
                     rec.keyword_targets.push_back(*target);
+                    if (target->callee.file != file) {
+                        ws.labelled[target->callee.file].insert(file);
+                    }
                 }
                 continue;
             }
             // Ruby's `x.level = v` calls `level=`.
             auto kind = rec.calls_setter(facts, r) ? EdgeKind::calls
                                                    : graph::edge_kind(facts.refs.context[r]);
-            if (kind == EdgeKind::extends && facts.refs.enclosing[r] == kNone) {
-                if (rec.language != "ruby") {
-                    // Outside any type it is Rust's bare `impl Foo`: no base, but as proven a use
-                    // of the name as the `impl Default for Foo` beside it.
-                    proven.add(r, lookup.resolve(r));
-                    continue;
-                }
-                kind = EdgeKind::references; // the includer has no name: the file names the module
+            if (kind == EdgeKind::extends && !has_a_base(facts, facts.refs.enclosing[r])) {
+                kind = EdgeKind::references;
             }
             if (!kind) {
                 continue;
             }
-            auto o = lookup.resolve(r);
+            ws.on_trust = false;
+            auto o = script ? guards.narrowed(r, lookup.resolve(r)) : lookup.resolve(r);
             if (rec.language == "python" && !o.found()) {
                 if (auto value = PythonUses(lookup).value(r); value.found()) {
                     o = std::move(value);
@@ -281,6 +298,9 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
             }
             take(facts.refs.enclosing[r], *kind, o, facts.str(facts.refs.name[r]));
             proven.add(r, o);
+            if (ws.on_trust && o.certain()) {
+                rec.trusted_refs.push_back(r);
+            }
         }
         for (const auto& [from, runs] : Constructors(lookup).implied()) {
             if (runs.found()) {
@@ -299,6 +319,7 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
         rec.over_cap += static_cast<std::uint32_t>(facts.refs.size()) - r;
         cut_short_.push_back(file);
         ws.clear_answers(); // the lookup may have left one half made
+        ws.names.reads.drop(file);
     }
     rec.proven_refs = proven.apart();
     cpp_definition_edges(ws, file, consulted, edges);
@@ -308,6 +329,11 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
     edges.erase(dup.begin(), dup.end());
     std::vector<Sid> sorted(consulted.begin(), consulted.end());
     std::ranges::sort(sorted);
+    if (c_family(rec.language)) {
+        ws.names.reads.drop(file);
+    } else {
+        ws.names.reads.check(file, ws.files.path(file), sorted, ws.strings);
+    }
     ws.reverse.update(file, rec.consulted, sorted);
     rec.consulted = std::move(sorted);
     // Stems of this file's imports and of the re-exports its lookups followed.

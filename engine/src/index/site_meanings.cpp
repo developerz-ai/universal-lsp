@@ -5,7 +5,10 @@
 #include "engine/core/error.hpp"
 #include "engine/core/hash.hpp"
 #include "engine/index/name_uses.hpp"
+#include "engine/index/reference_sites.hpp"
+#include "index/file_refs.hpp"
 #include "index/file_text.hpp"
+#include "index/name_syntax.hpp"
 #include "index/name_verdict.hpp"
 
 #include <algorithm>
@@ -48,7 +51,7 @@ public:
 
     FileNames& file() {
         if (!names_) {
-            names_.emplace(snap_, file_, text_, words_, scan_.stop);
+            names_.emplace(snap_, file_, text_, words_, scan_);
         }
         return *names_;
     }
@@ -104,17 +107,6 @@ void each_file(const IndexSnapshot& snap, std::span<const SymbolPlaces> asked, c
     }
 }
 
-/// Only what stands alone between a brace or comma and the next is a shorthand.
-bool may_be_shorthand(std::string_view text, std::uint32_t begin, std::size_t length) {
-    constexpr std::string_view space = " \t\r\n";
-    const auto before =
-        begin == 0 ? std::string_view::npos : text.find_last_not_of(space, begin - 1);
-    const auto after = text.find_first_not_of(space, begin + length);
-    return before != std::string_view::npos && after != std::string_view::npos &&
-           (text[before] == '{' || text[before] == ',') &&
-           (text[after] == '}' || text[after] == ',' || text[after] == '=');
-}
-
 /// Whether some import of the file brings `name` in from outside the workspace.
 bool brought_from_outside(const IndexSnapshot& snap, std::uint32_t file, std::string_view name,
                           WorkspaceWords& words) {
@@ -128,7 +120,8 @@ bool brought_from_outside(const IndexSnapshot& snap, std::uint32_t file, std::st
         const auto bound =
             std::span(imports.bound_names).subspan(imports.first_bound[i], imports.bound_count[i]);
         if (std::ranges::any_of(bound, [&](auto b) { return facts.str(b) == name; }) &&
-            words.outside(facts.str(imports.spec[i]), record.language())) {
+            words.outside(facts.str(imports.spec[i]), record.language()) &&
+            !words.lacks(record.path, facts, facts.str(imports.spec[i]))) {
             return true;
         }
     }
@@ -164,10 +157,10 @@ std::vector<SiteMeaning> site_meanings(const IndexSnapshot& snap, std::uint32_t 
     return std::move(site_meanings(snap, std::array{SymbolPlaces{node, places}}, scan).front());
 }
 
-std::vector<std::string> renamed_spellings(const IndexSnapshot& snap, std::uint32_t node,
-                                           std::span<const SitePlace> places,
-                                           const std::string& new_name, const NameScan& scan) {
-    std::vector<std::string> out(places.size(), new_name);
+std::vector<RenamedSpelling> renamed_spellings(const IndexSnapshot& snap, std::uint32_t node,
+                                               std::span<const SitePlace> places,
+                                               const std::string& new_name, const NameScan& scan) {
+    std::vector<RenamedSpelling> out(places.size(), RenamedSpelling{new_name});
     // What is not known is not written: the wrong one of the two changes the program.
     const auto unread = [&](std::size_t i) {
         throw core::BudgetExceeded("indexer::renamed_spellings",
@@ -180,13 +173,16 @@ std::vector<std::string> renamed_spellings(const IndexSnapshot& snap, std::uint3
     each_file(
         snap, std::array{SymbolPlaces{node, places}}, scan,
         [&](const NameSubject& subject, Names& names, auto /*a*/, auto i) {
-            if (!may_be_shorthand(names.text(), places[i].begin, subject.name.size())) {
+            const auto length = subject.name.size();
+            if (!may_be_shorthand(names.text(), places[i].begin, length) &&
+                !(subject.language == "csharp" &&
+                  may_be_projected(names.text(), places[i].begin, length))) {
                 return;
             }
             auto& file = names.file();
-            out[i] = file.in_time(std::string{},
+            out[i] = file.in_time(RenamedSpelling{},
                                   [&] { return file.renamed(subject, places[i].begin, new_name); });
-            if (out[i].empty()) {
+            if (out[i].text.empty()) {
                 unread(i);
             }
         },
@@ -454,9 +450,10 @@ std::vector<std::vector<ReferenceSite>> settled_sites(const IndexSnapshot& snap,
     std::vector<std::vector<ReferenceSite>> out;
     std::vector<InDoubt> doubts;
     std::vector<SymbolPlaces> asked;
+    FileRefs read(snap);
     for (std::size_t n = 0; n < nodes.size(); ++n) {
         out.push_back(
-            reference_sites(snap, nodes[n], together.empty() ? SymbolNodes{} : together[n]));
+            reference_sites(snap, nodes[n], together.empty() ? SymbolNodes{} : together[n], &read));
         doubts.push_back(in_doubt(snap, nodes[n], out.back(), scan, guesses));
     }
     for (std::size_t n = 0; n < nodes.size(); ++n) {

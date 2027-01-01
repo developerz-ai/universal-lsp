@@ -238,27 +238,30 @@ TEST(ResolveWays, BasesInLayersThatShareTheLayerAbove) {
     EXPECT_LE(ulsp::test::growth(cpp, kLayers), 2 * ulsp::test::linear);
 }
 
+/// The steps of `uses` uses of one name of which every other is proven, in one function or `apart`,
+/// each two in one of their own.
+std::uint64_t steps_of_uses(bool apart, int uses) {
+    const auto body = repeated(uses, [&](int i) {
+        const auto next = "  till().open();\n}\nexport function go" + std::to_string(i) + "() {\n";
+        return (i % 2 == 0 ? "  till().open();\n" : "  other().open();\n") + (apart ? next : "");
+    });
+    return steps_to_resolve(
+        "typescript", {{"till.ts", "export class Till { open() { return 1; } }\n"
+                                   "export function till(): Till { return new Till(); }\n"},
+                       {"use.ts", "import { till } from './till';\nimport { other } from 'lib';\n"
+                                  "export function go() {\n" +
+                                      body + "}\n"}});
+}
+
 // Which of the uses of a name in one function are proven is kept where not all of them are: a list
 // of them, and none is looked for in it.
 TEST(ResolveWays, UsesOfOneNameThatAreNotAllProven) {
-    const auto cost = [](bool apart, int uses) {
-        const auto body = repeated(uses, [&](int i) {
-            const auto next =
-                "  till().open();\n}\nexport function go" + std::to_string(i) + "() {\n";
-            return (i % 2 == 0 ? "  till().open();\n" : "  other().open();\n") +
-                   (apart ? next : "");
-        });
-        return steps_to_resolve(
-            "typescript",
-            {{"till.ts", "export class Till { open() { return 1; } }\n"
-                         "export function till(): Till { return new Till(); }\n"},
-             {"use.ts", "import { till } from './till';\nimport { other } from 'lib';\n"
-                        "export function go() {\n" +
-                            body + "}\n"}});
-    };
-    const auto in_one = [&](int uses) { return cost(false, uses); };
-    const auto in_many = [&](int uses) { return cost(true, uses); }; // functions
+    const auto in_one = [](int uses) { return steps_of_uses(false, uses); };
     EXPECT_LE(ulsp::test::growth(in_one, 5 * kFew), ulsp::test::linear);
+}
+
+TEST(ResolveWays, FunctionsWithUsesThatAreNotAllProven) {
+    const auto in_many = [](int uses) { return steps_of_uses(true, uses); };
     EXPECT_LE(ulsp::test::growth(in_many, kFew), ulsp::test::linear);
 }
 

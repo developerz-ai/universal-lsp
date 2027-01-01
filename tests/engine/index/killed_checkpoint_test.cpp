@@ -3,12 +3,16 @@
 // the index before or the one after, whole, and the leavings go with its own checkpoint.
 //
 // Every process here is a child: one that has threads must not be forked, and an index has some.
+#include "../edit/linux_process.hpp"
 #include "engine/cache/checkpoint.hpp"
+#include "engine/cache/snapshot_export.hpp"
+#include "engine/core/owned_file.hpp"
 #include "index_fixture.hpp"
 
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <cerrno>
 #include <csignal>
 #include <exception>
 #include <functional>
@@ -18,6 +22,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace ulsp::test {
 namespace {
@@ -157,6 +162,168 @@ TEST_F(KilledCheckpoint, LeavesTheOneBeforeOrTheOneAfter) {
         }
     }
 }
+
+#if defined(__linux__)
+// Somebody puts a file where a snapshot is about to have one, or saves one over what it has there,
+// right before each change of the disk that the copy makes: it is not written to, and does not go
+// with a snapshot that comes to nothing.
+TEST_F(KilledCheckpoint, ASnapshotLeavesTheFilesThatComeInItsWay) {
+    ASSERT_EQ(save(0), 0);
+    auto names = cache::checkpoint_parts(cache());
+    names.emplace_back(cache::index_file);
+    const auto to = scratch_.path() / "snapshot";
+    const auto save_over = [&](const std::string& name) {
+        spit(to / "saved", "mine");
+        fs::rename(to / "saved", to / name);
+    };
+    for (const auto& way : std::vector<std::pair<bool, bool>>{
+             {true, false}, {false, false}, {true, true}, {false, true}}) {
+        const bool links = way.first;
+        const bool over = way.second;
+        const auto body = [&] {
+            if (!links && (!refuse(SYS_linkat, EPERM)
+#if defined(SYS_link)
+                           || !refuse(SYS_link, EPERM)
+#endif
+                               )) {
+                return Went::nowhere;
+            }
+            try {
+                const bool as_asked = cache::export_snapshot(cache(), to, {}).linked == links;
+                return as_asked ? Went::well : Went::wrong;
+            } catch (const core::FileExists&) {
+                return Went::well;
+            } catch (const core::Error& e) {
+                std::cerr << (over ? "" : e.what());
+                return over ? Went::well : Went::wrong; // what was saved is no part of an index
+            }
+        };
+        std::size_t kept = 0;
+        for (int nth = 1;; ++nth) {
+            ASSERT_LT(nth, 100);
+            SCOPED_TRACE((links ? "linked, before change " : "copied, before change ") +
+                         std::to_string(nth));
+            fs::remove_all(to);
+            bool stopped = false;
+            std::vector<std::string> mine;
+            const auto ended = stop_before_change(nth, body, [&] {
+                stopped = true;
+                for (const auto& name : names) {
+                    if (!fs::is_directory(to) || fs::exists(to / name) != over) {
+                        continue;
+                    }
+                    over ? save_over(name) : spit(to / name, "mine");
+                    mine.push_back(name);
+                }
+                return true;
+            });
+            if (ended == Ended::not_traced && nth == 1) {
+                GTEST_SKIP()
+                    << "this system lets no process be watched, or refuses no call for one";
+            }
+            ASSERT_EQ(ended, Ended::by_itself);
+            for (const auto& name : mine) {
+                EXPECT_EQ(slurp(to / name), "mine") << name;
+            }
+            kept += mine.size();
+            if (!stopped) {
+                break; // it makes no more changes
+            }
+        }
+        EXPECT_GE(kept, names.size());
+    }
+}
+
+// No snapshot comes of it, and right before each change that it makes then somebody saves over what
+// it has there: no name that they can use too is taken away, nor is there one yet.
+TEST_F(KilledCheckpoint, ASnapshotThatFailsTakesNoNameAway) {
+    ASSERT_EQ(save(0), 0);
+    fs::remove(cache() / cache::checkpoint_parts(cache()).front());
+    const auto to = scratch_.path() / "snapshot";
+    for (const bool links : {true, false}) {
+        const auto body = [&] {
+            if (!links && (!refuse(SYS_linkat, EPERM)
+#if defined(SYS_link)
+                           || !refuse(SYS_link, EPERM)
+#endif
+                               )) {
+                return Went::nowhere;
+            }
+            try {
+                static_cast<void>(cache::export_snapshot(cache(), to, {}));
+                return Went::wrong;
+            } catch (const core::Error&) {
+                return Went::well;
+            }
+        };
+        for (int nth = 1; nth <= 10; ++nth) { // two tries of its sixteen
+            SCOPED_TRACE((links ? "linked, before change " : "copied, before change ") +
+                         std::to_string(nth));
+            fs::remove_all(to);
+            bool saved = false;
+            const auto ended = stop_before_change(nth, body, [&] {
+                saved = fs::exists(to / cache::index_file);
+                if (saved) {
+                    spit(scratch_.path() / "saved", "mine");
+                    fs::rename(scratch_.path() / "saved", to / cache::index_file);
+                }
+                return true;
+            });
+            if (ended == Ended::not_traced && nth == 1) {
+                GTEST_SKIP()
+                    << "this system lets no process be watched, or refuses no call for one";
+            }
+            ASSERT_EQ(ended, Ended::by_itself);
+            EXPECT_FALSE(saved) << "it has its name before it is known to be whole";
+            EXPECT_EQ(slurp(to / cache::index_file), saved ? "mine" : "");
+        }
+    }
+}
+
+// A checkpoint puts its index in the place of the one that is about to be linked, and takes a part
+// of that away: the link is of the new one, and goes too when no snapshot comes of it.
+TEST_F(KilledCheckpoint, ASnapshotThatComesToNothingLeavesNoIndex) {
+    ASSERT_EQ(save(0), 0);
+    const auto part = cache::checkpoint_parts(cache()).front();
+    const auto index = cache() / cache::index_file;
+    const auto to = scratch_.path() / "snapshot";
+    const auto aside = scratch_.path() / "aside";
+    const auto body = [&] {
+        try {
+            static_cast<void>(cache::export_snapshot(cache(), to, {}));
+        } catch (const core::Error&) { // some part was there no more, each time that it looked
+        }
+        return Went::well;
+    };
+    int nothing = 0;
+    for (int nth = 1;; ++nth) {
+        ASSERT_LT(nth, 100);
+        SCOPED_TRACE("before change " + std::to_string(nth));
+        fs::remove_all(to);
+        bool stopped = false;
+        const auto ended = stop_before_change(nth, body, [&] {
+            stopped = true;
+            fs::copy_file(index, scratch_.path() / "newer");
+            fs::rename(scratch_.path() / "newer", index);
+            fs::rename(cache() / part, aside);
+            return true;
+        });
+        if (ended == Ended::not_traced && nth == 1) {
+            GTEST_SKIP() << "this system lets no process be watched";
+        }
+        ASSERT_EQ(ended, Ended::by_itself);
+        if (!stopped) {
+            break; // it makes no more changes
+        }
+        fs::rename(aside, cache() / part);
+        if (!fs::exists(to / part)) {
+            EXPECT_TRUE(fs::is_empty(to)) << "an index without all of its parts";
+            ++nothing;
+        }
+    }
+    EXPECT_GE(nothing, 2) << "before the index, and before that part";
+}
+#endif
 
 } // namespace
 } // namespace ulsp::test

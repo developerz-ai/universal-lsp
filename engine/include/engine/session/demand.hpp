@@ -41,6 +41,9 @@ struct Demand {
     std::string query;
     /// Text with the frames of a stack trace: the files those are in, and no other word of it.
     std::string trace{};
+    /// It is asked in order to write. An answer may miss what no event told of, and says how fresh
+    /// it is; a write would leave that broken. So the disk is asked, and not the watcher alone.
+    bool everywhere = false;
 
     bool empty() const noexcept { return paths.empty() && query.empty() && trace.empty(); }
 };

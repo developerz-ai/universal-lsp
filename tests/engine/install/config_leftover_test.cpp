@@ -85,7 +85,7 @@ TEST_P(ConfigLeftoverTest, AnotherConfigTakenMeanwhileStaysAndTheOldOneIsNamed) 
     const auto report = install_project();
     const auto kept = report.find("kept a previous configuration");
     ASSERT_NE(kept, std::string::npos) << report;
-    const auto at = report.find(recoveries().string(), kept);
+    const auto at = report.find(fs::canonical(recoveries()).string(), kept);
     ASSERT_NE(at, std::string::npos) << report;
     EXPECT_EQ(slurp(report.substr(at, report.find('\n', at) - at)), kOthers);
     EXPECT_EQ(slurp(shared()).find("docs"), std::string::npos);

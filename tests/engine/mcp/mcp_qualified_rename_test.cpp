@@ -29,14 +29,12 @@ void PrintTo(const QualifiedRename& c, std::ostream* out) {
 
 const std::vector<QualifiedRename>& qualified_renames() {
     static const std::vector<QualifiedRename> kCases{
-        // A package-private class can be renamed in place. Keep the uses fully
-        // qualified, but in the same package so they can still access the class.
         {"Java",
-         {{"shop/Till.java", "package shop;\nclass Till {\n"
+         {{"shop/Till.java", "package shop;\npublic class Till {\n"
                              "  public static int make() { return 1; }\n"
                              "  public static class Slip {}\n}\n"},
-          {"shop/Ext.java", "package shop;\nclass Ext extends shop.Till {}\n"},
-          {"shop/Use.java", "package shop;\nclass Use {\n  shop.Till field;\n"
+          {"desk/Ext.java", "package desk;\nclass Ext extends shop.Till {}\n"},
+          {"desk/Use.java", "package desk;\nclass Use {\n  shop.Till field;\n"
                             "  Object b() { return new shop.Till(); }\n"
                             "  int c() { return shop.Till.make(); }\n"
                             "  boolean d(Object o) { return o instanceof shop.Till; }\n"
@@ -46,8 +44,8 @@ const std::vector<QualifiedRename>& qualified_renames() {
                             "  shop.Till.Slip k;\n}\n"}},
          true},
         {"JavaAnnotation",
-         {{"shop/Till.java", "package shop;\n@interface Till {}\n"},
-          {"shop/Use.java", "package shop;\n@shop.Till\nclass Use {\n  @shop.Till() int a;\n}\n"}},
+         {{"shop/Till.java", "package shop;\npublic @interface Till {}\n"},
+          {"desk/Use.java", "package desk;\n@shop.Till\nclass Use {\n  @shop.Till() int a;\n}\n"}},
          true},
         {"Kotlin",
          {{"shop/Till.kt", "package shop\nopen class Till\n"},
@@ -94,7 +92,10 @@ TEST_P(EngineMcpQualifiedRename, ChangesAllOrNothing) {
     const bool applied = r.text.starts_with("status: applied\n");
     EXPECT_EQ(applied, GetParam().proven) << r.text;
     for (const auto& [path, text] : files) {
-        EXPECT_EQ(slurp(repo() / path), applied ? renamed(text) : text) << path << '\n' << r.text;
+        // A public class of Java is found in the file of its name alone.
+        const auto now = applied && path.ends_with(".java") ? renamed(path) : path;
+        ASSERT_TRUE(ulsp::test::fs::exists(repo() / now)) << now << '\n' << r.text;
+        EXPECT_EQ(slurp(repo() / now), applied ? renamed(text) : text) << path << '\n' << r.text;
     }
 }
 

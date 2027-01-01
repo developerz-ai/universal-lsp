@@ -10,8 +10,13 @@
 #include "lsp/documents.hpp"
 
 #include <cstdint>
+#include <map>
 #include <optional>
+#include <span>
 #include <stop_token>
+#include <string_view>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace ulsp::lsp::detail {
@@ -34,6 +39,9 @@ struct Local {
     /// is a property, a constant of a Python class. The scopes prove its uses in this file, the
     /// index has the rest.
     bool shared = false;
+    /// Such a one that is named through its type: of_a_type(), and what else the body of a class of
+    /// Python has, a class.
+    bool of_type = false;
 
     const analysis::parse::LocalNames::Variable& meant() const {
         return names->variables()[variable];
@@ -48,8 +56,41 @@ struct Local {
     std::vector<const analysis::parse::LocalNames::Use*> uses() const;
 };
 
+/// Where a document declares its names, in the order that they are asked for: of each version once
+/// (DocView::declared), for an answer may ask at every reference of it.
+struct DeclaredNames {
+    DeclaredNames(const analysis::extract::FileFacts& facts,
+                  const analysis::parse::LocalNames* names);
+
+    using Placed = std::pair<std::uint32_t, std::uint32_t>; // where the name begins, and the row
+
+    /// The definitions whose name begins at `position`, ascending.
+    std::span<const Placed> at(std::uint32_t position) const;
+
+    /// Those called `name`, in the order of the text.
+    std::span<const std::uint32_t> called(std::string_view name) const;
+
+    /// Whether `position` is in a statement that imports.
+    bool imports(std::uint32_t position) const;
+
+    /// Whether a function or a class of the name, written in a function, stands between `local`
+    /// and its use at `offset`: `function f(run) { function run() {} run(); }`.
+    bool hide(const analysis::parse::LocalNames::Variable& local, std::uint32_t offset) const;
+
+private:
+    const analysis::parse::LocalNames* names_;
+    std::vector<Placed> at_;
+    std::unordered_map<std::string_view, std::vector<std::uint32_t>> called_;
+    /// By where they begin; each ends where the last of those up to it does.
+    std::vector<analysis::extract::Span> imports_;
+    /// Where the names begin of what a scope has of a function in it.
+    std::map<std::pair<std::string_view, std::uint32_t>, std::vector<std::uint32_t>> taken_;
+};
+
 /// The local the name at `offset` means. nullopt when it means none, and for the name
-/// of an import: the index knows where that comes from. `facts` are the view's.
+/// of an import: the index knows where that comes from. So does it for a method and a class in the
+/// body of a class of Python where they are defined: they are names of that for its own statements,
+/// and for all others what they are in any language. `facts` are the view's.
 std::optional<Local> local_at(const ViewPtr& view, const analysis::extract::FileFacts& facts,
                               std::uint32_t offset, const std::stop_token& stop);
 

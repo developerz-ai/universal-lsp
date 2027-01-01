@@ -197,12 +197,13 @@ TEST_F(CliAffectedWhole, AFileWithATestInItIsATestFile) {
 }
 
 // `int size();` alone in a header is C's, which says nothing of the parameters, and no edge joins
-// it to the definition (ADR 0020). The other function of the file has users: without this the
-// list was short of a test and the exit code 0.
+// it to either of two definitions (ADR 0020). The other function of the file has users: without
+// this the list was short of a test and the exit code 0.
 TEST_F(CliAffectedWhole, AFunctionThatMayBeTheOneDeclaredElsewhereIsFollowed) {
     const Files files{{"src/size.h", "int size();\nint area(int side);\n"},
                       {"src/size.cc", "#include \"size.h\"\nint size() { return 1; }\n"
                                       "int area(int side) { return side * side; }\n"},
+                      {"src/size_win.cc", "#include \"size.h\"\nint size() { return 2; }\n"},
                       {"tests/area_test.cc", "#include \"../src/size.h\"\n"
                                              "TEST(Area, Squares) { EXPECT_EQ(area(2), 4); }\n"},
                       {"tests/measure_test.cc", "#include \"../src/size.h\"\n"
@@ -387,6 +388,62 @@ TEST_F(CliAffectedWhole, AnIndexBehindTheDiskVouchesForNothing) {
     const auto r = run({"affected", "pkg/leaf.py"});
     EXPECT_EQ(r.exit, Exit::verdict_false) << r.out;
     EXPECT_NE(r.err.find("1 file changed on disk since the last sync"), std::string::npos) << r.err;
+}
+
+// It is in no index, so it is on no list. That its text has the name was known, and the answer was
+// one test, with exit 0.
+TEST_F(CliAffectedWhole, ATestThatIsTooLargeToBeIndexedIsNamed) {
+    auto files = python("tests/test_leaf.py", "def test_leaf():\n    assert leaf()\n");
+    std::string large = "from pkg.leaf import leaf\n\n\ndef test_large():\n    assert leaf()\n";
+    large += std::string(std::size_t{5} << 20, '\n');
+    files.emplace_back("tests/test_large.py", large);
+    const auto r = affected(files, "pkg/leaf.py");
+    EXPECT_EQ(r.out, "tests/test_leaf.py\n");
+    EXPECT_EQ(r.exit, Exit::verdict_false);
+    EXPECT_NE(r.err.find("tests/test_large.py is over the size limit of the index and writes the "
+                         "name of something the change reaches"),
+              std::string::npos)
+        << r.err;
+    // One without the name says nothing of the change.
+    files.back().second = std::string(std::size_t{5} << 20, '\n');
+    expect_whole(affected(files, "pkg/leaf.py"), "tests/test_leaf.py\n");
+}
+
+// With each indexed test on the list the walk was at its end, before it had asked who writes the
+// names.
+TEST_F(CliAffectedWhole, ATestThatIsTooLargeIsNamedBesideAListOfAllTheOthers) {
+    auto files = python("tests/test_leaf.py", "def test_leaf():\n    assert leaf()\n");
+    files.back() = {"tests/test_large.py",
+                    "from pkg.leaf import leaf\n\n\ndef test_large():\n    assert leaf()\n" +
+                        std::string(std::size_t{5} << 20, '\n')};
+    const auto r = affected(files, "pkg/leaf.py");
+    EXPECT_EQ(r.out, "tests/test_leaf.py\n");
+    EXPECT_EQ(r.exit, Exit::verdict_false);
+    EXPECT_NE(r.err.find("tests/test_large.py is over the size limit of the index and writes the "
+                         "name of something the change reaches"),
+              std::string::npos)
+        << r.err;
+}
+
+// The change reaches the program's `main`, so every test may break: that one too, which starts the
+// program and writes no name of it.
+TEST_F(CliAffectedWhole, EveryTestFileIsNotOneThatIsTooLargeToBeIndexed) {
+    auto files = python("pkg/cli.py", "def main():\n    return leaf()\n");
+    files.emplace_back("tests/test_large.py", "def test_large(browser):\n    browser.get(\"/\")\n" +
+                                                  std::string(std::size_t{5} << 20, '\n'));
+    const auto r = affected(files, "pkg/leaf.py");
+    EXPECT_EQ(r.out, "tests/test_other.py\n");
+    EXPECT_EQ(r.exit, Exit::verdict_false);
+    const std::string said = "tests/test_large.py is over the size limit of the index: a test that "
+                             "is there is not listed";
+    EXPECT_NE(r.err.find(said), std::string::npos) << r.err;
+    // That each test of the index is on the list by its own call of `main` says nothing of it.
+    files[2] = {"tests/test_cli.py",
+                "from pkg.cli import main\n\n\ndef test_cli():\n    assert main()\n"};
+    const auto called = affected(files, "pkg/leaf.py");
+    EXPECT_EQ(called.out, "tests/test_cli.py\n");
+    EXPECT_EQ(called.exit, Exit::verdict_false);
+    EXPECT_NE(called.err.find(said), std::string::npos) << called.err;
 }
 
 } // namespace

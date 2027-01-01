@@ -7,7 +7,7 @@ toolchain. Design: [plan 101 slice 22](../plans/2026/12/07/101-finish-engine-rep
 Where each layer runs: [testing.md §QA](../standards/testing.md#qa-what-runs-where).
 
 **Never in the gate.** It needs the network, docker, codegraph or a model CLI, and
-its timings are machine-noisy. `bin/check --deep`, the run before a release, is the
+its timings are machine-noisy. `deep.yml`, [the run before a release](releasing.md#the-deep-checks), is the
 subset that needs none of those extras but the network.
 
 **Never writes to a target repository.** Every command copies the repo's tracked
@@ -100,7 +100,7 @@ first index of the same run, which is what to compare where two machines are not
 to be read beside the share of the **bytes** that changed. By files it reads far worse than it is:
 what a pull changes are the large files, on django 3% of the source files and 19% of their bytes.
 `resolved` is how many files the pull looked up again (`ulsp sync --json`), `had to` how many have other
-edges than after the two edits before it: what separates the two is work for nothing. `bin/check --deep`
+edges than after the two edits before it: what separates the two is work for nothing. `deep.yml`
 runs four of the ten.
 
 ## The daemon soak
@@ -161,16 +161,22 @@ reported, not gated.
   that still rises after 6 passes fails the run: that is a leak per edit. The report has
   the level after each pass. Measured on 2026-12-24 over 30 minutes from the bulk index,
   slope of the floor by ten minutes: 4.7, 1.1, -0.6 MiB/min.
-
+- **Half an hour for a verdict.** Over ten minutes on a runner the slope of this server went
+  from -0.2 to 1.7 MiB/min (five runs), and that of 1.6.0 from -0.3 to 0.9 (three), so a
+  release would hang on luck. Over 27 and 30 minutes it was 0.2, 0.6 and 0.7. `deep.yml` takes
+  30; ten are enough to look for something that grows by 3 or more.
 - **The live heap beside it.** RSS also moves with what the allocator does about freed
   pages. So the bytes of the blocks in use are read before and after the storm, each time
   right after a checkpoint that has the last save, and once every question of the storm was
   asked: replaced rows gather until the next checkpoint (2 to 4 MiB in one of its 5 minutes'
   cycles here), and the first answer of each tool makes what stays (5 MiB). That takes up to
   5 minutes more at each end. They are read from
-  mimalloc's own pages by a debugger (`scripts/qa/lib/live-heap.ts`), and held to the same
-  1 MiB/min. RSS that grows over a flat live heap is holes or a purge delay; both growing is
-  a leak. Without Linux, gdb, passwordless sudo and symbols the check is a gap, not a pass.
+  mimalloc's own segments by a debugger (`scripts/qa/lib/live-heap.ts`), and held to the same
+  1 MiB/min. RSS that grows over a flat live heap is holes, a purge delay, or what the row
+  counts beside it: blocks that another thread freed and their owner did not take back, and
+  the pages of threads that have ended. Both growing is a leak. Without Linux, gdb and
+  passwordless sudo the check is a gap, not a pass. With them, a heap that cannot be read
+  fails the run.
 
 The p99 is judged over all calls, and a second table has it by tool, with each tool's calls
 over the 300 ms: the clients ask every read-only tool in turn, so one slow tool of twelve is
@@ -192,7 +198,7 @@ even when the commit is unchanged. Publication switches generations atomically,
 and existing readers can keep using their previous generation. Review any
 manifest diff as for a vendored dependency. Local rows are sibling checkouts of
 the main checkout (resolved from a worktree too), and `self` is this tree.
-Rows flagged `deep` are what `bin/check --deep` smokes; `scripts/lib/deep.test.ts` keeps the
+Rows flagged `deep` are what `deep.yml` smokes; `scripts/lib/deep.test.ts` keeps the
 two in step.
 
 ## The differential
@@ -293,7 +299,7 @@ answers over one `serve --lsp --no-daemon` session, settled first:
 scripts and procedural macros of ripgrep and of every crate its lockfile pins, so that row is
 marked `runsProjectBuild` and `bin/qa scip` refuses it. `bin/check --deep` leaves it out and
 says so at the end. `rust-truth.yml`, a machine thrown away after the job, is the one place that
-passes `--allow-project-build`; `release-please.yml` starts it at each engine tag and
+passes `--allow-project-build`; `bin/release tag` starts it at each engine tag and
 `release.yml` signs nothing until it is green. The other six only read the project:
 `scripts/qa/project-build.ts` lists the commands that do and the options that keep them so
 (`javac -proc:none`, `GOPROXY=off`), and a manifest row with any other command must be marked.

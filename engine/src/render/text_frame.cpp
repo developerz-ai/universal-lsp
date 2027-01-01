@@ -3,6 +3,7 @@
 #include "engine/core/count.hpp"
 #include "engine/core/one_line.hpp"
 #include "engine/core/utf8.hpp"
+#include "engine/index/unread_files.hpp"
 
 #include <algorithm>
 #include <array>
@@ -45,6 +46,10 @@ std::string freshness(const indexer::IndexStatus& status) {
     }
     if (const std::size_t n = status.left_out == nullptr ? 0 : status.left_out->source(); n != 0) {
         out += " · " + std::to_string(n) + " tracked source files left out, see status";
+    }
+    if (status.unreadable != nullptr) {
+        out += " · " + core::counted(status.unreadable->size(), "path") +
+               " could not be read, see status";
     }
     return out;
 }

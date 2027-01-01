@@ -103,6 +103,11 @@ std::vector<CppNameEntry> cpp_name_set(StringPool& strings, const FileRecord& re
 std::uint64_t include_signature(const StringPool& strings, const FileRecord& record,
                                 const FileSet& files);
 
+/// The includes that no file of `files` is called, sorted, each once, and "<>" for all that are the
+/// system's: what include_signature() leaves out. While there is any, a name that a C file calls
+/// and nothing declares may be declared in it (CppLookup::absent).
+std::vector<std::string> includes_not_here(const FileRecord& record, const FileSet& files);
+
 /// Whether a struct, union or enum tag names C's `def` (`struct node { ... }`), and
 /// whether a bare name does (`node_t`). Of `typedef struct node { ... } node;`, one
 /// definition (ADR 0025), both do.

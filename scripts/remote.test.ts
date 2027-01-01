@@ -32,28 +32,39 @@ const stepOf = async (wanted: string) => {
 /**
  * What GitHub would do: it notes what was pushed, runs the command as remote.yml does, and hands
  * back what that left. `over` false: it never says that the run ended. `lost`: no download works.
+ * It lists CI over that commit first, and our run once. `early`: at the first look it is not there yet,
+ * and that is when somebody presses Ctrl-C.
  */
-const github = async ({ over = true, lost = false } = {}) => {
+const github = async ({ over = true, lost = false, early = false } = {}) => {
   await Bun.write(`${base}/step.sh`, await stepOf('Run the command'));
-  const answer = (status: string, conclusion: string) =>
-    `echo '[{"databaseId":7,"status":"${status}","conclusion":"'${conclusion}'","url":"https://run/7"}]'`;
+  const run7 = (status: string, conclusion: string) =>
+    `{"status":"${status}","conclusion":"'${conclusion}'","url":"https://run/7"}`;
+  const listed = (id: number, file: string, status: string) =>
+    `{"id":${id},"path":".github/workflows/${file}","status":"${status}","conclusion":null,"html_url":"https://run/${id}"}`;
+  const ci = listed(9, 'ci.yml', 'completed');
+  const both = `echo '{"workflow_runs":[${ci},${listed(7, 'remote.yml', 'in_progress')}]}'`;
+  const without = `echo '{"workflow_runs":[${ci}]}'`;
   await Bun.write(
     `${base}/bin/gh`,
     `#!/bin/sh
 echo "$@" >> ${base}/asked
-case "$*" in *--jq*) echo 7; exit ;; esac
 case "$2" in
-  list)
+  repos/*)
+    commit=$(echo "$2" | sed 's/.*head_sha=\\([0-9a-f]*\\).*/\\1/')
     if [ ! -e ${base}/pushed ]; then
-      git -C ${base}/origin.git for-each-ref --points-at "$4" --format='%(refname)' refs/heads/remote > ${base}/pushed
-      git -C ${base}/origin.git archive "$4" | tar -x -C ${base}/there
+      git -C ${base}/origin.git for-each-ref --points-at "$commit" --format='%(refname)' refs/heads/remote > ${base}/pushed
+      git -C ${base}/origin.git archive "$commit" | tar -x -C ${base}/there
       cp -r ${base}/there/.remote ${base}/remote
-      ${answer('in_progress', '')}
-    elif ${over}; then
+      ${early ? `${without}; kill -INT $PPID` : both}
+    else
+      ${early ? both : without}
+    fi ;;
+  view)
+    if [ "$3" = 7 ] && ${over}; then
       cd ${base}/there
       RUNNER_TEMP=${base} OUT=${base}/remote/out bash -e ${base}/step.sh > /dev/null 2>&1 && end=success || end=failure
-      ${answer('completed', '$end')}
-    else ${answer('queued', '')}
+      echo '${run7('completed', '$end')}'
+    else echo '${run7('queued', '')}'
     fi ;;
   download)
     ${lost ? 'echo "no route to host" >&2; exit 1' : ''}
@@ -74,6 +85,8 @@ const remote = (...args: string[]) =>
     ULSP_REMOTE_POLL_MS: '1',
   });
 const branches = () => git(`${base}/origin.git`, 'for-each-ref', '--format=%(refname:short)');
+const cancelled = async () =>
+  (await Bun.file(`${base}/asked`).text()).split('\n').filter((line) => line.includes('cancel'));
 const there = (path: string) => Bun.file(`${base}/there/${path}`).text();
 
 beforeEach(async () => {
@@ -277,11 +290,21 @@ describe('bin/dev remote', () => {
   it('cancels the run and deletes the branch when it is stopped', async () => {
     await github({ over: false });
     const running = remote('sleep 999');
-    while (!existsSync(`${base}/pushed`)) await Bun.sleep(5);
+    // It asks how its run is, so it knows which one that is.
+    const asked = async () =>
+      existsSync(`${base}/asked`) ? await Bun.file(`${base}/asked`).text() : '';
+    while (!(await asked()).includes('run view 7')) await Bun.sleep(5);
     await run(['pkill', '-INT', '-f', `${root}/scripts/remote.ts`]);
     expect((await running).code).not.toBe(0);
     expect(await branches()).toBe('main');
-    expect(await Bun.file(`${base}/asked`).text()).toContain('run cancel 7');
+    expect(await cancelled()).toEqual(['run cancel 7']);
+  });
+
+  it('cancels its own run alone when it is stopped before it has seen it', async () => {
+    await github({ early: true });
+    expect((await remote('sleep 999')).code).not.toBe(0);
+    expect(await branches()).toBe('main');
+    expect(await cancelled()).toEqual(['run cancel 7']);
   });
 
   it('runs a commit of another branch, with nothing of the checkout it was typed in', async () => {

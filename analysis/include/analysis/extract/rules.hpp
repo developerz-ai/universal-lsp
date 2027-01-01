@@ -175,7 +175,13 @@
 //                                         with the path)
 //   @import.reexport                      in place of @import: the statement
 //                                         re-exports (`export * from`); its
-//                                         names are exported, not bound
+//                                         names are exported, not bound. Without a source: what
+//                                         others know the file's own names by, `open` of
+//                                         `export { make as open }`, `return` of the `return Till`
+//                                         that ends a file of Lua
+//   @import.relative                      beside @import: the source is a path from the
+//                                         file's own directory, whatever roots the language
+//                                         has (Ruby's `require_relative`): Imports::kRelative
 //   @import.project                       beside @import: the statement holds in
 //                                         every file of the project (C# `global
 //                                         using`, at a Rust crate's root `extern
@@ -241,6 +247,7 @@
 #include "analysis/extract/query_text.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "engine/plugin/compile_rules.hpp"
+#include "engine/plugin/contract.hpp"
 #include "engine/plugin/definition_kinds.hpp"
 #include "engine/plugin/elsewhere.hpp"
 
@@ -307,7 +314,8 @@ inline constexpr Modifiers inert = Modifiers{1} << (count + 3U);
 /// the record's property unless a base has an accessible instance member of its
 /// name. The resolver decides, binding `Base` as C# does; extraction sets it.
 /// In Python an attribute that a class with a base assigns without a type: the base's, where
-/// the body of that declares it.
+/// the body of that declares it. In Lua and Luau what the file puts into a table under its own
+/// name (extract/lua_handed.hpp).
 inline constexpr Modifiers handed = Modifiers{1} << (count + 4U);
 /// A C struct, union or enum a `typedef` names too: `typedef struct node { ... } node;`,
 /// `typedef struct { ... } pair;`. Without it, only `struct node` means it.
@@ -391,6 +399,8 @@ struct ReceiverRules {
     /// The methods of a type that run when an instance is made; "@type": the one
     /// named as its type. No extraction reads them: questions do.
     std::vector<std::string> constructors;
+    /// What a library calls by name on a type that names no base for it. The same.
+    std::vector<plugin::Contract> contracts;
     /// `#` of `Publish#call`, where `Publish.call` is another method; empty: no such notation.
     /// No extraction reads it: questions do.
     std::string instance_separator;
@@ -454,6 +464,9 @@ struct ExtractionRules {
     /// `x.level = v` calls the method `level` plus this (Ruby `=`); empty: an
     /// assignment calls nothing.
     std::string setter_suffix;
+    /// `[Audit]` may name the type `Audit` plus this (C# `Attribute`); empty: a decorator names
+    /// what it writes.
+    std::string attribute_suffix;
     std::vector<KeywordRule> keywords;
     /// Parent node types whose head tokens belong to the definition they wrap
     /// (`export_statement`, `decorated_definition`).

@@ -40,8 +40,8 @@ concurrency:
 #   a version bump       the guards and the script tests: release.yml builds and runs the tag
 # The lanes wait for the guards and the script tests, three quarters of a minute, so a tree those
 # refuse costs four jobs.
-# Nothing runs on a schedule. What is too slow for a pull request is `bin/check --deep`
-# (scripts/lib/deep.ts), run before a release.
+# Nothing runs on a schedule. What is too slow for a pull request is deep.yml
+# (scripts/lib/deep.ts), run before a release, which waits for it.
 #
 # RUNNERS: ubuntu-latest, everywhere, deliberately — except the `portability`
 # job, which uses the release's macOS and Windows labels.
@@ -429,7 +429,9 @@ jobs:
     needs: [detect, guards, scripts]
     if: needs.detect.outputs.asan != '[]'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # A changed header that everything includes takes 14 to 16 of them, and a slow runner more. One
+    # that is cut off hands no objects on: the next push starts from nothing again.
+    timeout-minutes: 40
     permissions:
       contents: read
       actions: read
@@ -525,7 +527,8 @@ jobs:
     needs: [detect, guards, scripts]
     if: needs.detect.outputs.build_needed == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Seventeen with nothing cached, and a slow runner took twenty for the build alone.
+    timeout-minutes: 45
     permissions:
       contents: read
       actions: read
@@ -793,7 +796,7 @@ jobs:
     needs: [detect, guards, scripts]
     if: needs.detect.outputs.tidy_shards != '[]'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     permissions:
       contents: read
       actions: read
@@ -849,7 +852,10 @@ jobs:
         run: bun run scripts/ci/handover.ts fetch build/dev/tidy-cache 'objects-tidy-*'
       - name: Configure (for compile_commands.json)
         run: cmake --preset dev && cmake --build build/dev --target ulsp_generated
+      # Below the job's own limit: a job that is stopped hands nothing on, and the next push lints
+      # all of it again. Two did, one of them clean and 3 s short of its upload.
       - name: clang-tidy
+        timeout-minutes: 35
         env:
           TIDY_SCOPE: ${{ github.event_name == 'pull_request' && '--changed' || '--all' }}
           TIDY_STALE: ${{ needs.detect.outputs.tidy_stale }}

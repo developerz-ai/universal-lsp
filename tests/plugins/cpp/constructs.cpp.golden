@@ -125,8 +125,8 @@ def module shop @10:1-159:2 name@10:11-10:15 sig="namespace shop"
   def function shop::hidden @142:1-144:2 name@142:5-142:11 vis=file sig="int hidden()"
   def function shop::make @149:1-157:2 name@149:6-149:10 type=Shape::Ptr sig="auto make(double side) -> Shape::Ptr"
 def function shop_main @161:12-163:2 name@161:16-161:25 vis=global sig="int shop_main(int argc, char** argv)"
-def variable main_meter @166:1-174:28 name@174:3-174:13 sig="class Meter {" doc="// A class with a variable behind its body keeps its name, a..."
-def variable spare_meter @166:1-174:28 name@174:16-174:27 sig="class Meter {" doc="// A class with a variable behind its body keeps its name, a..."
+def variable main_meter @166:1-174:28 name@174:3-174:13 type=Meter sig="class Meter {" doc="// A class with a variable behind its body keeps its name, a..."
+def variable spare_meter @166:1-174:28 name@174:16-174:27 type=Meter* sig="class Meter {" doc="// A class with a variable behind its body keeps its name, a..."
 def class Meter @166:1-174:2 name@166:7-166:12 sig="class Meter"
   def method Meter::read @168:9-168:21 name@168:9-168:13 vis=public sig="read() const"
   def field Meter::level @170:5-170:42 name@170:30-170:35 vis=public sig="enum Level { low, high } level = low;"
@@ -272,6 +272,7 @@ namespace fs = store::files @2819-2847
 
 ## edges
 constructs.cpp:Meter::level -reads[resolved]-> constructs.cpp:Meter::Level::low
+constructs.cpp:Meter::read -calls[resolved]-> constructs.cpp:Meter::read
 constructs.cpp:Meter::read -defines[resolved]-> constructs.cpp:Meter::read
 constructs.cpp:Meter::read -reads[resolved]-> constructs.cpp:Meter::Level::high
 constructs.cpp:Meter::read -reads[resolved]-> constructs.cpp:Meter::level

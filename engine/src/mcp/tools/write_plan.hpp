@@ -11,7 +11,13 @@
 #include "engine/edit/text_edit.hpp"
 #include "engine/mcp/code_tools.hpp"
 
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace ulsp::mcp::detail {
@@ -25,13 +31,21 @@ struct FilePlan {
 };
 
 /// The uses a caller has read and wants left as they are (`keep`): `path:line`,
-/// or a file or directory for every use in it.
+/// or a file or directory for every use in it, proven or not.
 class Keep {
 public:
-    explicit Keep(std::vector<std::string> places) : places_(std::move(places)) {}
+    Keep() = default;
+    /// `places` below `root`, relative to it or absolute.
+    Keep(const std::filesystem::path& root, std::vector<std::string> places);
 
-    /// `line` is 1-based.
+    /// `line` is 1-based. Every entry that has the place is of use from then on.
     bool covers(std::string_view path, std::uint32_t line) const;
+
+    /// Whether an entry is this very line, and not all of a file: of use from then on, too.
+    bool names(std::string_view path, std::uint32_t line) const;
+
+    /// The entries that had none of the places asked of so far, as they were given.
+    std::vector<std::string> idle() const;
 
     bool empty() const noexcept { return places_.empty(); }
 
@@ -39,7 +53,14 @@ public:
     std::string json(const std::vector<std::string>& more = {}) const;
 
 private:
+    /// Whether some entry is `place`.
+    bool look_up(std::string_view place) const;
+
     std::vector<std::string> places_;
+    /// By how the index spells a path, a directory without its last slash, the root as "": a
+    /// rename may ask of ten thousand places, and be told as many. Each with its index.
+    std::multimap<std::string, std::size_t, std::less<>> known_;
+    mutable std::vector<bool> of_use_; // one call's, on its thread
 };
 
 struct WriteRequest {
@@ -52,6 +73,13 @@ struct WriteRequest {
     render::Call again;
     /// Under the diff, in the preview and after the write alike.
     std::string notes;
+    /// `keep` leaves out edits that the call makes without it.
+    bool keeps_edits = false;
+    /// The file that is written last, an index into the snapshot's files: with its old text the
+    /// same call finds what is left to do, should this one be killed half way.
+    std::optional<std::uint32_t> last{};
+    /// The path that this file has from then on; "" where it keeps its own.
+    std::string last_to{};
     /// Test seam (edit::ReplaceFault).
     edit::ReplaceFault fault;
 };
@@ -66,6 +94,49 @@ const analysis::parse::Language& language_of(const indexer::IndexSnapshot& snap,
 
 /// `- kind name (path:line)` of a definition of a file, as an answer lists it.
 std::string definition_line(const edit::Definitions& in, std::string_view path, std::uint32_t row);
+
+/// Whether the edit of one file would break it: its syntax, or a definition the edit is not
+/// about. `frame` says so then.
+bool refuses(const ToolEnv& env, const WriteRequest& request, const FilePlan& plan,
+             std::string_view after_text, render::Frame& frame);
+
+/// The one line a call of a write tool leaves in the log: `result`, and what else there is to say.
+void audit(const ToolEnv& env, const WriteRequest& request, const std::string& result);
+
+/// The refusal of a call whose `keep` has entries where no use is: whatever they were to name, the
+/// call is about to write it. Nullopt when each has one. Only once every place was asked of.
+std::optional<render::Frame> refuse_idle(const ToolEnv& env, const WriteRequest& request,
+                                         const Keep& keep);
+
+/// Offers `call`. False where it is too long to be told again: its caller has it.
+bool offer(render::Frame& frame, render::Call call);
+
+/// Offers the call that writes what a preview showed.
+void offer_apply(render::Frame& frame, const render::Call& again);
+
+/// What an answer has for its notes and diffs, next to `again` offered in two ways.
+std::size_t room_beside(const render::Frame& frame, const render::Call& again);
+
+/// What of `room` the names of files may take that have no room for their diffs (BoundedDiff).
+std::size_t room_for_names(const std::vector<std::string>& paths);
+
+/// All that a preview shows of `edits` of the file at `path`, which holds `before`: what they
+/// write and where, and what stands around that. The same for the same bytes alone.
+std::string written_in(std::string_view path, std::string_view before,
+                       const std::vector<edit::TextEdit>& edits);
+
+/// Why the session has to be shown what `request` applies before it is written: `writes`,
+/// written_in() of each file, is not what the preview of the same call showed, or nobody knows what
+/// that showed. "" where it may be written: it was shown, or the session never had a preview of it.
+/// Any tool that shows a plan before it writes asks here, once it shows `writes` whatever this
+/// says: it is kept as shown. A `keep` that says more than the preview's makes no other call,
+/// unless it `keeps_edits`. The same `keep` never does, whatever stands in its places since.
+std::string_view to_show_first(const ToolEnv& env, const WriteRequest& request,
+                               std::vector<std::string> writes);
+
+/// Makes `preview`, of `what`, the answer to an apply that is to be shown first, and `why`.
+void refuse_unshown(render::Frame& preview, const WriteRequest& request, std::string_view why,
+                    const std::string& what);
 
 render::Frame commit(const ToolEnv& env, const WriteRequest& request);
 

@@ -3,13 +3,34 @@
 #define ULSP_ENGINE_SRC_MCP_TOOLS_RENAME_FAMILY_HPP
 
 #include "engine/index/name_family.hpp"
+#include "engine/index/name_uses.hpp"
+#include "engine/index/queries.hpp"
+#include "engine/mcp/tool_env.hpp"
+#include "mcp/tools/write_plan.hpp"
 
+#include <cstddef>
+#include <cstdint>
+#include <map>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace ulsp::mcp::detail {
 
-/// The other methods of the family, a line each; "" for none.
-std::string renamed_with_it(const indexer::IndexSnapshot& snap, const indexer::NameFamily& family);
+/// The others of the family, a line each; "" for none. The first `proven` of its nodes are, and
+/// whoever asks said it of the rest (indexer::take_in).
+std::string renamed_with_it(const indexer::IndexSnapshot& snap, const indexer::NameFamily& family,
+                            std::size_t proven);
+
+/// The definitions that are renamed, by file and offset, each with its line.
+using DefinitionLines = std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint32_t>;
+/// That of the one that was asked for.
+inline constexpr std::uint32_t kOwnLine = 0;
+
+/// Those of the others that `keep` names: what overrides it is renamed with it, wherever that
+/// stands. "" when it names none.
+std::string renamed_all_the_same(const indexer::IndexSnapshot& snap,
+                                 const DefinitionLines& definitions, const Keep& keep);
 
 /// The bases that are not indexed and may declare the method, a line each with one that has it, and
 /// where they stop the rename (`blocked`) how to go on; "" for none.
@@ -18,6 +39,17 @@ std::string outside_lines(const indexer::IndexSnapshot& snap, const indexer::Nam
 
 /// Why such a base stops a rename, for its summary; "" for none.
 std::string outside_reason(const indexer::IndexSnapshot& snap, const indexer::NameFamily& family);
+
+/// The definitions called `name` among `uses` (NameUses::unexplained), but for those that `keep`
+/// has.
+std::vector<std::uint32_t> open_definitions(const indexer::IndexSnapshot& snap,
+                                            const std::string& name,
+                                            const std::vector<indexer::NameUse>& uses,
+                                            const Keep& keep);
+
+/// Whether `rows` are one symbol: a C/C++ function's declarations, the definitions a type is
+/// written in. One that only may be is too: the rename lists it.
+bool are_one(const ToolEnv& env, const std::vector<indexer::Row>& rows, std::size_t scan_limit);
 
 } // namespace ulsp::mcp::detail
 

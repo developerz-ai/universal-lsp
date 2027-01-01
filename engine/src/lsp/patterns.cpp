@@ -1,5 +1,6 @@
 #include "lsp/patterns.hpp"
 
+#include "analysis/extract/block_scopes.hpp"
 #include "engine/index/callers.hpp"
 #include "lsp/imported.hpp"
 #include "lsp/members.hpp"
@@ -61,6 +62,14 @@ void add_constructors(Service& service, const ViewPtr& view, const Cursor& curso
 
 } // namespace
 
+bool out_of_sight(const Symbol& symbol, const DocView& view, const Cursor& cursor,
+                  const std::stop_token& stop) {
+    const bool bare = cursor.kind == Cursor::Kind::reference &&
+                      view.facts(stop).refs.receiver[cursor.index].length == 0;
+    return bare && symbol.view && symbol.def != kNone && symbol.view->uri() == view.uri() &&
+           !analysis::extract::seen_at(symbol.view->facts(stop), symbol.def, cursor.begin);
+}
+
 std::vector<Symbol> entries(Service& service, const ViewPtr& view, const LocalNames::Member& member,
                             const std::stop_token& stop) {
     std::vector<Symbol> out;
@@ -118,7 +127,7 @@ std::vector<Symbol> goes_to(Service& service, const ViewPtr& view, const Cursor&
         (!local && cursor.kind != Cursor::Kind::definition &&
          std::ranges::none_of(out, [](const Symbol& s) { return s.certain; }))) {
         // The file of `import * as till`, which resolve() leaves out.
-        if (auto taken = imported(service, *view, cursor, stop)) {
+        if (auto taken = imported(service, context_of(service, *view, stop), *view, cursor, stop)) {
             out = std::move(*taken);
         }
     }

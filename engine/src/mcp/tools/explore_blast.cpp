@@ -111,7 +111,7 @@ UsersOfOne users_of(const IndexSnapshot& snap, const RankedOne& symbol) {
 ///
 ///   tests: `test/desk_test.rb`, +1 possible: `test/line_test.rb:22, 58, 96`
 ///   tests: none proven, 1 possible: `test/line_test.rb:22, 58, 96`
-///   tests unknown: no proven call leads to one, and none writes the name
+///   tests unknown: no proven call leads to one, and none in the index writes the name
 ///   tests unknown: no proven call leads to one; not read: 12 test files that may write the name
 ///   tests: as above
 std::string tests_part(const IndexSnapshot& snap, const indexer::TestEvidence& tests,
@@ -123,9 +123,10 @@ std::string tests_part(const IndexSnapshot& snap, const indexer::TestEvidence& t
     const std::string cut = tests.complete() ? "" : render::tests_open(tests);
     if (known == indexer::TestsKnown::unknown) {
         const std::string near = "no proven call leads to one";
-        return "tests unknown: " + said(tests.cut     ? cut
-                                        : cut.empty() ? near + ", and none writes the name"
-                                                      : near + "; " + cut);
+        return "tests unknown: " + said(tests.cut ? cut
+                                        : cut.empty()
+                                            ? near + ", and none in the index writes the name"
+                                            : near + "; " + cut);
     }
     std::string out = tests.proven.empty() ? "none proven" : backticked(tests.proven, shown);
     if (!tests.possible.empty()) {
@@ -175,8 +176,8 @@ std::string blast_line(const IndexSnapshot& snap, Row row, const UsersOfOne& use
             out += (called ? ", " : "") + users.others.told("reference");
         }
         // One proven says nothing of the others. An import that takes it is one more of those.
-        if (!uses.unnamed() || !uses.complete || uses.through != uses.through_guessed ||
-            uses.overrides_unseen || uses.implicit) {
+        if (!uses.unnamed() || !uses.passed_over.empty() || !uses.complete ||
+            uses.through != uses.through_guessed || uses.overrides_unseen || uses.implicit) {
             out += "; unexplained: " +
                    said.unexplained(render::unexplained(snap, uses, user_files_shown));
         }

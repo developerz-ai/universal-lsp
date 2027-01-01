@@ -31,6 +31,7 @@ enum Section : std::uint8_t {
     search_section = 10,
     keyword_targets_section = 12,
     proven_refs_section = 13,
+    trusted_refs_section = 14,
 };
 
 constexpr std::uint8_t records_format = 1;
@@ -68,7 +69,7 @@ std::string encode_files(const std::vector<workspace::StoredFile>& files) {
     std::size_t bytes = sizeof(std::uint32_t);
     for (const auto& f : files) {
         bytes += 2 * ByteWriter::longest_length + f.path.size() + f.language.size() +
-                 sizeof(f.stat) + sizeof(f.hash) + sizeof(f.verified_ns) + sizeof(f.flags);
+                 sizeof(f.stat) + sizeof(f.hash) + sizeof(f.verified_ns) + sizeof(std::uint8_t);
     }
     ByteWriter w;
     w.reserve(bytes);
@@ -78,7 +79,7 @@ std::string encode_files(const std::vector<workspace::StoredFile>& files) {
         w.pod(f.stat);
         w.pod(f.hash);
         w.pod(f.verified_ns);
-        w.u8(f.flags);
+        w.u8(0); // reserved: a mark on minified files, up to 1.6
         w.str(f.language);
     }
     return w.take();
@@ -92,7 +93,7 @@ std::vector<workspace::StoredFile> decode_files(std::string_view bytes) {
         f.stat = r.pod<workspace::FileStat>();
         f.hash = r.pod<core::Hash128>();
         f.verified_ns = r.pod<std::int64_t>();
-        f.flags = r.u8();
+        static_cast<void>(r.u8());
         f.language = std::string(r.str());
     }
     r.expect_done();
@@ -208,6 +209,9 @@ Written write_checkpoint(const fs::path& dir, CheckpointState state,
     if (const auto proven = encode_proven_refs(records); !proven.empty()) {
         ulix.add(proven_refs_section, encode_cold_block(proven));
     }
+    if (const auto trusted = encode_trusted_refs(records); !trusted.empty()) {
+        ulix.add(trusted_refs_section, encode_cold_block(trusted));
+    }
     ulix.add(packs_section, encode_pack_index(out.packs));
     const std::string bytes = ulix.bytes();
     write_atomic(dir / index_file, bytes, fault);
@@ -285,9 +289,11 @@ MappedSearch map_search(const fs::path& dir, const core::Hash128& fingerprint) {
         if (!bytes || file->index().fingerprint() != fingerprint) {
             return {};
         }
+        // As every open does. It may be a chunk of an older pack, and the disk may have lost it.
+        file->verify_sections({search_section});
         return {*bytes, std::move(file)};
     } catch (const CacheRejected&) {
-        return {}; // replaced or swept while it was opened
+        return {}; // replaced, swept or damaged while it was opened
     }
 }
 
@@ -350,6 +356,12 @@ CheckpointReader::load(const indexer::FactsLookup& base,
         auto proven = decode_proven_refs(
             stored_proven ? decode_cold_block(*stored_proven, proven_scratch) : std::string_view{},
             n, out.state.meta.node_end);
+        std::string trusted_scratch;
+        const auto stored_trusted = file.section(trusted_refs_section);
+        auto trusted =
+            decode_trusted_refs(stored_trusted ? decode_cold_block(*stored_trusted, trusted_scratch)
+                                               : std::string_view{},
+                                n);
         for (std::uint32_t i = 0; i < n; ++i) {
             auto rec = std::make_shared<indexer::FileRecord>();
             rec->path = std::string(r.str());
@@ -397,6 +409,12 @@ CheckpointReader::load(const indexer::FactsLookup& base,
                     r.fail("record '" + rec->path + "' is no source and has proven references");
                 }
                 rec->resolved.proven_refs = std::move(found->second);
+            }
+            if (const auto found = trusted.find(i); found != trusted.end()) {
+                if (config) {
+                    r.fail("record '" + rec->path + "' is no source and has trusted references");
+                }
+                rec->resolved.trusted_refs = std::move(found->second);
             }
             if (!config && !rec->extracted) {
                 out.missing_facts.push_back(rec->path);

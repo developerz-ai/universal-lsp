@@ -6,16 +6,19 @@
 
 #include <tree_sitter/api.h>
 
-#include <cstdint>
 #include <string_view>
 
 namespace ulsp::analysis::parse {
 
+/// What `grammar` counts the field `name` as; 0 where it has none. tree-sitter compares a name with
+/// each of the grammar's: a thread asks that once.
+TSFieldId field_id(const TSLanguage* grammar, std::string_view name);
+
 /// The child that `node` has as `name` (`body`, `parameters`); null where it has none.
 inline TSNode field(TSNode node, std::string_view name) {
-    return ts_node_is_null(node) ? node
-                                 : ts_node_child_by_field_name(
-                                       node, name.data(), static_cast<std::uint32_t>(name.size()));
+    return ts_node_is_null(node)
+               ? node
+               : ts_node_child_by_field_id(node, field_id(ts_node_language(node), name));
 }
 
 /// What the grammar calls `node`; empty of null.

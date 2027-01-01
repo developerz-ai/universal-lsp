@@ -24,6 +24,7 @@ export interface Check {
 export interface PrState {
   state: string;
   head: string;
+  branch: string;
   /** The branch it merges into. */
   base: string;
   mergeState: string;
@@ -75,12 +76,13 @@ const begun = ({ startedAt = '' }: Rollup) =>
   startedAt === '' || startedAt.startsWith('0001-') ? '9999' : startedAt;
 
 export async function prState(deps: Deps, repo: Repo, pr: number): Promise<PrState> {
-  const fields = 'state,headRefOid,baseRefName,mergeStateStatus,statusCheckRollup';
+  const fields = 'state,headRefOid,headRefName,baseRefName,mergeStateStatus,statusCheckRollup';
   const raw = JSON.parse(
     await read(deps, ['pr', 'view', String(pr), '--repo', repo.slug, '--json', fields]),
   ) as {
     state: string;
     headRefOid: string;
+    headRefName: string;
     baseRefName: string;
     mergeStateStatus: string;
     statusCheckRollup: Rollup[];
@@ -89,6 +91,7 @@ export async function prState(deps: Deps, repo: Repo, pr: number): Promise<PrSta
   return {
     state: raw.state,
     head: raw.headRefOid,
+    branch: raw.headRefName,
     base: raw.baseRefName,
     mergeState: raw.mergeStateStatus,
     checks: checks
@@ -265,6 +268,20 @@ function notReady(state: PrState): string | undefined {
 }
 
 /**
+ * Why a release PR is not the release of what it would be merged on; undefined where it is, and of every
+ * other PR. The next release begins behind this one's merge: what `main` got after `bin/release pr` wrote
+ * the changelog would be in neither.
+ */
+async function outdatedRelease(deps: Deps, repo: Repo, state: PrState) {
+  if (!state.branch.startsWith('release-please--')) return undefined;
+  const path = `repos/${repo.slug}/compare/${state.head}...${state.base}?per_page=1`;
+  const { ahead_by: newer } = JSON.parse(await read(deps, ['api', path])) as { ahead_by: number };
+  return newer === 0
+    ? undefined
+    : `${newer} commit(s) of ${state.base} are newer than this release PR, and no changelog would have them. Fix: bin/release pr`;
+}
+
+/**
  * Merge when GitHub says CLEAN, Aggregate CI succeeded, the review completed and no
  * thread is open; otherwise say why. `--wait` polls until then, and stops at a failed
  * check, an open thread, a skipped review or a conflict, none of which waiting fixes.
@@ -302,6 +319,8 @@ export async function merge(
     if (unreviewed !== undefined) return refuse(unreviewed);
     const blocker = notReady(state);
     if (blocker === undefined) {
+      const outdated = await outdatedRelease(deps, repo, state);
+      if (outdated !== undefined) return refuse(outdated);
       // The thread lookup takes time too: past the deadline, nothing merges.
       if (options.wait && deps.now() >= deadline) {
         deps.out(`TIMED OUT: the deadline passed before #${pr} could merge`);

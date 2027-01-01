@@ -1,5 +1,6 @@
 #include "bindings.hpp"
 
+#include "analysis/extract/own_blocks.hpp"
 #include "analysis/extract/type_hints.hpp"
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/node_parts.hpp"
@@ -311,6 +312,7 @@ bindings_into(FileFacts& f, std::string_view source, const ReceiverRules& rules,
         }
         case RefContext::type: {
             if ((rust && starts_value(names[i])) ||
+                heads_own_block(f.refs, i) || // `defimpl Shop, for: Till` declares no `for`
                 (f.language == "kotlin" && source.substr(range.end).starts_with('.'))) {
                 break; // `x: acme.Shape` is no `acme`
             }

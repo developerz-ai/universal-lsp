@@ -81,13 +81,17 @@ export const KERNEL_SOURCES: Record<string, string[]> = {
     'analysis/src/rank/score.cpp',
     'analysis/include/analysis/rank/',
   ],
-  // Inference runs the rules Python's plugin declares; parsing is not in the measured part.
+  // Inference runs the rules Python's plugin declares; the file is parsed before it is measured.
   types_python: [
     'analysis/src/types/',
     'analysis/include/analysis/types/',
     'analysis/include/analysis/parse/ts_handles.hpp',
     'analysis/src/parse/parent_cache.cpp',
     'analysis/src/parse/time_limit.cpp',
+    // A type in quotes is parsed when a name in it is asked for.
+    'analysis/src/parse/quoted_types.cpp',
+    'analysis/src/parse/node_parts.cpp',
+    'analysis/src/parse/unseen_macros.cpp',
     'engine/src/core/hash.cpp',
     'plugins/python/',
   ],

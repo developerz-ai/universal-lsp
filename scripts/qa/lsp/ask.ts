@@ -84,14 +84,8 @@ export async function ask(
   if (negotiated !== encoding)
     throw new QaError(`ulsp negotiated ${negotiated}, the SCIP index is ${encoding}`);
   lsp.notify('initialized', {});
-  // Answer from the whole index, not a half-built one: settle until it says so.
-  for (let i = 0; ; i++) {
-    const r = (await lsp.request('ulsp/settle', { timeoutMs: 60_000 }, 120_000)) as {
-      settled?: boolean;
-    };
-    if (r?.settled) break;
-    if (i === 20) throw new QaError('ulsp/settle never finished: the index did not settle');
-  }
+  // Answer from the whole index, not a half-built one.
+  await lsp.settle();
   const definitions: string[] = [];
   for (const d of idx.documents) {
     const uri = uriOf(root, d.path);

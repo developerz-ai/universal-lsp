@@ -1,5 +1,6 @@
 // Declarations and assignments: names bound to values, annotations, or
 // nothing known (patterns, loop variables).
+#include "analysis/extract/python_cls.hpp"
 #include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "generator.hpp"
@@ -166,7 +167,14 @@ TermId Generator::binding(TSNode n, const NodeRule& r, int depth, TermId inherit
     }
     // `const { load } = api` reads `api.load`, whatever `api` is.
     const bool members = script() && parse::type_of(target) == "object_pattern";
-    const auto held = members ? receiver(value, depth + 1) : expr(value, depth + 1);
+    // `const own = api` is that one for good, and Python's `kind = Store` may be a class elsewhere.
+    const bool same =
+        annotated == kNoId &&
+        (rules_.style == Style::python ||
+         (script() && declares && text(ts_node_child(parse::parent_of(n), 0)) == "const"));
+    const auto held = members ? receiver(value, depth + 1)
+                      : same  ? held_value(value, depth + 1)
+                              : expr(value, depth + 1);
     for (const auto& otherwise : r.alternatives) { // `let Some(r) = x else { .. }`: no `r` there
         visit(field(n, otherwise), depth + 1);
     }
@@ -259,6 +267,9 @@ TermId Generator::bind_target(TSNode target, TermId value, TermId annotated, boo
                 } else {
                     equal(existing->type, value, target, "assignment");
                 }
+            }
+            if (existing->copied != kNoId && name == extract::kCls) {
+                existing->copied = store_.unknown(); // `cls = other`: what it is called on no more
             }
             site(target, SiteKind::name, existing->type);
             return kNoId;
@@ -392,6 +403,8 @@ void Generator::scope(TSNode n, const NodeRule& r, int depth) {
         self_.push_back(store_.unknown());
     }
     push_scope({});
+    const auto holder = script() ? parse::type_of(parse::parent_of(n)) : std::string_view{};
+    scopes_.back().space = holder == "internal_module" || holder == "module";
     if (!r.names.empty()) {
         for (const auto c : named(n)) {
             if (std::string_view(ts_node_type(c)) == r.names) {

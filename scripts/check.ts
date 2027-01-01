@@ -7,7 +7,7 @@ import { Glob } from 'bun';
  *   bin/check --files <paths>   after each edit      format + guards on those files
  *   bin/check --changed         before a push        the changed files; the dev suite when they reach it
  *   bin/check                   before a release     everything, sanitizers included
- *   bin/check --deep            before a release     fuzz, soak, TSan, SCIP, corpus smoke
+ *   bin/check --deep            one machine for what deep.yml does before a release: fuzz, soak, TSan, SCIP
  *
  * Do NOT reflexively run the full gate: it configures five build trees (dev, dev-lite,
  * graph-lite standalone, release, asan) and runs the suite twice, once under
@@ -22,7 +22,7 @@ import { lockBuild, onRunner } from './lib/build-turn.ts';
 import { createCheckLog } from './lib/check-log.ts';
 import { cli, usageExit } from './lib/cli.ts';
 import { run, shellWord, stillRunning } from './lib/cmd.ts';
-import { DEEP_STEPS } from './lib/deep.ts';
+import { DEEP_STEPS, deepJobs, stepsOfJob } from './lib/deep.ts';
 import { CUTOVER_DOC } from './lib/dz-cutover.ts';
 import {
   GATE_STEPS,
@@ -39,7 +39,8 @@ import { repoPaths } from './lib/repo-paths.ts';
 import { lockTree, type TreeLock } from './lib/tree-lock.ts';
 import { unfetchedGrammars } from './lint/grammar-array-aliasing.ts';
 
-const USAGE = 'bin/check [--changed | --files <paths>... | --fast | --deep] [--from <step>]';
+const USAGE =
+  'bin/check [--changed | --files <paths>... | --fast | --deep [--group <job>]] [--from <step>]';
 const STEP_IDS = [...GATE_STEPS, ...DEEP_STEPS].map(({ id }) => id);
 const {
   args: given,
@@ -52,10 +53,13 @@ const {
     '--changed  before a push: the changed files, and the dev build and suite when they reach it\n' +
     '--fast  everything but the release and sanitizer builds\n' +
     'no flag  before a release, or to reproduce a red job: everything (17-47 min)\n' +
-    '--deep  before a release, beside the gate: what no workflow runs (hours)\n' +
+    '--deep  what .github/workflows/deep.yml runs before a release, here, one after another (hours)\n' +
+    `--group  one job of it: ${deepJobs()
+      .map(({ group }) => group)
+      .join(' ')}\n` +
     `--from  go on after a failed step was fixed; never a full gate. Steps:\n  ${STEP_IDS.join(' ')}`,
   switches: ['--changed', '--files', '--fast', '--deep'],
-  valued: ['--from'],
+  valued: ['--from', '--group'],
   args: [0, Number.POSITIVE_INFINITY],
 });
 const narrowed = switches.has('--files');
@@ -63,6 +67,16 @@ const scoped = switches.has('--changed');
 const deep = switches.has('--deep');
 if (narrowed && scoped) usageExit('--files and --changed together', USAGE);
 if (deep && switches.size > 1) usageExit('--deep beside another tier', USAGE);
+const group = values['--group'];
+if (group !== undefined && !deep) usageExit('--group without --deep', USAGE);
+const deepSteps = group === undefined ? DEEP_STEPS : stepsOfJob(group);
+if (deepSteps === undefined)
+  usageExit(
+    `no job '${group}': ${deepJobs()
+      .map((job) => job.group)
+      .join(', ')}`,
+    USAGE,
+  );
 if (narrowed !== given.length > 0)
   usageExit(narrowed ? '--files needs at least one path' : `'${given[0]}' without --files`, USAGE);
 const fast = switches.has('--fast') || scoped || narrowed;
@@ -76,9 +90,11 @@ const budget = budgetLine(plan, process.env);
 const files = repoPaths(given, REPO_ROOT, process.env.BIN_CHECK_CWD ?? REPO_ROOT);
 
 let steps: GateStep[] = deep
-  ? DEEP_STEPS
+  ? deepSteps
   : GATE_STEPS.filter((s) => (fast ? s.scope !== 'full' : true));
-let selection = deep ? 'deep run (not the gate)' : 'full gate';
+let selection = deep
+  ? `deep run${group === undefined ? '' : `, ${group}`} (not the gate)`
+  : 'full gate';
 
 /** `steps` as `narrow` has them for these files, with what it reads the script tests by. */
 async function narrowedBy(narrow: typeof narrowToFiles, these: string[]): Promise<GateStep[]> {
@@ -128,6 +144,16 @@ if (unfetched.length > 0 && steps.some((s) => s.id === 'guards')) {
   steps = [{ id: 'deps', label, argv: ['bin/dev', 'deps'], scope: 'always' }, ...steps];
 }
 
+if (deep) {
+  // A release goes by its verdict: green without what this machine lacks would prove nothing. Said
+  // before the hours, not after them. What deep.ts itself leaves out is named at the end.
+  const missing = steps
+    .filter(({ leftOut }) => leftOut === undefined)
+    .flatMap((s) => whyNotRun(s) ?? []);
+  for (const why of missing) fail(why);
+  if (missing.length > 0) process.exit(1);
+}
+
 step(`${selection} ${dim(`${steps.length} steps`)}`);
 console.log(dim(budget));
 
@@ -152,6 +178,7 @@ const goOn = (id: string) =>
   command([
     'bin/check',
     ...switches,
+    ...(group === undefined ? [] : ['--group', group]),
     ...files,
     ...(STEP_IDS.includes(id) ? ['--from', id] : from === undefined ? [] : ['--from', from]),
   ]);
@@ -209,8 +236,9 @@ const slowest = spent.sort(([a], [b]) => b - a).slice(0, 3);
 console.log(dim(`slowest: ${slowest.map(([secs, label]) => `${label} ${secs}s`).join(', ')}`));
 if (notRun.length > 0) warn(`NOT RUN here:\n   ${notRun.join('\n   ')}`);
 if (from === undefined && deep) {
-  ok(`deep run green ${total} ${dim(log.path)}`);
-  log.write('deep run green');
+  const verdict = group === undefined ? 'deep run green' : `${group} green; NOT the whole deep run`;
+  ok(`${verdict} ${total} ${dim(log.path)}`);
+  log.write(verdict);
 } else if (from === undefined) {
   ok(`gate green ${total} ${dim(log.path)}`);
   log.write('gate green');

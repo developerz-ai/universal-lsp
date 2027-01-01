@@ -214,3 +214,23 @@
 ; the name is the more specific reference.
 (field_access field: (identifier) @name) @reference.read
 (assignment_expression left: (field_access field: (identifier) @name)) @reference.write
+
+; What starts a program (JLS 25, 12.1.4): a `main` that takes an "array of `String`" or nothing, with
+; "a `void` result, and `public`, `protected` or package access", static or not.
+((method_declaration
+  (modifiers)? @_access
+  type: (void_type)
+  name: (identifier) @definition.implicit
+  parameters: [
+    (formal_parameters "(" . ")")
+    (formal_parameters . [
+      (formal_parameter type: (array_type element: (_) @_of dimensions: (_) @_rank) name: (_) .)
+      (formal_parameter type: (_) @_of dimensions: (_) @_rank)
+      (spread_parameter [(type_identifier) (scoped_type_identifier)] @_of)
+    ] .)
+  ])
+  (#eq? @definition.implicit "main")
+  (#any-of? @_of "String" "java.lang.String")
+  (#match? @_rank "^\\[\\s*\\]$") ; and no `String[][]`
+  ; the word, and none in the text of an annotation or in a comment
+  (#not-match? @_access "^(?:[^\"/]*(?:\"[^\"\\\\]*(?:\\\\.[^\"\\\\]*)*\"|/\\*[^*]*\\*+(?:[^/*][^*]*\\*+)*/|//[^\\n]*\\n|/(?![*/])))*[^\"/]*\\bprivate\\b"))

@@ -59,9 +59,20 @@ TEST_F(NameUses, AShorthandIsRenamedAsAPair) {
                          "export function g(all: any) {\n  ({ total } = all);\n"
                          "  ({ total = 2 } = all);\n}\n"},
           {"src/lib.rs", "pub struct Till { drawer: u8 }\n\npub fn a(drawer: u8) -> Till {\n"
-                         "    Till { drawer }\n}\n"}});
-    const auto renamed = [&](const std::string& spec, const std::string& path,
-                             std::string_view after) {
+                         "    Till { drawer }\n}\n"},
+          {"src/note.ts", "import { price } from './price';\n"
+                          "export const after = { price /* net */ };\n"
+                          "export const above = {\n  // net\n  price };\n"
+                          "export const both = [/* net */ price /* net */];\n"},
+          {"src/Till.cs", "class Drawer {\n  int level = 1;\n"
+                          "  object A() => new { level /* cm */ };\n"
+                          "  object B() => new { /* cm */ level };\n"
+                          "  object C() => new { Depth = /* cm */ level };\n"
+                          "  object D() => new { this.level /* cm */ };\n"
+                          "  object E() => new { Depth = this.level };\n"
+                          "  object F(Drawer d) => new { d?.level, d.level.Size };\n}\n"}});
+    const auto spelling = [&](const std::string& spec, const std::string& path,
+                              std::string_view after) {
         const auto at = slurp(repo() / path).find(after) + after.size();
         const indexer::SitePlace place{snap_->file_index(path).value(),
                                        static_cast<std::uint32_t>(at), true};
@@ -69,6 +80,8 @@ TEST_F(NameUses, AShorthandIsRenamedAsAPair) {
                                           {.root = repo()})
             .front();
     };
+    const auto renamed = [&](const std::string& spec, const std::string& path,
+                             std::string_view after) { return spelling(spec, path, after).text; };
     const std::string use = "src/use.ts";
     EXPECT_EQ(renamed("src/price.ts:price", use, "import { "), "fee");
     EXPECT_EQ(renamed("src/price.ts:price", use, "table = { "), "price: fee");
@@ -82,6 +95,25 @@ TEST_F(NameUses, AShorthandIsRenamedAsAPair) {
     EXPECT_EQ(renamed("total", use, "= all);\n  ({ "), "total: fee");
     EXPECT_EQ(renamed("src/use.ts:rate", use, "export const { "), "rate: fee");
     EXPECT_EQ(renamed("Till.drawer", "src/lib.rs", "    Till { "), "fee: drawer");
+    // A comment is no part of the pair, on either side.
+    EXPECT_EQ(renamed("src/price.ts:price", "src/note.ts", "after = { "), "price: fee");
+    EXPECT_EQ(renamed("src/price.ts:price", "src/note.ts", "// net\n  "), "price: fee");
+    EXPECT_EQ(renamed("src/price.ts:price", "src/note.ts", "[/* net */ "), "fee");
+    EXPECT_EQ(renamed("Drawer.level", "src/Till.cs", "A() => new { "), "level = fee");
+    EXPECT_EQ(renamed("Drawer.level", "src/Till.cs", "B() => new { /* cm */ "), "level = fee");
+    EXPECT_EQ(renamed("Drawer.level", "src/Till.cs", "Depth = /* cm */ "), "fee");
+    // What is read through something is renamed behind that, and the member named before it.
+    const auto kept = [&](std::string_view before, std::string_view read) {
+        const auto each =
+            spelling("Drawer.level", "src/Till.cs", std::string(before) + std::string(read));
+        EXPECT_EQ(each.text, "fee") << before;
+        return each.kept &&
+               *each.kept == slurp(repo() / "src/Till.cs").find(before) + before.size();
+    };
+    EXPECT_TRUE(kept("D() => new { ", "this."));
+    EXPECT_FALSE(kept("E() => new { Depth = ", "this."));
+    EXPECT_TRUE(kept("F(Drawer d) => new { ", "d?."));
+    EXPECT_FALSE(kept("d?.level, ", "d."));
 }
 
 TEST_F(NameUses, AStringThatSpellsTheNameIsReportedApart) {

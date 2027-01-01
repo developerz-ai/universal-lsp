@@ -10,7 +10,6 @@
 #include <cstdint>
 #include <iterator>
 #include <map>
-#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -105,10 +104,60 @@ inline Place place_of(const resolve::Resolver& resolver, resolve::SymRef at) {
     return out;
 }
 
-/// What `g` answers. Not what the keyword labels of the files `unlabelled` name, nor which of
-/// their references are proven.
-inline Answers answers(const graph::CodeGraph& g, const Project& files,
-                       const std::set<std::string>& unlabelled) {
+/// What only resolving a file tells of it (indexer::ResolvedTables): the parameters that its
+/// keyword labels name, what it keeps of single references, and those it takes on trust. By node,
+/// as the engine has it: a definition moves, and its node stays the one it was.
+struct Tables {
+    struct Row {
+        std::uint32_t reference = 0;
+        graph::GraphId node = 0; // 0: nothing is proven
+        std::uint32_t parameter = 0;
+    };
+
+    std::vector<Row> labels;
+    std::vector<Row> proven;
+    std::vector<std::uint32_t> trusted;
+};
+
+/// Those of the files that a graph was restored with and has not resolved since, by path. It has
+/// none of them, and the engine goes by its own records there, as they were when they were saved.
+using Kept = std::map<std::string, Tables>;
+
+/// Those of the file at `path`: what a rename goes by, whoever resolved it last.
+inline Tables tables_of(const graph::CodeGraph& g, const Kept& kept, const std::string& path) {
+    if (const auto at = kept.find(path); at != kept.end()) {
+        return at->second;
+    }
+    Tables out;
+    const auto file = g.resolver().find(path);
+    if (!file) {
+        return out; // a build file, or one that is gone
+    }
+    const auto& nodes = g.materializer();
+    for (const auto& k : g.resolver().keyword_targets(*file)) {
+        out.labels.push_back(
+            {.reference = k.reference, .node = nodes.node(k.callee), .parameter = k.parameter});
+    }
+    for (const auto& [reference, to] : g.resolver().proven_refs(*file)) {
+        const bool proven = to.file != resolve::kNoFile;
+        out.proven.push_back({.reference = reference, .node = proven ? nodes.node(to) : 0});
+    }
+    const auto trusted = g.resolver().trusted_refs(*file);
+    out.trusted.assign(trusted.begin(), trusted.end());
+    return out;
+}
+
+/// What is kept of each of `files` when `g` is saved, which has `before` of its own.
+inline Kept kept_of(const graph::CodeGraph& g, const Project& files, const Kept& before = {}) {
+    Kept out;
+    for (const auto& [path, text] : files) {
+        out.emplace(path, tables_of(g, before, path));
+    }
+    return out;
+}
+
+/// What `g` answers, and the engine by what is `kept`.
+inline Answers answers(const graph::CodeGraph& g, const Project& files, const Kept& kept) {
     const auto& resolver = g.resolver();
     const auto place = [&](resolve::SymRef at) { return place_of(resolver, at); };
     Answers out{.definitions = {}, .edges = {}, .lines = g.dump_edges()};
@@ -128,27 +177,31 @@ inline Answers answers(const graph::CodeGraph& g, const Project& files,
                                  .number = e.candidates,
                                  .to = place(e.to)});
         }
-        for (const auto& k : resolver.keyword_targets(*file)) {
-            if (unlabelled.contains(path)) {
-                break;
-            }
-            out.edges.push_back({.from = {.path = path, .line = k.reference},
-                                 .kind = "label",
-                                 .number = k.parameter,
-                                 .to = place(k.callee)});
-        }
-        if (!unlabelled.contains(path)) {
-            for (const auto& row : resolver.proven_refs(*file)) {
+        const auto tables = tables_of(g, kept, path);
+        for (const auto& row : tables.labels) {
+            if (const auto callee = g.materializer().symbol_of(row.node)) { // else it names none
                 out.edges.push_back({.from = {.path = path, .line = row.reference},
-                                     .kind = "means",
-                                     .to = place(row.to)});
+                                     .kind = "label",
+                                     .number = row.parameter,
+                                     .to = place(*callee)});
             }
         }
-        const auto kept = resolver.resolution(*file);
-        std::string line = path + " parked=" + std::to_string(kept.parked) +
-                           " over_cap=" + std::to_string(kept.over_cap) +
-                           " external=" + std::to_string(kept.external);
-        for (const auto& import : kept.imports) {
+        for (const auto& row : tables.proven) {
+            const auto to = g.materializer().symbol_of(row.node);
+            out.edges.push_back({.from = {.path = path, .line = row.reference},
+                                 .kind = "means",
+                                 .to = to ? place(*to) : Place{.path = "nothing"}});
+        }
+        for (const auto reference : tables.trusted) {
+            out.edges.push_back({.from = {.path = path, .line = reference},
+                                 .kind = "trusted",
+                                 .to = {.path = path}});
+        }
+        const auto its = resolver.resolution(*file);
+        std::string line = path + " parked=" + std::to_string(its.parked) +
+                           " over_cap=" + std::to_string(its.over_cap) +
+                           " external=" + std::to_string(its.external);
+        for (const auto& import : its.imports) {
             std::vector<std::string> targets;
             for (const auto t : import.targets) {
                 targets.emplace_back(resolver.path(t));
@@ -156,7 +209,8 @@ inline Answers answers(const graph::CodeGraph& g, const Project& files,
             std::ranges::sort(targets);
             line += " | import '" + import.original + "' as '" + import.implicit_binding + "'" +
                     (import.external ? " external" : "") + (import.wildcard ? " wildcard" : "") +
-                    (import.declaring_only ? " declaring_only" : "");
+                    (import.declaring_only ? " declaring_only" : "") +
+                    (import.perhaps ? " perhaps" : "");
             for (const auto& t : targets) {
                 line += " " + t;
             }
@@ -208,14 +262,18 @@ inline std::vector<std::string> waits(const graph::CodeGraph& g, const Project& 
 }
 
 /// How `updated` falls short of a graph built afresh from `files`: empty when it does not.
-/// `unlabelled`: its files restored and not resolved since, whose labels and proven references the
-/// engine's own records keep (indexer::ResolvedTables).
-inline std::string differs(const graph::CodeGraph& updated, const Project& files,
-                           const std::set<std::string>& unlabelled, ExtractedFiles& extracted) {
+/// `kept`: of its files restored and not resolved since. `backwards`: the other one is built from
+/// the last file to the first, which nothing may hang on.
+inline std::string differs(const graph::CodeGraph& updated, const Project& files, const Kept& kept,
+                           ExtractedFiles& extracted, bool backwards = false) {
     graph::CodeGraph fresh{ulsp::analysis::parse::LanguageRegistry::builtin()};
-    load(fresh, files, extracted);
-    const auto mine = answers(updated, files, unlabelled);
-    const auto theirs = answers(fresh, files, unlabelled);
+    if (backwards) {
+        load_backwards(fresh, files, extracted);
+    } else {
+        load(fresh, files, extracted);
+    }
+    const auto mine = answers(updated, files, kept);
+    const auto theirs = answers(fresh, files, {});
     return only_in(mine.definitions, theirs.definitions, "  stale   definition ") +
            only_in(theirs.definitions, mine.definitions, "  missing definition ") +
            only_in(mine.edges, theirs.edges, "  stale   ") +

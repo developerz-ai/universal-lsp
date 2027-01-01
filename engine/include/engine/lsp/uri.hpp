@@ -14,7 +14,7 @@ namespace ulsp::lsp {
 /// The local path of a `file:` URI (`file:///a%20b/c.ts` -> `/a b/c.ts`; on
 /// Windows `file:///c%3A/x` -> `c:/x`). nullopt for another scheme (`untitled:`) or
 /// a remote authority (`file://host/x`). Throws `ProtocolError` for a
-/// malformed percent escape — a client bug, named with the URI.
+/// malformed percent escape and for a zero byte — a client bug, named with the URI.
 std::optional<std::filesystem::path> uri_to_path(std::string_view uri);
 
 /// `file://` + the absolute path, percent-encoded except RFC 3986 unreserved

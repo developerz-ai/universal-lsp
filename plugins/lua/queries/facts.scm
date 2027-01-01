@@ -5,20 +5,57 @@
   name: (dot_index_expression table: (_) @qualifier field: (identifier) @name)) @definition.function
 (function_declaration
   name: (method_index_expression table: (_) @qualifier method: (identifier) @name)) @definition.method
-(chunk
-  (function_call
+; What the file returns is what `require` gives: another module, or a table under the name it has here.
+((return_statement
+  (expression_list . (function_call
     name: (identifier) @_r (#eq? @_r "require")
-    arguments: (arguments . (string content: (string_content) @import.source))) @import)
-(block
-  (function_call
-    name: (identifier) @_r (#eq? @_r "require")
-    arguments: (arguments . (string content: (string_content) @import.source))) @import)
+    arguments: (arguments . (string content: (string_content) @import.source))) .)) @import.reexport
+  (#has-parent? @import.reexport chunk))
+((return_statement "return" @import.name
+  (expression_list . (identifier) @name .)) @import.reexport
+  (#has-parent? @import.reexport chunk))
+((return_statement "return" @import.name
+  (expression_list . (function_call
+    name: (identifier) @_f (#eq? @_f "setmetatable")
+    arguments: (arguments . (identifier) @name)) .)) @import.reexport
+  (#has-parent? @import.reexport chunk))
 (variable_declaration
   (assignment_statement
     (variable_list) @import.names
     (expression_list value: (function_call
       name: (identifier) @_r (#eq? @_r "require")
       arguments: (arguments . (string content: (string_content) @import.source))) @import.part))) @import
+; Anywhere else it gives the file no name for the module: `require("a").setup({})`, `M.t = require("a")`,
+; `{ t = require("a") }`, `require("a")` alone, which runs it. Of a list of values the statement
+; says whether a pattern above has it: `local t = require("a")`, and a file's `return require("a")`.
+((function_call
+  name: (identifier) @_r (#eq? @_r "require")
+  arguments: (arguments . (string content: (string_content) @import.source))) @import
+  (#not-has-parent? @import expression_list))
+((assignment_statement (expression_list (function_call
+  name: (identifier) @_r (#eq? @_r "require")
+  arguments: (arguments . (string content: (string_content) @import.source))) @import)) @_set
+  (#not-has-parent? @_set variable_declaration))
+((return_statement (expression_list (function_call
+  name: (identifier) @_r (#eq? @_r "require")
+  arguments: (arguments . (string content: (string_content) @import.source))) @import)) @_return
+  (#not-has-parent? @_return chunk))
+(return_statement (expression_list (_) (function_call
+  name: (identifier) @_r (#eq? @_r "require")
+  arguments: (arguments . (string content: (string_content) @import.source))) @import))
+(return_statement (expression_list (function_call
+  name: (identifier) @_r (#eq? @_r "require")
+  arguments: (arguments . (string content: (string_content) @import.source))) @import (_)))
+(for_generic_clause (expression_list (function_call
+  name: (identifier) @_r (#eq? @_r "require")
+  arguments: (arguments . (string content: (string_content) @import.source))) @import))
+; `pcall(require, "a")`, of a module that may be missing; `vim.F.npcall` of Neovim. What the call
+; gives for the module is its second value, and no name here either.
+((function_call
+  name: (_) @_p (#match? @_p "pcall$")
+  arguments: (arguments
+    . (identifier) @_r (#eq? @_r "require")
+    . (string content: (string_content) @import.source))) @import)
 (assignment_statement (variable_list name: (identifier) @name)) @reference.write
 ; `count = 2` with a parameter or local `count` around it writes that, not an outer `count`.
 (assignment_statement (variable_list name: (identifier) @reference.local))
@@ -66,42 +103,42 @@
 ; `local Square = setmetatable({}, Shape)`. Only at the top of the file and only
 ; a value that says what the name is; `local insert = table.insert` is another
 ; name for something else, and `require` is an import.
-(chunk
-  (variable_declaration
-    (assignment_statement
-      (variable_list . name: (identifier) @name)
-      (expression_list . value: [(table_constructor) (string) (number) (true) (false)]))
-    @definition.variable) @scope.file)
-((chunk
-  (variable_declaration
-    (assignment_statement
-      (variable_list . name: (identifier) @name)
-      (expression_list . value: (function_call name: (identifier) @_f)))
-    @definition.variable) @scope.file)
-  (#eq? @_f "setmetatable"))
-; `local LIMIT <const> = 8`.
-((chunk
-  (variable_declaration
-    (assignment_statement
-      (variable_list . name: (identifier) @name attribute: (attribute (identifier) @_const))
-      (expression_list . value: [(table_constructor) (string) (number) (true) (false)])))
-    @definition.constant)
-  (#eq? @_const "const"))
-; `LIMIT = 8` declares a global; `n = 1` after `local n = 0` writes the local.
-((chunk
+((variable_declaration
   (assignment_statement
     (variable_list . name: (identifier) @name)
     (expression_list . value: [(table_constructor) (string) (number) (true) (false)]))
-  @definition.variable)
+  @definition.variable) @scope.file
+  (#has-parent? @scope.file chunk))
+((variable_declaration
+  (assignment_statement
+    (variable_list . name: (identifier) @name)
+    (expression_list . value: (function_call name: (identifier) @_f)))
+  @definition.variable) @scope.file
+  (#has-parent? @scope.file chunk)
+  (#eq? @_f "setmetatable"))
+; `local LIMIT <const> = 8`.
+((variable_declaration
+  (assignment_statement
+    (variable_list . name: (identifier) @name attribute: (attribute (identifier) @_const))
+    (expression_list . value: [(table_constructor) (string) (number) (true) (false)])))
+  @definition.constant
+  (#has-parent? @definition.constant chunk)
+  (#eq? @_const "const"))
+; `LIMIT = 8` declares a global; `n = 1` after `local n = 0` writes the local.
+((assignment_statement
+  (variable_list . name: (identifier) @name)
+  (expression_list . value: [(table_constructor) (string) (number) (true) (false)]))
+  @definition.variable
+  (#has-parent? @definition.variable chunk)
   (#is-not? local))
 ; `M.version = "1.0"`, `M.kinds = { ... }`: a field of the table, declared by
 ; the first assignment of the file.
-(chunk
-  (assignment_statement
-    (variable_list
-      . name: (dot_index_expression table: (_) @qualifier field: (identifier) @name))
-    (expression_list . value: [(table_constructor) (string) (number) (true) (false)]))
-  @definition.field.member)
+((assignment_statement
+  (variable_list
+    . name: (dot_index_expression table: (_) @qualifier field: (identifier) @name))
+  (expression_list . value: [(table_constructor) (string) (number) (true) (false)]))
+  @definition.field.member
+  (#has-parent? @definition.field.member chunk))
 
 ; Routes. Lapis: app:get("/users/:id", handler); app:match may name the route first.
 (function_call

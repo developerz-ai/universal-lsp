@@ -3,6 +3,7 @@
 #include "analysis/extract/type_hints.hpp"
 #include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
+#include "arguments.hpp"
 #include "generator.hpp"
 
 #include <cstddef>
@@ -54,14 +55,18 @@ void Expected::written_as(TSNode n, const NodeRule& r, int depth) {
     }
 }
 
-TermId Expected::as_said(TermId of, std::string_view step, TSNode at) {
+TermId Expected::as_said(TermId of, std::string_view step, TSNode at, TSNode call) {
     const auto out = walk_->store_.fresh_var(walk_->solver_.level());
-    walk_->solver_.add_read(of, walk_->store_.intern(step), out, walk_->why(at, "expected"));
+    const auto read =
+        walk_->solver_.add_read(of, walk_->store_.intern(step), out, walk_->why(at, "expected"));
+    if (!ts_node_is_null(call)) {
+        walk_->store_.passed().calls(read, call, {});
+    }
     return out;
 }
 
-TermId Expected::read(TermId of, std::string_view step, TSNode at) {
-    return present(as_said(of, step, at), at);
+TermId Expected::read(TermId of, std::string_view step, TSNode at, TSNode call) {
+    return present(as_said(of, step, at, call), at);
 }
 
 TermId Expected::present(TermId type, TSNode at) {
@@ -178,7 +183,7 @@ TermId Expected::taken_by(TSNode arguments, TSNode n) {
     if (cr == nullptr) {
         return kNoId;
     }
-    const auto* bound = cr->role == Role::identifier ? walk_->lookup(walk_->text(callee)) : nullptr;
+    auto* bound = cr->role == Role::identifier ? walk_->lookup(walk_->text(callee)) : nullptr;
     if (r->role == Role::construct) {
         const auto known = bound == nullptr
                                ? walk_->store_.nominal(walk_->store_.intern(walk_->text(callee)))
@@ -190,7 +195,8 @@ TermId Expected::taken_by(TSNode arguments, TSNode n) {
         return read(walk_->store_.nominal(t.name), takes("constructor", parameter), n);
     }
     if (cr->role == Role::identifier && (bound == nullptr || bound->function())) {
-        return walk_->store_.nominal(walk_->store_.intern(takes(walk_->text(callee), parameter)));
+        const auto taken = walk_->store_.nominal(parameter_of(callee, bound, parameter));
+        return called_as(walk_->solver_, taken, call, {}, walk_->why(n, "expected"));
     }
     if (cr->role == Role::identifier && walk_->rules_.closed_classes) {
         return read(bound->type, called_with(parameter), n); // what a variable holds is called
@@ -200,7 +206,20 @@ TermId Expected::taken_by(TSNode arguments, TSNode n) {
         return kNoId;
     }
     return read(calling_.back().second,
-                takes(walk_->text(walk_->field(callee, cr->property)), parameter), n);
+                takes(walk_->text(walk_->field(callee, cr->property)), parameter), n, call);
+}
+
+Sym Expected::parameter_of(TSNode callee, Binding* bound, std::ptrdiff_t parameter) {
+    auto& store = walk_->store_;
+    const auto name = takes(walk_->text(callee), parameter);
+    const auto& file = walk_->scopes_.front().names;
+    const auto top = file.find(walk_->text(callee));
+    if (bound == nullptr || (top != file.end() && &top->second == bound)) {
+        return store.intern(name); // the file's or another's, which most places see by the name
+    }
+    // `run` of one function is no `run` of the next. All calls of it say the same of it.
+    bound->called = bound->called == kNoId ? ts_node_start_byte(callee) : bound->called;
+    return store.scoped_name(name, bound->called);
 }
 
 TermId Expected::handed_to(TSNode function, std::size_t at, int depth) {

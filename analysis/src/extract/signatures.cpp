@@ -8,7 +8,9 @@
 #include "cpp_declarators.hpp"
 #include "import_scopes.hpp"
 #include "java_parameters.hpp"
+#include "rust_attributes.hpp"
 #include "script_blocks.hpp"
+#include "typescript_accepts.hpp"
 #include "typescript_signatures.hpp"
 
 #include <algorithm>
@@ -51,6 +53,31 @@ void add(std::string& out, std::string_view text) {
 /// Starts another parameter of `out`, which begins with `(`.
 void next(std::string& out) {
     out += out.back() == '(' ? "" : ",";
+}
+
+/// `(K,V)` of `partial class Till<K, V>`, whose other parts name them so too: a `partial class
+/// Till` is another class. Empty where the head has a constructor, which arguments_told() counts.
+std::string csharp_types(TSNode type, std::string_view source) {
+    bool partial = false;
+    TSNode types{};
+    for (const TSNode part : parse::named_children(type)) {
+        if (type_of(part) == "parameter_list") {
+            return {};
+        }
+        partial = partial || parse::node_text(part, source) == "partial";
+        types = type_of(part) == "type_parameter_list" ? part : types;
+    }
+    if (!partial || ts_node_is_null(types)) {
+        return {};
+    }
+    std::string out = "(";
+    for (const TSNode each : parse::named_children(types)) {
+        if (type_of(each) == "type_parameter") {
+            next(out);
+            out += parse::node_text(field(each, "name"), source);
+        }
+    }
+    return out + ")";
 }
 
 /// `(int,ref string)`: a `ref`, `out` or `in` tells two methods apart, a name does not.
@@ -125,13 +152,19 @@ std::string kotlin_alias(TSNode alias, std::string_view source) {
     return out + ")";
 }
 
-/// `(to:Int,_:String)`: what a call has to write before an argument is part of the name.
+/// `(to:Int,_:String)`: what a call has to write before an argument is part of the name. Behind it,
+/// where a call may leave one out, a mark for each: `(to:Int,_:String)#.=` of `_ s: String = ""`.
 std::string swift(TSNode function, std::string_view source) {
     std::string out = "(";
-    for (const TSNode child : parse::named_children(function)) {
+    std::string defaults;
+    for (const TSNode child : parse::children(function)) {
+        if (type_of(child) == "=" && !defaults.empty()) { // beside what it is the default of
+            defaults.back() = kByDefault;
+        }
         if (type_of(child) != "parameter") {
             continue;
         }
+        defaults += '.';
         const auto text = parse::node_text(child, source);
         const auto colon = text.find(':');
         const auto outer = field(child, "external_name");
@@ -144,7 +177,8 @@ std::string swift(TSNode function, std::string_view source) {
         out += ':';
         add(out, text.substr(colon + 1));
     }
-    return out + ")";
+    out += ')';
+    return defaults.find(kByDefault) == std::string::npos ? out : out + kAccepts + defaults;
 }
 
 /// Adds the types of Go's `(a, b int, rest ...string)`: `(int,int,...string)`.
@@ -263,6 +297,12 @@ std::string rust(TSNode function, std::string_view source) {
 
 } // namespace
 
+bool told_by_parameters(std::string_view language, DefKind kind) {
+    const bool kotlin = language == "kotlin";
+    return kind == DefKind::method || (callable(kind) && (kotlin || language == "swift")) ||
+           (kind == DefKind::type && kotlin) || (names_type(kind) && language == "csharp");
+}
+
 std::string parameters_of(std::string_view language, TSNode method, std::string_view source,
                           std::uint32_t at) {
     const auto kind = type_of(method);
@@ -271,11 +311,14 @@ std::string parameters_of(std::string_view language, TSNode method, std::string_
         out = java_parameters(method, source);
     } else if (language == "csharp" && kind == "method_declaration") {
         out = csharp(method, source);
+    } else if (language == "csharp") {
+        out = csharp_types(method, source);
     } else if (language == "kotlin" && kind == "function_declaration") {
         out = kotlin(method, source);
     } else if (language == "kotlin" && kind == "type_alias") {
         out = kotlin_alias(method, source);
-    } else if (language == "swift" && kind.ends_with("function_declaration")) {
+    } else if (language == "swift" &&
+               (kind.ends_with("function_declaration") || kind == "init_declaration")) {
         out = swift(method, source);
     } else if (language == "go" && kind.starts_with("method_")) {
         out = go(method, source);
@@ -283,8 +326,19 @@ std::string parameters_of(std::string_view language, TSNode method, std::string_
         out = rust(method, source);
     } else if (language == "typescript" || language == "tsx") {
         out = typescript_parameters(method, source, at);
+        const auto accepts = typescript_accepts(method, source);
+        out = out.size() > kLongestList ? std::string{} : out;
+        return accepts && accepts->size() <= kLongestList ? out + kAccepts + *accepts : out;
     }
     return out.size() > kLongestList ? std::string{} : out;
+}
+
+std::string stated_type(std::string_view language, TSNode item, std::string_view source) {
+    if (language != "typescript" && language != "tsx") {
+        return std::string(rust_aliased(item, source));
+    }
+    auto itself = typescript_typeof(item, source);
+    return itself.empty() ? typescript_guard(item, source) : itself;
 }
 
 Modifiers cpp_virtual(TSNode method, std::string_view source) {

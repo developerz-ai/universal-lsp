@@ -3,6 +3,7 @@
 #ifndef ULSP_TESTS_ANALYSIS_RANDOM_SAVES_HPP
 #define ULSP_TESTS_ANALYSIS_RANDOM_SAVES_HPP
 
+#include "engine/core/error.hpp"
 #include "fresh_graph.hpp"
 #include "restored.hpp"
 #include "save_replay.hpp"
@@ -17,7 +18,6 @@
 #include <memory>
 #include <optional>
 #include <random>
-#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -43,7 +43,8 @@ public:
 
     bool any() const { return !paths_.empty(); }
 
-    /// Make one save batch and settle once. Return what differs from a fresh graph.
+    /// `edits` of them, each saved, and settled once. What differs from a fresh graph, or what
+    /// either threw (a debug build's TableReads): empty when right.
     std::string step(int edits = 1) {
         if (version_ == Version::v2) {
             return head_step(edits);
@@ -103,12 +104,18 @@ private:
     }
 
     std::string settle(bool batch) {
-        const auto resolved = graph_->settle();
-        for (const auto file : resolved) {
-            unlabelled_.erase(std::string(graph_->resolver().path(file)));
+        std::string wrong;
+        try {
+            const auto resolved = graph_->settle();
+            for (const auto file : resolved) {
+                kept_.erase(std::string(graph_->resolver().path(file)));
+            }
+            resolved_ = resolved.size();
+            // Every other fresh graph is built from its last file on.
+            wrong = differs(*graph_, files_, kept_, extracted_, steps_ % 2 != 0);
+        } catch (const core::InvariantError& e) {
+            return "  " + std::string(e.what()) + "\n"; // and the graph is half made
         }
-        resolved_ = resolved.size();
-        const auto wrong = differs(*graph_, files_, unlabelled_, extracted_);
         // The clean comparison reads the graph; periodically restore it to exercise cold saves.
         if (++steps_ % 3 != 0 || batch) {
             start_again();
@@ -128,20 +135,9 @@ private:
     std::string head_step(int edits) {
         std::vector<HeadEdit> choices;
         for (const auto& path : paths_) {
-            const auto& f = graph_->resolver().surface(*graph_->resolver().find(path));
-            if (f.language != "typescript") {
-                continue;
-            }
-            for (std::uint32_t d = 0; d < f.defs.size(); ++d) {
-                const auto name = f.str(f.defs.name[d]);
-                const auto bytes = f.defs.name_range[d].bytes;
-                if (f.defs.kind[d] == extract::DefKind::function && !name.empty() &&
-                    std::ranges::all_of(name, [](char c) { return c >= 'a' && c <= 'z'; }) &&
-                    files_.at(path).substr(bytes.begin, bytes.end - bytes.begin) == name) {
-                    choices.push_back(
-                        {path, bytes.begin, std::string(name), std::string(name) + "z"});
-                }
-            }
+            const auto& facts = graph_->resolver().surface(*graph_->resolver().find(path));
+            std::ranges::move(head_edits(facts, path, files_.at(path)),
+                              std::back_inserter(choices));
         }
         if (edits <= 0 || choices.empty()) {
             return heading() + ": no declaration head edits available\n" + describe_replay(replay_);
@@ -189,8 +185,8 @@ private:
 
     void start_again() {
         if (start_ == Start::restored) {
+            kept_ = kept_of(*graph_, files_, kept_);
             graph_ = restored(*graph_, files_, extracted_);
-            unlabelled_ = {paths_.begin(), paths_.end()};
         }
     }
 
@@ -484,7 +480,7 @@ private:
     SaveReplay replay_;
     std::unique_ptr<graph::CodeGraph> graph_ =
         std::make_unique<graph::CodeGraph>(parse::LanguageRegistry::builtin());
-    std::set<std::string> unlabelled_;
+    Kept kept_;
     int steps_ = 0;
     std::vector<std::string> paths_;
     std::optional<std::pair<std::string, std::string>> gone_;

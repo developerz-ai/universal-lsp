@@ -166,7 +166,10 @@ INSTANTIATE_TEST_SUITE_P(
                       given("of an event", "app.changed((c) => c.text('x'));"),
                       given("of an event with a list", "app.many((all) => all[0].text('x'));"),
                       given("of what a getter gives", "app.gone((c) => c.text('x'));"),
-                      given("overloads that say one thing", "app.pick('x', (c) => c.text('x'));")));
+                      given("overloads that say one thing", "app.pick('x', (c) => c.text('x'));"),
+                      given("the overload for a text", "app.tell('x', (c) => c.text('x'));"),
+                      given("the one for a number", "app.tell(1, (c) => c.text('x'));", "certain",
+                            "ctx.ts:Other.text")));
 
 INSTANTIATE_TEST_SUITE_P(
     WrittenForAType, Callbacks,
@@ -220,7 +223,7 @@ INSTANTIATE_TEST_SUITE_P(
         given("the wrong argument", "stream((c) => c.text('x'));", "candidate"),
         given("more than it takes", "serve(null!, (c) => c.text('x'));", "candidate"),
         given("signatures that say two things", "app.torn('b', (c) => c.text('x'));", "candidate"),
-        given("overloads that do", "app.tell(1, (c) => c.text('x'));", "candidate"),
+        given("overloads that do", "app.tell(other(), (c) => c.text('x'));", "candidate"),
         given("a type that may be another", "app.either((c) => c.text('x'));", "candidate"),
         given("what the call decides", "each([ctx], (x) => x.text('x'));", "candidate"),
         given("what it decides within a bound", "bound(ctx, (x) => x.text('x'));", "candidate"),
@@ -254,6 +257,25 @@ TEST(CallbacksOf, TypesInARingEnd) {
                           {"use.ts", "import type { " + type + " } from './types';\n" +
                                          "export const a: " + type + " = (c) => c.text('x');\n"}};
         EXPECT_EQ(used(files, "ctx.ts:Ctx.text"), "candidate") << type;
+    }
+}
+
+// Two parts of an interface, each of which calls it with the `Ctx` of a library of its own: no
+// type of a library has a member here, whichever of them it is.
+TEST(CallbacksOf, TwoLibrariesNoneIsOfTheClassOfThatName) {
+    const auto part = [](const std::string& library) {
+        return "import type { Ctx } from '" + library +
+               "';\nexport {};\ndeclare global { interface Shop { on(cb: (c: Ctx) => void): void } "
+               "}\n";
+    };
+    for (const std::string other : {"one", "two"}) {
+        const Files files{{"ctx.ts", kCtx},
+                          {"a.ts", part("one")},
+                          {"b.ts", part(other)},
+                          {"use.ts", "export function run(shop: Shop) {\n"
+                                     "  shop.on((c) => c.text('x'));\n}\n"}};
+        EXPECT_NE(used(files, "ctx.ts:Ctx.text"), "certain") << other;
+        EXPECT_NE(used(files, "ctx.ts:Other.text"), "certain") << other;
     }
 }
 

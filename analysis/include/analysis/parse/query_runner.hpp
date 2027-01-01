@@ -17,6 +17,7 @@
 #ifndef ULSP_ANALYSIS_PARSE_QUERY_RUNNER_HPP
 #define ULSP_ANALYSIS_PARSE_QUERY_RUNNER_HPP
 
+#include "analysis/parse/text_regex.hpp"
 #include "analysis/parse/ts_handles.hpp"
 
 #include <cstddef>
@@ -24,7 +25,6 @@
 #include <functional>
 #include <limits>
 #include <optional>
-#include <regex>
 #include <span>
 #include <stop_token>
 #include <string>
@@ -87,7 +87,7 @@ struct Predicate {
     bool any_case = false;
     /// #has-ancestor-through?'s node type to pass.
     std::string through;
-    std::optional<std::regex> regex;
+    std::optional<TextRegex> regex;
 };
 
 /// Bytes left out of a node at its two ends: `realm` is all but the first of `:realm`, and

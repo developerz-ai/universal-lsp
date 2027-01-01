@@ -1,234 +1,25 @@
 // Where a change starts: "these lines changed" (a unified diff), or whole
 // files, as graph nodes for impact.cpp to walk from.
+#include "engine/core/mapped_file.hpp"
+#include "engine/core/path_encoding.hpp"
 #include "engine/index/queries.hpp"
+#include "engine/index/unread_files.hpp"
+#include "index/diff_lines.hpp"
+#include "index/gone_definitions.hpp"
+#include "index/unified_diff.hpp"
+#include "workspace/read_text.hpp"
 
 #include <algorithm>
-#include <charconv>
 #include <map>
 #include <optional>
 #include <set>
 #include <span>
-#include <tuple>
+#include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 namespace ulsp::indexer {
-namespace {
-
-constexpr std::string_view nowhere = "/dev/null";
-
-std::uint32_t parse_number(std::string_view text) {
-    std::uint32_t value = 0;
-    std::from_chars(text.data(), text.data() + text.size(), value);
-    return value;
-}
-
-/// The first path of `text`: as git writes it, C-quoted when it holds a byte git
-/// calls unusual (`"b/na\303\257ve.py"`); a tab ends a bare one (`x\t2024-...`).
-std::string read_path(std::string_view text) {
-    if (!text.starts_with('"')) {
-        return std::string(text.substr(0, text.find('\t')));
-    }
-    std::string out;
-    for (std::size_t i = 1; i < text.size() && text[i] != '"'; ++i) {
-        if (text[i] != '\\' || i + 1 == text.size()) {
-            out += text[i];
-            continue;
-        }
-        const char c = text[++i];
-        if (c >= '0' && c <= '3' && i + 2 < text.size()) {
-            out +=
-                static_cast<char>((c - '0') * 64 + (text[i + 1] - '0') * 8 + (text[i + 2] - '0'));
-            i += 2;
-            continue;
-        }
-        constexpr std::string_view escaped = "abtnvfr";
-        constexpr std::string_view meant = "\a\b\t\n\v\f\r";
-        const auto at = escaped.find(c);
-        out += at == std::string_view::npos ? c : meant[at];
-    }
-    return out;
-}
-
-/// git's prefixes come in pairs of two different letters (`a/` `b/`, and with
-/// diff.mnemonicPrefix `c/` `i/` `o/` `w/`): the same one on both sides is a
-/// directory (diff.noprefix).
-void strip_prefixes(std::string& before, std::string& after) {
-    const auto prefixed = [](const std::string& path) {
-        return path.size() > 2 && path[1] == '/' &&
-               std::string_view("abciow").find(path[0]) != std::string_view::npos;
-    };
-    const bool one_side = before == nowhere || after == nowhere || before.empty();
-    if (!(before == nowhere || before.empty() || prefixed(before)) ||
-        !(after == nowhere || prefixed(after)) || (!one_side && before[0] == after[0])) {
-        return;
-    }
-    for (std::string* path : {&before, &after}) {
-        if (*path != nowhere && !path->empty()) {
-            path->erase(0, 2);
-        }
-    }
-}
-
-/// One hunk's lines as they are read.
-class Hunk {
-public:
-    /// `@@ -12,3 +12,4 @@ ...`
-    explicit Hunk(std::string_view header) {
-        const auto side = [&](std::string_view sign) {
-            const auto at = header.find(sign);
-            auto spec =
-                at == std::string_view::npos ? std::string_view{} : header.substr(at + sign.size());
-            spec = spec.substr(0, spec.find(' '));
-            const auto comma = spec.find(',');
-            return std::pair(
-                parse_number(spec.substr(0, comma)),
-                comma == std::string_view::npos ? 1U : parse_number(spec.substr(comma + 1)));
-        };
-        old_left_ = side(" -").second;
-        std::tie(first_, new_left_) = side(" +");
-        // `+7,0`: what went stood after line 7.
-        line_ = new_left_ == 0 ? first_ + 1 : std::max(first_, 1U);
-        count_ = new_left_;
-    }
-
-    bool open() const noexcept { return old_left_ != 0 || new_left_ != 0; }
-
-    /// False: `line` is no line of a hunk.
-    bool read(std::string_view line) {
-        const char mark = line.empty() ? ' ' : line.front();
-        if (mark == '\\') {
-            return true; // "\ No newline at end of file"
-        }
-        if (mark == '+' && new_left_ != 0) {
-            ++added_;
-            --new_left_;
-            ++line_;
-        } else if (mark == '-' && old_left_ != 0) {
-            ++removed_;
-            --old_left_;
-        } else if (mark == ' ' && old_left_ != 0 && new_left_ != 0) {
-            flush();
-            --old_left_;
-            --new_left_;
-            ++line_;
-        } else {
-            return false;
-        }
-        read_ = true;
-        return true;
-    }
-
-    std::vector<std::pair<std::uint32_t, std::uint32_t>> take() {
-        flush();
-        if (!read_) { // a header alone: all it covers
-            const auto first = std::max(first_, 1U);
-            ranges_.emplace_back(first, count_ == 0 ? first : first_ + count_ - 1);
-        }
-        return std::move(ranges_);
-    }
-
-private:
-    /// Ends a run of changed lines.
-    void flush() {
-        if (added_ != 0) {
-            ranges_.emplace_back(line_ - added_, line_ - 1);
-        }
-        if (removed_ > added_) { // the lines the gap is between
-            ranges_.emplace_back(std::max(line_, 2U) - 1, line_);
-        }
-        added_ = removed_ = 0;
-    }
-
-    std::uint32_t old_left_ = 0;
-    std::uint32_t new_left_ = 0;
-    std::uint32_t first_ = 0;
-    std::uint32_t count_ = 0;
-    std::uint32_t line_ = 0; // the next new-side line
-    std::uint32_t added_ = 0;
-    std::uint32_t removed_ = 0;
-    bool read_ = false;
-    std::vector<std::pair<std::uint32_t, std::uint32_t>> ranges_;
-};
-
-/// The path of `diff --git a/P b/P`, when both sides are the same one.
-std::string same_path(std::string_view sides) {
-    if (sides.starts_with('"')) {
-        std::string before = read_path(sides);
-        std::string after(nowhere);
-        strip_prefixes(before, after);
-        return before;
-    }
-    const auto half = sides.size() / 2;
-    std::string before(sides.substr(0, half));
-    std::string after(sides.substr(std::min(half + 1, sides.size())));
-    strip_prefixes(before, after);
-    return before == after ? after : std::string();
-}
-
-} // namespace
-
-LineRanges parse_unified_diff(std::string_view diff) {
-    LineRanges out;
-    std::string before;
-    std::string current;
-    std::string headless; // named by `diff --git`, no `+++` line yet
-    std::optional<Hunk> hunk;
-    const auto end_hunk = [&] {
-        if (hunk) {
-            auto ranges = hunk->take();
-            auto& into = out[current];
-            into.insert(into.end(), ranges.begin(), ranges.end());
-            hunk.reset();
-        }
-    };
-    const auto end_file = [&] {
-        end_hunk();
-        if (!headless.empty()) {
-            out[headless].emplace_back(0, 0); // binary, renamed, or its mode alone changed
-        }
-        headless.clear();
-        current.clear();
-    };
-    while (!diff.empty()) {
-        const auto nl = diff.find('\n');
-        std::string_view line = diff.substr(0, nl);
-        diff.remove_prefix(nl == std::string_view::npos ? diff.size() : nl + 1);
-        if (line.ends_with('\r')) {
-            line.remove_suffix(1);
-        }
-        // Inside a hunk `--- x` is a removed line that reads `-- x`.
-        if (hunk && hunk->open() && hunk->read(line)) {
-            continue;
-        }
-        if (line.starts_with("diff --git ")) {
-            end_file();
-            headless = same_path(line.substr(11));
-        } else if (line.starts_with("rename to ") || line.starts_with("copy to ")) {
-            headless = read_path(line.substr(line.find(" to ") + 4));
-        } else if (line.starts_with("--- ")) {
-            end_hunk();
-            before = read_path(line.substr(4));
-        } else if (line.starts_with("+++ ")) {
-            end_hunk();
-            headless.clear();
-            current = read_path(line.substr(4));
-            strip_prefixes(before, current);
-            if (current == nowhere) { // deleted: the whole old file changed
-                current.clear();
-                if (!before.empty() && before != nowhere) {
-                    out[before].emplace_back(0, 0);
-                }
-            } else {
-                out[current]; // a file with no hunks still counts
-            }
-        } else if (line.starts_with("@@") && !current.empty()) {
-            end_hunk();
-            hunk.emplace(line);
-        }
-    }
-    end_file();
-    return out;
-}
 
 std::vector<std::uint32_t> seeds_for_files(const IndexSnapshot& snap,
                                            const std::vector<std::string>& paths,
@@ -316,6 +107,91 @@ std::vector<std::uint32_t> seeds_for_changes(const IndexSnapshot& snap, const Li
     }
     seeds.erase(kNoIndex);
     return {seeds.begin(), seeds.end()};
+}
+
+namespace {
+
+/// The file at `path` as it was before `diff`, where that says it: all that a deleted one had, and
+/// what one had that it renames and leaves as it is.
+std::optional<EarlierText> before_whole(const DiffFile& diff, std::string_view text) {
+    if (!diff.hunks.empty()) {
+        auto out = lines_before(diff);
+        out.whole = true; // each of its lines went
+        return out;
+    }
+    return diff.from.empty() ? std::nullopt : std::optional(EarlierText{.text = std::string(text)});
+}
+
+} // namespace
+
+DiffSeeds seeds_for_diff(const IndexSnapshot& snap, const std::filesystem::path& root,
+                         std::string_view diff, const DiffAsk& ask) {
+    DiffSeeds out;
+    const auto files = parse_unified_diff(diff);
+    out.files = files.size();
+    LineRanges changes;
+    std::set<std::uint32_t> tops;
+    std::vector<EarlierFile> earlier;
+    for (const auto& changed : files) {
+        const auto& path = changed.first;
+        const auto& file = changed.second;
+        auto& ranges = changes[path]; // none: the whole file
+        const auto indexed = snap.file_index(path);
+        const auto was = [&](EarlierText text) {
+            earlier.push_back({file.from.empty() ? path : file.from, path, std::move(text)});
+        };
+        const bool renamed = !file.from.empty();
+        if (renamed && snap.file_index(file.from)) {
+            changes[file.from]; // the index is of before the diff
+        }
+        const auto on_disk = core::path_from_utf8(path);
+        std::optional<core::MappedFile> held; // not of data, which may be of any size
+        if (auto read = workspace::open_within_limit(root, on_disk)) {
+            held.emplace(std::move(read.value()));
+        }
+        const auto text = held ? held->view() : std::string_view{};
+        if (cut_short(file, text)) {
+            out.cut.push_back(path);
+        }
+        const bool whole = file.whole || (file.hunks.empty() && !file.torn);
+        if (whole || !indexed) {
+            if (auto before =
+                    whole ? before_whole(file, text) : std::optional(lines_before(file))) {
+                was(std::move(*before));
+            }
+            continue;
+        }
+        const auto& record = *snap.files()[*indexed];
+        const bool bare = snap.rows_of_file(*indexed).empty(); // the file is all that changed
+        if (bare && (record.is_config() || !why_unread(record).empty())) {
+            continue; // what it defines nobody read, so that nothing is known to be gone
+        }
+        auto lines = changed_lines(file, text, record.content);
+        if (!lines) {
+            was(lines_before(file));
+        } else if (lines->before) {
+            was(std::move(*lines->before));
+        }
+        if (bare) {
+            continue;
+        }
+        if (!lines) {
+            out.taken_whole.push_back(path);
+            continue;
+        }
+        if (lines->top) {
+            tops.insert(snap.file_node(*indexed));
+        }
+        ranges = std::move(lines->ranges);
+        if (ranges.empty()) {
+            changes.erase(path); // the top of the file, and no line of it
+        }
+    }
+    const auto held = seeds_for_changes(snap, changes, out.unknown);
+    tops.insert(held.begin(), held.end());
+    out.nodes.assign(tops.begin(), tops.end());
+    out.gone = gone_from(snap, root, earlier, ask);
+    return out;
 }
 
 std::vector<std::uint32_t> with_every_place(const IndexSnapshot& snap,

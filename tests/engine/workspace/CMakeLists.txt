@@ -6,6 +6,13 @@ ulsp_add_test(engine_toml_lite_test
 # toml_lite is engine-private (engine/src/workspace/); its test reaches in.
 target_include_directories(engine_toml_lite_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 
+# engine-private: engine/src/workspace/
+ulsp_add_test(engine_read_text_test
+    SOURCES read_text_test.cpp
+    LINK    ulsp::engine
+    LABELS  concurrency)
+target_include_directories(engine_read_text_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+
 ulsp_add_test(engine_config_test
     SOURCES config_test.cpp
     LINK    ulsp::engine)
@@ -51,6 +58,12 @@ if(WIN32)
     target_link_libraries(engine_walker_test PRIVATE advapi32)
 endif()
 
+ulsp_add_test(engine_find_directories_test
+    SOURCES find_directories_test.cpp
+    LINK    ulsp::engine
+    LABELS  concurrency)
+target_include_directories(engine_find_directories_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+
 ulsp_add_test(engine_walker_links_test
     SOURCES walker_links_test.cpp
     LINK    ulsp::engine
@@ -77,7 +90,7 @@ ulsp_add_test(engine_settle_test
     LINK    ulsp::engine)
 
 ulsp_add_test(engine_workspace_test
-    SOURCES workspace_test.cpp
+    SOURCES workspace_test.cpp unlisted_test.cpp
     LINK    ulsp::engine
     LABELS  concurrency)
 

@@ -350,15 +350,16 @@ void WorkspaceIndex::absorb() {
 IndexStatus WorkspaceIndex::status() {
     if (ws_ && (!left_out_ || left_out_version_ != ws_->left_out_version())) {
         left_out_version_ = ws_->left_out_version();
-        left_out_ = std::make_shared<const workspace::LeftOutReport>(
-            ws_->left_out([this](std::string_view path) {
-                const auto* language = options_.registry->detect(path, {});
-                return language != nullptr && records_calls(*language);
+        left_out_ =
+            std::make_shared<const workspace::LeftOutReport>(ws_->left_out([this](auto path) {
+                return holds_calls(*options_.registry, path, ws_->config().language(path));
             }));
     }
     IndexStatus now{epoch_, pending_.size(), ws_ != nullptr, ws_ ? ws_->files().live_count() : 0,
                     left_out_};
     now.config = ws_ ? ws_->shared_config() : nullptr;
+    now.too_large = ws_ ? source_too_large(*ws_, *options_.registry) : nullptr;
+    now.unreadable = ws_ ? source_unreadable(*ws_, *options_.registry) : nullptr;
     return now;
 }
 
@@ -443,19 +444,14 @@ SettleReport WorkspaceIndex::integrate_unsaved(const std::set<std::string, std::
     return report;
 }
 
-void WorkspaceIndex::drop_gone() {
-    reconcile();
-    std::set<std::string, std::less<>> gone;
-    std::ranges::copy_if(pending_, std::inserter(gone, gone.end()),
-                         [this](const std::string& path) { return !ws_->files().find(path); });
-    if (!gone.empty()) {
-        integrate(&gone);
-    }
-}
-
 std::size_t WorkspaceIndex::look_at_unwatched() {
     reconcile();
     return ws_->look_at_unwatched();
+}
+
+void WorkspaceIndex::look_everywhere() {
+    reconcile();
+    ws_->look_everywhere();
 }
 
 void WorkspaceIndex::catch_up() {
@@ -485,8 +481,10 @@ bool WorkspaceIndex::look_again() {
 }
 
 void WorkspaceIndex::publish_since(workspace::Epoch before) {
+    const bool looked = std::exchange(looks_, ws_->looks()) != ws_->looks();
     if (ws_->epoch() != before || ws_->left_out_version() != left_out_version_ ||
-        snapshot()->status().config != ws_->shared_config() || ws_->proofs() != proofs_) {
+        snapshot()->status().config != ws_->shared_config() || ws_->proofs() != proofs_ ||
+        (looked && !says_unreadable(snapshot()->status(), *ws_, *options_.registry))) {
         publish(false);
     }
 }

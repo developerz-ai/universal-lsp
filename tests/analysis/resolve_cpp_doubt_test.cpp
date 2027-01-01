@@ -2,6 +2,7 @@
 // decides: each of these once had a certain edge to the wrong definition, or
 // none to the right one.
 #include "cpp_targets.hpp"
+#include "edge_cases.hpp"
 
 #include <gtest/gtest.h>
 
@@ -10,6 +11,7 @@
 namespace {
 
 using namespace ulsp::analysis;
+using test::EdgeCase;
 using test::Files;
 using test::targets;
 using test::Targets;
@@ -269,6 +271,26 @@ TEST(CppDoubt, AConfiguredIncludePathIsNotGuessedPast) {
     graph::CodeGraph g(ulsp::analysis::parse::LanguageRegistry::builtin(), test::kFixtureRoot);
     test::load(g, files);
     EXPECT_EQ(targets(g), Targets{"? examples/archive/api/widget.hpp:1"});
+}
+
+// What a compiler reads for "internal.h" is in no directory of the command that is here.
+TEST(CppDoubt, ATypeOfAHeaderThatACompileCommandLeadsElsewhereIsAGuess) {
+    EdgeCase c{"",
+               {{"lib/internal.h", "struct tnfa {\n  int literal;\n};\n"},
+                {"main.c", "#include \"internal.h\"\n"
+                           "int run(struct tnfa *t) { return t->literal; }\n"}},
+               "main.c:run",
+               "lib/internal.h:tnfa",
+               ""};
+    EXPECT_EQ(test::edge(c), "certain") << "nobody says where";
+    c.files["compile_commands.json"] =
+        R"([{"directory": "/ws", "file": "main.c", "command": "cc -Iout main.c"}])";
+    EXPECT_EQ(test::edge(c), "candidate");
+    c.to = "lib/internal.h:tnfa.literal";
+    EXPECT_NE(test::edge(c), "certain");
+    c.files["compile_commands.json"] =
+        R"([{"directory": "/ws", "file": "main.c", "command": "cc -Ilib main.c"}])";
+    EXPECT_EQ(test::edge(c), "certain");
 }
 
 // `normalize(v)`: where nothing says what `v` is, its type may be of any namespace read.

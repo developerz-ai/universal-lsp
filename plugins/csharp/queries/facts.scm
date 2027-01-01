@@ -190,7 +190,7 @@
 (argument name: (identifier) @reference.skip)
 (tuple_element name: (identifier) @reference.skip)
 (tuple_expression (argument name: (identifier) @reference.skip))
-(anonymous_object_creation_expression (identifier) @reference.skip . "=")
+(anonymous_object_creation_expression (identifier) @reference.skip . (comment)* . "=")
 (labeled_statement . (identifier) @reference.skip)
 (goto_statement (identifier) @reference.skip)
 (destructor_declaration name: (identifier) @reference.skip)
@@ -344,3 +344,21 @@
           name: (identifier) @_g (#eq? @_g "MapGroup"))
         arguments: (argument_list . (comment)* . (argument (string_literal) @route.path)))
       name: (identifier) @_o (#not-eq? @_o "MapGroup")))) @route.prefix
+
+; What starts a program: a static `Main`, `private` or not, that gives `void`, `int`, `Task` or
+; `Task<int>`, "with or without a `string[]` parameter", and has no type parameters.
+((method_declaration
+  !type_parameters
+  (modifier) @_static
+  returns: (_) @_gives
+  name: (identifier) @definition.implicit
+  parameters: [
+    (parameter_list "(" . ")")
+    (parameter_list . (parameter type: (array_type type: (_) @_of rank: (_) @_rank)) .)
+    (parameter_list "(" . "params" . type: (array_type type: (_) @_of rank: (_) @_rank))
+  ])
+  (#eq? @definition.implicit "Main")
+  (#eq? @_static "static")
+  (#match? @_of "^(string|((global::)?System\\.)?String)$")
+  (#match? @_rank "^\\[\\s*\\]$") ; and no `string[,]`
+  (#match? @_gives "^(void|int|(global::)?([\\w.]+\\.)?Task(\\s*<\\s*int\\s*>)?)$"))

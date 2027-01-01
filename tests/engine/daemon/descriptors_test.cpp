@@ -6,6 +6,7 @@
 #include "../core/temp_dir.hpp"
 #include "analysis/parse/language_registry.hpp"
 #include "engine/core/clock.hpp"
+#include "engine/core/thread_pool.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/session/workspace_registry.hpp"
 #include "engine/watch/watcher.hpp"
@@ -75,6 +76,49 @@ TEST(DaemonDescriptors, LoadingEditingAndEvictingAWorkspaceReturnsEveryDescripto
         cycle(round);
         EXPECT_EQ(open_descriptors(), settled) << "round " << round << " kept a descriptor";
     }
+}
+#endif
+
+#if defined(__linux__)
+std::ptrdiff_t threads() {
+    return std::distance(fs::directory_iterator("/proc/self/task"), fs::directory_iterator());
+}
+
+session::RegistryOptions of_eight_threads(const test::TempDir& scratch, const core::Clock& wall) {
+    session::RegistryOptions o;
+    o.host.registry = &analysis::parse::LanguageRegistry::builtin();
+    o.host.clock = &wall;
+    o.host.cache_env.xdg_cache_home = (scratch.path() / "cache").string();
+    o.host.threads = 8;
+    o.host.tick = 5ms;
+    return o;
+}
+
+// It had two for each core and one more from the start, and a daemon holds a workspace for each
+// worktree somebody works in.
+TEST(DaemonDescriptors, AWorkspaceHasTheThreadsThatItsWorkTook) {
+    const test::TempDir scratch;
+    const core::SystemClock wall;
+    const fs::path repo = scratch.path() / "repo";
+    test::make_chain_repo(repo, "alpha", 40);
+    const core::BackgroundPool first(1); // ThreadSanitizer's own thread begins with the first one
+    const auto before = threads();
+    {
+        session::WorkspaceRegistry indexes(of_eight_threads(scratch, wall));
+        const session::Lease lease = indexes.acquire(repo);
+        ASSERT_TRUE(lease.host().settle({}, 60s).snapshot);
+        const auto indexed = threads();
+        EXPECT_GT(indexed, before + 3) << "forty files take more than one worker";
+        EXPECT_LT(indexed, before + 17) << "forty files are no bulk work";
+        // They ended when it was quiet, and what each left behind of the heap made a server that
+        // is worked with grow by 3 to 8 MiB a minute (`bin/qa soak`).
+        EXPECT_FALSE(test::wait_until([&] { return threads() < indexed; }, 500ms));
+        test::write_file(repo / "src/saved.ts", "export function saved(): void {}\n");
+        ASSERT_TRUE(lease.host().settle({}, 60s).snapshot);
+        EXPECT_GE(threads(), indexed) << "a save finds them";
+    }
+    // Not as many as before: one of the test before this one may have been ending then.
+    EXPECT_TRUE(test::wait_until([&] { return threads() <= before; }, 60s)) << "they go with it";
 }
 #endif
 

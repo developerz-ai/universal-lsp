@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { chmodSync } from 'node:fs';
+import { basename } from 'node:path';
 
 import { run } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
@@ -85,10 +86,15 @@ const jobsWith = (file: WorkflowFile, scope: string) =>
     .map(([id]) => id);
 
 describe('release + image workflows', () => {
-  it('every action in every workflow is pinned to a full commit SHA, with its version beside it', () => {
+  it('every action is pinned to a full commit SHA, with its version beside it', async () => {
     // A tag is a pointer its owner can move; a SHA is the code that was reviewed.
     const unpinned: string[] = [];
-    for (const [file, body] of Object.entries(everyWorkflow)) {
+    const used = { ...everyWorkflow };
+    const own = '.github/actions/*/action.yml';
+    for (const file of new Bun.Glob(own).scanSync({ cwd: REPO_ROOT, dot: true }))
+      used[file] = await Bun.file(`${REPO_ROOT}/${file}`).text();
+    expect(Object.keys(used)).toContain('.github/actions/share-objects/action.yml');
+    for (const [file, body] of Object.entries(used)) {
       for (const line of body.split('\n')) {
         // A workflow of this repository is the same commit's: there is nothing to pin.
         if (!/^\s*(?:- )?uses: (?!\.\/\.github\/)/.test(line)) continue;
@@ -195,7 +201,7 @@ describe('release + image workflows', () => {
   it('what a release ships comes from no cache', () => {
     // An entry is what some earlier run of main left there, and the tag's own run cannot tell what
     // that was. A compiler cache would save minutes too, and is left out for the same reason. The
-    // macOS suite ships nothing; `plan` and `rehearsed` run on a pull request alone.
+    // macOS suite and graph-lite's checks ship nothing; `plan` and `rehearsed` are a pull request's.
     const cached = RELEASE.flatMap((file) =>
       jobsOf(file).flatMap(([id, job]) =>
         job.steps
@@ -210,6 +216,7 @@ describe('release + image workflows', () => {
     );
     expect([...new Set(cached)]).toEqual([
       'release.yml:macos',
+      'release.yml:graph-lite-deep',
       'release-build.yml:plan',
       'release-build.yml:rehearsed',
     ]);
@@ -250,19 +257,6 @@ describe('release + image workflows', () => {
     expect([sign?.needs].flat()).toContain('macos');
   });
 
-  it('signs nothing before CI and the Rust ground truth passed at an engine tag', async () => {
-    const { RUST_TRUTH_CHECK } = await import('./release/ci-passed.ts');
-    const { jobs } = Bun.YAML.parse(everyWorkflow['rust-truth.yml'] ?? '') as Workflow;
-    expect(Object.values(jobs).map((job) => job.name)).toEqual([RUST_TRUTH_CHECK]);
-    const runs = parsed['release.yml'].jobs.verify?.steps.map((step) => step.run ?? '') ?? [];
-    expect(
-      runs.filter((run) => run.includes('ci-passed.ts --sha "$SHA" --timeout-min')),
-    ).toHaveLength(1);
-    const wait = parsed['release.yml'].jobs.verify?.steps.at(-1);
-    expect(wait?.run).toContain(`ci-passed.ts --sha "$SHA" --check '${RUST_TRUTH_CHECK}'`);
-    expect(wait?.if).toBe("startsWith(github.ref_name, 'v')");
-  });
-
   const release = parsed['release.yml'].jobs;
   const uploads = (job: Job) =>
     job.steps.some(
@@ -270,7 +264,7 @@ describe('release + image workflows', () => {
         step.uses?.startsWith('actions/upload-artifact@') && step.with?.name?.startsWith('dist-'),
     );
   const needsOf = (job: Job | undefined) => [job?.needs ?? []].flat();
-  it('sign waits for every job that uploads a release asset, and refuses to sign without one', () => {
+  it('sign waits for every job that uploads a release asset, and refuses to sign without one', async () => {
     // An asset uploaded after `sign` ran is not in SHA256SUMS, so no installer can check it.
     // A whole workflow may upload one too, unless it only starts when the release is public.
     const isPublic = (job: Job | undefined): boolean =>
@@ -282,7 +276,13 @@ describe('release + image workflows', () => {
     expect(producers).toEqual(['build', 'graph-lite']);
     expect(producers.filter((id) => !needsOf(release.sign).includes(id))).toEqual([]);
     const presence = release.sign?.steps.find((step) => step.run?.includes('for target in'))?.run;
+    // The manifests too: who takes one from the release page checks it against the signature.
+    const { MANIFEST_DIRS } = await import('./release/manifests.ts');
+    const templates = new Bun.Glob(`packaging/{${MANIFEST_DIRS.join(',')}}/*.tmpl`);
+    const manifests = [...templates.scanSync(REPO_ROOT)].map((path) => basename(path, '.tmpl'));
+    expect(manifests).toHaveLength(6);
     for (const asset of [
+      ...manifests,
       'ulsp-windows-x64.zip',
       'install.sh',
       'install.ps1',
@@ -324,23 +324,7 @@ describe('release + image workflows', () => {
         holders[name as string] = [...new Set([...(holders[name as string] ?? []), id])];
       }
     }
-    expect(holders).toEqual({
-      ULSP_MINISIGN_KEY: ['sign'],
-      HOMEBREW_TAP_TOKEN: ['homebrew'],
-    });
-  });
-
-  it('optional channels skip with a notice when their token is absent, and run after the release', () => {
-    for (const [id, secret] of [['homebrew', 'HOMEBREW_TAP_TOKEN']] as const) {
-      const job = release[id] as Job;
-      expect(needsOf(job)).toContain('publish');
-      const [check, ...rest] = job.steps;
-      expect(check?.id).toBe('token');
-      expect(check?.run).toContain(`::notice::${secret} is not set`);
-      expect(check?.run).toContain('present=false');
-      expect(rest.length).toBeGreaterThan(0);
-      for (const step of rest) expect(step.if).toBe("steps.token.outputs.present == 'true'");
-    }
+    expect(holders).toEqual({ ULSP_MINISIGN_KEY: ['sign'] });
   });
 
   it('npm publishes by trusted publishing: OIDC in the npm-publish environment, no token', () => {
@@ -381,12 +365,15 @@ describe('release + image workflows', () => {
     expect(needsOf(release.npm)).toContain('npm-packages');
   });
 
-  it('publish attaches the rendered manifests, and an engine release needs them', () => {
-    expect(needsOf(release.publish)).toEqual(['sign', 'manifests', 'notes']);
-    const run = release.publish?.steps.map((step) => step.run ?? '').join('\n') ?? '';
-    expect(run).toContain('assets+=(manifests/*/*)');
-    expect(needsOf(release.manifests)).toEqual(['sign']);
-    expect(needsOf(release.homebrew)).toContain('manifests');
+  it('publish attaches what was signed, and no file beside it', () => {
+    expect(needsOf(release.publish)).toEqual(['sign', 'notes']);
+    const steps = release.publish?.steps ?? [];
+    const taken = steps.flatMap(({ with: input }) => input?.pattern ?? input?.name ?? []);
+    expect(taken).toEqual(['dist-*', 'release-notes']);
+    const run = steps.map((step) => step.run ?? '').join('\n');
+    expect(run).toContain('sha256sum --check --strict SHA256SUMS');
+    expect(run).toContain('assets=(dist/*)\n');
+    expect(run).not.toContain('assets+=');
   });
 
   const imageSteps = (release.image as Job).steps;

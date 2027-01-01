@@ -1,10 +1,12 @@
 // L3 navigation: definition, declaration, typeDefinition (best effort),
 // implementation, references, documentHighlight.
 #include "engine/index/reference_sites.hpp"
+#include "lsp/ends.hpp"
 #include "lsp/features.hpp"
 #include "lsp/imported.hpp"
 #include "lsp/navigation.hpp"
 #include "lsp/patterns.hpp"
+#include "lsp/receivers.hpp"
 #include "lsp/type_imports.hpp"
 
 #include <algorithm>
@@ -14,8 +16,6 @@
 
 namespace ulsp::lsp::detail {
 namespace {
-
-using analysis::graph::EdgeKind;
 
 std::optional<Cursor> request_cursor(const rpc::RequestContext& context, const ViewPtr& view,
                                      text::PositionEncoding encoding) {
@@ -168,20 +168,9 @@ rpc::MutVal implementation(Service& service, rpc::RequestContext& context, const
     }
     std::vector<Symbol> found;
     for (const Symbol& symbol : resolve(service, view, *cursor, context.stop())) {
-        if (!symbol.snap || symbol.row == kNoRow) {
-            continue;
-        }
-        const indexer::IndexSnapshot& snap = *symbol.snap;
-        for (const indexer::QueryEdge& e : snap.graph().in(snap.row_node(symbol.row))) {
-            const indexer::NodeRef& source = snap.graph().ref(e.node);
-            const bool implements = e.kind == EdgeKind::implements || e.kind == EdgeKind::extends ||
-                                    e.kind == EdgeKind::extends_candidate ||
-                                    e.kind == EdgeKind::overrides;
-            if (implements && source.row != indexer::kNoIndex) {
-                found.push_back(symbol_for_row(service, symbol.folder, symbol.snap, source.row,
-                                               !analysis::graph::is_candidate(e.kind),
-                                               context.stop()));
-            }
+        if (symbol.row != kNoRow || (symbol.view && symbol.def != kNone && !symbol.local)) {
+            std::ranges::move(implementations_of(service, symbol, context.stop()),
+                              std::back_inserter(found));
         }
     }
     Places places(service);
@@ -202,7 +191,8 @@ rpc::MutVal find_references(Service& service, rpc::RequestContext& context, cons
         context.throw_if_cancelled();
         std::ranges::move(references(service, places, symbol, declaration, context.stop()),
                           std::back_inserter(sites));
-        std::ranges::move(uses_by_other_names(places, symbol), std::back_inserter(sites));
+        std::ranges::move(uses_by_other_names(service, places, symbol, context.stop()),
+                          std::back_inserter(sites));
         if (symbol.certain) {
             break; // a proven target answers alone; guesses answer together
         }
@@ -220,7 +210,10 @@ rpc::MutVal find_references(Service& service, rpc::RequestContext& context, cons
 /// `this.store`, `self.store`: a member of the instance the method runs on.
 bool on_itself(const FileFacts& facts, std::uint32_t ref) {
     const auto receiver = facts.str(facts.refs.receiver[ref]);
-    return receiver == "this" || receiver == "self" || receiver == "$this";
+    return (receiver == "this" || receiver == "self" || receiver == "$this") &&
+           own_word(receiver, facts.language) &&
+           !own_word_declared(facts, receiver, facts.refs.enclosing[ref],
+                              facts.refs.range[ref].bytes.begin);
 }
 
 /// The definition in the class around it that a member of the instance itself is, or kNone.
@@ -266,8 +259,10 @@ rpc::MutVal highlight(Service& service, rpc::RequestContext& context, const View
         return list; // no variable of its name is meant
     }
     auto local = local_at(view, facts, cursor->begin, context.stop());
+    auto meant = cursor->kind == Cursor::Kind::definition ? cursor->index : kNone;
     if (!local) { // `this.store` of a parameter that is a property
         const auto property = own_property(facts, *cursor);
+        meant = meant == kNone ? property : meant;
         local = property == kNone
                     ? std::nullopt
                     : local_at(view, facts, facts.defs.name_range[property].bytes.begin,
@@ -288,10 +283,12 @@ rpc::MutVal highlight(Service& service, rpc::RequestContext& context, const View
         }
         return list;
     }
-    // Else the name's occurrences in this document, but those of a local of the name.
+    // Else the name's occurrences in this document, but those of a local of the name, or of what
+    // the scopes know to be declared elsewhere than what is asked about.
     const auto another = [&](std::uint32_t at) {
         const auto other = local_at(view, facts, at, context.stop());
-        return other && !other->shared;
+        return other && (!other->shared || (meant != kNone && facts.defs.parent[other->def] !=
+                                                                  facts.defs.parent[meant]));
     };
     std::set<std::uint32_t> seen;
     for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {

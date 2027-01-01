@@ -4,13 +4,16 @@
 #include "analysis/parse/parser_pool.hpp"
 #include "analysis/parse/time_limit.hpp"
 #include "engine/core/error.hpp"
+#include "engine/core/mapped_file.hpp"
 #include "engine/crash/activity.hpp"
 #include "engine/index/extract_job.hpp"
 #include "engine/lsp/uri.hpp"
+#include "lsp/locals.hpp"
+#include "workspace/read_text.hpp"
 
 #include <array>
-#include <fstream>
-#include <sstream>
+#include <exception>
+#include <memory_resource>
 #include <utility>
 
 namespace ulsp::lsp::detail {
@@ -83,8 +86,8 @@ DocView::DocView(std::string uri, std::optional<fs::path> path, const Language* 
                  std::optional<std::int64_t> version, std::string text, TreeHandle tree,
                  Languages registry)
     : uri_(std::move(uri)), path_(std::move(path)), language_(language), version_(version),
-      text_(std::move(text)), tree_(std::move(tree)), registry_(std::move(registry)),
-      locator_(text_) {
+      text_(std::move(text)), content_(core::hash128(text_)), tree_(std::move(tree)),
+      registry_(std::move(registry)), locator_(text_) {
     if (registry_ == nullptr) {
         throw core::InvariantError(std::string(seam), "a document view without languages",
                                    "pass the registry the document was parsed with");
@@ -146,6 +149,12 @@ const analysis::parse::LocalNames* DocView::names(const std::stop_token& stop) c
         }
     });
     return names_ ? &*names_ : nullptr;
+}
+
+const DeclaredNames& DocView::declared(const std::stop_token& stop) const {
+    declared_once_.call(
+        [&] { declared_ = std::make_shared<const DeclaredNames>(facts(stop), names(stop)); });
+    return *declared_;
 }
 
 ViewPtr edited(const DocView& view, std::string text, const std::stop_token& stop) {
@@ -250,6 +259,9 @@ ViewPtr Documents::open(std::string_view uri, std::string_view language_id, std:
     ViewPtr view = entry->view;
     const std::scoped_lock lock(mutex_);
     live_.insert_or_assign(std::string(uri), std::move(entry));
+    if (const auto lost = lost_.find(uri); lost != lost_.end()) {
+        lost_.erase(lost);
+    }
     return view;
 }
 
@@ -304,23 +316,58 @@ ViewPtr Documents::save(std::string_view uri) {
 
 void Documents::close(std::string_view uri) {
     const std::scoped_lock lock(mutex_);
+    const auto lost = lost_.find(uri);
     const auto found = live_.find(uri);
-    if (found == live_.end()) {
+    if (found == live_.end() && lost == lost_.end()) {
         throw not_open(uri);
     }
-    live_.erase(found);
+    if (lost != lost_.end()) {
+        lost_.erase(lost);
+    }
+    if (found != live_.end()) {
+        live_.erase(found);
+    }
 }
 
-ViewPtr Documents::find(std::string_view uri) const {
+void Documents::lose(std::string_view uri) {
+    std::optional<fs::path> path;
+    try {
+        path = uri_to_path(uri);
+        path = path ? std::optional(fs::weakly_canonical(*path)) : path;
+    } catch (const std::exception&) {
+        path.reset(); // no file has it, and no folder: that is why it could not be opened
+    }
+    const std::scoped_lock lock(mutex_);
+    lost_.insert_or_assign(std::string(uri), std::move(path));
+}
+
+Documents::Lost Documents::lost() const {
+    const std::scoped_lock lock(mutex_);
+    return lost_;
+}
+
+rpc::RpcError out_of_step(std::string_view uri) {
+    return {rpc::ErrorCode::content_modified, std::string(seam),
+            "a change of " + std::string(uri) + " could not be applied, and its text is not known",
+            "send the whole text: close it and open it again"};
+}
+
+ViewPtr Documents::last(std::string_view uri) const {
     const std::scoped_lock lock(mutex_);
     const auto found = live_.find(uri);
     return found == live_.end() ? nullptr : found->second->view;
 }
 
+ViewPtr Documents::find(std::string_view uri) const {
+    const std::scoped_lock lock(mutex_);
+    const auto found = live_.find(uri);
+    return found == live_.end() || lost_.contains(uri) ? nullptr : found->second->view;
+}
+
 ViewPtr Documents::find_path(const fs::path& path) const {
     const std::scoped_lock lock(mutex_);
     for (const auto& [uri, entry] : live_) {
-        if (entry->view->path() == path) {
+        if (entry->view->path() == path && !lost_.contains(uri)) {
             return entry->view;
         }
     }
@@ -332,7 +379,9 @@ std::vector<ViewPtr> Documents::all() const {
     std::vector<ViewPtr> views;
     views.reserve(live_.size());
     for (const auto& [uri, entry] : live_) {
-        views.push_back(entry->view);
+        if (!lost_.contains(uri)) {
+            views.push_back(entry->view);
+        }
     }
     return views;
 }
@@ -341,16 +390,26 @@ ViewPtr Documents::view(std::string_view uri) const {
     if (ViewPtr open = find(uri)) {
         return open;
     }
-    const fs::path path = uri_to_path(uri).value_or(fs::path{});
-    std::ifstream in(path, std::ios::binary);
-    if (path.empty() || !in) {
-        throw core::ProtocolError(std::string(seam),
-                                  std::string(uri) + " is neither open nor a readable file",
-                                  "send textDocument/didOpen with the document's text");
+    if (lost().contains(uri)) {
+        throw out_of_step(uri);
     }
-    std::ostringstream bytes;
-    bytes << in.rdbuf();
-    const std::string text = std::move(bytes).str();
+    const fs::path path = uri_to_path(uri).value_or(fs::path{});
+    const auto refuse = [&](const std::string& why) {
+        return core::ProtocolError(std::string(seam), std::string(uri) + why,
+                                   "send textDocument/didOpen with the document's text");
+    };
+    if (workspace::over_index_limit(path)) {
+        throw refuse(" is not open, and over the limit of " +
+                     std::to_string(workspace::max_index_bytes) + " bytes for a file");
+    }
+    // Which waits for no pipe, takes no more of one that grows meanwhile, and maps none: one that
+    // is cut short while it is read is as long as it is by then.
+    const auto file =
+        core::MappedFile::open(path, std::pmr::new_delete_resource(), workspace::max_index_bytes);
+    if (!file) {
+        throw refuse(" is neither open nor a readable file");
+    }
+    const std::string text(file.value().view());
     const fs::path canonical = fs::weakly_canonical(path);
     Languages registry = languages_(canonical);
     const Language* language = detect(*registry, canonical, override_of(canonical), {}, text);

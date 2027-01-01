@@ -15,6 +15,7 @@
 #include <mutex>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -106,7 +107,7 @@ private:
 
 /// How a reference is written: its receiver, that one's type, and which reference it is
 /// where neither tells it from another.
-using WrittenWay = std::tuple<std::string_view, std::string_view, std::uint32_t>;
+using WrittenWay = std::tuple<std::string_view, std::string, std::uint32_t>;
 
 /// An edge speaks for a scope, and for all it writes one way. `apart`: the scope may write
 /// the name where no edge says so (NameSubject::crowded, a guess), so a receiver of another
@@ -172,6 +173,9 @@ struct NameSubject {
     /// of a different one.
     std::optional<bool> part(analysis::index::Row row) const;
 
+    /// The definitions of its whole name, itself too: `open/1` and `open/2` of one module.
+    std::span<const analysis::index::Row> of_whole_name(const IndexSnapshot& snap) const;
+
     /// The definitions of it, itself too, by row.
     const std::vector<SymbolPart>& parts() const { return *family_.parts; }
 
@@ -188,6 +192,9 @@ struct NameSubject {
     /// A constant or type declared in a type, reached both ways, or what a script gives an object:
     /// `kit.open = () => 1`.
     bool nested = false;
+    /// Who has an object of its owner may read one that a class built on that gives anew: a member,
+    /// and where a class's constants and types are attributes like any other those too.
+    bool inherited = false;
     bool type = false;      // analysis::graph::names_type
     bool file_only = false; // no other file can name it (C++ anonymous namespace)
     bool provider = false;  // a framework hands its result to who takes its name (pytest)
@@ -197,11 +204,16 @@ struct NameSubject {
     PageName page_name = PageName::none;
     /// Lua's `local run`: a name in scope, and the member of nothing.
     bool lexical = false;
+    /// Elixir's `def` in the `quote` of a macro: whoever calls that has it, by a module's name that
+    /// says nothing of where it stands.
+    bool given_out = false;
     /// The type it is declared in: its simple name, "" for none.
     std::string owner;
     /// The function a function or type is declared in, and the only code that can name
-    /// it: kNoRow for none, and where a nested one is visible outside (Ruby, PHP).
+    /// it: kNoRow for none, and where a nested one is visible outside (seen_outside).
     analysis::index::Row enclosing = analysis::index::SymbolTable::kNoRow;
+    /// Itself, where a block or a callback alone sees it (FileFacts::block_of).
+    analysis::index::Row blocked = analysis::index::SymbolTable::kNoRow;
     /// Itself, where it is of a program that a string of its file quotes
     /// (analysis::extract::FileFacts::quoted_at), which alone can name it; else kNoRow.
     analysis::index::Row quoted = analysis::index::SymbolTable::kNoRow;
@@ -227,7 +239,17 @@ private:
     mutable std::vector<std::uint32_t> used_in_;
 };
 
-/// The words that a framework runs `subject` for (plugin.lua `runs`): `perform_later` of `perform`.
+/// Elixir, Erlang: whether what passes `passed` arguments is of another function of the subject's
+/// whole name, by that alone: `open(n, 1)` is no `open/1` where there is an `open/2`, which of its
+/// clauses it may run. False where none takes so many: it is being written.
+bool calls_another(const IndexSnapshot& snap, const NameSubject& subject, unsigned passed);
+
+/// The last part of the name of module `row`, by which code may call it (index/name_modules.cpp):
+/// `Braces` of Elixir's `Shop.Desk.Braces`. "" for one that is no path, or always written whole.
+std::string_view module_part(const IndexSnapshot& snap, analysis::index::Row row);
+
+/// The other words that may mean `subject`: module_part(), and those that a framework runs it for
+/// (plugin.lua `runs`), `perform_later` of `perform`.
 std::vector<std::string_view> run_words(const IndexSnapshot& snap, const NameSubject& subject);
 
 /// What Ruby's setter `total=` is to the getter `total` of the same class: true where one word
@@ -257,10 +279,13 @@ bool told_by_labels(const IndexSnapshot& snap, analysis::index::Row a, analysis:
 bool hidden_by_another(const analysis::extract::FileFacts& facts, std::string_view name,
                        std::uint32_t at, std::span<const std::uint32_t> ours);
 
-/// The simple name of the type `row` is declared in, "" for none.
+/// The simple name of the type `row` is declared in, the enum of a member of its constant; "" for
+/// none.
 std::string owner_of(const analysis::index::SymbolTable& t, analysis::index::Row row);
 /// `a.b::c` -> `c`, `App\Cart` -> `Cart`.
 std::string_view last_part(std::string_view chain);
+/// `a.b::c` -> `a`.
+std::string_view first_part(std::string_view chain);
 /// `a::run<T*>` -> `a::run`: a specialization is a case of its template.
 std::string_view template_part(std::string_view qualified);
 /// The simple name of what a qualified name is declared in: `A.b.run` -> `b`.

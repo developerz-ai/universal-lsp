@@ -1,8 +1,11 @@
 #include "engine/update/replace.hpp"
 
 #include "engine/core/move_file.hpp"
+#include "engine/core/path_encoding.hpp"
 #include "engine/core/shell_word.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <fstream>
 #include <string>
 #include <string_view>
@@ -217,10 +220,16 @@ bool is_previous(const fs::path& executable) {
     if (executable.filename() == previous.filename()) {
         return true;
     }
-    // One file with two names is no such spelling: killed half way, an update leaves both.
     std::error_code ignored; // one of them is not there
-    return fs::equivalent(executable, previous, ignored) &&
-           fs::hard_link_count(executable, ignored) == 1;
+    if (!fs::equivalent(executable, previous, ignored)) {
+        return false;
+    }
+    // One file with two names is no such spelling: killed half way, an update leaves both. But the
+    // one name in another case is, however many others the file has.
+    const auto low = [](unsigned char c) { return std::tolower(c); };
+    return fs::hard_link_count(executable, ignored) == 1 ||
+           std::ranges::equal(core::path_to_utf8(executable.filename()),
+                              core::path_to_utf8(previous.filename()), {}, low, low);
 }
 
 std::string put_back_by_hand(const fs::path& target) {

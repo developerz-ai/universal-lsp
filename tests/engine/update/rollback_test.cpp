@@ -167,6 +167,22 @@ TEST_F(EngineUpdateRollback, NorByAnotherNameThatLeadsToIt) {
     EXPECT_EQ(slurp(other), "v1");
 }
 
+// Nor where the file has more names than the two: how many says nothing of which one this is.
+TEST_F(EngineUpdateRollback, NorByAnotherCaseOfItWhateverNamesItHasBeside) {
+    const fs::path kept = ulsp::update::previous_path(target());
+    spit(target(), "v2");
+    spit(kept, "v1");
+    fs::create_hard_link(kept, dir_.path() / "backup");
+    const fs::path other = dir_.path() / ".ULSP.PREVIOUS";
+    std::error_code same; // where the disk takes the two for one
+    fs::create_hard_link(kept, other, same);
+    EXPECT_FALSE(ulsp::update::replaceable(other));
+    EXPECT_FALSE(ulsp::update::replace_binary(other, "v3", any));
+    EXPECT_EQ(slurp(kept), "v1");
+    EXPECT_EQ(slurp(other), "v1");
+    EXPECT_TRUE(ulsp::update::replaceable(target()));
+}
+
 // Killed once the running binary had its second name, and before the new one came: there is nothing
 // to go back to, and the next update is made.
 TEST_F(EngineUpdateRollback, AnUpdateThatWasKilledBeforeItReplacedAnything) {

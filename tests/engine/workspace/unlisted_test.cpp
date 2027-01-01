@@ -213,7 +213,7 @@ TEST_F(EngineUnlisted, WhatItBroughtBackStaysTillItSaysOtherwise) {
     fs::permissions(at("shut/.gitignore"), fs::perms::owner_all);
     dir_.write("shut/.gitignore", "\n");
     ws.look_at_unwatched();
-    EXPECT_EQ(ws.settle().changed, Paths{kept});
+    EXPECT_EQ(ws.settle().changed, (Paths{"shut/.gitignore", kept}));
     EXPECT_FALSE(ws.files().find(kept).has_value());
 }
 

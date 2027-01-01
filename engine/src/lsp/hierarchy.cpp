@@ -26,12 +26,11 @@ struct Identity {
     std::string_view qualified_name;
     std::int64_t kind = 0;
     std::uint32_t ordinal = 0;
-    std::string_view called_with; // in a language of overloads, FileFacts::called_with()
 };
 
 Identity identity(const FileFacts& facts, std::uint32_t def) {
     return {facts.str(facts.defs.qualified_name[def]), symbol_kind(facts.defs.kind[def]),
-            facts.defs.ordinal[def], facts.called_with(def)};
+            facts.defs.ordinal[def]};
 }
 
 /// How many definitions of `facts` have the full name and the kind of `its`.
@@ -40,6 +39,21 @@ std::uint32_t alike(const FileFacts& facts, const Identity& its) {
     for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
         out += facts.str(facts.defs.qualified_name[d]) == its.qualified_name &&
                        symbol_kind(facts.defs.kind[d]) == its.kind
+                   ? 1U
+                   : 0U;
+    }
+    return out;
+}
+
+/// How many definitions before `def` have its full name, its kind and what it takes, `takes`: C++
+/// declares a function and has its body further down.
+std::uint32_t turn_of(const FileFacts& facts, std::uint32_t def, std::string_view takes) {
+    const Identity its = identity(facts, def);
+    std::uint32_t out = 0;
+    for (std::uint32_t d = 0; d < def; ++d) {
+        const Identity each = identity(facts, d);
+        out += each.qualified_name == its.qualified_name && each.kind == its.kind &&
+                       what_it_takes(facts, d) == takes
                    ? 1U
                    : 0U;
     }
@@ -56,6 +70,8 @@ std::uint32_t named_by(const rpc::JsonValue& data, const FileFacts& facts) {
     const rpc::JsonValue ordinal = data.field("ordinal");
     const rpc::JsonValue parameters = data.field("parameters");
     const rpc::JsonValue overloads = data.field("overloads");
+    const rpc::JsonValue turn = data.field("turn");
+    std::uint32_t before = turn.present() ? turn.as_uint32() : 0;
     std::uint32_t placed = kNone;
     std::uint32_t taking = kNone; // the same parameters
     for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
@@ -63,11 +79,12 @@ std::uint32_t named_by(const rpc::JsonValue& data, const FileFacts& facts) {
         if (its.qualified_name != name || (kind.present() && its.kind != kind.as_int())) {
             continue;
         }
-        const bool same = parameters.present() && its.called_with == parameters.as_string();
+        const bool same = parameters.present() && what_it_takes(facts, d) == parameters.as_string();
         const bool there = !ordinal.present() || its.ordinal == ordinal.as_uint32();
-        if (there && (same || !parameters.present())) {
+        if ((same && before == 0) || (there && !parameters.present())) {
             return d;
         }
+        before -= same ? 1U : 0U;
         taking = same && taking == kNone ? d : taking;
         placed = there && placed == kNone ? d : placed;
     }
@@ -127,8 +144,9 @@ rpc::MutVal item(Service& service, rpc::MutDoc& out, Places& places, const Symbo
     out.set(data, "qualifiedName", out.string(its.qualified_name));
     out.set(data, "kind", out.integer(its.kind));
     out.set(data, "ordinal", out.integer(its.ordinal));
-    if (!its.called_with.empty()) {
-        out.set(data, "parameters", out.string(its.called_with));
+    if (const auto takes = what_it_takes(*at->facts, at->def); !takes.empty()) {
+        out.set(data, "parameters", out.string(takes));
+        out.set(data, "turn", out.integer(turn_of(*at->facts, at->def, takes)));
         out.set(data, "overloads", out.integer(alike(*at->facts, its)));
     }
     out.set(result, "name", out.string(at->facts->str(at->facts->defs.name[at->def])));

@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <string_view>
 
 namespace ulsp::lsp::detail {
@@ -144,6 +145,15 @@ bool as_many(const FileFacts& from, std::uint32_t def, const FileFacts& in) {
 
 bool told_by_what_it_takes(const FileFacts& facts, std::uint32_t def) {
     return taken(facts, def).has_value();
+}
+
+std::string what_it_takes(const FileFacts& facts, std::uint32_t def) {
+    const auto takes = taken(facts, def);
+    if (!takes || !takes->called_with.empty()) {
+        return std::string(takes ? takes->called_with : std::string_view{});
+    }
+    return std::to_string(takes->least) + "-" + std::to_string(takes->most) + " " +
+           std::to_string(takes->types);
 }
 
 std::uint32_t def_like(const FileFacts& from, std::uint32_t def, const FileFacts& in) {

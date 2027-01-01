@@ -91,10 +91,14 @@ TEST_F(MutationSafety, SwiftNameOfTheBackingOfAnother) {
 // then.
 TEST_F(MutationSafety, SwiftStateByTheNameOfItsOwnBacking) {
     const std::string head = "import SwiftUI\nstruct Panel {\n    @State var ";
-    const Files plain{{"View.swift", head + "isOpen = false\n}\n"}};
-    const Files marked{{"View.swift", head + "_isOpen = false\n}\n"}};
-    check(plain, "isOpen", "View.swift:3", {}, "_isOpen", marked, false);
-    check(marked, "_isOpen", "View.swift:3", {}, "isOpen", plain, false);
+    check({{"View.swift", head + "isOpen = false\n}\n"}}, "isOpen", "View.swift:3", {}, "_isOpen",
+          {{"View.swift", head + "_isOpen = false\n}\n"}}, false);
+}
+
+TEST_F(MutationSafety, SwiftStateByTheNameThatItBacks) {
+    const std::string head = "import SwiftUI\nstruct Panel {\n    @State var ";
+    check({{"View.swift", head + "_isOpen = false\n}\n"}}, "_isOpen", "View.swift:3", {}, "isOpen",
+          {{"View.swift", head + "isOpen = false\n}\n"}}, false);
 }
 
 // Of another type it is another's.

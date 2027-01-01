@@ -120,6 +120,9 @@ std::uint32_t def_like(const FileFacts& from, std::uint32_t def, const FileFacts
 /// Whether the facts tell `def` from another of its name by what it takes, for def_like().
 bool told_by_what_it_takes(const FileFacts& facts, std::uint32_t def);
 
+/// That as a text which another text of the file is compared with; "" where they do not.
+std::string what_it_takes(const FileFacts& facts, std::uint32_t def);
+
 /// The snapshot row of definition `def` of `live` (file `file`); kNoRow when not indexed.
 Row indexed_row(const indexer::IndexSnapshot& snap, std::uint32_t file, const FileFacts& live,
                 std::uint32_t def);

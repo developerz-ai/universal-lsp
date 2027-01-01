@@ -446,7 +446,7 @@ These answer in text for a model, laid out as [mcp.md](mcp.md) says.
 | `refused`                                               | array?          | `--rewrite`: files left alone; any is exit 1, or 4 when a file cannot be written |
 | `refused[].path`, `refused[].reason`                    | string          | the file; why, and what to do about it                                           |
 | `dry_run`                                               | boolean?        | `--rewrite`: nothing was written                                                 |
-| `not_written`                                           | array?          | `--rewrite` failed half way: every file without the new text, `restored` too     |
+| `not_written`                                           | array?          | `--rewrite` could not write: every file without the new text, `restored` too     |
 | `not_written[]`                                         | string          | a path                                                                           |
 | `restored`                                              | array?          | `--rewrite` failed half way: those of them it had written and put back           |
 | `restored[]`                                            | string          | a path                                                                           |

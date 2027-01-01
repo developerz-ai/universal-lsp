@@ -107,6 +107,13 @@ private:
     std::unordered_map<std::string, Names> names_;
 };
 
+/// Whether `name`, one that `function` is called by, says that a file may call it. Every file of a
+/// language may say `__init__`: of a constructor the type's name counts. Python's `def init()` is a
+/// function like any other.
+bool tells(const Function& function, std::string_view name) {
+    return !(function.constructs && constructor_name(name));
+}
+
 } // namespace
 
 Names names_here(const FileFacts& facts, const Names& called) {
@@ -120,8 +127,9 @@ Names names_here(const FileFacts& facts, const Names& called) {
     return out;
 }
 
-Names names_anywhere(Service& service, const Context& ctx, std::string_view language, Names called,
-                     const std::stop_token& stop) {
+Names names_anywhere(Service& service, const Context& ctx, std::string_view language,
+                     const Function& function, const std::stop_token& stop) {
+    Names called = function.called;
     const auto speech = analysis::resolve::program_of(language);
     if (!ctx.snap || speech == "ruby" || speech == "swift") {
         return called; // which have no other name for what they import
@@ -141,7 +149,7 @@ Names names_anywhere(Service& service, const Context& ctx, std::string_view lang
         }
     }
     Names fresh = called;
-    std::erase_if(fresh, constructor_name);
+    std::erase_if(fresh, [&](const std::string& name) { return !tells(function, name); });
     // Each file is read once, and only for a name that it may have: what a repository hands on has
     // a name or two more. One that goes on and on is followed through all that is left, or each
     // name would ask every file.
@@ -265,7 +273,7 @@ std::vector<ViewPtr> callers(Service& service, const Context& ctx, const FileFac
         const std::string_view text = document.view->text();
         const auto writes_one = [&](const Names& names) {
             return std::ranges::any_of(names, [&](const std::string& name) {
-                return !constructor_name(name) && indexer::has_word(text, name);
+                return tells(function, name) && indexer::has_word(text, name);
             });
         };
         const auto token = table_token(facts.language);
@@ -299,11 +307,10 @@ std::vector<ViewPtr> callers(Service& service, const Context& ctx, const FileFac
             });
         };
         if (!analysis::extract::may_have(words, parameter)) {
-            // Its name may stand in a table that is made elsewhere. Every file of a language
-            // may say `__init__`: the type's name counts.
+            // Its name may stand in a table that is made elsewhere.
             const auto token = table_token(facts.language);
             const bool calls = std::ranges::any_of(function.called, [&](const std::string& name) {
-                return !constructor_name(name) && analysis::extract::may_have(words, name);
+                return tells(function, name) && analysis::extract::may_have(words, name);
             });
             auto view = calls && !token.empty() ? source_view(service, ctx, record->path) : nullptr;
             if (view && view->text().find(token) != std::string::npos) {

@@ -132,6 +132,9 @@ bool PythonUses::is_behind(std::uint32_t outer, std::uint32_t variable) const {
     if (outer == variable) {
         return true;
     }
+    if (!names_) {
+        return false;
+    }
     const auto variables = names_->variables();
     if (outer >= variables.size() || variable >= variables.size()) {
         return false;

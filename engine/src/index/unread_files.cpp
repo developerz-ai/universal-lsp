@@ -132,12 +132,12 @@ source_unreadable(const workspace::Workspace& workspace,
             // known.
             path = name == 0 ? "./" : path.substr(0, name);
         }
-        if (path.ends_with('/')) {
-            out.push_back({std::move(path), std::move(why)});
-        } else if (const auto* language =
-                       source_language(languages, path, workspace.language(path))) {
+        const bool directory = path.ends_with('/');
+        const auto* language =
+            directory ? nullptr : source_language(languages, path, workspace.language(path));
+        if (language != nullptr) {
             out.push_back({std::move(path), std::move(why), std::string(language->id())});
-        } else if (known_by_its_text(languages, path, workspace.language(path))) {
+        } else if (directory || known_by_its_text(languages, path, workspace.language(path))) {
             out.push_back({std::move(path), std::move(why)});
         }
     }

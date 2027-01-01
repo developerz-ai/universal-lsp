@@ -140,11 +140,13 @@ void tell_init_order(
                 facts(o).package != facts(f).package || !has_init(facts(o))) {
                 continue;
             }
-            plan.changes.push_back("the `init` of " + to + " will run " +
-                                   (first ? "after" : "before") + " that of " + there +
-                                   ", and runs " + (first ? "before" : "after") +
-                                   " it now: Go takes the files of a package in the order of "
-                                   "their names");
+            std::string change = "the `init` of ";
+            change += to;
+            change += first ? " will run after that of " : " will run before that of ";
+            change += there;
+            change += first ? ", and runs before it now" : ", and runs after it now";
+            change += ": Go takes the files of a package in the order of their names";
+            plan.changes.push_back(std::move(change));
             break; // one is enough to look at the package
         }
     }

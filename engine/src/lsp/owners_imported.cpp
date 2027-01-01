@@ -165,6 +165,7 @@ std::vector<Declared> Owners::exported(std::string_view name, const Source& from
     const auto* language_rules = rules(from);
     const bool package = language_rules != nullptr && language_rules->receivers.directory_package;
     std::vector<Source> modules;
+    modules.reserve(files.size() + documents.size());
     for (const auto file : files) {
         modules.push_back(source(file));
     }

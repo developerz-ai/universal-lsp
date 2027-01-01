@@ -55,10 +55,9 @@ bool ModuleMeanings::may_be(std::string_view whole, std::string_view subject) {
 }
 
 bool ModuleMeanings::routes() {
-    if (!routes_) {
-        routes_ = has_word(text_, "scope") || has_word(text_, "resources");
-    }
-    return *routes_;
+    const bool has = routes_ ? *routes_ : has_word(text_, "scope") || has_word(text_, "resources");
+    routes_ = has;
+    return has;
 }
 
 std::vector<Way> ModuleMeanings::of(std::string_view path, std::uint32_t at) {

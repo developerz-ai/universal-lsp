@@ -332,7 +332,7 @@ UnifiedDiff parse_unified_diff(std::string_view diff) {
         const auto its_hunk =
             hunk && raw.starts_with("--- ") ? hunk_of_head(diff) : std::string_view{};
         const bool next_file =
-            !its_hunk.empty() &&
+            hunk && !its_hunk.empty() &&
             (!hunk->ends_with_two() || (names_one_file(raw, diff) && !hunk->goes_on_in(its_hunk)));
         if (hunk && !next_file && (hunk->open() || raw.starts_with('\\')) && hunk->read(raw)) {
             continue;

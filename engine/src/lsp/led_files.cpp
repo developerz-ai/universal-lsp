@@ -148,6 +148,7 @@ bool says_it_in_another_order(const FileFacts& was, const FileFacts& now, std::s
         auto parts = handed_at(facts, name, true);
         std::ranges::stable_sort(parts, {}, &std::pair<std::uint32_t, Handed>::first);
         std::vector<Handed> out;
+        out.reserve(parts.size());
         for (const auto& [place, part] : parts) {
             out.push_back(part);
         }

@@ -51,7 +51,7 @@ bool is_code(TSNode root, std::uint32_t at) {
 } // namespace
 
 void IncludeGuards::read() {
-    by_target_.emplace();
+    is_read_ = true;
     constexpr std::string_view word = "__has_include";
     std::vector<std::pair<std::uint32_t, IncludeGuard>> asked; // where the word stands
     for (auto at = text_.find(word); at != std::string_view::npos; at = text_.find(word, at + 1)) {
@@ -91,20 +91,20 @@ void IncludeGuards::read() {
                                        .facts = &facts_},
                                       ImportStyle::include, !guard.angled);
         if (lead.files.size() == 1) {
-            (*by_target_)[lead.files.front()].push_back(guard);
+            by_target_[lead.files.front()].push_back(guard);
         } else if (!lead.at.empty()) {
-            (*by_target_)[lead.at].push_back(guard);
+            by_target_[lead.at].push_back(guard);
         }
     }
 }
 
 const std::vector<IncludeGuard>& IncludeGuards::to(std::string_view target) {
     static const std::vector<IncludeGuard> none;
-    if (!by_target_) {
+    if (!is_read_) {
         read();
     }
-    const auto found = by_target_->find(target);
-    return found == by_target_->end() ? none : found->second;
+    const auto found = by_target_.find(target);
+    return found == by_target_.end() ? none : found->second;
 }
 
 } // namespace ulsp::edit::detail

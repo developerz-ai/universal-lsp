@@ -67,11 +67,12 @@ void say_which_is_missing(render::Frame& f, const fs::path& root, const edit::Mo
         const auto old = core::path_beneath(root, move->from);
         const auto now = core::path_beneath(root, move->to);
         f.status = "error";
-        f.body +=
-            "cause: " + now + " is gone since this call put it there, and " + old +
-            " is the only one there is of it: " + left.why + "\nfix: keep " + old +
-            ", settle, then make the same call for it again; what imports it is written for " +
-            now + "\n";
+        (f.body += "cause: ") += now;
+        (f.body += " is gone since this call put it there, and ") += old;
+        (f.body += " is the only one there is of it: ") += left.why;
+        (f.body += "\nfix: keep ") += old;
+        f.body += ", settle, then make the same call for it again; what imports it is written for ";
+        (f.body += now) += "\n";
         return;
     }
 }

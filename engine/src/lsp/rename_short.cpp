@@ -95,7 +95,7 @@ std::string written_in_an_attribute(const indexer::IndexSnapshot& snap, std::str
                                     const std::vector<Unsaved>& documents,
                                     const std::stop_token& stop) {
     const auto* its = snap.languages().find(language);
-    const std::string brief(its == nullptr ? new_name : indexer::shortened(its->rules(), new_name));
+    std::string brief(its == nullptr ? new_name : indexer::shortened(its->rules(), new_name));
     const auto taken = [&](const std::string& name) {
         return has_type(snap, name, language) ||
                std::ranges::any_of(documents, [&](const Unsaved& document) {
@@ -119,7 +119,11 @@ std::optional<bool> stands_for_it(const indexer::IndexSnapshot& snap, const Unsa
                                   std::uint32_t ref, const Symbol& symbol,
                                   const std::vector<indexer::ReferenceSite>& sites,
                                   const std::stop_token& stop) {
-    const auto& record = snap.files()[*document.file];
+    if (!document.file) {
+        return std::nullopt;
+    }
+    const std::uint32_t file = *document.file;
+    const auto& record = snap.files()[file];
     const auto compared = document.view->compared(record, stop);
     const auto* were = compared->as(ref);
     if (were == nullptr) {
@@ -127,7 +131,7 @@ std::optional<bool> stands_for_it(const indexer::IndexSnapshot& snap, const Unsa
     }
     const auto place = [](const indexer::ReferenceSite& s) { return std::pair(s.file, s.begin); };
     const auto listed = [&](std::uint32_t begin) {
-        const std::pair at(*document.file, begin);
+        const std::pair at(file, begin);
         const auto site = std::ranges::lower_bound(sites, at, {}, place);
         return site != sites.end() && place(*site) == at ? &*site : nullptr;
     };
@@ -138,7 +142,7 @@ std::optional<bool> stands_for_it(const indexer::IndexSnapshot& snap, const Unsa
         return true;
     }
     const FileFacts& facts = record->extracted->facts();
-    indexer::ProvenOf proven(snap, *document.file, symbol.name);
+    indexer::ProvenOf proven(snap, file, symbol.name);
     const auto of_another = [&](std::uint32_t begin) {
         const auto& ranges = facts.refs.range;
         const auto its = std::ranges::find_if(

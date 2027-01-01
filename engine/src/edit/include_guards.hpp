@@ -44,7 +44,8 @@ private:
     const analysis::extract::FileFacts& facts_;
     std::string_view text_;
     std::string_view importer_;
-    std::optional<std::map<std::string, std::vector<IncludeGuard>, std::less<>>> by_target_;
+    std::map<std::string, std::vector<IncludeGuard>, std::less<>> by_target_;
+    bool is_read_ = false;
 };
 
 } // namespace ulsp::edit::detail

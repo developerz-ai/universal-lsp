@@ -108,9 +108,12 @@ static std::vector<render::LineRun> lines_shown(const indexer::ExploreRanking& r
 }
 
 render::Frame about_files(const ToolEnv& env, const indexer::ExploreRanking& ranking,
-                          std::string head, std::size_t budget) {
+                          std::string head, std::size_t budget, std::size_t max_files) {
     const auto& snap = *env.snap;
-    const auto& files = ranking.files;
+    auto files = ranking.files;
+    std::ranges::stable_partition(files, [&](std::uint32_t file) { // what is asked stands there
+        return std::ranges::any_of(ranking.said, [&](const auto& at) { return at.file == file; });
+    });
     render::Frame f;
     f.cap = budget;
     f.body = std::move(head) + not_read(snap, files);
@@ -125,7 +128,7 @@ render::Frame about_files(const ToolEnv& env, const indexer::ExploreRanking& ran
             ++dark;
             continue;
         }
-        if (shown == files_shown) {
+        if (shown == std::min(files_shown, max_files)) {
             ++unheld; // of a directory there may be thousands
             continue;
         }

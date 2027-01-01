@@ -2,9 +2,11 @@
 // as values, fields. One visible definition is certain, scopes and shadowing
 // decided as for a call; a field is certain when its object's class is known.
 #include "cpp_targets.hpp"
+#include "fresh_graph.hpp"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -211,6 +213,102 @@ TEST(CppUses, AParameterInATrailingReturnTypeIsNoClass) {
     EXPECT_EQ(
         targets_in(arg + "auto other(int arg) -> int;\nauto run(int n) -> decltype(arg{});\n"),
         Targets{"main.cpp:1"});
+}
+
+TEST(SaveEquivalence, CppTypedMemberWriters) {
+    using namespace ulsp::analysis;
+    constexpr int kWriters = 513;
+    const auto path_of = [](int writer, bool rank) {
+        return "writer" + std::to_string(1000 + (rank ? kWriters - 1 - writer : writer)) + ".cpp";
+    };
+    const auto writes = [&](const graph::CodeGraph& g, bool rank) {
+        const auto& r = g.resolver();
+        std::vector<Edge> out;
+        for (int i = 0; i < kWriters; ++i) {
+            const auto path = path_of(i, rank);
+            const auto file = r.find(path).value();
+            EXPECT_EQ(r.resolution(file).over_cap, 0U) << path;
+            for (const auto& edge : r.edges(file)) {
+                if (edge.kind == graph::EdgeKind::writes ||
+                    edge.kind == graph::EdgeKind::writes_candidate) {
+                    auto from = place_of(r, {file, edge.from_def});
+                    EXPECT_EQ(from.path, path);
+                    EXPECT_EQ(from.name, "write" + std::to_string(i));
+                    from.path = {}; // the logical writer name is unchanged by path rank
+                    out.push_back({.from = from,
+                                   .kind = graph::to_string(edge.kind),
+                                   .provenance = static_cast<int>(edge.provenance),
+                                   .number = edge.candidates,
+                                   .to = place_of(r, edge.to)});
+                }
+            }
+        }
+        std::ranges::sort(out);
+        return out;
+    };
+    // Same spelling on another receiver is not a fallback for a typed Till write.
+    const std::string header = "struct Till { int count; };\nstruct Other { int count; };\n";
+    const auto shifted = '\n' + header;
+    const auto name_byte = shifted.find("count");
+    auto renamed_head = shifted;
+    renamed_head.replace(name_byte, 5, "total");
+    Files files{{"till.hpp", shifted}};
+    for (int i = 0; i < kWriters; ++i) {
+        files[path_of(i, false)] = "#include \"till.hpp\"\nvoid write" + std::to_string(i) +
+                                   "(Till& t) { t.count = 1; }\n";
+    }
+    // Both insertion orders and path ranks share the controls, which own the borrowed locations.
+    ExtractedFiles extracted;
+    graph::CodeGraph clean_shifted{parse::LanguageRegistry::builtin()};
+    load(clean_shifted, files, extracted);
+    const auto shifted_writes = writes(clean_shifted, false);
+    files.at("till.hpp") = renamed_head;
+    graph::CodeGraph clean_renamed{parse::LanguageRegistry::builtin()};
+    load(clean_renamed, files, extracted);
+    const auto renamed_writes = writes(clean_renamed, false);
+    const auto& language = *detect("writer1000.cpp", files.at("writer1000.cpp"));
+    for (bool rank : {false, true}) {
+        for (bool reverse : {false, true}) {
+            SCOPED_TRACE(testing::Message() << rank << ' ' << reverse);
+            graph::CodeGraph saved{parse::LanguageRegistry::builtin()};
+            feed(saved, "till.hpp", header, extracted);
+            for (int n = 0; n < kWriters; ++n) {
+                const auto i = reverse ? kWriters - 1 - n : n;
+                const auto source = path_of(i, false);
+                saved.upsert(path_of(i, rank),
+                             resolve::in_memory(extracted.of(source, files.at(source), language)));
+            }
+            saved.settle();
+            for (bool renamed : {false, true}) {
+                feed(saved, "till.hpp", renamed ? renamed_head : shifted, extracted);
+                saved.settle();
+                const auto got = writes(saved, rank);
+                EXPECT_EQ(got, renamed ? renamed_writes : shifted_writes);
+                if (renamed) {
+                    for (const auto& edge : got) {
+                        EXPECT_EQ(edge.kind, graph::to_string(graph::EdgeKind::writes_candidate))
+                            << line_of(edge);
+                        EXPECT_GT(edge.number, 0U) << line_of(edge);
+                    }
+                    continue;
+                }
+                ASSERT_EQ(got.size(), static_cast<std::size_t>(kWriters));
+                EXPECT_TRUE(std::ranges::adjacent_find(got, {}, [](const Edge& edge) {
+                                return edge.from.name;
+                            }) == got.end());
+                for (const auto& edge : got) {
+                    EXPECT_EQ(edge.kind, graph::to_string(graph::EdgeKind::writes));
+                    EXPECT_EQ(edge.provenance, static_cast<int>(graph::Provenance::resolved));
+                    EXPECT_EQ(edge.number, 0U);
+                    EXPECT_EQ(edge.to.path, "till.hpp");
+                    EXPECT_EQ(edge.to.name, "Till::count");
+                    EXPECT_EQ(edge.to.name_line, 1U);
+                    EXPECT_EQ(edge.to.byte, name_byte);
+                    EXPECT_EQ(edge.to.name_end, name_byte + 5);
+                }
+            }
+        }
+    }
 }
 
 } // namespace

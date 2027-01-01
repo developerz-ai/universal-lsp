@@ -1,5 +1,6 @@
 // What a rename asks of a method and of those it has to be called like (engine/index/
 // name_family.hpp), told as one symbol's.
+#include "engine/index/callers.hpp"
 #include "engine/index/name_family.hpp"
 #include "index/delegates.hpp"
 #include "name_uses_fixture.hpp"
@@ -116,6 +117,59 @@ TEST(Delegated, AreTheOptionsAndNothingElseOfTheStatement) {
         const auto said = indexer::delegated(each.text);
         EXPECT_EQ(said.to, each.to) << each.text;
         EXPECT_EQ(said.as, each.as) << each.text;
+    }
+}
+
+TEST_F(NameFamily, LaterRelationshipAndFileLimitsSurviveMerging) {
+    Files files{{"a.php",
+                 "<?php\nclass Control { function idle() {} }\n"
+                 "trait Soft { function perform() {} }\n"
+                 "class Base { function perform(int $n) {} function perform(string $s) {} }\n"
+                 "class User extends Base { use Soft; }\n"},
+                {"use.php", "<?php\nfunction run($x) { $x->perform(); }\n"}};
+    for (int i = 0; i < 40; ++i) {
+        files.front().second += "class M" + std::to_string(i) + " { function perform() {} }\n";
+    }
+    load(files);
+    const auto control = node("Control::idle");
+    const auto soft = node("Soft::perform");
+    indexer::NameScan scan{.root = repo(), .most_parsed = 0};
+    const auto each = indexer::unexplained_uses(*snap_, std::vector{control, soft}, scan);
+    ASSERT_EQ(each.size(), 2U);
+    ASSERT_TRUE(each[0].complete);
+    ASSERT_EQ(each[0].unread, 0U);
+    ASSERT_FALSE(each[0].relationship_limited);
+    ASSERT_TRUE(each[1].relationship_limited);
+    ASSERT_TRUE(each[1].left);
+    ASSERT_GT(each[1].unread, 0U);
+    for (bool late : {false, true}) {
+        scan.expired = late ? std::function<bool()>([] { return true; }) : nullptr;
+        const auto uses = indexer::family_uses(
+            *snap_, {.nodes = {control, soft}, .together = {}, .outside = {}}, scan);
+        EXPECT_TRUE(uses.relationship_limited);
+        EXPECT_FALSE(uses.complete);
+        EXPECT_EQ(uses.left, !late);
+        EXPECT_GT(uses.unread, 0U);
+    }
+}
+
+TEST_F(NameFamily, AUniqueMethodNeedsNoBesideWalk) {
+    for (const std::string language : {"python", "java"}) {
+        SCOPED_TRACE(language);
+        std::string code = language == "python" ? "class Base:\n    def unique(self): pass\n"
+                                                : "class Base { public void unique() {} }\n";
+        for (int i = 0; i < 257; ++i) {
+            code += "\nclass Sub" + std::to_string(i) +
+                    (language == "python" ? "(Base): pass\n" : " extends Base {}\n");
+        }
+        load({{language == "python" ? "a.py" : "A.java", code}});
+        const auto method = node("Base.unique");
+        const auto beside = indexer::overridden_beside(*snap_, method);
+        EXPECT_TRUE(beside.complete);
+        EXPECT_TRUE(beside.targets.empty());
+        const auto uses = indexer::unexplained_uses(*snap_, method, {.root = repo()});
+        EXPECT_TRUE(uses.complete);
+        EXPECT_FALSE(uses.relationship_limited);
     }
 }
 

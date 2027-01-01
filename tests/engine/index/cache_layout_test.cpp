@@ -4,6 +4,7 @@
 // #312 did again (0.4.0 stopped on any workspace 0.3.0 had indexed).
 #include "../core/temp_dir.hpp"
 #include "analysis/search/symbol_search.hpp"
+#include "engine/cache/byte_codec.hpp"
 #include "engine/cache/checkpoint.hpp"
 #include "engine/cache/cold_block.hpp"
 #include "engine/cache/resolve_codec.hpp"
@@ -13,12 +14,15 @@
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <map>
 #include <memory>
 #include <string>
+#include <string_view>
 
 namespace ulsp::test {
 namespace {
@@ -220,7 +224,8 @@ TEST(CacheLayout, ChangesOnlyWithItsFormatNumber) {
         {36, 14848267159776834846ULL},
         {37, 15498685826457902244ULL},
         {38, 4784659760585068818ULL},
-        {39, 17395984148251133698ULL},
+        {39, 17630407702190788487ULL},
+        {40, 0ULL},
     };
     const TempDir dir;
     cache::write_checkpoint(dir.path(), sample_state(), {});
@@ -233,6 +238,34 @@ TEST(CacheLayout, ChangesOnlyWithItsFormatNumber) {
     EXPECT_EQ(layout_hash(dir.path()), pinned.rbegin()->second)
         << "what a checkpoint stores changed: raise `ulix_format` (engine/cache/ulix.hpp), "
            "then add its line here";
+}
+
+TEST(CacheLayout, RejectsChecksummedFormat38Checkpoint) {
+    const TempDir dir;
+    cache::write_checkpoint(dir.path(), sample_state(), {});
+    const auto path = dir.path() / "index.ulix";
+    auto bytes = [&] {
+        std::ifstream in(path, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(in), {});
+    }();
+    constexpr std::size_t format_offset = 8;
+    constexpr std::size_t checksum_offset = 32;
+    ASSERT_GE(bytes.size(), 64U);
+    cache::ByteWriter format;
+    format.u32(38);
+    bytes.replace(format_offset, sizeof(std::uint32_t), format.take());
+    cache::ByteWriter checksum;
+    checksum.u64(core::hash64(std::string_view(bytes).substr(0, checksum_offset)));
+    bytes.replace(checksum_offset, sizeof(std::uint64_t), checksum.take());
+    cache::write_atomic(path, bytes);
+
+    try {
+        (void)cache::load_checkpoint(dir.path(), {});
+        FAIL() << "format 38 was accepted";
+    } catch (const cache::CacheRejected& e) {
+        const auto reason = "format 38, this binary reads " + std::to_string(cache::ulix_format);
+        EXPECT_TRUE(e.problem().ends_with(reason)) << e.problem();
+    }
 }
 
 } // namespace

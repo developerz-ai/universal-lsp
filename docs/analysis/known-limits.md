@@ -343,6 +343,14 @@ a rename of one neither takes the other along nor refuses for it:
   them (`resolve/overrides_mixed.cpp`). In Python any class may be such a mixin, and to ask for
   each who takes it in would read 2% of the project's files at every change: there is no edge, and
   `relations` of the mixin's method says whose users may call it (`indexer::overridden_beside`).
+  PHP resolution inspects at most 256 inclusion rows per trait and visits at most 64 distinct
+  traits, including the starting trait. Crossing either bound, directly or in a nested branch,
+  marks the walk over budget and adds none of its edges.
+  The engine's beside query separately counts up to 256 distinct canonical types, including
+  the method's owner and types walked below and above it, not just trait users. That query is
+  incomplete if it crosses its bound or finds competing PHP methods in an owner. Neither
+  walk returns an order-selected prefix; independently recorded edges remain, and an incomplete
+  beside query does not prove dead code.
   Pinned: `MixinOverrides`, `AMethodOfAMixinNamesTheCallersOfTheOneItRunsInsteadOf`.
 - **An object without a class has none**: a Java anonymous class, Kotlin's `object : Port { }`, a
   lambda for an interface of one method. In TypeScript and JavaScript an object literal has one
@@ -373,6 +381,11 @@ A container that several files open is one symbol to a question by its name
 - **A Perl `package`**: every script's is `main`. **A CSS class**: a page has all its sheets, but
   a CSS module's class is its file's alone.
 - **Kotlin's `expect class` with an `actual typealias`**: two kinds.
+- **Competing Kotlin `expect` declarations**: after visibility and source-root filtering, exact
+  signatures outrank possible matches. Only a unique exact match makes a certain override edge.
+  Tied exact matches, or all possible matches when there is no exact one, are heuristic. If that
+  best tier exceeds the 32-candidate budget, none of its edges are added. Path and row order never
+  pick a winner.
 
 Answered as one, and may be two: Ruby classes of one name in two scripts of one package that share
 no method and name no two bases; a C++ project whose build files are not indexed. The answer lists

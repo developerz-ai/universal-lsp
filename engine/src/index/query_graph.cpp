@@ -174,6 +174,10 @@ std::vector<std::uint32_t> QueryGraph::canonicals() const {
 }
 
 std::vector<QueryEdge> QueryGraph::entity_in(std::uint32_t node) const {
+    if (!joined(node)) {
+        const auto edges = in(node);
+        return {edges.begin(), edges.end()};
+    }
     std::vector<QueryEdges> lists;
     for (const auto n : entity(node)) {
         lists.push_back(in(n));
@@ -183,6 +187,15 @@ std::vector<QueryEdge> QueryGraph::entity_in(std::uint32_t node) const {
 
 std::vector<QueryEdge> QueryGraph::entity_in(std::uint32_t node,
                                              std::vector<std::uint32_t>& sets) const {
+    if (!joined(node)) {
+        const auto adjacency = in_adj(node);
+        const auto all = records(adjacency);
+        const auto own = beside_sets(adjacency);
+        for (std::size_t i = all.size(); i != own.size(); --i) {
+            sets.push_back(all[i - 1].node);
+        }
+        return {own.begin(), own.end()};
+    }
     std::vector<QueryEdges> lists;
     for (const auto n : entity(node)) {
         const EdgeRecords all = records(in_adj(n));
@@ -196,6 +209,10 @@ std::vector<QueryEdge> QueryGraph::entity_in(std::uint32_t node,
 }
 
 std::vector<QueryEdge> QueryGraph::entity_out(std::uint32_t node) const {
+    if (!joined(node)) {
+        const auto edges = out(node);
+        return {edges.begin(), edges.end()};
+    }
     std::vector<QueryEdges> lists;
     for (const auto n : entity(node)) {
         lists.push_back(out(n));
@@ -205,18 +222,32 @@ std::vector<QueryEdge> QueryGraph::entity_out(std::uint32_t node) const {
 
 std::vector<QueryEdge> QueryGraph::entity_in(std::uint32_t node, EdgeKind kind) const {
     std::vector<QueryEdge> out;
-    for (const auto n : entity(node)) {
+    const auto append = [&](std::uint32_t n) {
         std::ranges::copy_if(records(in_adj(n)), std::back_inserter(out),
                              [&](const QueryEdge& e) { return e.kind == kind; });
+    };
+    if (!joined(node)) {
+        append(node);
+    } else {
+        for (const auto n : entity(node)) {
+            append(n);
+        }
     }
     return out;
 }
 
 std::vector<QueryEdge> QueryGraph::entity_out(std::uint32_t node, EdgeKind kind) const {
     std::vector<QueryEdge> out;
-    for (const auto n : entity(node)) {
+    const auto append = [&](std::uint32_t n) {
         std::ranges::copy_if(records(out_adj(n)), std::back_inserter(out),
                              [&](const QueryEdge& e) { return e.kind == kind; });
+    };
+    if (!joined(node)) {
+        append(node);
+    } else {
+        for (const auto n : entity(node)) {
+            append(n);
+        }
     }
     return out;
 }

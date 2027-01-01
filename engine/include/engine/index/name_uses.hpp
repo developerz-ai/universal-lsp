@@ -130,14 +130,16 @@ struct NameUses {
     /// Code runs it without its name (modifier::implicit): `a == b`, the end of a scope. No use
     /// of that kind is looked for.
     bool implicit = false;
-    /// Every file that can spell the name was read. False when the deadline
-    /// stopped the scan, one file alone took too long to search, or
-    /// NameScan::most_parsed was used up: an empty `unexplained` then proves nothing.
+    /// No file was left unread and the relationship walk finished. False for a deadline,
+    /// an exhausted NameScan::most_parsed budget, or an incomplete relationship walk.
     /// In a file whose extraction failed, or whose places took too long to judge,
     /// every place is unexplained.
     bool complete = true;
     /// All of `unread` were left for NameScan::most_parsed: a scan without it reads them.
     bool left = false;
+    /// The beside-override search was incomplete, including unresolved ambiguity. It does not
+    /// mean a file was skipped.
+    bool relationship_limited = false;
 
     /// Nothing in the code spells it that is not known to mean it or something else. Not where
     /// the limit ended the scan: of what it found some may be told as something else since

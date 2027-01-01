@@ -137,7 +137,6 @@ private:
     using Reach = ScopeReach;
 
     void extract();
-    void match_rows(); // of a text that is not the indexed one
 
     /// Whether the text is what was indexed: its references are those that the index has.
     bool as_indexed() const { return content_ == snap_.files()[file_]->content; }

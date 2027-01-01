@@ -1,6 +1,5 @@
 #include "index/name_verdict.hpp"
 
-#include "analysis/extract/symbol_key.hpp"
 #include "engine/core/hash.hpp"
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
@@ -42,7 +41,7 @@ FileNames::FileNames(const IndexSnapshot& snap, std::uint32_t file, std::string_
             extract();
         }
         if (facts_ != nullptr) {
-            match_rows();
+            rows_ = rows_now(snap_, file_, *facts_);
         }
     }
     if (facts_) { // else the time was up
@@ -90,20 +89,6 @@ void FileNames::extract() {
                               "none: the request was cancelled");
     }
     facts_ = std::make_shared<const FileFacts>(std::move(extracted.value()));
-}
-
-void FileNames::match_rows() {
-    rows_.assign(facts_->defs.size(), kNoIndex);
-    std::map<std::string, Row> indexed;
-    for (const Row row : snap_.rows_of_file(file_)) {
-        indexed.emplace(snap_.symbols().key(row).canonical(), row);
-    }
-    const auto keys = analysis::extract::symbol_keys(snap_.files()[file_]->path, *facts_);
-    for (std::size_t d = 0; d < keys.size(); ++d) {
-        if (const auto it = indexed.find(keys[d].canonical()); it != indexed.end()) {
-            rows_[d] = it->second;
-        }
-    }
 }
 
 std::uint32_t FileNames::node_of(std::uint32_t def) const {

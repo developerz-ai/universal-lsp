@@ -62,13 +62,20 @@ void say_which_are_two(render::Frame& f, const fs::path& root, const edit::MoveO
         "one; what imports it is written for the new one\n";
 }
 
+/// Whether the new file is gone by now: also where a link to the old one took its place.
+bool is_missing(const edit::FileMove& move) {
+    std::error_code ignored;
+    return leads_nowhere(move.to) || (fs::is_symlink(fs::symlink_status(move.to, ignored)) &&
+                                      fs::equivalent(move.from, move.to, ignored));
+}
+
 /// An old file that stays, for its new one is gone by now. What imports it is written for the new
 /// place, so that is broken until it is there again.
 void say_which_is_missing(render::Frame& f, const fs::path& root, const edit::MoveOutcome& done,
                           std::span<const edit::FileMove> moves) {
     for (const auto& left : done.left) {
         const auto move = std::ranges::find(moves, left.path, &edit::FileMove::from);
-        if (move == moves.end() || !leads_nowhere(move->to)) {
+        if (move == moves.end() || !is_missing(*move)) {
             continue;
         }
         const auto old = core::path_beneath(root, move->from);

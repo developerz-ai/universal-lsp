@@ -82,10 +82,11 @@ TEST_F(EngineMcpMoveOutcome, NorIsAnOldFileWhoseNewOneIsGone) {
 }
 
 #if !defined(_WIN32)
-// A link that leads to nothing, or to itself, is no second copy.
+// A link that leads to nothing, to itself or to the old one is no second copy.
 TEST_F(EngineMcpMoveOutcome, NorIsAnOldFileWhoseNewOneIsALinkToNothing) {
     fs::create_directories(root_ / "lib");
-    for (const std::string to : {"none.ts", "b.ts"}) {
+    ulsp::test::spit(root_ / "src/b.ts", "b");
+    for (const std::string to : {"none.ts", "b.ts", "../src/b.ts"}) {
         fs::remove(root_ / "lib/b.ts");
         fs::create_symlink(to, root_ / "lib/b.ts");
         MoveOutcome done;

@@ -153,6 +153,22 @@ TEST(Overrides, ATypeParameterIsAGuessUnlessOneMethodCanBeMeant) {
     });
 }
 
+// No class is an `int`, wherever it comes from.
+TEST(Overrides, APrimitiveOfJavaIsNoClass) {
+    const auto files = [](const std::string& base, const std::string& child) {
+        return Files{{"A.java", "import java.util.*;\nclass Base<T> { void f(" + base +
+                                    " n) {} }\nclass Child<T> extends Base<T> { void f(" + child +
+                                    " n) {} }\n"}};
+    };
+    test::expect_overrides({
+        {"a class that is not here", files("int", "List"), ""},
+        {"the other way", files("Map", "long"), ""},
+        {"an array", files("int", "List[]"), ""},
+        {"two classes that are not here", files("List", "List"), "Child.f>Base.f?"},
+        {"an array of them", files("int[]", "List"), "Child.f>Base.f?"},
+    });
+}
+
 // A type of the same name in another package is another type.
 TEST(Overrides, TypesAreThoseEachFileNames) {
     const auto files = [](const std::string& import) {

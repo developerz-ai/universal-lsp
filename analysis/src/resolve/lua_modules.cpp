@@ -186,14 +186,16 @@ bool LuaModules::added(SymRef target, Sid table, std::uint32_t enclosing) {
         const auto& targets = in_.self_.imports[row].targets;
         modules.insert(modules.end(), targets.begin(), targets.end());
     }
-    for (const auto k : there.bound.find(table)) {
-        const auto i = import_of(there.surface().imports, k);
-        const auto& given = in_.leads_to(target.file, i);
-        if (std::ranges::any_of(given, [&](FileId module) {
-                return std::ranges::find(modules, module) != modules.end();
-            })) {
-            return true;
-        }
+    const auto bound = there.bound.find(table);
+    const auto leads = [&](std::uint32_t k) {
+        const auto& given = in_.leads_to(target.file, import_of(there.surface().imports, k));
+        return std::ranges::any_of(given, [&](FileId module) {
+            return std::ranges::find(modules, module) != modules.end();
+        });
+    };
+    // One that takes the name anew, `local Kit = require('kat')`, may be what `target` is put into.
+    if (!bound.empty() && std::ranges::all_of(bound, leads)) {
+        return true;
     }
     // A global table, which only the files of Lua share.
     const auto name = in_.ws_.strings.str(table);

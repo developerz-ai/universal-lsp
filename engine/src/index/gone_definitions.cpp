@@ -202,7 +202,8 @@ Gone gone_from(const IndexSnapshot& snap, const std::filesystem::path& root,
     out.cut = !find_uses(snap, root, names, ask.expired) || cut;
     out.unread = unread.load();
     std::erase_if(names, [&](const GoneName& name) {
-        return name.told.uses.empty() && stands_elsewhere(snap, name);
+        // What only its own file sees is not what another file has under that name.
+        return name.told.uses.empty() && !name.file_only && stands_elsewhere(snap, name);
     });
     for (GoneName& name : names) {
         out.definitions.push_back(std::move(name.told));

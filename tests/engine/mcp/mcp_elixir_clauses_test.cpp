@@ -108,7 +108,8 @@ const std::vector<Renamed>& cases() {
               "  def open(n, m), do: n + m\n  def go, do: @compile_options\n"),
          "Till.open/1"},
         {"AKeyOfAnotherStatementOfTheLine",
-         till("  @dialyzer {:nowarn_function, [@@: 1]}; @opts [open: 1]\n  def @@(n), do: n\n"
+         till("  @dialyzer {:nowarn_function, [@@: 1]}; plug :log, open: 1\n"
+              "  @compile {:inline, @@: 1}; @opts [open: 1]\n  def @@(n), do: n\n"
               "  def open(n, m), do: n + m\n  def go, do: @opts\n"),
          "Till.open/1"},
         {"AKeyOfWhatACallMakes",

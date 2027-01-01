@@ -157,6 +157,12 @@ INSTANTIATE_TEST_SUITE_P(
                "Kit.near", "candidate"),
         ending("one that it is given again", "Kit = setmetatable(Kit, {})\nreturn Kit\n",
                "Kit.near", "certain"),
+        ending("or keeps", "Kit = Kit or {}\nreturn Kit\n", "Kit.near", "certain"),
+        ending("one that is replaced where there is one", "Kit = Kit and {}\nreturn Kit\n",
+               "Kit.near", "candidate"),
+        ending("one that is gone", "Kit = nil\nreturn Kit\n", "Kit.near", "candidate"),
+        ending("one that a function lets go of",
+               "local function drop() Kit = nil end\nreturn Kit\n", "Kit.near", "certain"),
         ending("a function that the table is given", "return { plain = plain }\n", "plain",
                "certain", kTake, "Kit.plain()"),
         ending("with a metatable", "return setmetatable({ plain = plain }, {})\n", "plain",
@@ -200,6 +206,10 @@ INSTANTIATE_TEST_SUITE_P(
                           {{"kit.lua", "local kit = {}\n_ENV = kit\nfunction far() end\nreturn "
                                        "kit\n"}},
                           kTake, "Kit.far()", "kit.lua:far", "certain"),
+                      lua("one that stands above that",
+                          {{"kit.lua", "local kit = {}\nfunction far() end\n_ENV = kit\nreturn "
+                                       "kit\n"}},
+                          kTake, "Kit.far()", "kit.lua:far", "candidate"),
                       lua("one whose globals are a table that it keeps",
                           {{"kit.lua", "local kit = {}\n_ENV = {}\nfunction far() end\nreturn "
                                        "kit\n"}},
@@ -217,6 +227,9 @@ INSTANTIATE_TEST_SUITE_P(
                       lua("one of a module as Lua 5.1 has them",
                           {{"kit.lua", "module('kit', package.seeall)\nfunction far() end\n"}},
                           kTake, "Kit.far()", "kit.lua:far", "certain"),
+                      lua("one that stands above the call that makes it",
+                          {{"kit.lua", "function far() end\nmodule('kit', package.seeall)\n"}},
+                          kTake, "Kit.far()", "kit.lua:far", "candidate"),
                       lua("one of such a module that returns another table",
                           {{"kit.lua", "module('kit', package.seeall)\nfunction far() end\n"
                                        "return {}\n"}},

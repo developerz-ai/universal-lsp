@@ -674,7 +674,8 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   returns a second value (`d = make(d)`, not `d = setmetatable(d, ..)` or `d = d or {}`). A function
   or a value of no table is certain where its file puts it under its own name into the table that it
   returns (`return { go = go }`, `d.go = go`), or is a global of a file whose `_ENV` that is, by a
-  statement of its own, in no function or `do`, or that calls `module(...)` and returns nothing.
+  statement of its own above it, in no function or `do`, or that calls `module(...)` above it and
+  returns nothing.
   Any other is a guess, and so is one given among several (`d.go, d.stop = go, stop`). All 213 such
   uses in neovim and 1,959 in nmap's library are of the certain two. What an `if` of the file returns
   before its end is not read: after `if x then return a end` and `return b`, `data.go()` is `b.go`,

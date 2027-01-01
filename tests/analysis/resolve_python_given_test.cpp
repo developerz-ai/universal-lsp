@@ -165,6 +165,18 @@ INSTANTIATE_TEST_SUITE_P(
         writes("a class below", "class Low(Box):\n    def put(self, x):\n        self.store = x\n",
                "candidate")));
 
+/// `put` of more.py writes the `store` that the body of Box gives, on its `far`.
+EdgeCase given_in_the_body(const char* what, const std::string& put,
+                           const std::string& expected = "candidate") {
+    return holds(
+        what, "class Box:\n    store = Store()\n\n    def go(self):\n        self.store.open()\n",
+        "import typing\nfrom typing import TypeVar\n\nT = TypeVar(\"T\")\n"
+        "type Some = Other | box.Box\n\n\n"
+        "class Has(typing.Protocol):\n    store: object\n\n\n" +
+            put + "\n    far.store = x\n",
+        "box.py:Box.go", expected);
+}
+
 INSTANTIATE_TEST_SUITE_P(
     WhereItIsRead, PythonGiven,
     ::testing::Values(
@@ -175,6 +187,12 @@ INSTANTIATE_TEST_SUITE_P(
         holds("what the body of the class gives",
               "class Box:\n    store = Store()\n\n    def go(self):\n        self.store.open()\n",
               "def put(far, x):\n    far.store = x\n", "box.py:Box.go", "candidate"),
+        given_in_the_body("by a parameter that may be anything", "def put(far: typing.Any, x):"),
+        given_in_the_body("by one of a type that the caller says", "def put(far: T, x):"),
+        given_in_the_body("by one of several classes, which have a name", "def put(far: Some, x):"),
+        given_in_the_body("by one of whatever class has such a member", "def put(far: Has, x):"),
+        given_in_the_body("by one of a class that is not here",
+                          "def put(far: typing.Text, x):", "certain"),
         holds("a class beside the one that writes", kBox,
               "class Low(Box):\n    def put(self, x):\n        self.store = x\n\n\n"
               "class Tall(Box):\n    def go(self):\n        self.store.open()\n",

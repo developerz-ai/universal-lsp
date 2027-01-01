@@ -19,9 +19,11 @@ std::vector<std::string_view> codes_of(std::string_view text) {
         out[i] = code;
         if (code.ends_with("*/")) {
             const auto inside = code.substr(0, code.size() - 2);
-            const auto last = inside.rfind("*/"); // no comment has another in it
-            for (auto at = inside.find("/*", last == std::string_view::npos ? 0 : last + 1);
-                 at != std::string_view::npos; at = inside.find("/*", at + 1)) {
+            // No comment has the end of one in it, but at its own beginning: `/*/ one */`.
+            const auto last = inside.rfind("*/");
+            const bool first = last == std::string_view::npos || last == 0;
+            for (auto at = inside.find("/*", first ? 0 : last - 1); at != std::string_view::npos;
+                 at = inside.find("/*", at + 1)) {
                 out.push_back(code.substr(0, at));
             }
         }

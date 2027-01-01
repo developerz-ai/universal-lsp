@@ -362,7 +362,7 @@ TEST_F(MutationSafety, CsharpTypeIsParsedForWhereItCanBeAnAttribute) {
     for (const auto* written :
          {"[Shop.Audit]\n", "[assembly: Shop.Audit]\n", "[Other, Shop.Audit]\n",
           "[Other /* and */ ,\nShop.Audit(1)]\n", "[Shop . Audit]\n", "[Shop\n    .Audit]\n",
-          "[Shop. /* ours */ Audit]\n", "[Shop/**/.Audit]\n",
+          "[Shop. /* ours */ Audit]\n", "[Shop/**/.Audit]\n", "[Shop. /*/ note */ Audit]\n",
           "/* a */ [Shop. /* of: /* */ Audit]\n",
           "class Mark { string s = \"/*\"; }\n[Shop. /* ours */ Audit]\n",
           "class Mark { string s = \"//\"; } [Shop.\n Audit]\n",

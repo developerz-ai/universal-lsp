@@ -51,11 +51,10 @@ std::string_view doc_comment(std::string_view source, std::uint32_t at) {
     }
     const auto from = end > kMaxComment ? end - kMaxComment : 0;
     const auto near = source.substr(from, end - from);
-    const auto begin = near.rfind("/*", near.size() - 3);
-    if (begin == std::string_view::npos || near.substr(begin, 3) != "/**") {
-        return {};
-    }
-    return near.substr(begin);
+    // Behind the comment before it: what this one says may have a `/*` in it, `src/*.ts`.
+    const auto last = near.substr(0, near.size() - 2).rfind("*/");
+    const auto begin = near.find("/**", last == std::string_view::npos ? 0 : last + 2);
+    return begin == std::string_view::npos ? std::string_view{} : near.substr(begin);
 }
 
 std::string_view doc_type(std::string_view comment, std::string_view tag, std::string_view name) {

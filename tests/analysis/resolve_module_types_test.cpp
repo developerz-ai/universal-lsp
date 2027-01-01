@@ -428,6 +428,16 @@ INSTANTIATE_TEST_SUITE_P(
                  script("js", "import { Repo } from './api.js'\n/** @param {Repo} r */\n"
                               "export function run(r) { r.find() }\n"),
                  "use.js:run", "api.js:Repo.find", "certain"},
+        EdgeCase{"JavaScript: and that says which files it is of",
+                 script("js", "import { Repo } from './api.js'\n/* all */\n"
+                              "/** Of src/*.js, and of '/*'. @param {Repo} r */\n"
+                              "export function run(r) { r.find() }\n"),
+                 "use.js:run", "api.js:Repo.find", "certain"},
+        EdgeCase{"JavaScript: and the one before it, which is another's",
+                 script("js", "import { Repo } from './api.js'\n/** @param {Repo} r */\n"
+                              "export const a = 1;\n/** Of src/*.js. */\n"
+                              "export function run(r) { r.find() }\n"),
+                 "use.js:run", "api.js:Repo.find", "candidate"},
         EdgeCase{"JavaScript: a type named nowhere in the file is a guess",
                  script("js", "/** @param {Repo} r */\nexport function run(r) { r.find() }\n"),
                  "use.js:run", "api.js:Repo.find", "candidate"},

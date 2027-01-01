@@ -8,6 +8,7 @@
 #include "index/elixir_files.hpp"
 #include "index/module_meanings.hpp"
 #include "index/name_verdict.hpp"
+#include "index/other_case.hpp"
 
 #include <algorithm>
 #include <iterator>
@@ -89,10 +90,15 @@ bool listed_behind(std::string_view text, std::size_t begin, std::size_t end,
 bool names_what_it_has(const IndexSnapshot& snap, std::string_view whole, std::string_view language,
                        std::string_view text, std::size_t end) {
     const char dot = joint(language);
-    if (end >= text.size() || text[end] != dot) {
+    const auto past_blanks = [&](std::size_t at) {
+        return std::min(text.find_first_not_of(" \t\r\n", at), text.size());
+    };
+    const auto joined = past_blanks(end); // `Desk . Till`
+    if (joined == text.size() || text[joined] != dot) {
         return false;
     }
-    auto next = end + 1;
+    const auto begin = past_blanks(joined + 1);
+    auto next = begin;
     while (next < text.size() && name_byte(text[next])) {
         ++next;
     }
@@ -100,10 +106,17 @@ bool names_what_it_has(const IndexSnapshot& snap, std::string_view whole, std::s
     if (path == whole || !(dot + std::string(whole)).ends_with(dot + std::string(path))) {
         return false;
     }
-    const auto name = text.substr(end + 1, next - end - 1);
+    const auto name = text.substr(begin, next - begin);
     const auto named = std::string(whole) + dot + std::string(name);
+    const auto in_any_case = [&](std::string_view as) { // `Desk\till` of PHP is its class `Till`
+        return std::ranges::any_of(snap.exact(as), [&](Row row) {
+            return snap.symbols().language(row) == language &&
+                   same_but_for_case(snap.symbols().qualified_name(row), named);
+        });
+    };
     return !name.empty() && (!named_whole(snap, name, language, named).empty() ||
-                             !named_whole(snap, named, language, named).empty());
+                             !named_whole(snap, named, language, named).empty() ||
+                             (language == "php" && (in_any_case(name) || in_any_case(named))));
 }
 
 /// Whether one of `ways` may be the module `subject`.

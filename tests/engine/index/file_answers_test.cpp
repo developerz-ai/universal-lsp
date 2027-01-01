@@ -2,6 +2,7 @@
 #include "core/meddle_with_read.hpp"
 #include "engine/render/source_block.hpp"
 #include "engine/workspace/defaults.hpp"
+#include "index/asked_files.hpp"
 #include "index/file_answers.hpp"
 #include "index_fixture.hpp"
 
@@ -82,6 +83,21 @@ protected:
     std::unique_ptr<indexer::WorkspaceIndex> index_;
     indexer::SnapshotPtr snap_;
 };
+
+// What stands between two paths in quotes was counted as one more, and the 17th was four words.
+TEST_F(FileAnswersTest, EachOfManyPathsInQuotesIsOne) {
+    std::string query;
+    Words paths;
+    for (int i = 0; i < 20; ++i) {
+        paths.push_back("app/my " + std::to_string(i) + ".py");
+        query += "\"" + paths.back() + "\" ";
+    }
+    Words absent;
+    for (const auto& file : indexer::asked_files(*snap_, repo(), query, false).absent) {
+        absent.push_back(file.path);
+    }
+    EXPECT_EQ(absent, paths);
+}
 
 // A comment is of the definition under it, and what the code says counts for more.
 TEST_F(FileAnswersTest, TheCodeThatWritesANameComesBeforeTheCommentThatDoes) {

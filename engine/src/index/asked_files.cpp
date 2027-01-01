@@ -54,7 +54,10 @@ std::vector<Phrase> phrases_of(std::string_view query) {
         if (close == std::string_view::npos) {
             continue; // an apostrophe
         }
-        out.push_back({at, close + 1, query.substr(at + 1, close - at - 1)});
+        const auto text = query.substr(at + 1, close - at - 1);
+        if (text.find_first_of("/\\.") != std::string_view::npos) { // else it is between two
+            out.push_back({at, close + 1, text});
+        }
     }
     if (query.find_first_of(quotes) == std::string_view::npos) {
         const auto first = std::min(query.find_first_not_of(" \t\r\n"), query.size());

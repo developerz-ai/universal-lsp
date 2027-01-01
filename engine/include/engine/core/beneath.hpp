@@ -21,7 +21,7 @@ bool stays_beneath(const std::filesystem::path& root, const std::filesystem::pat
 #if defined(_WIN32)
 /// Whether what the handle `file` is open on stands below `root`, whatever its path led through
 /// when it was opened: `stays_beneath` looks at a path before that, and somebody may put a link
-/// there since. Also true where Windows does not say where an open file is.
+/// there since. False where Windows does not say where an open file is.
 bool opened_beneath(const std::filesystem::path& root, void* file);
 #else
 /// openat(2) of `relative` below the open directory `root`, following no link on

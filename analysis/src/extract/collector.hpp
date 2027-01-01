@@ -259,8 +259,6 @@ private:
     /// `import m` binds is a module's: a member of it is meant, never `m`.
     std::optional<std::pmr::unordered_set<std::string_view>> nameable(std::string_view language,
                                                                       const Rows& rows) const;
-    std::uint32_t extended_type(const FileFacts& f, TSNode owner, TSNode more,
-                                std::uint32_t around) const; // own_block_heads.cpp
     // collector_imports.cpp
     std::string import_spec(TSNode prefix, TSNode source) const;
     void add_imports(FileFacts& f, Interner& intern);

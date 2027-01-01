@@ -108,6 +108,18 @@ TEST(TextSteps, OneNameInEveryFunctionIsLookedForInItsOwn) {
     EXPECT_LE(ulsp::test::growth(cost, 500), ulsp::test::linear);
 }
 
+/// A module of as many blocks as types: that of each is found by its name.
+TEST(TextSteps, ABlockThatAddsToATypeComparesItWithNoOther) {
+    const auto cost = [](int n) {
+        const auto text = repeated(n, "struct T%;\n") + repeated(n, "impl Shop for Far% {}\n");
+        return ulsp::test::steps_of([&] {
+            (void)test::extract("rust", text, parse::LanguageRegistry::builtin(),
+                                test::kParseAnything);
+        });
+    };
+    EXPECT_LE(ulsp::test::growth(cost, 1000), ulsp::test::linear);
+}
+
 /// Each string of Python that may be a type is looked for in the tree, and each that is one parsed.
 TEST(TextSteps, ATypeInQuotesIsReadOnce) {
     struct Row {

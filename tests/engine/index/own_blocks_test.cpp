@@ -97,6 +97,10 @@ INSTANTIATE_TEST_SUITE_P(
                {{"src/desk.rs", "struct Till<T>(T);\nimpl<T> Till<T> {\n    fn open(&self) {}\n}\n"
                                 "impl<'a, T> IntoIterator for &'a Till<T> {}\n"}},
                {"src/desk.rs:2", "src/desk.rs:5"}},
+        Blocks{"RustBehindTwoReferences",
+               {{"src/desk.rs", "struct Till;\nimpl Shop for &&Till {}\n"
+                                "impl<'a> Shop for &'a &'a mut Till {}\n"}},
+               {"src/desk.rs:2", "src/desk.rs:3"}},
         Blocks{"RustInAModule",
                {{"src/desk.rs", "mod low {\n    struct Till;\n    impl Till {}\n}\n"}},
                {"src/desk.rs:3"}},

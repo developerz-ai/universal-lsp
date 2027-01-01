@@ -234,6 +234,52 @@ TEST_F(KilledCheckpoint, ASnapshotLeavesTheFilesThatComeInItsWay) {
     }
 }
 
+// No snapshot comes of it, and right before each change that it makes then somebody saves over what
+// it has there: no name that they can use too is taken away, nor is there one yet.
+TEST_F(KilledCheckpoint, ASnapshotThatFailsTakesNoNameAway) {
+    ASSERT_EQ(save(0), 0);
+    fs::remove(cache() / cache::checkpoint_parts(cache()).front());
+    const auto to = scratch_.path() / "snapshot";
+    for (const bool links : {true, false}) {
+        const auto body = [&] {
+            if (!links && (!refuse(SYS_linkat, EPERM)
+#if defined(SYS_link)
+                           || !refuse(SYS_link, EPERM)
+#endif
+                               )) {
+                return Went::nowhere;
+            }
+            try {
+                static_cast<void>(cache::export_snapshot(cache(), to, {}));
+                return Went::wrong;
+            } catch (const core::Error&) {
+                return Went::well;
+            }
+        };
+        for (int nth = 1; nth <= 10; ++nth) { // two tries of its sixteen
+            SCOPED_TRACE((links ? "linked, before change " : "copied, before change ") +
+                         std::to_string(nth));
+            fs::remove_all(to);
+            bool saved = false;
+            const auto ended = stop_before_change(nth, body, [&] {
+                saved = fs::exists(to / cache::index_file);
+                if (saved) {
+                    spit(scratch_.path() / "saved", "mine");
+                    fs::rename(scratch_.path() / "saved", to / cache::index_file);
+                }
+                return true;
+            });
+            if (ended == Ended::not_traced && nth == 1) {
+                GTEST_SKIP()
+                    << "this system lets no process be watched, or refuses no call for one";
+            }
+            ASSERT_EQ(ended, Ended::by_itself);
+            EXPECT_FALSE(saved) << "it has its name before it is known to be whole";
+            EXPECT_EQ(slurp(to / cache::index_file), saved ? "mine" : "");
+        }
+    }
+}
+
 // A checkpoint puts its index in the place of the one that is about to be linked, and takes a part
 // of that away: the link is of the new one, and goes too when no snapshot comes of it.
 TEST_F(KilledCheckpoint, ASnapshotThatComesToNothingLeavesNoIndex) {

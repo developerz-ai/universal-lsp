@@ -96,6 +96,14 @@ TEST_F(CliCacheTest, WhatSomebodySavesBesideASnapshotThatFailsStays) {
     ASSERT_EQ(run({"init", tree.string()}).exit, cli::Exit::ok);
 
     const auto to = scratch_.path() / "snapshot";
+    // One whose facts nobody has is of no use to who starts from it.
+    const auto nobody = [](const analysis::extract::FactsKey&) {
+        return std::shared_ptr<const indexer::Extracted>();
+    };
+    EXPECT_THROW(static_cast<void>(
+                     cache::export_snapshot(cache::cache_dir_for(tree, cache_env()), to, nobody)),
+                 cache::CacheRejected);
+    EXPECT_TRUE(fs::is_empty(to));
     const auto save_and_fail =
         [&](const analysis::extract::FactsKey&) -> std::shared_ptr<const indexer::Extracted> {
         spit(to / "notes.txt", "mine");

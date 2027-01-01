@@ -38,8 +38,8 @@ std::vector<std::string> python_roots(const std::vector<std::string>& files, std
 std::optional<std::string> package_holder(const analysis::resolve::ImportFiles& files,
                                           std::string_view path);
 
-/// Whether the project says that Python searches `src/`: a file at `root` that packages or tests it
-/// names the directory.
+/// Whether the project says that Python searches `src/`: a setting of a file at `root` that
+/// packages or tests it, `where = ["src"]` or `pythonpath = src`, and not the word alone.
 bool searches_src(const std::filesystem::path& root);
 
 } // namespace ulsp::edit::detail

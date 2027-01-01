@@ -1077,13 +1077,17 @@ rename to src/desk/till.ts
   looks there only for a file that is run as a script. A package that goes with the directory it is
   found from (`backend/app` to `services/app`) keeps its own name. Out of `src/` a name stays, but not in a
   file that stands in `src/` itself: `python src/main.py` looks there alone. Into `src/` one stays where
-  pyproject.toml, setup.cfg, setup.py, pytest.ini or tox.ini in the root says `src`, and stops the move
+  a setting of pyproject.toml, setup.cfg, setup.py, pytest.ini or tox.ini in the root says `src`
+  (`where = ["src"]`, `{"": "src"}` of `package_dir`, Poetry's `from = "src"`, Hatch's `packages = ["src/app"]`,
+  `pythonpath = src`; a comment or the word alone is none), and stops the move
   elsewhere, as one that two files answer to does (`util.py` and `u/util.py` for `import util` in `u/`).
   So does one that may be of a module which is not here: `import json` in `tools/run.py` is
   `tools/json.py` for `python tools/run.py`, and Python's own for `python -m tools.run`.
 - **A Go file that gets another name in its package** has no import to change. Where its `init` changes
   places with that of another file the answer says so under `what changes with the new name`, for the go
-  command takes the files by their names. Not told: variables of two files whose values depend on that order.
+  command takes the files by their names. Two that no build has together are not compared (`a_linux.go` and
+  `b_windows.go`, but a build for Android has those of Linux). Not told: variables of two files whose values
+  depend on that order.
 - **`x.ts` that comes beside an `x.mts` or `x.cts`** is imported as `./x`, which it is to TypeScript. Bun, and
   Vite by its order of endings, take the `x.mts`: nothing here says so.
 - **What the moved file imports** is written from its new place, a file that is not indexed too
@@ -1177,7 +1181,9 @@ Refused, with the reason and nothing written:
   one of Python's own library (`time.py`);
 - an include that is found through an include directory which moves itself (`-Isrc/inc`): once the build
   says the new one it is right as it is. Where a compile command names the directories, a header in
-  `include/` is found there only if that is one of them;
+  `include/` is found there only if that is one of them. And one that a compiler finds before, in a directory
+  outside of the workspace (`-I/opt/sdk/include -Iinc`, and a header of that name is in both), now or by the
+  new name. Only a directory that begins with `/` is looked into, so none on Windows;
 - a file whose place says what it declares: Java, Kotlin, Scala, a Go file that leaves its package or
   its builds, Rust, C#, Swift, Elixir, Erlang, Haskell, Elm, Clojure, OCaml, and a class that
   composer.json's PSR-4 rules or Zeitwerk load by its path. The answer says what else has to change.

@@ -276,7 +276,9 @@ count as changed.
   directory alone; `import`, `import()`, and `require` in any
   place, a bare statement and `module.require` too, of a string or a template string without `${}`,
   behind comments (`import(/* webpackChunkName: "a" */ "./a")`); tsconfig
-  `paths`/`baseUrl`/`extends`, workspace package.json `exports`/`main` (a target
+  `paths`/`baseUrl`/`extends` (of the nearest one above that takes the file, else of the nearest; `paths` are
+  below the `baseUrl` that holds in the end, whichever config says it, else beside the config that has them),
+  workspace package.json `exports`/`main` (a target
   in build output — `dist/`, `build/`, `lib/`, `out/`, `esm/`, `cjs/` — that the
   checkout does not hold maps to the `src/` file it was built from; an exact name before a
   pattern, the longest pattern first; of the targets of one name those that Node takes
@@ -314,7 +316,7 @@ count as changed.
   `require_relative` (beside the file and nowhere else, as Ruby has it), `require` over `lib/`, `app/`, root (a constant that no file requires:
   _Ruby constants by their place_ below); C/C++
   includer directory (of `<till.h>` last, and not where the system has a header of that name), then
-  compile_commands.json's `-iquote` (not of `<till.h>`), `-I` and `-isystem`, in that order (a directory that both say is of the last), and for a
+  compile_commands.json's `-iquote` (not of `<till.h>`), `-I` and `-isystem`, in that order (a directory that both say is of the last; in one outside of the workspace nothing is indexed), and for a
   file that has a command there nothing else: what those directories have not is not indexed. For any other,
   then `include/`, then the one workspace header whose path ends in a spec that
   names a directory (`engine/core/error.hpp`), or for a bare quoted `"lib.h"` the one in a

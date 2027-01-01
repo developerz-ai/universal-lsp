@@ -310,9 +310,10 @@ PythonLead lead(const ImportRequest& r, const ModuleFileLookup& files) {
                                          r.importer.substr(first.size()).starts_with('/'));
     auto src = own == "src" ? Files{} : in(asked, "src");
     if (at_root && !root.empty() && !src.empty()) {
-        // A folder with no `__init__.py` is taken where no root has a package of the name.
+        // A folder with no `__init__.py` is taken where no root has a package or a file of the
+        // name.
         watch_packages(r);
-        if (holds(files, "", first) || !is_package(files, "src/" + std::string(first))) {
+        if (holds(files, "", first) || !holds(files, "src", first)) {
             src.clear();
         }
     }

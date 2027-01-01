@@ -27,14 +27,14 @@ struct yyjson_val;
 
 namespace ulsp::analysis::resolve {
 
-/// `"@app/*": ["src/app/*"]`: a pattern, and where to look, workspace-relative.
+/// `"@app/*": ["src/app/*"]`: a pattern, and where to look, each as ImportRules::place reads it.
 using PathMapping = std::pair<std::string, std::vector<std::string>>;
 
 inline constexpr std::string_view kJsConfig = "jsconfig.json";
 
 struct TsConfig {
-    /// `baseUrl`, workspace-relative; nullopt when unset (then `paths` are
-    /// relative to the tsconfig's directory) or outside of the workspace.
+    std::string dir;
+    /// `baseUrl`, workspace-relative; nullopt when unset or outside of the workspace.
     std::optional<std::string> base_url;
     bool has_base_url = false;
     std::vector<PathMapping> paths;
@@ -66,9 +66,17 @@ struct TsConfig {
 /// What the tsconfig of a file says of its imports, with `extends` applied. Views into the
 /// ProjectConfig, for each import asks and there may be hundreds of paths.
 struct ImportRules {
+    /// Workspace-relative; nullopt when unset or outside of the workspace.
     std::optional<std::string_view> base_url;
     std::span<const PathMapping> paths;
+    /// What `paths` are relative to, as for TypeScript: `baseUrl` if a config of the chain has one,
+    /// else the directory of the config that has them. nullopt: it is outside of the workspace.
+    std::optional<std::string_view> paths_from;
     std::span<const std::string> conditions;
+
+    /// Where a target of `paths` leads, workspace-relative, with the `/` at its end if it has one;
+    /// nullopt: out of the workspace.
+    std::optional<std::string> place(std::string_view target) const;
 };
 
 /// A value of a package.json's `exports` or `imports`, as it stands in the file.
@@ -145,7 +153,8 @@ struct Psr4 {
 };
 
 /// Include directories: `-iquote`'s, in which a compiler looks for `"till.h"` alone, `-I`'s and
-/// `-isystem`'s.
+/// `-isystem`'s. One outside of the workspace keeps its place among them (is_outside): nothing in
+/// it is indexed, and a header there comes before that of a directory behind it.
 struct IncludeDirs {
     std::vector<std::string> all;
     /// Those for `<till.h>`, where that is not all of them.
@@ -181,7 +190,7 @@ public:
     /// Has the include directories of each file under the path that `now` gives it.
     void move_compiled(const std::function<std::string(std::string_view path)>& now);
 
-    /// Of the tsconfig governing `file`: the nearest one in an ancestor directory.
+    /// Of the tsconfig governing `file`: config_of().
     ImportRules import_rules_for(std::string_view file) const;
     /// Whether the TypeScript project of `file` takes `other` too: the nearest tsconfig above it
     /// that takes the file itself. Of two files that no tsconfig is above: they are of one package.
@@ -201,6 +210,12 @@ public:
     const std::vector<std::string>& include_dirs_for(std::string_view file,
                                                      bool angled = false) const;
 
+    /// Whether one of those is not in the workspace: it is absolute, and the others never are.
+    static bool is_outside(std::string_view dir) noexcept { return dir.starts_with('/'); }
+
+    /// Whether none that is in the workspace is known for `file`.
+    bool lacks_include_dirs(std::string_view file) const;
+
     /// Whether a compile command of its own says all of them.
     bool compiled(std::string_view file) const { return own_include_dirs(file) != nullptr; }
 
@@ -218,8 +233,8 @@ private:
     /// tsconfig_files.cpp).
     const TsConfig* config_in(std::string_view dir) const;
     const TsConfig* extended_by(const TsConfig& config) const;
-    /// The one that counts for `file`, by the directories above it alone.
-    const TsConfig* config_above(std::string_view file) const;
+    /// The one that counts for `file`: that of project_of().
+    const TsConfig* config_of(std::string_view file) const;
     /// Whether the tsconfig in `dir` takes `file`.
     bool takes(std::string_view dir, std::string_view file) const;
     /// The directory of the tsconfig that `file` is of, else of the nearest; nullopt: none.

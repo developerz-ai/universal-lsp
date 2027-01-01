@@ -242,8 +242,10 @@ private:
         for (auto dir = directory_of(path); found == there && !dir.empty();
              dir = directory_of(dir)) {
             auto module = file_of(layouts_.after, dir);
-            if (!module.empty() && name_of(module) != "__init__.py" &&
-                !old.starts_with(std::string(dir) + "/")) { // it was behind that before too
+            const auto was = file_of(layouts_.before, dir); // a package, if it goes, hid the module
+            const bool was_behind = old.starts_with(std::string(dir) + "/") && !was.empty() &&
+                                    name_of(was) != "__init__.py";
+            if (!module.empty() && name_of(module) != "__init__.py" && !was_behind) {
                 found = std::move(module);
             }
         }

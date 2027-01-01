@@ -153,6 +153,23 @@ TEST_F(EngineMcpMoveRead, AnImportThatEscapesTheOldPath) {
             "src/a b.js", "src/desk.js", "  it names src/a b.js by an escape or with a fragment");
 }
 
+// Node takes src/a b.js, and a bundler src/a%20b.js: whichever goes, the other one stays.
+TEST_F(EngineMcpMoveRead, AnImportThatEscapesThePathBesideAFileOfThatName) {
+    refuses({{"package.json", kModules},
+             {"src/a b.js", kTill},
+             {"src/a%20b.js", kTill},
+             {"src/main.js", "import { till } from \"./a%20b.js\";\n"}},
+            "src/a b.js", "src/desk.js", "  it names src/a b.js by an escape or with a fragment");
+}
+
+TEST_F(EngineMcpMoveRead, AnImportThatEscapesAPathThatStays) {
+    refuses({{"package.json", kModules},
+             {"src/a b.js", kTill},
+             {"src/a%20b.js", kTill},
+             {"src/main.js", "import { till } from \"./a%20b.js\";\n"}},
+            "src/a%20b.js", "src/desk.js", "  it names src/a b.js by an escape or with a fragment");
+}
+
 TEST_F(EngineMcpMoveRead, AnImportWithAFragment) {
     refuses({{"package.json", kModules},
              {"src/till.js", kTill},

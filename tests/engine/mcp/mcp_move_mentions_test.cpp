@@ -146,6 +146,14 @@ const Mentions kCases[] = {
                            "const e = import(`./locales/${pick('{\\'')}.js`);\n"}},
      .told = {"- main.js:1  const a", "- main.js:3  const c", "- main.js:5  const e"},
      .untold = {"- main.js:2", "- main.js:4"}},
+    {.test = "WhatIsPutInGoesOverLines",
+     .from = "locales/en.js",
+     .to = "locales/english.js",
+     .files = {{"locales/en.js", kScript},
+               {"main.js", "const a = import(`./locales/${\nname\n}.js`);\n"
+                           "const b = import(`./locales/${\nname\n}.json`);\n"}},
+     .told = {"- main.js:1  const a"},
+     .untold = {"- main.js:4"}},
     // Below its directory it is said without a word of that.
     {.test = "TheEntryOfADirectoryByItsOwnName",
      .from = "src/shop/index.ts",

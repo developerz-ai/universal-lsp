@@ -738,6 +738,12 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   command are looked in, in the order of `compile_commands.json`. Where another file's `-Ialt` comes first
   and both have a `till.h`, that one is taken, for certain and wrongly. Pinned:
   `ACommandWithAResponseFileIsNotWhole`.
+- **C and C++: a header outside of the workspace is not seen where it comes first.** With
+  `cc -I/opt/sdk/include -Iinc` and a `till.h` in both, `#include <till.h>` is the one of the SDK, and the
+  edge to `inc/till.h` is there all the same, for certain: no file outside is read, and to doubt each include
+  that is found behind such a directory would take its edge. A move of the file asks the
+  disk, and stops. Pinned: `OfAnIncludeAreNotInADirectoryOutsideOfTheWorkspace`,
+  `AHeaderThatACompilerFindsOutsideOfTheWorkspaceFirst`.
 - **C: a variable of a header with more blanks behind it than its name is long is not followed.**
   `it    ->port`: the facts have no use of a variable of the function, so an `it` that far in front
   may be another one, `use(it); { void *it; it->port; }`. The field is a guess, or an unexplained

@@ -91,7 +91,8 @@ std::string Respelling::moved_include_directory(const StaleImport& import) const
     const auto now = [&](std::string_view path) { return path_after(layouts_.moves, path); };
     const auto& dirs = layouts_.project.include_dirs_for(import.was.importer, import.was.angled);
     const auto dir = std::ranges::find_if(dirs, [&](const std::string& each) {
-        return joined(each, import.was.spec) == import.target;
+        return !analysis::resolve::ProjectConfig::is_outside(each) &&
+               joined(each, import.was.spec) == import.target;
     });
     const bool beside = !import.was.angled &&
                         joined(directory_of(import.was.importer), import.was.spec) == import.target;
@@ -104,8 +105,10 @@ bool Respelling::is_included(const StaleImport& import, std::string_view spellin
     const bool angled = import.was.angled;
     const auto was =
         include_way(import.was.spec, angled, import.was.importer, import.target, layouts_.project);
-    return include_way(spelling, angled, import.importer, import.now, layouts_.project_after) <=
-           std::max(was, IncludeWay::directory);
+    const auto& after = layouts_.project_after;
+    return include_way(spelling, angled, import.importer, import.now, after) <=
+               std::max(was, IncludeWay::directory) &&
+           outside_header(spelling, angled, import.importer, import.now, after).empty();
 }
 
 std::vector<std::string> Respelling::spellings(const StaleImport& import, ImportStyle style,

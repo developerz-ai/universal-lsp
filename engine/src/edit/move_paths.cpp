@@ -1,12 +1,17 @@
 // Paths as text, and the imports that are paths: C and C++ includes, and what a plugin's
 // `imports.resolvers` read (Ruby, PHP, Lua, SCSS).
 #include "edit/move_spelling.hpp"
+#include "engine/core/path_encoding.hpp"
 #include "engine/plugin/compile_rules.hpp"
 
 #include <algorithm>
 #include <array>
+#include <filesystem>
+#include <system_error>
 
 namespace ulsp::edit::detail {
+
+using analysis::resolve::ProjectConfig;
 
 ImportStyle import_style(std::string_view language) noexcept {
     if (language == "python") {
@@ -151,19 +156,42 @@ std::string relative_to(std::string_view dir, std::string_view path) {
 }
 
 IncludeWay include_way(std::string_view spec, bool angled, std::string_view importer,
-                       std::string_view target, const analysis::resolve::ProjectConfig& project) {
-    const auto leads = [&](std::string_view dir) { return joined(dir, spec) == target; };
+                       std::string_view target, const ProjectConfig& project) {
+    const auto leads = [&](std::string_view dir) {
+        return !ProjectConfig::is_outside(dir) && joined(dir, spec) == target;
+    };
     const bool beside = leads(directory_of(importer));
     if (beside && !angled) {
         return IncludeWay::beside;
     }
     // Where a compile command says the directories, `include` is one of them or none.
     const auto& dirs = project.include_dirs_for(importer, angled);
-    const bool untold = project.include_dirs_for(importer).empty();
+    const bool untold = project.lacks_include_dirs(importer);
     if (std::ranges::any_of(dirs, leads) || (untold && (leads("include") || leads("")))) {
         return IncludeWay::directory;
     }
     return beside || target.ends_with(spec) ? IncludeWay::only_one : IncludeWay::none;
+}
+
+std::string outside_header(std::string_view spec, bool angled, std::string_view importer,
+                           std::string_view target, const ProjectConfig& project) {
+    if (!angled && joined(directory_of(importer), spec) == target) {
+        return {};
+    }
+    for (const auto& dir : project.include_dirs_for(importer, angled)) {
+        if (!ProjectConfig::is_outside(dir)) {
+            if (joined(dir, spec) == target) {
+                break;
+            }
+            continue;
+        }
+        auto header = dir + "/" + std::string(spec);
+        std::error_code ignored;
+        if (std::filesystem::exists(core::path_from_utf8(header), ignored)) {
+            return header;
+        }
+    }
+    return {};
 }
 
 std::vector<std::string> include_spellings(const StaleImport& import, const Layouts& layouts) {

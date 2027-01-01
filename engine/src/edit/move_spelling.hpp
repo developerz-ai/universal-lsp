@@ -104,6 +104,12 @@ enum class IncludeWay : std::uint8_t { beside, directory, only_one, none };
 IncludeWay include_way(std::string_view spec, bool angled, std::string_view importer,
                        std::string_view target, const analysis::resolve::ProjectConfig& project);
 
+/// The header that a compiler finds for `spec` before it gets to `target`, in an include directory
+/// outside of the workspace: on this disk, for no index has it. Empty: there is none.
+std::string outside_header(std::string_view spec, bool angled, std::string_view importer,
+                           std::string_view target,
+                           const analysis::resolve::ProjectConfig& project);
+
 /// Why the file at `from`, whose facts those are, cannot go to `to` whatever is done to imports:
 /// its place says what it declares, or nothing here knows how its language names files.
 std::optional<MoveRefusal> place_refusal(const analysis::extract::FileFacts& facts,

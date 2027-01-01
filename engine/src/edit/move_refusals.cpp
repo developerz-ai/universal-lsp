@@ -94,14 +94,23 @@ GoBuilds go_builds(std::string_view path) {
     return out;
 }
 
+/// The system whose files a build for `system` takes too: go/build's matchTag.
+std::string_view wider(std::string_view system) {
+    return system == "android"   ? "linux"
+           : system == "illumos" ? "solaris"
+           : system == "ios"     ? "darwin"
+                                 : system;
+}
+
 /// Whether one build may have both: `a_linux.go` and `b_windows.go` never meet, and those of a test
 /// come behind all others, whatever they are called.
 bool are_built_together(const GoBuilds& a, const GoBuilds& b) {
     const auto agree = [](std::string_view one, std::string_view other) {
         return one.empty() || other.empty() || one == other;
     };
-    return !a.ignored && !b.ignored && a.test == b.test && agree(a.system, b.system) &&
-           agree(a.machine, b.machine);
+    return !a.ignored && !b.ignored && a.test == b.test && agree(a.machine, b.machine) &&
+           (agree(a.system, b.system) || wider(a.system) == b.system ||
+            a.system == wider(b.system));
 }
 
 bool has_init(const analysis::extract::FileFacts& facts) {

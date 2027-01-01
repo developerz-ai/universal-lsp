@@ -174,6 +174,23 @@ TEST_F(ImportFilesTest, OfPythonAModuleHidesADirectoryOfItsName) {
     EXPECT_EQ(named(files, "python", "app/lamp.py", ".desk.open"), Paths{"app/desk/open.py"});
 }
 
+// Nor does it take a directory without an `__init__.py` while a root behind it has the file.
+TEST_F(ImportFilesTest, OfPythonADirectoryOfTheRootAndAModuleBelowSrcAreAGuess) {
+    resolve::ImportFiles files(parse::LanguageRegistry::builtin(), project_);
+    for (const char* path : {"shop/till.py", "src/shop.py", "main.py"}) {
+        files.add(path);
+    }
+    const extract::FileFacts none;
+    const std::vector<std::string_view> taken{"till"};
+    const auto found = files.named({.language = "python",
+                                    .importer = "main.py",
+                                    .spec = "shop",
+                                    .taken = taken,
+                                    .facts = &none});
+    EXPECT_EQ(found.files, (Paths{"shop/till.py", "src/shop.py"}));
+    EXPECT_TRUE(found.perhaps);
+}
+
 // Node refuses it, and what it says is plain all the same: a move follows it, and writes no other.
 TEST_F(ImportFilesTest, OfAPackageAreFoundThoughItsExportsCloseThem) {
     ASSERT_TRUE(project_.set("p/package.json",
@@ -198,6 +215,52 @@ TEST_F(ImportFilesTest, OfAnAliasAreWhatItsTargetSays) {
     EXPECT_EQ(named(files, "typescript", "a.ts", "src"), Paths{"src/index.ts"});
     EXPECT_EQ(named(files, "typescript", "a.ts", "far"), Paths{});
     EXPECT_EQ(named(files, "typescript", "app/a.ts", "kit"), Paths{});
+}
+
+// Relative to the `baseUrl` that the importer has in the end, whichever config of the chain says
+// it, else to the config that has the `paths`: getPathsBasePath of TypeScript 6.0.3.
+TEST_F(ImportFilesTest, OfAnAliasAreBelowTheBaseUrlOfTheWholeChain) {
+    const auto set = [&](const char* path, const char* text) {
+        ASSERT_TRUE(project_.set(path, text)) << path;
+    };
+    set("tsconfig.json",
+        R"({"compilerOptions":{"baseUrl":"./src","paths":{"@of-root":["x.ts"]}}})");
+    set("app/tsconfig.json",
+        R"({"extends":"../tsconfig.json","compilerOptions":{"paths":{"@x":["x.ts"]}}})");
+    set("web/tsconfig.json", R"({"extends":"../tsconfig.json","compilerOptions":{"baseUrl":"."}})");
+    set("kit/tsconfig.json", R"({"compilerOptions":{"paths":{"@x":["x.ts"]}}})");
+    set("kit/sub/tsconfig.json", R"({"extends":"../tsconfig.json"})");
+    resolve::ImportFiles files(parse::LanguageRegistry::builtin(), project_);
+    for (const char* path : {"src/x.ts", "app/x.ts", "web/x.ts", "kit/x.ts", "kit/sub/x.ts"}) {
+        files.add(path);
+    }
+    EXPECT_EQ(named(files, "typescript", "app/a.ts", "@x"), Paths{"src/x.ts"});
+    EXPECT_EQ(named(files, "typescript", "a.ts", "@of-root"), Paths{"src/x.ts"});
+    EXPECT_EQ(named(files, "typescript", "web/a.ts", "@of-root"), Paths{"web/x.ts"});
+    EXPECT_EQ(named(files, "typescript", "kit/sub/a.ts", "@x"), Paths{"kit/x.ts"});
+}
+
+// `/opt/sdk` is not the workspace's `opt/sdk`.
+TEST_F(ImportFilesTest, OfAnIncludeAreNotInADirectoryOutsideOfTheWorkspace) {
+    ASSERT_TRUE(project_.set("compile_commands.json",
+                             R"([{"file":"src/a.c","command":"cc -I/opt/sdk -Iinc -c src/a.c"}])"));
+    resolve::ImportFiles files(parse::LanguageRegistry::builtin(), project_);
+    for (const char* path : {"opt/sdk/till.h", "inc/till.h", "opt/sdk/desk.h"}) {
+        files.add(path);
+    }
+    const auto included = [&](std::string_view spec) {
+        const extract::FileFacts none;
+        return files
+            .named({.language = "c",
+                    .importer = "src/a.c",
+                    .spec = spec,
+                    .taken = {},
+                    .angled = true,
+                    .facts = &none})
+            .files;
+    };
+    EXPECT_EQ(included("till.h"), Paths{"inc/till.h"});
+    EXPECT_EQ(included("desk.h"), Paths{});
 }
 
 /// What an include of `importer` names in `project`.

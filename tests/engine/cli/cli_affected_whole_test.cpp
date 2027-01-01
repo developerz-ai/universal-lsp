@@ -434,10 +434,16 @@ TEST_F(CliAffectedWhole, EveryTestFileIsNotOneThatIsTooLargeToBeIndexed) {
     const auto r = affected(files, "pkg/leaf.py");
     EXPECT_EQ(r.out, "tests/test_other.py\n");
     EXPECT_EQ(r.exit, Exit::verdict_false);
-    EXPECT_NE(r.err.find("tests/test_large.py is over the size limit of the index: a test that is "
-                         "there is not listed"),
-              std::string::npos)
-        << r.err;
+    const std::string said = "tests/test_large.py is over the size limit of the index: a test that "
+                             "is there is not listed";
+    EXPECT_NE(r.err.find(said), std::string::npos) << r.err;
+    // That each test of the index is on the list by its own call of `main` says nothing of it.
+    files[2] = {"tests/test_cli.py",
+                "from pkg.cli import main\n\n\ndef test_cli():\n    assert main()\n"};
+    const auto called = affected(files, "pkg/leaf.py");
+    EXPECT_EQ(called.out, "tests/test_cli.py\n");
+    EXPECT_EQ(called.exit, Exit::verdict_false);
+    EXPECT_NE(called.err.find(said), std::string::npos) << called.err;
 }
 
 } // namespace

@@ -3,6 +3,8 @@
 // name says, which `alias` gives. Of a value nothing proves, any struct may be meant.
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/extract/vocabulary.hpp"
+#include "analysis/parse/node_parts.hpp"
+#include "analysis/parse/parent_cache.hpp"
 #include "engine/index/queries.hpp"
 #include "index/asked_arity.hpp"
 #include "index/delegates.hpp"
@@ -88,19 +90,23 @@ ModuleMeanings& FileNames::modules() const {
 
 namespace {
 
-/// The number behind a key, 1 of `: 1`; nothing for one that is written another way, `0x2`.
-/// `behind`: the text from the end of its name on.
-std::optional<unsigned> number_of_key(std::string_view behind) {
-    const auto value =
-        behind.starts_with(':') ? behind.find_first_not_of(" \t\r\n", 1) : std::string_view::npos;
-    if (value == std::string_view::npos) {
+/// The number behind the key at bytes [begin, end) of `text`, 1 of `open: 1`; nothing for one that
+/// is written another way, `0x2` or `1 + 1`.
+std::optional<unsigned> number_of_key(NameSyntax& syntax, std::string_view text,
+                                      std::uint32_t begin, std::uint32_t end) {
+    const auto at = text.substr(end).starts_with(':') ? text.find_first_not_of(" \t\r\n", end + 1)
+                                                      : std::string_view::npos;
+    if (at == std::string_view::npos || text[at] < '0' || text[at] > '9') {
+        return std::nullopt; // most keys, and no tree is asked of them
+    }
+    const auto value = syntax.value_of(begin, end);
+    if (!value) {
         return std::nullopt;
     }
+    const auto* last = value->text.data() + value->text.size();
     unsigned out = 0;
-    const auto [read, error] =
-        std::from_chars(behind.data() + value, behind.data() + behind.size(), out);
-    const bool whole = read == behind.data() + behind.size() || !name_byte(*read);
-    return error == std::errc() && whole ? std::optional(out) : std::nullopt;
+    const auto [read, error] = std::from_chars(value->text.data(), last, out);
+    return error == std::errc() && read == last ? std::optional(out) : std::nullopt;
 }
 
 /// Where what is quoted from `at` on ends, the quote itself: `"a,b"`, `'a\'b'`.
@@ -149,41 +155,44 @@ std::optional<unsigned> types_written(std::string_view behind) {
     return std::nullopt; // half typed
 }
 
-/// The word that begins the statement which names functions of its module by how many they take,
-/// and has byte `at` of `text`: `defoverridable open: 1`, `@compile {:inline, open: 1}`. "": none
-/// has.
-std::string_view names_functions(std::string_view text, std::size_t at) {
-    constexpr std::array<std::string_view, 4> words{"defoverridable", "@compile", "@dialyzer",
+/// Whether what is called so names functions of its module by how many they take: `defoverridable
+/// open: 1`, `@compile {:inline, open: 1}`.
+bool names_functions(std::string_view called) {
+    constexpr std::array<std::string_view, 4> known{"defoverridable", "@compile", "@dialyzer",
                                                     "@optional_callbacks"};
-    for (auto rest = text.substr(0, at);;) {
-        const auto begin = rest.rfind('\n') + 1; // npos + 1 is 0
-        const auto line = rest.substr(std::min(rest.find_first_not_of(" \t", begin), rest.size()));
-        const auto word = std::ranges::find_if(words, [&](std::string_view each) {
-            return line.starts_with(each) &&
-                   (line.size() == each.size() || !name_byte(line[each.size()]));
-        });
-        if (word != words.end()) {
-            return *word;
-        }
-        const auto last = rest.substr(0, begin).find_last_not_of(" \t\r\n");
-        if (last == std::string_view::npos ||
-            std::string_view(",[{(").find(rest[last]) == std::string_view::npos) {
-            return {}; // the line above does not go on in this one
-        }
-        rest = rest.substr(0, last + 1);
-    }
+    return std::ranges::find(known, called) != known.end();
 }
 
 } // namespace
 
-std::optional<std::uint32_t> FileNames::import_of_key(std::uint32_t begin,
-                                                      std::uint32_t end) const {
+std::string_view NameSyntax::called_around(std::uint32_t begin, std::uint32_t end) {
+    using analysis::parse::parent_of;
+    using analysis::parse::type_of;
+    const Tree* tree = covering(begin);
+    if (tree == nullptr || !tree->tree) {
+        return {};
+    }
+    TSNode call =
+        ts_node_descendant_for_byte_range(ts_tree_root_node(tree->tree.get()), begin, end);
+    while (!ts_node_is_null(call) && type_of(call) != "call") {
+        call = parent_of(call);
+    }
+    if (ts_node_is_null(call)) {
+        return {};
+    }
+    const TSNode sign = parent_of(call); // of `@compile`
+    const auto from = ts_node_start_byte(type_of(sign) == "unary_operator" ? sign : call);
+    return text_.substr(from, ts_node_end_byte(analysis::parse::field(call, "target")) - from);
+}
+
+std::optional<std::uint32_t> FileNames::import_of_key(std::uint32_t begin, std::uint32_t end) {
     const auto import = language_->id() == "elixir" ? import_at(begin, end) : std::nullopt;
     if (!import ||
         !text_.substr(facts_->imports.range[*import].bytes.begin).starts_with("import")) {
         return std::nullopt; // `use Shop.Till, open: 1` gives a macro its options
     }
-    return number_of_key(text_.substr(end)) ? import : std::nullopt; // and not `only: [...]`
+    return number_of_key(syntax(), text_, begin, end) ? import // and not `only: [...]`
+                                                      : std::nullopt;
 }
 
 std::optional<bool> FileNames::by_arity(const NameSubject& subject, std::uint32_t begin,
@@ -210,15 +219,15 @@ std::optional<bool> FileNames::by_arity(const NameSubject& subject, std::uint32_
         // npos + 1 is 0
         const bool spec =
             before.substr(0, before.find_last_not_of(" \t\r\n") + 1).ends_with("@spec");
-        count = spec ? types_written(behind) : number_of_key(behind);
+        count = spec ? types_written(behind) : number_of_key(syntax(), text_, begin, end);
         if (!count) {
             return std::nullopt;
         }
         if (const auto import = spec ? std::nullopt : import_of_key(begin, end)) {
             module = whole_spec(*import);
         } else {
-            const auto word = spec ? "@spec" : names_functions(text_, begin);
-            if (word.empty() || around == analysis::extract::kNone ||
+            const auto word = spec ? std::string_view{} : syntax().called_around(begin, end);
+            if (!(spec || names_functions(word)) || around == analysis::extract::kNone ||
                 !analysis::extract::owns_members(facts_->defs.kind[around])) {
                 return std::nullopt; // `[open: 1]`, or in a `quote` that another module gets
             }

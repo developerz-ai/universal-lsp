@@ -658,7 +658,7 @@ proven to mean another symbol of the name` (`engine/src/index/proven_elsewhere.h
 **A method that is given from outside** is a definition of its own, and runs where the one of the type
 would: `till.open = () => 1` and `Till.prototype.open = ..` of a script, Lua's `function till.open()`,
 Ruby's `def till.open`, and a `def open` in `class << till`, `Class.new(Till) do`, `Till.class_eval do`
-or `refine Till do`. No edge ties the two. So it is listed as unexplained where what it is given to may
+or `refine Till do`, or `def self.open` in the second and the third. No edge ties the two. So it is listed as unexplained where what it is given to may
 be of the type, `allow_heuristic` renames it too, and `op: delete` stops at it. One that another type is
 given, or a table or an object that is written out (`const kit = {}`), is not
 (`engine/src/index/name_given.hpp`).

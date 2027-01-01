@@ -112,6 +112,12 @@ struct GivenTo {
     bool itself = true;      // else it is a type, whose objects have the method
 };
 
+/// The value of something, as written, and what the grammar calls it.
+struct ValueWritten {
+    std::string_view type;
+    std::string_view text;
+};
+
 /// A variable that is in sight somewhere.
 struct InSight {
     std::uint32_t at = 0;           // where it is declared
@@ -193,6 +199,14 @@ public:
     /// What the method of Ruby whose name is at bytes [begin, end) is given to; nothing where that
     /// is the class around it, or nobody. Read from the tree each time (name_given.cpp).
     std::optional<GivenTo> given_to(std::uint32_t begin, std::uint32_t end);
+
+    /// The value that the name at bytes [begin, end) is given there: `1` of Elixir's `[open: 1]`,
+    /// `Shape.new` of Ruby's `S = Shape.new`; nothing for any other place. Read each time too.
+    std::optional<ValueWritten> value_of(std::uint32_t begin, std::uint32_t end);
+
+    /// What Elixir's innermost call around bytes [begin, end) is of, as written: `@compile` of
+    /// `@compile {:inline, open: 1}`; "" where none is. Read each time too (name_elixir.cpp).
+    std::string_view called_around(std::uint32_t begin, std::uint32_t end);
 
     /// What Swift's call of the name at bytes [begin, end) gives in parentheses; nothing where it
     /// is not called so. Read from the tree each time.

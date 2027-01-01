@@ -107,6 +107,18 @@ const std::vector<Renamed>& cases() {
          till("  @compile_options [:warn, open: 1]\n  def @@(n), do: n\n"
               "  def open(n, m), do: n + m\n  def go, do: @compile_options\n"),
          "Till.open/1"},
+        {"AKeyOfAnotherStatementOfTheLine",
+         till("  @dialyzer {:nowarn_function, [@@: 1]}; @opts [open: 1]\n  def @@(n), do: n\n"
+              "  def open(n, m), do: n + m\n  def go, do: @opts\n"),
+         "Till.open/1"},
+        {"AKeyOfWhatACallMakes",
+         till("  @compile {:inline, Keyword.keys(open: 1)}\n  def @@(n), do: n\n"
+              "  def open(n, m), do: n + m\n"),
+         "Till.open/1"},
+        {"ANumberThatIsWorkedOut",
+         till("  @compile {:inline, [open: 1 + 1]}\n  def @@(n), do: n\n"
+              "  def open(n, m), do: n + m\n"),
+         "Till.open/1"},
         // The number is not read as the 0 that it begins with.
         {"AnImportByAnArityWrittenAnotherWay",
          {{"till.ex", "defmodule Till do\n  def @@, do: 0\n  def open(n, m), do: n + m\nend\n"},

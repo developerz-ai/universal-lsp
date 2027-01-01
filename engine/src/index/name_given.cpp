@@ -64,8 +64,9 @@ bool put_elsewhere(const FileFacts& facts, std::uint32_t def, std::string_view t
     const auto& defs = facts.defs;
     const auto begin = defs.range[def].bytes.begin;
     const auto name = defs.name_range[def].bytes.begin;
-    if (const auto object = told_object(text.substr(begin, name - begin)); !object.empty()) {
-        return object != "self";
+    if (const auto object = told_object(text.substr(begin, name - begin));
+        !object.empty() && object != "self") { // `self` is what the block around it runs on
+        return true;
     }
     const auto up = defs.parent[def];
     const auto from = up == kNone ? 0U : defs.range[up].bytes.begin;
@@ -125,6 +126,20 @@ std::string_view constant_path(std::string_view code) {
     return code.substr(0, static_cast<std::size_t>(end - code.begin()));
 }
 
+/// Whether `value` of Ruby is an array, a text or the like, and not what a method of one gives:
+/// `[Shape.new].first`.
+bool is_literal(const ValueWritten& value) {
+    constexpr std::array<std::string_view, 17> known{
+        "array",         "chained_string", "complex",           "delimited_symbol",
+        "float",         "hash",           "heredoc_beginning", "integer",
+        "lambda",        "range",          "rational",          "regex",
+        "simple_symbol", "string",         "string_array",      "subshell",
+        "symbol_array"};
+    return std::ranges::find(known, value.type) != known.end() ||
+           (value.type == "unary" && value.text.size() > 1 && value.text[0] == '-' &&
+            value.text[1] >= '0' && value.text[1] <= '9');
+}
+
 bool begins_a_constant(std::string_view name) {
     return !name.empty() && name.front() >= 'A' && name.front() <= 'Z';
 }
@@ -158,23 +173,45 @@ std::optional<GivenTo> NameSyntax::given_to(std::uint32_t begin, std::uint32_t e
     const auto told = [](const GivenTo& given) {
         return given.object.empty() || given.object == "self" ? std::nullopt : std::optional(given);
     };
-    if (type_of(up) == "singleton_method") {
-        return told({node_text(field(up, "object"), text_), true});
+    const auto object = type_of(up) == "singleton_method" ? node_text(field(up, "object"), text_)
+                                                          : std::string_view{};
+    const bool of_self = object == "self";
+    if (!object.empty() && !of_self) {
+        return told({object, true});
     }
     for (up = parent_of(up); !ts_node_is_null(up); up = parent_of(up)) {
         const auto type = type_of(up);
         if (type == "singleton_class") {
-            return told({node_text(field(up, "value"), text_), true});
+            return of_self ? std::nullopt : told({node_text(field(up, "value"), text_), true});
         }
         if (type == "class" || type == "module" || type == "method" || type == "singleton_method" ||
             (type == "call" && makes_a_type(up, text_))) {
             return std::nullopt;
         }
         if (const auto given = type == "call" ? by_a_block(up, text_) : std::nullopt) {
-            return told(*given);
+            const bool refined = node_text(field(up, "method"), text_) == "refine";
+            return !of_self  ? told(*given)
+                   : refined ? std::nullopt // the refinement's own
+                             : told({given->object, true});
         }
     }
     return std::nullopt;
+}
+
+std::optional<ValueWritten> NameSyntax::value_of(std::uint32_t begin, std::uint32_t end) {
+    const Tree* tree = covering(begin);
+    if (tree == nullptr || !tree->tree) {
+        return std::nullopt;
+    }
+    TSNode up = parent_of(
+        ts_node_descendant_for_byte_range(ts_tree_root_node(tree->tree.get()), begin, end));
+    while (type_of(up) == "scope_resolution") { // `Shop::S = 1`
+        up = parent_of(up);
+    }
+    const TSNode value = field(up, type_of(up) == "pair" ? "value" : "right");
+    return ts_node_is_null(value)
+               ? std::nullopt
+               : std::optional(ValueWritten{type_of(value), node_text(value, text_)});
 }
 
 std::optional<std::uint32_t> GivenMethods::at(std::uint32_t begin) const {
@@ -288,7 +325,10 @@ bool GivenMethods::constant_may_be(const NameSubject& subject, std::string_view 
         if (defs.kind[d] == analysis::extract::DefKind::constant &&
             in_.facts_->str(defs.name[d]) == name) {
             here = true;
-            if (value_may_be(subject, first_value(in_.text_, defs.name_range[d].bytes.end))) {
+            const auto at = defs.name_range[d].bytes;
+            const auto value = in_.syntax().value_of(at.begin, at.end);
+            if (!(value && is_literal(*value)) &&
+                value_may_be(subject, first_value(in_.text_, at.end))) {
                 return true;
             }
         }
@@ -302,11 +342,6 @@ bool GivenMethods::constant_may_be(const NameSubject& subject, std::string_view 
 
 bool GivenMethods::value_may_be(const NameSubject& subject, std::string_view value) const {
     constexpr std::string_view making = ".new";
-    constexpr std::string_view literals = "\"'[{%-0123456789";
-    if (!value.empty() && (literals.find(value.front()) != std::string_view::npos ||
-                           (value.starts_with(':') && !value.starts_with("::")))) {
-        return false;
-    }
     const auto path = constant_path(value);
     const bool made = path.ends_with(making);
     const auto of = last_part(path.substr(0, path.size() - (made ? making.size() : 0)));

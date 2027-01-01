@@ -148,10 +148,11 @@ INSTANTIATE_TEST_SUITE_P(
               {{"a.rb", kShape},
                {"b.rb", "S = Shape.new\ndef S.area = 8\nO = Other.new\ndef O.area = 9\n"
                         "L = Logger.new\ndef L.area = 9\nN = [1]\ndef N.area = 9\n"
-                        "class << S\n  def area = 7\nend\n"}},
+                        "class << S\n  def area = 7\nend\n"
+                        "F = [Shape.new].first\ndef F.area = 8\nM = -1\ndef M.area = 9\n"}},
               "Shape#area",
-              {"b.rb:2", "b.rb:10"},
-              {"b.rb:4", "b.rb:6", "b.rb:8"}},
+              {"b.rb:2", "b.rb:10", "b.rb:13"},
+              {"b.rb:4", "b.rb:6", "b.rb:8", "b.rb:15"}},
         Given{"by its own def, of a constant of another file",
               {{"a.rb", kShape},
                {"b.rb", "S = Shape.new\n"},
@@ -181,6 +182,15 @@ INSTANTIATE_TEST_SUITE_P(
               "Shape#area",
               {"b.rb:2"},
               {"b.rb:5"}},
+        Given{"by a block that the class runs, to the class itself",
+              {{"a.rb", kShape},
+               {"b.rb", "Shape.class_eval do\n  def self.make = 7\nend\n"
+                        "Other.class_eval do\n  def self.make = 8\nend\n"
+                        "class Third\n  def self.make = 9\nend\n"
+                        "module Rounded\n  refine Shape do\n    def self.make = 9\n  end\nend\n"}},
+              "Shape.make",
+              {"b.rb:2"},
+              {"b.rb:5", "b.rb:8", "b.rb:12"}},
         Given{"by a block in another class",
               {{"a.rb", kShape},
                {"b.rb", "class Wrapper\n  Shape.class_eval do\n    def area = 7\n  end\n"

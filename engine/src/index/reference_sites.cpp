@@ -193,6 +193,16 @@ bool only_reads(const analysis::extract::FileFacts& facts, std::uint32_t ref) {
     return context != RefContext::write && !(kind && analysis::graph::is_call(*kind));
 }
 
+/// Whether reference `ref` gives a variable of the code around it a value, and is no use of a
+/// method of that name: the first `verb` of Ruby's `verb = route.verb`.
+static bool gives_a_variable(const IndexSnapshot& snap, std::uint32_t node,
+                             const analysis::extract::FileFacts& facts, std::uint32_t ref) {
+    const auto row = snap.graph().ref(node).row;
+    return facts.language == "ruby" && facts.refs.context[ref] == RefContext::write &&
+           facts.refs.receiver[ref].length == 0 && row != kNoIndex &&
+           analysis::graph::callable(snap.symbols().kind[row]);
+}
+
 std::vector<ReferenceSite> sites_between(const IndexSnapshot& snap, std::uint32_t user,
                                          std::span<const std::uint32_t> used, std::string_view name,
                                          EdgeProof edge, std::span<const std::uint32_t> together,
@@ -217,7 +227,7 @@ std::vector<ReferenceSite> sites_between(const IndexSnapshot& snap, std::uint32_
     for (const auto i : refs.of_name(from.file, std::span(&scope, 1), name)) {
         const bool import = facts.refs.context[i] == RefContext::import;
         const auto means = import ? RefMeaning::open : single.of(from.file, i);
-        if (means == RefMeaning::another) {
+        if (means == RefMeaning::another || gives_a_variable(snap, used.front(), facts, i)) {
             continue;
         }
         const bool certain =
@@ -290,7 +300,7 @@ std::vector<ReferenceSite> reference_sites(const IndexSnapshot& snap, std::uint3
             const auto means = single.of(file, i);
             if (means == RefMeaning::another) {
                 another = true;
-            } else {
+            } else if (!gives_a_variable(snap, node, facts, i)) {
                 add(i, scopes.at(facts.refs.enclosing[i]),
                     means == RefMeaning::of_edge || means == RefMeaning::subject);
             }

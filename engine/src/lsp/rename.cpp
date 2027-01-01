@@ -58,10 +58,12 @@ bool identifier(std::string_view s) {
 }
 
 /// What goes in place of each site's name.
-std::vector<std::string> new_texts(Service& service, const FilesByUri& files, const Symbol& symbol,
-                                   const std::vector<Site>& sites, const std::string& new_name,
-                                   const std::stop_token& stop) {
-    std::vector<std::string> out(sites.size(), new_name);
+std::vector<indexer::RenamedSpelling> new_texts(Service& service, const FilesByUri& files,
+                                                const Symbol& symbol,
+                                                const std::vector<Site>& sites,
+                                                const std::string& new_name,
+                                                const std::stop_token& stop) {
+    std::vector<indexer::RenamedSpelling> out(sites.size(), indexer::RenamedSpelling{new_name});
     std::map<std::string_view, ViewPtr> views;
     for (std::size_t i = 0; i < sites.size(); ++i) {
         // `{ run }` of a text that the index does not answer for is a key as well.
@@ -73,7 +75,7 @@ std::vector<std::string> new_texts(Service& service, const FilesByUri& files, co
         const auto* names = view ? view->names(stop) : nullptr;
         const auto* use = names ? names->at(sites[i].span.begin) : nullptr;
         if (use != nullptr && use->position == sites[i].span.begin) {
-            out[i] = written(use->rename, symbol.name, new_name).text;
+            out[i].text = written(use->rename, symbol.name, new_name).text;
         }
     }
     const auto [places, site] = indexed_places(files, symbol, sites);
@@ -372,11 +374,16 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
     refuse_taken(service, places, renamed, family, new_name, stop);
     const auto names = new_texts(service, files, symbol, sites, new_name, stop);
     edits.reserve(edits.size() + sites.size());
+    for (std::size_t i = 0; i < sites.size(); ++i) { // before one that begins there
+        if (const auto kept = names[i].kept) {
+            edits.push_back({sites[i].text, {*kept, *kept}, symbol.name + " = "});
+        }
+    }
     for (std::size_t i = 0; i < sites.size(); ++i) {
         const auto* use = own_use(own, sites[i].text.uri, sites[i].span.begin);
         edits.push_back({sites[i].text, sites[i].span,
                          keys.along.contains({sites[i].text.uri, sites[i].span.begin}) ? new_name
-                         : use == nullptr                                              ? names[i]
+                         : use == nullptr ? names[i].text
                                           : written(use->rename, cursor.name, new_name).text});
     }
     add_short(service, places, symbol, family, new_name, edits, stop);

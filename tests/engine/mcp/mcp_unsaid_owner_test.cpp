@@ -149,5 +149,37 @@ TEST_F(EngineMcpProjection, KeepsTheMemberOfTheNewObject) {
 )") << done;
 }
 
+// `new { this.Next }` makes one as well, and what it is read of may have the name too.
+TEST_F(EngineMcpProjection, KeepsTheMemberThatIsReadThroughSomething) {
+    spit(repo() / "Till.cs", R"(namespace Shop {
+  public class Till {
+    public Till Next;
+    public object A() {
+      var x = new { this.Next, Other = this.Next };
+      return x.Next;
+    }
+    public object B() => new { Next.Next };
+  }
+}
+)");
+    start();
+    const auto done =
+        call("rename", R"({"handle":"Till.Next","new_name":"After","allow_heuristic":true,)"
+                       R"("keep":["Till.cs:6"],"apply":true})")
+            .text;
+    EXPECT_TRUE(done.starts_with("status: applied\n")) << done;
+    EXPECT_EQ(slurp(repo() / "Till.cs"), R"(namespace Shop {
+  public class Till {
+    public Till After;
+    public object A() {
+      var x = new { Next = this.After, Other = this.After };
+      return x.Next;
+    }
+    public object B() => new { Next = After.After };
+  }
+}
+)") << done;
+}
+
 } // namespace
 } // namespace ulsp::test

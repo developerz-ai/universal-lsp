@@ -140,9 +140,30 @@ std::optional<std::string_view> given_bare(std::string_view text, TSNode name,
     return std::nullopt;
 }
 
-bool projected(TSNode name) {
-    return type_of(parent_of(name)) == "anonymous_object_creation_expression" &&
-           beside(name, ts_node_next_sibling) != "=" && beside(name, ts_node_prev_sibling) != "=";
+bool may_be_projected(std::string_view text, std::uint32_t begin, std::size_t length) {
+    constexpr std::string_view space = " \t\r\n";
+    const auto before = text.substr(0, begin).find_last_not_of(space);
+    const auto after = text.find_first_not_of(space, begin + length);
+    return before != std::string_view::npos && after != std::string_view::npos &&
+           std::string_view("./").find(text[before]) != std::string_view::npos && // or a comment's
+           std::string_view("},/").find(text[after]) != std::string_view::npos;
+}
+
+std::optional<std::uint32_t> projected(TSNode name) {
+    TSNode read = name;
+    for (TSNode up = parent_of(read);; up = parent_of(up)) { // `till?.Level`, `till.Box.Level`
+        const auto type = type_of(up);
+        if ((type != "member_access_expression" && type != "member_binding_expression" &&
+             type != "conditional_access_expression") ||
+            ts_node_end_byte(up) != ts_node_end_byte(read)) {
+            break;
+        }
+        read = up;
+    }
+    const bool its = type_of(parent_of(read)) == "anonymous_object_creation_expression" &&
+                     beside(read, ts_node_next_sibling) != "=" &&
+                     beside(read, ts_node_prev_sibling) != "=";
+    return its ? std::optional(ts_node_start_byte(read)) : std::nullopt;
 }
 
 } // namespace ulsp::indexer

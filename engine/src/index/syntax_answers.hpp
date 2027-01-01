@@ -55,8 +55,9 @@ struct NamePlace {
     bool shorthand = false;
     /// A shorthand that takes a value apart (`const { run } = x`), not one that builds it.
     bool pattern = false;
-    /// C#'s `new { run }`: a name that is read, and that of the member that has the value.
-    bool projected = false;
+    /// C#'s `new { run }` and `new { till.run }`: a name that is read, and that of the member that
+    /// has the value. Where what is read begins.
+    std::optional<std::uint32_t> projected{};
     /// A bare name among what Rust's or C's macro is given, or a function of C, which reads the
     /// same and is the `receiver` then: what a macro makes of a name no tree says.
     bool given = false;

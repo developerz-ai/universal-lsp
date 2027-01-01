@@ -65,9 +65,13 @@ bool may_be_shorthand(std::string_view text, std::uint32_t begin, std::size_t le
 /// grammar has no node: the extraction reads the same (rust_token_refs).
 bool shorthand_in_a_macro(std::string_view text, TSNode name);
 
-/// Whether `name` is all that C#'s `new { Level }` says of a member, which has the name of what it
-/// reads.
-bool projected(TSNode name);
+/// Whether text[begin, begin + length) may be the last name of a member of C#'s `new { till.Level
+/// }`: it ends what it is read of, and a brace or a comma follows.
+bool may_be_projected(std::string_view text, std::uint32_t begin, std::size_t length);
+
+/// Where what a member of C#'s `new { Level }` reads begins, if `name` is all that says how the
+/// member is called: `till` of `new { till.Level }`. Nothing for any other place.
+std::optional<std::uint32_t> projected(TSNode name);
 
 /// The last word or sign of `code`, the head of an import statement, "" for none: `as` of
 /// `{ low as /* keep */`. A comment is neither. `hash`: `#` begins one, as in Python.
@@ -110,6 +114,12 @@ struct SwiftArgument {
 struct GivenTo {
     std::string_view object; // as written
     bool itself = true;      // else it is a type, whose objects have the method
+};
+
+/// The value of something, as written, and what the grammar calls it.
+struct ValueWritten {
+    std::string_view type;
+    std::string_view text;
 };
 
 /// A variable that is in sight somewhere.
@@ -193,6 +203,14 @@ public:
     /// What the method of Ruby whose name is at bytes [begin, end) is given to; nothing where that
     /// is the class around it, or nobody. Read from the tree each time (name_given.cpp).
     std::optional<GivenTo> given_to(std::uint32_t begin, std::uint32_t end);
+
+    /// The value that the name at bytes [begin, end) is given there: `1` of Elixir's `[open: 1]`,
+    /// `Shape.new` of Ruby's `S = Shape.new`; nothing for any other place. Read each time too.
+    std::optional<ValueWritten> value_of(std::uint32_t begin, std::uint32_t end);
+
+    /// What Elixir's innermost call around bytes [begin, end) is of, as written: `@compile` of
+    /// `@compile {:inline, open: 1}`; "" where none is. Read each time too (name_elixir.cpp).
+    std::string_view called_around(std::uint32_t begin, std::uint32_t end);
 
     /// What Swift's call of the name at bytes [begin, end) gives in parentheses; nothing where it
     /// is not called so. Read from the tree each time.

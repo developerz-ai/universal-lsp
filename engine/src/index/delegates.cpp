@@ -72,7 +72,10 @@ std::string_view option(std::string_view text, std::string_view key) {
             i = end_of_sigil(text, i);
         } else if (around.size() == own && rest.starts_with(key) &&
                    (blanks.find(text[i - 1]) != std::string_view::npos || text[i - 1] == ',')) {
-            const auto begin = text.find_first_not_of(blanks, i + key.size());
+            auto begin = text.find_first_not_of(blanks, i + key.size());
+            while (begin != std::string_view::npos && text[begin] == '#') {
+                begin = text.find_first_not_of(blanks, text.find('\n', begin));
+            }
             return begin == std::string_view::npos
                        ? std::string_view{}
                        : text.substr(begin, text.find_first_of(" \t\r\n,])", begin) - begin);

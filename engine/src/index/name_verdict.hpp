@@ -116,8 +116,8 @@ public:
     std::optional<bool> by_module_path(const NameSubject& subject, std::uint32_t begin);
 
     /// What a rename writes for the name at `begin`.
-    std::string renamed(const NameSubject& subject, std::uint32_t begin,
-                        const std::string& new_name);
+    RenamedSpelling renamed(const NameSubject& subject, std::uint32_t begin,
+                            const std::string& new_name);
 
     /// The names this file hands the subject, which it declares, out by, its own left out
     /// (NameSyntax::exported_as).
@@ -377,7 +377,7 @@ private:
     // name_elixir.cpp
     ModuleMeanings& modules() const; // of the file as it is now
     /// The `import Shop.Till, only: [open: 1]` that takes, or leaves, the function at [begin, end).
-    std::optional<std::uint32_t> import_of_key(std::uint32_t begin, std::uint32_t end) const;
+    std::optional<std::uint32_t> import_of_key(std::uint32_t begin, std::uint32_t end);
     /// Whether what a statement says of the function at [begin, end), by its name and how many it
     /// takes, `@spec open(integer) :: atom`, is said of the subject; nothing for any other place.
     std::optional<bool> by_arity(const NameSubject& subject, std::uint32_t begin,

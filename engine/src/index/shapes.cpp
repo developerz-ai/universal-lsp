@@ -106,18 +106,20 @@ bool Shapes::optional(Row member) {
         return false;
     }
     const auto file = snap_.row_file(member);
-    const auto& record = *snap_.files()[file];
     if (!held_ || held_file_ != file) {
         if (time_.over()) {
             cut_ = true;
             return false;
         }
-        held_.emplace(scan_, record.path);
+        held_.emplace(snap_, scan_, file);
         held_file_ = file;
     }
     // `shut?(): void`, which the index does not keep. A file that has changed says nothing of it.
-    const auto name = record.extracted->surface().defs.name_range[snap_.row_def(member)].bytes;
-    const auto text = held_->view();
+    const auto def = held_->def_of(member);
+    const auto name = held_->surface() == nullptr || def == analysis::extract::kNone
+                          ? analysis::extract::Span{}
+                          : held_->surface()->defs.name_range[def].bytes;
+    const auto text = held_->text();
     const bool may_be_missing = name.end <= text.size() &&
                                 text.substr(name.begin, name.end - name.begin) == t.name(member) &&
                                 first_code(text.substr(name.end)).starts_with('?');

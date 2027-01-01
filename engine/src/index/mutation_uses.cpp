@@ -329,7 +329,8 @@ std::optional<MutationBlocker> swift_use(const Subject& subject, const FileRecor
                                rec.path, 1};
     }
     if (destination && holds_value(defs.kind[def]) && !subject.owner.empty()) {
-        if (auto twin = swift_twin(rec, now, text, subject.owner, *destination, subject.wrapped)) {
+        if (auto twin = swift_twin(rec, now, text, *subject.from, subject.owner, *destination,
+                                   subject.wrapped)) {
             return twin;
         }
     }

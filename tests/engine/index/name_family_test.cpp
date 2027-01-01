@@ -108,6 +108,7 @@ TEST(Delegated, AreTheOptionsAndNothingElseOfTheStatement) {
         {"defdelegate open(n \\\\ [to: 1, as: 2]), to: Till", "Till", ""},
         {"defdelegate open?(n \\\\ ?\"), to: Till", "Till", ""},
         {"defdelegate open(n), # not to: Box, as: :go\n  to: Till", "Till", ""},
+        {"defdelegate open(n), to: # not Box\n  # nor Desk\n  Till", "Till", ""},
         {"defdelegate open(n \\\\ \"", "", ""},
         {"defdelegate open(n)", "", ""},
         {"defdelegate", "", ""},

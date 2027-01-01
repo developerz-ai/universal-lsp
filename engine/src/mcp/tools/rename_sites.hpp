@@ -80,6 +80,11 @@ std::string presumed_lines(const indexer::IndexSnapshot& snap,
 edit::TextEdit name_edit(std::string_view path, std::string_view before, std::uint32_t begin,
                          std::string_view name, std::string text);
 
+/// Adds to `edits` what keeps the old `name` beside one that is `spelled` so
+/// (indexer::RenamedSpelling::kept): before all others, for one may begin there.
+void keep_projected(std::vector<edit::TextEdit>& edits, const indexer::RenamedSpelling& spelled,
+                    std::string_view name);
+
 } // namespace ulsp::mcp::detail
 
 #endif // ULSP_ENGINE_SRC_MCP_TOOLS_RENAME_SITES_HPP

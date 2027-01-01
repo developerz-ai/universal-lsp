@@ -7,7 +7,7 @@
 #include "engine/index/index_snapshot.hpp"
 #include "engine/index/name_uses.hpp"
 #include "index/file_judge.hpp"
-#include "index/file_text.hpp"
+#include "index/file_now.hpp"
 
 #include <cstdint>
 #include <map>
@@ -70,7 +70,7 @@ private:
     bool cut_ = false;
     /// The file read last: the members of one type are asked for together.
     std::optional<std::uint32_t> held_file_;
-    std::optional<FileText> held_;
+    std::optional<FileNow> held_;
     std::map<std::uint32_t, Type> types_;
     std::map<Row, bool> optional_;
     std::map<std::pair<std::string_view, bool>, Asked> asked_;

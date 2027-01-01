@@ -123,6 +123,17 @@ TEST_F(OtherCase, IsWhatItsOwnNamespaceImports) {
     EXPECT_EQ(unexplained("Shop\\Sub\\Till"), (Places{"use.php:10", "use.php:11", "flat.php:7"}));
 }
 
+// `use const` takes no function, and a namespace with a function of its own calls that one.
+TEST_F(OtherCase, IsNoConstantAndNotTheOneOfAnotherNamespace) {
+    load({{"shop.php", "<?php\nnamespace Shop;\nfunction area() {}\nconst AREA = 1;\n"},
+          {"all.php", "<?php\nfunction area() {}\n"},
+          {"use.php", "<?php\nuse const Shop\\AREA;\nuse function Shop\\Area;\necho AREA;\n"},
+          {"in.php", "<?php\nnamespace Shop;\nAREA();\n"},
+          {"far.php", "<?php\nnamespace Far;\nAREA();\n"}});
+    EXPECT_EQ(unexplained("Shop\\area"), (Places{"in.php:3", "use.php:3"}));
+    EXPECT_EQ(unexplained("all.php:area"), Places{"far.php:3"});
+}
+
 TEST_F(OtherCase, OfAClassIsAsked) {
     EXPECT_EQ(unexplained("Shop\\Till"),
               (Places{"shop.php:11", "use.php:4", "use.php:9", "same.php:4"}));

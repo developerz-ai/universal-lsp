@@ -142,7 +142,8 @@ void add_aliases(const ImportRules& project, std::string_view spec,
     for (const auto& [name, targets] : names) {
         for (const auto& body : said) {
             for (const auto& target : targets) {
-                if (const auto part = starred(target, body)) {
+                const auto place = project.place(target);
+                if (const auto part = place ? starred(*place, body) : std::nullopt) {
                     add(out, fill(name, *part));
                 }
             }

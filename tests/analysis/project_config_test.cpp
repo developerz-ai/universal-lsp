@@ -191,6 +191,23 @@ TEST(ProjectConfig, ATsconfigByAnotherNameIsNotTheOneBesideIt) {
     EXPECT_EQ(app("../tsconfig.base"), its_own);
 }
 
+// TypeScript asks the configs above a file one after the other, and the first that takes it governs
+// it. What the nearest one says is of the files that it takes, and of those that none takes.
+TEST(ProjectConfig, WhatHoldsForAFileIsOfTheProjectThatTakesIt) {
+    ProjectConfig config("/ws");
+    ASSERT_TRUE(config.set("tsconfig.json", R"({"include": ["app/a.ts"], "compilerOptions": {
+        "module": "nodenext", "paths": {"@root": ["./lib"]}}})"));
+    ASSERT_TRUE(config.set("app/tsconfig.json", R"({"exclude": ["a.ts", "c.ts"],
+        "compilerOptions": {"paths": {"@app": ["./lib"]}}})"));
+    const auto said = [&](std::string_view file) {
+        return std::pair(config.import_rules_for(file).paths.front().first,
+                         config.takes_whole_paths(file));
+    };
+    EXPECT_EQ(said("app/a.ts"), (std::pair{std::string("@root"), true}));
+    EXPECT_EQ(said("app/b.ts"), (std::pair{std::string("@app"), false}));
+    EXPECT_EQ(said("app/c.ts"), (std::pair{std::string("@app"), false}));
+}
+
 // A directory may have both. `extends` says which of them, and is not of the other one.
 TEST(ProjectConfig, ATsconfigIsNotTheJsconfigBesideIt) {
     const auto config = [](std::string_view alias) {
@@ -325,8 +342,25 @@ TEST(ProjectConfig, AnIncludeDirectoryMayBeTheWorkspaceItself) {
         {"directory": "/ws", "file": "c.c", "command": "cc -I. -I../far -I/usr/inc -c c.c -I"}])"));
     using Dirs = std::vector<std::string>;
     EXPECT_EQ(config.include_dirs_for("a.c"), (Dirs{"", "inc"}));
-    EXPECT_EQ(config.include_dirs_for("b.c"), Dirs{""});
-    EXPECT_EQ(config.include_dirs_for("c.c"), Dirs{""});
+    EXPECT_EQ(config.include_dirs_for("b.c"), (Dirs{"", "/ws2/inc"}));
+    EXPECT_EQ(config.include_dirs_for("c.c"), (Dirs{"", "/far", "/usr/inc"}));
+}
+
+// Nothing in it is indexed, and what a compiler finds there it does not look for behind it.
+TEST(ProjectConfig, AnIncludeDirectoryOutsideOfTheWorkspaceKeepsItsPlace) {
+    ProjectConfig config("/ws");
+    ASSERT_TRUE(config.set("compile_commands.json", R"([
+        {"directory": "/ws", "file": "a.c",
+         "command": "cc -isystem /usr/inc -I/opt/sdk/ -Iinc -I/usr/inc -iquote ../far -c a.c"}])"));
+    using Dirs = std::vector<std::string>;
+    for (const char* file : {"a.c", "a.h"}) {
+        EXPECT_EQ(config.include_dirs_for(file), (Dirs{"/far", "/opt/sdk", "inc", "/usr/inc"}));
+        EXPECT_EQ(config.include_dirs_for(file, true), (Dirs{"/opt/sdk", "inc", "/usr/inc"}));
+        EXPECT_FALSE(config.lacks_include_dirs(file));
+    }
+    ASSERT_TRUE(config.set("compile_commands.json", R"([
+        {"directory": "/ws", "file": "a.c", "command": "cc -I/opt/sdk -c a.c"}])"));
+    EXPECT_TRUE(config.lacks_include_dirs("a.h"));
 }
 
 // `inc` of a build in /tmp/build is /tmp/build/inc, and `../ws/inc` of one beside is in here.
@@ -337,8 +371,8 @@ TEST(ProjectConfig, ARelativePathIsOfTheDirectoryTheBuildRunsIn) {
         {"directory": "/srv/ws-build", "file": "../ws/src/b.c", "command": "cc -I../ws/inc -Iinc"},
         {"directory": "/srv/ws/build", "file": "../src/c.c", "command": "cc -I../inc -Iinc"}])"));
     using Dirs = std::vector<std::string>;
-    EXPECT_EQ(config.include_dirs_for("src/a.c"), Dirs{"lib"});
-    EXPECT_EQ(config.include_dirs_for("src/b.c"), Dirs{"inc"});
+    EXPECT_EQ(config.include_dirs_for("src/a.c"), (Dirs{"/tmp/build/inc", "lib"}));
+    EXPECT_EQ(config.include_dirs_for("src/b.c"), (Dirs{"inc", "/srv/ws-build/inc"}));
     EXPECT_EQ(config.include_dirs_for("src/c.c"), (Dirs{"inc", "build/inc"}));
 }
 

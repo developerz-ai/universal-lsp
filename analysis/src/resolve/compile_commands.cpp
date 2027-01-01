@@ -164,11 +164,18 @@ CompileDb ProjectConfig::read_compile_db(std::string_view dir, yyjson_val* root)
             if (path.empty() && k + 1 < args.size()) {
                 path = args[++k];
             }
-            if (auto here =
-                    path.empty() ? std::nullopt : workspace_dir(directory, from_there(path))) {
-                given.push_back({.flag = static_cast<std::size_t>(flag - kIncludeFlags.begin()),
-                                 .path = *std::move(here)});
+            if (path.empty()) {
+                continue;
             }
+            const auto said = from_there(path);
+            auto here = workspace_dir(directory, said);
+            if (!here) {
+                const auto whole =
+                    said.starts_with('/') ? said : root_ + "/" + directory + "/" + said;
+                here = "/" + paths::join("", whole).value_or("");
+            }
+            given.push_back({.flag = static_cast<std::size_t>(flag - kIncludeFlags.begin()),
+                             .path = *std::move(here)});
         }
         auto dirs = of_command(std::move(given));
         every.add(dirs);
@@ -228,6 +235,10 @@ const std::vector<std::string>& ProjectConfig::include_dirs_for(std::string_view
     const auto* own = own_include_dirs(file);
     const auto& dirs = own != nullptr ? *own : all_include_dirs_;
     return angled && dirs.angled ? *dirs.angled : dirs.all;
+}
+
+bool ProjectConfig::lacks_include_dirs(std::string_view file) const {
+    return std::ranges::all_of(include_dirs_for(file), is_outside);
 }
 
 } // namespace ulsp::analysis::resolve

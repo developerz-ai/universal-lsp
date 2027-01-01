@@ -148,6 +148,7 @@ core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view co
     }
     if (tsconfig_name(base)) {
         TsConfig ts;
+        ts.dir = dir;
         if (const auto ext = str(yyjson_obj_get(root, "extends")); ext.starts_with('.')) {
             const std::string whole = std::string(ext) + (ext.ends_with(".json") ? "" : ".json");
             if (tsconfig_name(paths::basename(whole))) { // else the one beside it is another
@@ -161,7 +162,6 @@ core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view co
         }
         ts.whole_paths = is_nodes(yyjson_obj_get(opts, "moduleResolution"));
         ts.whole_by_module = is_nodes(yyjson_obj_get(opts, "module"));
-        const auto from = ts.has_base_url ? ts.base_url : std::optional(dir);
         yyjson_val* const conditions = yyjson_obj_get(opts, "customConditions");
         ts.has_conditions = conditions != nullptr;
         auto each = yyjson_arr_iter_with(conditions);
@@ -208,9 +208,10 @@ core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view co
             yyjson_val* t = nullptr;
             yyjson_arr_foreach(yyjson_obj_iter_get_val(key), i, n, t) {
                 const auto target = str(t);
-                if (auto here = from ? workspace_dir(*from, target) : std::nullopt;
-                    here && !target.empty()) {
-                    targets.push_back(*std::move(here) + (target.ends_with('/') ? "/" : ""));
+                if (!target.starts_with('/')) { // of a directory that `extends` has a say in
+                    targets.emplace_back(target);
+                } else if (const auto here = workspace_dir(dir, target)) {
+                    targets.push_back("/" + *here + (target.ends_with('/') ? "/" : ""));
                 }
             }
             ts.paths.emplace_back(std::string(str(key)), std::move(targets));
@@ -317,13 +318,25 @@ core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view co
     return true;
 }
 
+std::optional<std::string> ImportRules::place(std::string_view target) const {
+    const bool from_root = target.starts_with('/');
+    if (target.empty() || (!from_root && !paths_from)) {
+        return std::nullopt;
+    }
+    auto out = paths::join(from_root ? "" : *paths_from, target);
+    if (out && target.ends_with('/')) {
+        *out += '/';
+    }
+    return out;
+}
+
 ImportRules ProjectConfig::import_rules_for(std::string_view file) const {
     ImportRules out;
     bool has_base_url = false;
     bool has_paths = false;
     bool has_conditions = false;
     // `extends` chains, bounded: a cycle in a user's tsconfig must not hang us.
-    const auto* config = config_above(file);
+    const auto* config = config_of(file);
     for (int depth = 0; depth <= 8 && config != nullptr; ++depth) {
         const auto& said = *config;
         if (!has_base_url && said.has_base_url) {
@@ -332,6 +345,7 @@ ImportRules ProjectConfig::import_rules_for(std::string_view file) const {
         }
         if (!has_paths && said.has_paths) {
             out.paths = said.paths;
+            out.paths_from = said.dir;
             has_paths = true;
         }
         if (!has_conditions && said.has_conditions) {
@@ -339,6 +353,9 @@ ImportRules ProjectConfig::import_rules_for(std::string_view file) const {
             has_conditions = true;
         }
         config = extended_by(said);
+    }
+    if (has_base_url) {
+        out.paths_from = out.base_url;
     }
     return out;
 }

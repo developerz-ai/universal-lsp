@@ -258,8 +258,12 @@ JsModule js_module(std::string_view importer, std::string_view spec, const Modul
     }
     if (best != ts.paths.end()) {
         for (const auto& target : best->second) {
+            const auto to = ts.place(target);
+            if (!to) {
+                continue;
+            }
             // `"kit/": ["src/kit.ts"]`: what stands there says it, not the alias.
-            const auto path = detail::replace_star(target, captured);
+            const auto path = detail::replace_star(*to, captured);
             if (const auto file = file_at(path, detail::says_directory(path))) {
                 return {.file = file};
             }
@@ -451,7 +455,7 @@ ImportResolution resolve_c(const ImportRequest& r, const FileSet& files,
     ImportResolution out;
     out.wildcard = true;
     const auto look_in = [&](std::string_view dir) {
-        if (const auto p = paths::join(dir, r.spec)) {
+        if (const auto p = paths::join(dir, r.spec); p && !ProjectConfig::is_outside(dir)) {
             add_if(files, *p, out.targets);
         }
     };
@@ -459,7 +463,7 @@ ImportResolution resolve_c(const ImportRequest& r, const FileSet& files,
         look_in(paths::dirname(r.importer));
     }
     const auto& dirs = config.include_dirs_for(r.importer, r.angled);
-    const bool untold = config.include_dirs_for(r.importer).empty();
+    const bool untold = config.lacks_include_dirs(r.importer);
     for (auto dir = dirs.begin(); dir != dirs.end() && out.targets.empty(); ++dir) {
         look_in(*dir);
     }

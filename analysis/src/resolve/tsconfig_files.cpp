@@ -98,12 +98,9 @@ const TsConfig* ProjectConfig::config_in(std::string_view dir) const {
     return here ? &*here : nullptr;
 }
 
-const TsConfig* ProjectConfig::config_above(std::string_view file) const {
-    for (auto dir = paths::dirname(file);; dir = paths::dirname(dir)) {
-        if (const auto* config = config_in(dir); config != nullptr || dir.empty()) {
-            return config;
-        }
-    }
+const TsConfig* ProjectConfig::config_of(std::string_view file) const {
+    const auto project = project_of(file);
+    return project ? config_in(*project) : nullptr;
 }
 
 const TsConfig* ProjectConfig::extended_by(const TsConfig& config) const {
@@ -174,7 +171,7 @@ bool ProjectConfig::one_project(std::string_view file, std::string_view other) c
 
 bool ProjectConfig::takes_whole_paths(std::string_view file) const {
     std::optional<bool> by_module;
-    const auto* config = config_above(file);
+    const auto* config = config_of(file);
     for (int depth = 0; depth < kDeepestExtends && config != nullptr; ++depth) {
         if (config->whole_paths) {
             return *config->whole_paths;

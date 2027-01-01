@@ -127,8 +127,8 @@ private:
     std::string now(std::string_view path) const { return path_after(layouts_.moves, path); }
 
     bool by_path(const analysis::resolve::ImportText& text, ImportStyle style) const;
-    /// The file that moves and that `text`, of the lead `was`, names as a URL does, `./a%20b.js` or
-    /// `./till.js#desk`, and not as a path; empty: none.
+    /// The file that `text`, of the lead `was`, names as a URL does, `./a%20b.js` or
+    /// `./till.js#desk`, and not as a path, if that or what it names as a path moves; empty: none.
     std::string named_as_url(const analysis::resolve::ImportText& text, ImportStyle style,
                              const Lead& was) const;
     Lead expected(const Lead& was) const;

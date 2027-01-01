@@ -235,7 +235,7 @@ bool Leads::reads(const ImportText& text, const Lead& was, const Lead& is, Impor
 }
 
 std::string Leads::named_as_url(const ImportText& text, ImportStyle style, const Lead& was) const {
-    if (!was.files.empty() || !is_url(text.facts->language)) {
+    if (!is_url(text.facts->language)) {
         return {};
     }
     const auto read = [&](std::string_view spec) {
@@ -249,7 +249,10 @@ std::string Leads::named_as_url(const ImportText& text, ImportStyle style, const
     auto meant = text;
     meant.spec = said;
     const auto files = lead(layouts_.before, meant, style, false).files;
-    if (files.size() != 1 || now(files[0]) == files[0]) {
+    // With `a b.js` and `a%20b.js` both there, Node takes the one and a bundler the other.
+    const auto moves = [&](const std::string& file) { return now(file) != file; };
+    if (files.size() != 1 || files == was.files ||
+        !(moves(files[0]) || std::ranges::any_of(was.files, moves))) {
         return {};
     }
     if (was.at.empty()) {
@@ -386,6 +389,12 @@ std::vector<Stale> Leads::stale_in(const FileFacts& facts, std::string_view impo
                      fit == MovedNames::Fit::does ? Stale::What::broken : Stale::What::may_be});
             }
             continue;
+        }
+        if (why.empty() && style == ImportStyle::include && was.files.size() == 1) {
+            const auto other = outside_header(text.spec, text.angled, importer, was.files.front(),
+                                              layouts_.project);
+            why = other.empty() ? ""
+                                : "a compiler finds " + other + " first, outside of the workspace";
         }
         auto what = Stale::What::broken;
         if (was.none() || (was.files.empty() && due.at == was.at && there == importer)) {

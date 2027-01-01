@@ -131,17 +131,43 @@ TEST_F(EngineMcpMoveDisk, WhoMayReadADirectoryStays) {
     EXPECT_FALSE(there("src"));
 }
 
+// No index has the header that the compiler takes for `<till.h>` of a.c, and after the move would
+// take for `<bell.h>`.
+TEST_F(EngineMcpMoveDisk, AHeaderThatACompilerFindsOutsideOfTheWorkspaceFirst) {
+    const auto sdk = repo().parent_path() / "sdk";
+    for (const char* name : {"till.h", "bell.h"}) {
+        ulsp::test::spit(sdk / name, "int far_open(void);\n");
+    }
+    begin({{"compile_commands.json", R"([{"file":"a.c","command":"cc -I../sdk -Iinc -c a.c"},)"
+                                     R"({"file":"b.c","command":"cc -Iinc -I../sdk -c b.c"}])"},
+           {"inc/till.h", "int till_open(void);\n"},
+           {"inc/lamp.h", "int lit(void);\n"},
+           {"a.c", "#include <till.h>\n#include <lamp.h>\n"},
+           {"b.c", "#include <till.h>\n"}});
+    const auto till = move("inc/till.h", "inc/desk.h");
+    EXPECT_NE(till.text.find("- a.c:1  #include <till.h>\n  a compiler finds "), std::string::npos)
+        << till.text;
+    EXPECT_EQ(till.text.find("- b.c:1  #include <till.h>\n  a compiler finds "), std::string::npos)
+        << till.text;
+    const auto lamp = move("inc/lamp.h", "inc/bell.h");
+    EXPECT_NE(lamp.text.find("- a.c:2  #include <lamp.h>\n  no path that leads to inc/bell.h"),
+              std::string::npos)
+        << lamp.text;
+}
+
 // Who opens it by the link finds nothing after the move.
 TEST_F(EngineMcpMoveDisk, ALinkThatLeadsToWhatMovesIsTold) {
     begin(kTill);
     fs::create_directories(repo() / "pkg");
     fs::create_symlink("../src/till.ts", repo() / "pkg/till.ts");
+    fs::create_symlink("missing/../../src/till.ts", repo() / "pkg/broken.ts");
     fs::create_directory_symlink("src", repo() / "elsewhere"); // leads to what stays
     const auto r = move("src/till.ts", "lib/till.ts", kApply);
     EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
     EXPECT_NE(r.text.find("- pkg/till.ts  a symbolic link to ../src/till.ts\n"), std::string::npos)
         << r.text;
     EXPECT_EQ(r.text.find("- elsewhere"), std::string::npos) << r.text;
+    EXPECT_EQ(r.text.find("- pkg/broken.ts"), std::string::npos) << "it leads nowhere\n" << r.text;
 }
 
 #endif

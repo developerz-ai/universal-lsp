@@ -132,7 +132,7 @@ private:
     /// Whether anything says that Python searches `root`, where this file's own package is: the
     /// package may be a part of a directory without an `__init__.py`, which is searched further up.
     bool is_searched(std::string_view root) const {
-        return root.empty() || root == "src" ||
+        return root.empty() || (root == "src" && searches_src(layouts_.root)) ||
                std::ranges::any_of(facts_.imports.spec, [&](const auto& ref) {
                    const auto spec = facts_.str(ref);
                    const auto found = spec.starts_with('.') ? Lead{} : lead(spec, {});

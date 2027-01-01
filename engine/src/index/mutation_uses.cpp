@@ -232,7 +232,8 @@ bool may_hold_one(const Subject& subject, std::string_view path, std::string_vie
         const auto end = subject.name.size() - (subject.name.ends_with("Attribute") ? 9 : 0);
         return has(subject.name.substr(0, end)) && has("[");
     }
-    return subject.global && has(kGlobal);
+    return subject.global && has(kGlobal) && has(subject.name) &&
+           (subject.parent == kNone || has(facts.str(defs.name[subject.parent])));
 }
 
 /// Whether a file by its language, and one of another by its path, is read for `subject`.

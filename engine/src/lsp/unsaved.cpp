@@ -65,6 +65,14 @@ public:
         return std::ranges::all_of(were, [&](auto begin) { return shared_.contains(begin); });
     }
 
+    /// Whether the index has each for a guess, and no proof beside it in its code.
+    bool guesses(const Compared::Alike& were) const {
+        return std::ranges::all_of(were, [&](auto begin) {
+            const auto site = proven_.find(begin);
+            return site != proven_.end() && !site->second && !shared_.contains(begin);
+        });
+    }
+
 private:
     std::map<std::uint32_t, bool> proven_; // by where it begins
     std::set<std::uint32_t> shared_;       // indexer::ReferenceSite::shared
@@ -330,10 +338,12 @@ std::vector<LiveUse> live_uses(Asked& ask, const Symbol& symbol,
     const auto compared = view.compared(snap.files()[file], ask.stop);
     const Sites its(sites);
     std::map<const Compared::Alike*, Told> told; // each once, whatever number is alike
+    std::map<const Compared::Alike*, bool> guesses;
     std::vector<LiveUse> uses;
     std::vector<indexer::SitePlace> untold;
-    std::vector<std::size_t> at; // each one's index among the uses
-    std::set<std::size_t> edged; // those of `untold` that the index has an edge for
+    std::vector<std::size_t> at;   // each one's index among the uses
+    std::set<std::size_t> edged;   // those of `untold` that the index has an edge for
+    std::set<std::size_t> guessed; // and those that it guessed, which say less than they look like
     for (std::uint32_t r = 0; r < live.refs.size(); ++r) {
         if (live.refs.keyword_owner(r) != nullptr || live.written(r) != symbol.name) {
             continue;
@@ -349,8 +359,15 @@ std::vector<LiveUse> live_uses(Asked& ask, const Symbol& symbol,
             were != nullptr && told.at(were) == Told::guess && its.of_the_text(*were);
         if (were == nullptr || asked) {
             const auto name = identifier_in(view.text(), live.refs.range[r].bytes, symbol.name);
+            const auto* like = !asked && compared->same_names() ? compared->written_as(r) : nullptr;
             if (asked) {
                 edged.insert(untold.size());
+            } else if (like != nullptr) {
+                const auto [known, fresh] = guesses.try_emplace(like, false);
+                known->second = fresh ? its.guesses(*like) : known->second;
+                if (known->second) {
+                    guessed.insert(untold.size());
+                }
             }
             untold.push_back({file, name.begin, false});
             at.push_back(uses.size());
@@ -376,10 +393,12 @@ std::vector<LiveUse> live_uses(Asked& ask, const Symbol& symbol,
             continue;
         }
         const auto said = subject ? std::optional(true) : by_text(use.ref, left_out);
+        // `(' '):open()`: it is as good a guess as it was.
+        const bool guess = guessed.contains(i);
         use.certain = said.value_or(false);
-        use.open = !said;
+        use.open = !said && !guess;
         use.by_text = use.certain && !subject;
-        anothers[at[i]] = said == false;
+        anothers[at[i]] = said == false && !guess;
     }
     std::size_t each = 0;
     std::erase_if(uses, [&](const LiveUse&) { return anothers[each++]; });
@@ -409,16 +428,24 @@ void hold_to_text(Asked& ask, const Cursor& cursor, std::uint32_t source,
     };
     if (were == nullptr) {
         std::set<Row> guessed; // where the same was written: more than the name speaks for these
+        std::vector<Symbol> before;
         const auto* like = compared->written_as(cursor.index);
         for (const Symbol& each : like == nullptr ? std::vector<Symbol>{} : found) {
             const auto told = told_of(each, *like);
             if (told == Told::guess || (told == Told::proven && compared->same_names())) {
                 guessed.insert(each.row);
+                before.push_back(each);
+                before.back().certain = false;
             }
         }
         hold(ask, cursor, false, found);
         for (Symbol& each : found) {
             each.namesake = each.namesake && !guessed.contains(each.row);
+        }
+        // The text leaves them out as it did while the index guessed them.
+        if (!before.empty() && compared->same_names() &&
+            std::ranges::all_of(found, &Symbol::namesake)) {
+            found = std::move(before);
         }
         return;
     }

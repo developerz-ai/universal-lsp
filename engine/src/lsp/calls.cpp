@@ -105,7 +105,7 @@ Symbol end_of(Service& service, const Symbol& of, std::uint32_t node, bool certa
 std::set<std::string_view> called_in(const FileFacts& facts) {
     std::set<std::string_view> out;
     for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
-        if (calls(facts.refs.context[r])) {
+        if (calls(facts, r)) {
             out.insert(facts.written(r));
         }
     }
@@ -127,8 +127,21 @@ public:
         };
         for (const auto name : names) {
             if (ask.ctx.file && target.row != kNoRow && name == target.name) {
-                for (const auto& use : live_uses(ask, target, sites)) {
-                    if (!use.open || means_it(use.ref)) {
+                const auto uses = live_uses(ask, target, sites);
+                // A definition that is proven to call it is told for that, as in written(), and not
+                // for the `Other::new()` beside it.
+                std::set<std::pair<std::uint32_t, bool>> proven;
+                const auto stands = [&](const LiveUse& use) {
+                    return std::pair(facts.refs.enclosing[use.ref], calls(facts, use.ref));
+                };
+                for (const auto& use : uses) {
+                    if (use.certain) {
+                        proven.insert(stands(use));
+                    }
+                }
+                for (const auto& use : uses) {
+                    if (use.certain ||
+                        (!proven.contains(stands(use)) && (!use.open || means_it(use.ref)))) {
                         add(ask, use.ref, itself);
                     }
                 }
@@ -183,7 +196,7 @@ private:
         }
         const auto cursor = ask.cursor(ref);
         At& at = found_[refs.enclosing[ref]];
-        (calls(refs.context[ref]) ? at.calls : at.reads).emplace(cursor.begin, cursor.end);
+        (calls(ask.facts, ref) ? at.calls : at.reads).emplace(cursor.begin, cursor.end);
     }
 
     std::map<std::uint32_t, At> found_; // kNone: outside of any definition
@@ -217,20 +230,37 @@ std::vector<Call> live_callees(Asked& ask, Places& places, std::uint32_t def) {
         }
     };
     const auto compared = ask.record ? ask.view->compared(ask.record, ask.stop) : nullptr;
-    // Calls of what a variable holds, which an edge alone says: by those that were alike.
-    std::map<const Compared::Alike*, std::vector<Span>> held;
+
+    // What an edge alone says to be a call, by where the first that was alike began: `: Till(1)` of
+    // C++, and the call of what a variable holds.
+    struct Held {
+        bool call = false; // it looks like one
+        std::vector<Span> at;
+    };
+
+    std::map<std::uint32_t, Held> held;
     for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
-        if (facts.refs.enclosing[r] != def || !calls(facts.refs.context[r]) ||
+        if (facts.refs.enclosing[r] != def || facts.refs.context[r] == RefContext::import ||
             facts.refs.keyword_owner(r) != nullptr) {
             continue;
         }
         const auto cursor = ask.cursor(r);
+        const bool call = calls(facts, r);
+        const auto hold = [&] {
+            if (const auto* were = compared ? compared->as(r) : nullptr) {
+                Held& those = held[were->front()];
+                those.call = call;
+                those.at.push_back({cursor.begin, cursor.end});
+            }
+        };
+        if (!call) {
+            hold();
+            continue;
+        }
         for (Symbol& each : meant(ask, r)) {
             const bool here = each.row == kNoRow && each.view == ask.view;
             if (here && each.local && (each.def == kNone || !may_be_called(each))) {
-                if (const auto* were = compared ? compared->as(r) : nullptr) {
-                    held[were].push_back({cursor.begin, cursor.end});
-                }
+                hold();
                 continue;
             }
             if (each.def == kNone && each.row == kNoRow) {
@@ -257,16 +287,21 @@ std::vector<Call> live_callees(Asked& ask, Places& places, std::uint32_t def) {
         const auto sites =
             written(snap, source, called(snap, node, ask.read()), proof, ask.read()).sites;
         const bool proven = proof == indexer::EdgeProof::proven;
+        const auto end = [&, to = node] { return end_of(ask.service, own, to, proven, ask.stop); };
         if (sites.empty() &&
             still_calls(snap, source, facts, def, otherwise(snap, source, node, ask.read()))) {
-            add(end_of(ask.service, own, node, proven, ask.stop), std::nullopt);
+            add(end(), std::nullopt);
         }
-        for (const auto& [were, spans_now] : held) {
-            const auto begin = were->front();
-            if (std::ranges::any_of(sites,
-                                    [&](const auto& site) { return site.first.begin == begin; })) {
-                for (const Span& at : spans_now) {
-                    add(end_of(ask.service, own, node, proven, ask.stop), at);
+        std::optional<bool> named; // by a call of it, and what else has its name is none
+        for (const auto& [site, name] : sites) {
+            const auto those = held.find(site.begin);
+            if (those == held.end()) {
+                continue;
+            }
+            named = named ? named : known.contains(key_of(end()));
+            if (those->second.call || !*named) {
+                for (const Span& at : those->second.at) {
+                    add(end(), at);
                 }
             }
         }

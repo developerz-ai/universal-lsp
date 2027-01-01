@@ -4,9 +4,10 @@
 #
 # Copies of one tree are given to several threads (ts_tree_copy), which count their subtrees up and
 # down with atomic operations. Upstream reads the count as any other number: in an assertion before
-# each of them, and where "one owner" says that a subtree may be changed in place, as each edit of an
-# open file asks. The thread that is the last to let go wrote its count after it had read the
-# subtree; who then takes it for his own has to see that it did. ThreadSanitizer names the pair.
+# each of them, where "one owner" says that a subtree may be changed in place, as each edit of an
+# open file asks, and with the rest of a subtree that is copied because it has more. The thread that
+# is the last to let go wrote its count after it had read the subtree; who then takes it for his own
+# has to see that it did. ThreadSanitizer names each pair.
 #
 # The copies have names of their own, which lib.c says. Under upstream's name a copy only stood in
 # front of the original: neither ninja nor ccache asks for a file that was not there when it compiled
@@ -36,6 +37,15 @@ foreach(_file IN ITEMS subtree.c parser.c)
         message(FATAL_ERROR "tree-sitter's ${_file} reads `ref_count` at ${_count} places, not ${_reads}")
     endif()
     string(REGEX REPLACE "${_read}" "ulsp_ref_count(\\1.ptr) \\2 " _source "${_source}")
+    if(_file STREQUAL "subtree.c")
+        set(_copy "  memcpy(new_children, old_children, alloc_size);\n")
+        string(FIND "${_source}" "${_copy}" _at)
+        if(_at EQUAL -1)
+            message(FATAL_ERROR "tree-sitter's ts_subtree_clone copies a subtree another way")
+        endif()
+        string(REPLACE "${_copy}" "  ulsp_copy_subtree(new_children, old_children, alloc_size);\n"
+            _source "${_source}")
+    endif()
     # Behind the last header of its own, which both files have.
     set(_header "#include \"./ts_assert.h\"\n")
     string(FIND "${_source}" "${_header}" _at)

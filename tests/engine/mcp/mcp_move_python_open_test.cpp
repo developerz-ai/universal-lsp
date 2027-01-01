@@ -169,9 +169,31 @@ TEST_F(EngineMcpMovePythonDoubt, NotAPackageWhoseNewNameIsTakenElsewhere) {
                          "desk.lamp.open()\n\n\ndef run(desk):\n    return desk\n"}});
 }
 
+// Without its `__init__.py` app/core/ is no package, and Python takes core.py before it.
+TEST_F(EngineMcpMovePythonDoubt, AModuleThatThePackageHidUntilItWent) {
+    refuses({{"app/__init__.py", ""},
+             {"app/core.py", "K = 1\n"},
+             {"app/core/__init__.py", "from .till import open\n"},
+             {"app/core/till.py", kTill}},
+            "app/core/__init__.py", "app/elsewhere.py",
+            "- app/core/__init__.py:1  from .till import open\n  Python would find app/core.py by "
+            "that name, and not app/core/till.py\n");
+}
+
 // `python -m src.app.run` finds no `other`, and nothing says that src/ is searched.
 TEST_F(EngineMcpMovePythonDoubt, ANeighbourThatLeavesThePackageBelowSrc) {
     refuses({{"src/app/__init__.py", ""},
+             {"src/app/run.py", "from . import till\n"},
+             {"src/app/till.py", kTill},
+             {"src/other/__init__.py", ""}},
+            "src/app/till.py", "src/other/till.py",
+            "- src/app/run.py:1  from . import till\n  `src/other` is not below a directory that "
+            "this file is known to import from\n");
+}
+
+TEST_F(EngineMcpMovePythonDoubt, ANeighbourBelowSrcThatOnlyACommentNames) {
+    refuses({{"pyproject.toml", "# src\n[project]\nname = \"app\"\n"},
+             {"src/app/__init__.py", ""},
              {"src/app/run.py", "from . import till\n"},
              {"src/app/till.py", kTill},
              {"src/other/__init__.py", ""}},

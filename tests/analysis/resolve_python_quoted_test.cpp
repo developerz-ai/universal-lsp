@@ -115,6 +115,16 @@ TEST(PythonQuotedPart, IsATypeWhereOnlyTheQuotesSayIt) {
     }
 }
 
+/// The name that is given the type may stand in parentheses: `(till): "Till" = make()`.
+TEST(PythonQuotedPart, IsATypeBehindAnyTarget) {
+    for (const std::string target : {"till", "(till)", "( till ) ", "all[0]", "all.till"}) {
+        const Files files{{"kit.py", "class Till:\n    pass\n"},
+                          {"main.py", "from kit import Till\n\n\ndef go(all):\n    " + target +
+                                          ": \"Till\" = make()\n"}};
+        EXPECT_EQ(test::edge({"", files, "main.py:go", "kit.py:Till", ""}), "certain") << target;
+    }
+}
+
 /// What a function has of that name is not what the text means.
 TEST(PythonQuotedName, IsTheModulesAndNoLocal) {
     const auto of = [](const std::string& type) {

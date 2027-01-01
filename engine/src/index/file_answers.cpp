@@ -10,6 +10,7 @@
 #include "engine/workspace/defaults.hpp"
 #include "index/asked_words.hpp"
 #include "index/innermost_rows.hpp"
+#include "workspace/read_text.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -139,6 +140,9 @@ FileAnswers::FileAnswers(const IndexSnapshot& snap, const std::filesystem::path&
         }
     }
     find_words(snap.symbols(), texts);
+    for (const Hit& hit : hits_) { // one that no line begins in: `namespace a { int b() {} }`
+        definitions.insert(hit.row);
+    }
     weigh(snap, definitions.size());
 }
 
@@ -202,7 +206,7 @@ std::vector<FileAnswers::Text> FileAnswers::read(const IndexSnapshot& snap,
             unsearched_.push_back({.file = file, .changed = false});
             continue;
         }
-        auto held = core::MappedFile::open_beneath(root, path);
+        auto held = workspace::open_within_limit(root, path); // it may have grown since
         if (!held || core::hash128(held.value().view()) != record.content) {
             unsearched_.push_back({.file = file, .changed = true});
             continue;

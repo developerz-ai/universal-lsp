@@ -146,10 +146,8 @@ DiffSeeds seeds_for_diff(const IndexSnapshot& snap, const std::filesystem::path&
         }
         const auto on_disk = core::path_from_utf8(path);
         std::optional<core::MappedFile> held; // not of data, which may be of any size
-        if (!workspace::over_index_limit(root / on_disk)) {
-            if (auto read = core::MappedFile::open_beneath(root, on_disk)) {
-                held.emplace(std::move(read.value()));
-            }
+        if (auto read = workspace::open_within_limit(root, on_disk)) {
+            held.emplace(std::move(read.value()));
         }
         const auto text = held ? held->view() : std::string_view{};
         if (cut_short(file, text)) {

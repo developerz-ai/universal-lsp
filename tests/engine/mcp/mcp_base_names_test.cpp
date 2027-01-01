@@ -83,6 +83,57 @@ class More(Handler):
     def run(self):
         self.<~shut~>()
 )"}}},
+        {"VariableWhoseValueIsOnALineOfItsOwnPython",
+         {{"h/base.py", R"(class Base:
+    def <!shut!>(self):
+        return 1
+)"},
+          {"h/x.py", R"(from typing import TYPE_CHECKING
+
+from h.base import Base
+
+if TYPE_CHECKING:
+    _Base = (
+        Base
+    )
+else:
+    _Base = (
+        Base
+    )
+
+
+class Handler(_Base):
+    pass
+
+
+def go(h: Handler):
+    h.<~shut~>()
+)"}}},
+        {"VariableAboveAnotherStatementPython",
+         {{"h/base.py", R"(class Base:
+    def <!shut!>(self):
+        return 1
+
+
+class Desk:
+    pass
+)"},
+          {"h/x.py", R"(from typing import TYPE_CHECKING
+
+from h.base import Base, Desk
+
+if TYPE_CHECKING:
+    _Base = Desk
+    print(Base)
+
+
+class Handler(_Base):
+    pass
+
+
+def go(h: Handler):
+    h.shut()
+)"}}},
         {"ConstantTypeScript", {{"a.ts", R"(export class Till { <!shut!>() { return 1; } }
 const Kind = Till;
 class Low extends Kind {}

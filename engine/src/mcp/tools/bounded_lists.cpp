@@ -54,8 +54,11 @@ std::string with_at_most(std::string_view notes, std::size_t most) {
 
 std::string within(const std::string& notes, std::size_t room) {
     std::string out = notes;
-    for (std::size_t most = most_listed; out.size() > room && most != 0; most /= 2) {
+    for (std::size_t most = most_listed; out.size() > room; most /= 2) {
         out = with_at_most(notes, most);
+        if (most == 0) {
+            break;
+        }
     }
     return out;
 }

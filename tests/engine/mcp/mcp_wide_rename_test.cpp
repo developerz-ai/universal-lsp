@@ -132,5 +132,11 @@ TEST(EngineMcpBoundedNotes, HaveFewerLinesOfEachList) {
     EXPECT_EQ(lists, 3U) << fewer;
 }
 
+TEST(EngineMcpBoundedNotes, HaveTheNumberOfTwoLinesThatNeitherHasRoom) {
+    const std::string line = "- a.py:1  " + std::string(300, 'x') + "\n";
+    EXPECT_EQ(mcp::detail::within("uses (2):\n" + line + line + "fix: read them\n", 100),
+              "uses (2):\n- +2 more\nfix: read them\n");
+}
+
 } // namespace
 } // namespace ulsp::test

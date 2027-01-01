@@ -361,4 +361,4 @@
   (#eq? @_static "static")
   (#match? @_of "^(string|((global::)?System\\.)?String)$")
   (#match? @_rank "^\\[\\s*\\]$") ; and no `string[,]`
-  (#match? @_gives "^(void|int|([\\w.]+\\.)?Task(<int>)?)$"))
+  (#match? @_gives "^(void|int|(global::)?([\\w.]+\\.)?Task(\\s*<\\s*int\\s*>)?)$"))

@@ -157,6 +157,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
     // leaves no reference (facts.scm).
     const bool script = ecmascript(f.language);
     CheckedClasses checked(script ? source_ : std::string_view{});
+    ExtendedTypes extended(f, source_);
     const bool counted = counts_arguments(f.language);
     JavaSwitches switches(source_);
     std::pmr::vector<std::uint32_t> stack(scratch_);
@@ -363,7 +364,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         if ((owner == kNone || rust) && r.context == RefContext::inherit &&
             !ts_node_is_null(r.owner) &&
             !type_parameter(parse::node_text(r.owner, source_), r.owner)) {
-            const auto type = extended_type(f, r.owner, r.owner_more, rust ? named_around : kNone);
+            const auto type = extended.of(r.owner, r.owner_more, rust ? named_around : kNone);
             owner = type == kNone ? owner : type;
         }
         const auto into = ruby && r.unnamed && context == RefContext::inherit

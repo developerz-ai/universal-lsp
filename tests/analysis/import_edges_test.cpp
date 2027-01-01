@@ -138,6 +138,24 @@ TEST(PythonImports, WithBlanksInAName) {
     }
 }
 
+// And what it binds is the name without them: in the file, and of the module by a `global`.
+TEST(PythonImports, WithBlanksInANameBindIt) {
+    const auto of = [](const std::string& code) {
+        return edges({{"main.py", code}, {"app/till.py", "def open():\n    pass\n"}});
+    };
+    const std::string uses = "\n\ndef go():\n    app.till.open()\n";
+    const auto found = of("import app . till\n" + uses);
+    EXPECT_NE(found.find("main.py:go -calls[resolved]-> app/till.py:open\n"), std::string::npos)
+        << found;
+    const std::string inside = "def load():\n    global app\n    import ";
+    for (const auto& above : {std::string("import "), inside}) {
+        const auto plain = of(above + "app.till\n" + uses);
+        for (const std::string name : {"app . till", "app. \\\n    till"}) {
+            EXPECT_EQ(of(above + name + "\n" + uses), plain) << above << name;
+        }
+    }
+}
+
 // What a module is run for has no name, and is needed all the same.
 TEST(ScriptRequires, OfEveryForm) {
     for (const std::string code :

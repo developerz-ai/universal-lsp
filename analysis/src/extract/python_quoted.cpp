@@ -29,9 +29,9 @@ bool of_values(Text kind) {
     return std::ranges::find(kinds, kind) != kinds.end();
 }
 
-/// Whether a string may begin at the quote `at` that is a type: behind `till:`, `->`, `[`, `,`, `|`
-/// or a `(` that calls nothing, maybe with a comment between, and no value of a `{"key": "value"}`.
-/// The tree says whether it does.
+/// Whether a string may begin at the quote `at` that is a type: behind `till:`, `(till):`, `->`,
+/// `[`, `,`, `|` or a `(` that calls nothing, maybe with a comment between, and no value of a
+/// `{"key": "value"}`. The tree says whether it does.
 bool may_begin(Text source, std::uint32_t at) {
     if (at == 0 || ident(source[at - 1]) || kQuotes.find(source[at - 1]) != Text::npos) {
         return false; // `r"`, or the end of one
@@ -50,7 +50,8 @@ bool may_begin(Text source, std::uint32_t at) {
     }
     if (last == ':') {
         const auto name = skip_back(source, before - 1, python_space);
-        return name != 0 && (ident(source[name - 1]) || source[name - 1] == ']');
+        return name != 0 &&
+               (ident(source[name - 1]) || Text(")]").find(source[name - 1]) != Text::npos);
     }
     if (last == '(' || last == '>') {
         const char behind = before == 1 ? '\0' : source[before - 2];

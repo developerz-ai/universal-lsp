@@ -438,6 +438,10 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
 - **`map` with `mode: unreferenced` lists what two languages run without its name**: OCaml's
   `let ( <+> )` and R's `` `%+%` ``. Their plugins do not mark them (`@definition.implicit`).
   TypeScript's `[Symbol.iterator]()` and R's `"+.money" <- function` are no definitions.
+- **A `main` that no program starts with is refused to a rename as one that does** where the text says
+  neither: Zig's `pub fn main` of a file that another one imports and calls. Which file is the root of
+  a program only `build.zig` or the command line says, and that is not read. The same is so of Dart's
+  `main` and of a static `main()` in an `extension` of Swift.
 - **A name that a framework calls is renamed as any other**, but for those that a rename knows and
   refuses ([mcp.md](../engine/mcp.md), "What no list of uses shows"): `_ready` of Godot and not
   `_process`, two callbacks of a GenServer and none of another behaviour, `description` of a Swift type

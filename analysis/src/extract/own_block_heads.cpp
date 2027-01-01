@@ -3,7 +3,6 @@
 #include "analysis/extract/own_blocks.hpp"
 #include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/query_runner.hpp"
-#include "collector.hpp"
 
 #include <algorithm>
 #include <string>
@@ -22,11 +21,13 @@ bool climbs(TSNode& part, std::string_view type, std::string_view field) {
     return true;
 }
 
-/// `impl desk::Till<u8>`, `impl Shop for Till`, and what `&'a Till` has, which is Till's as well.
+/// `impl desk::Till<u8>`, `impl Shop for Till`, and what `&'a Till` and `&&Till` have, which is
+/// Till's as well.
 bool heads_impl(TSNode name) {
     climbs(name, "scoped_type_identifier", "name");
     climbs(name, "generic_type", "type");
-    climbs(name, "reference_type", "type");
+    while (climbs(name, "reference_type", "type")) {
+    }
     return climbs(name, "impl_item", "type");
 }
 
@@ -64,32 +65,36 @@ std::uint8_t own_block_mark(std::string_view language, TSNode name, std::string_
     return heads ? kBlockHead : std::uint8_t{0};
 }
 
-// The type in this file that a block outside it gives its base to: `extension Outer.Inner: Base`.
-// Rust's `impl Base for Fake` in `around` names a `Fake` of a function around it or of its module,
-// and none further out.
-std::uint32_t Collector::extended_type(const FileFacts& f, TSNode owner, TSNode more,
-                                       std::uint32_t around) const {
+std::uint32_t ExtendedTypes::of(TSNode owner, TSNode more, std::uint32_t around) {
     std::string type(parse::node_text(owner, source_));
     if (!ts_node_is_null(more)) {
         type += ".";
         type += parse::node_text(more, source_);
     }
-    const auto called = [&](std::string_view qualified) {
-        for (std::uint32_t d = 0; d < f.defs.size(); ++d) {
-            if (names_type(f.defs.kind[d]) && f.str(f.defs.qualified_name[d]) == qualified) {
-                return d;
-            }
-        }
-        return kNone;
-    };
-    for (auto scope = around; scope != kNone; scope = f.defs.parent[scope]) {
+    for (auto scope = around; scope != kNone; scope = f_.defs.parent[scope]) {
         const auto own =
-            called(std::string(f.str(f.defs.qualified_name[scope])).append("::").append(type));
-        if (own != kNone || f.defs.kind[scope] == DefKind::module) {
+            called(std::string(f_.str(f_.defs.qualified_name[scope])).append("::").append(type));
+        if (own != kNone || f_.defs.kind[scope] == DefKind::module) {
             return own;
         }
     }
     return called(type);
+}
+
+std::uint32_t ExtendedTypes::called(std::string_view qualified) {
+    // Asked each time: the text of the names moves as more is added to it.
+    const auto name = [this](std::uint32_t d) { return f_.str(f_.defs.qualified_name[d]); };
+    if (!types_) {
+        types_.emplace();
+        for (std::uint32_t d = 0; d < f_.defs.size(); ++d) {
+            if (names_type(f_.defs.kind[d])) {
+                types_->push_back(d);
+            }
+        }
+        std::ranges::stable_sort(*types_, {}, name);
+    }
+    const auto at = std::ranges::lower_bound(*types_, qualified, {}, name);
+    return at != types_->end() && name(*at) == qualified ? *at : kNone;
 }
 
 } // namespace ulsp::analysis::extract::detail

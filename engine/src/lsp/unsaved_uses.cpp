@@ -20,7 +20,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
-#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -270,18 +269,19 @@ std::vector<Site> uses_ahead(Service& service, Places& places, const Symbol& sym
         }
         const Context ctx{symbol.folder, record.path, snap, f};
         indexer::ProvenOf proven(*snap, f, symbol.name);
-        std::optional<Places::Text> text;
+        Places::Text text{};
         for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
             if (facts.written(r) != symbol.name || facts.refs.keyword_owner(r) != nullptr ||
                 !proven.of(r, facts.refs.enclosing[r]).empty()) {
                 continue;
             }
-            if (!text) {
-                text = places.file(*symbol.folder, record.path);
-                if (!text) {
+            if (text.locator == nullptr) {
+                auto loaded = places.file(*symbol.folder, record.path);
+                if (!loaded) {
                     break; // it is gone from the disk
                 }
-                if (core::hash128(text->locator->text()) != record.content) {
+                text = std::move(*loaded);
+                if (core::hash128(text.locator->text()) != record.content) {
                     // It was written since, and no place in it is where the index has it.
                     for (const auto& now : as_new(service, symbol.folder, snap, {f})) {
                         add_written(uses, places, asked_of(service, symbol.folder, snap, now, stop),
@@ -290,11 +290,11 @@ std::vector<Site> uses_ahead(Service& service, Places& places, const Symbol& sym
                     break;
                 }
             }
-            const std::string_view written = text->locator->text();
+            const std::string_view written = text.locator->text();
             if (uses.may_mean({facts, ctx, written, language->rules(), !held}, r)) {
-                out.push_back({*text,
-                               identifier_in(written, facts.refs.range[r].bytes, symbol.name),
-                               false, facts.refs.context[r] == RefContext::write, false});
+                const auto span = identifier_in(written, facts.refs.range[r].bytes, symbol.name);
+                const bool write = facts.refs.context[r] == RefContext::write;
+                out.push_back({text, span, false, write, false});
             }
         }
     }

@@ -174,8 +174,11 @@ bool Asked::overloaded_anew(std::uint32_t ref) {
     const auto& refs = facts.refs;
     // A member is of its class, which no other header opens.
     const bool on_a_value = refs.receiver[ref].length != 0 && refs.receiver_is_path[ref] == 0;
-    if (refs.context[ref] != analysis::extract::RefContext::call || on_a_value ||
-        included_anew().empty()) {
+    if (refs.context[ref] != analysis::extract::RefContext::call || on_a_value) {
+        return false;
+    }
+    const auto& anew = included_anew();
+    if (anew.empty()) {
         return false;
     }
     const auto [known, fresh] = overloaded_.try_emplace(facts.written(ref), false);
@@ -185,12 +188,11 @@ bool Asked::overloaded_anew(std::uint32_t ref) {
     bool& out = known->second;
     const auto& t = ctx.snap->symbols();
     for_same_name_rows(*ctx.snap, known->first, facts.language, [&](Row row) {
-        out =
-            t.kind[row] == analysis::graph::NodeKind::function && included_->contains(t.path(row));
+        out = t.kind[row] == analysis::graph::NodeKind::function && anew.contains(t.path(row));
         return !out;
     });
     for (const auto& document : unsaved_documents(service, ctx.folder, *ctx.snap, facts.language)) {
-        if (!out && included_->contains(document.relative)) {
+        if (!out && anew.contains(document.relative)) {
             const auto& kinds = document.view->facts(stop).defs.kind;
             out = std::ranges::any_of(document.view->declared(stop).called(known->first),
                                       [&](std::uint32_t def) {

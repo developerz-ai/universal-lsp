@@ -96,8 +96,11 @@ std::set<EndKey> led_to(Service& service, const Symbol& type, const auto& next,
 /// may have been typed, or may have another base than was indexed.
 class Line {
 public:
-    Line(Service& service, const Def& renamed, const std::string& new_name, std::stop_token stop)
-        : service_(service), renamed_(renamed), name_(new_name), stop_(std::move(stop)) {}
+    Line(Service& service, Def renamed, const std::string& new_name, std::stop_token stop)
+        : service_(service), renamed_(std::move(renamed)), name_(new_name), stop_(std::move(stop)) {
+    }
+
+    const Def& renamed() const noexcept { return renamed_; }
 
     /// Whether `other` is a member of one of them, where one of the two hides the other.
     bool has(const Def& other) {
@@ -118,7 +121,7 @@ private:
     }
 
     Service& service_;
-    const Def& renamed_;
+    Def renamed_;
     const std::string& name_;
     std::stop_token stop_;
     std::optional<std::set<EndKey>> below_; // both, once the first asks
@@ -138,25 +141,25 @@ void add_typed_elsewhere(Service& service, Places& places, const Symbol& symbol,
     const std::string_view language = symbol.row != kNoRow
                                           ? snap->symbols().language(symbol.row)
                                           : std::string_view(symbol.view->facts(stop).language);
-    std::optional<Def> own; // read for the first that has the name: most often nothing has
-    std::optional<Line> line;
+    std::optional<Line> line; // read for the first that has the name: most often nothing has
     const auto look = [&](Symbol other) {
-        if (!own) {
-            own = def_of(service, places, snap, symbol, stop);
-            if (own) {
-                line.emplace(service, *own, new_name, stop);
+        if (!line) {
+            auto own = def_of(service, places, snap, symbol, stop);
+            if (!own || !own->owner) {
+                return;
             }
+            line.emplace(service, std::move(*own), new_name, stop);
         }
-        const auto its =
-            own && own->owner ? def_of(service, places, snap, other, stop) : std::nullopt;
-        if (!its || indexer::side_by_side({own->facts, own->def}, {its->facts, its->def}) !=
+        const Def& own = line->renamed();
+        const auto its = def_of(service, places, snap, other, stop);
+        if (!its || indexer::side_by_side({own.facts, own.def}, {its->facts, its->def}) !=
                         indexer::SideBySide::hidden) {
             return;
         }
         // In its own text add_typed() has looked at its type, and the index at what it has of both.
         const bool elsewhere = !other.view || other.view != symbol.view;
         const bool fresh = symbol.row == kNoRow || other.row == kNoRow;
-        if ((elsewhere && fresh && of_one_type(*own, *its)) || line->has(*its)) {
+        if ((elsewhere && fresh && of_one_type(own, *its)) || line->has(*its)) {
             out.add(std::move(other));
         }
     };

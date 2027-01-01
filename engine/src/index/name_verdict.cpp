@@ -1,6 +1,5 @@
 #include "index/name_verdict.hpp"
 
-#include "analysis/extract/symbol_key.hpp"
 #include "engine/core/hash.hpp"
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
@@ -90,21 +89,6 @@ void FileNames::extract() {
                               "none: the request was cancelled");
     }
     facts_ = std::make_shared<const FileFacts>(std::move(extracted.value()));
-}
-
-std::vector<Row> rows_now(const IndexSnapshot& snap, std::uint32_t file, const FileFacts& facts) {
-    std::vector<Row> rows(facts.defs.size(), kNoIndex);
-    std::map<std::string, Row> indexed;
-    for (const Row row : snap.rows_of_file(file)) {
-        indexed.emplace(snap.symbols().key(row).canonical(), row);
-    }
-    const auto keys = analysis::extract::symbol_keys(snap.files()[file]->path, facts);
-    for (std::size_t d = 0; d < keys.size(); ++d) {
-        if (const auto it = indexed.find(keys[d].canonical()); it != indexed.end()) {
-            rows[d] = it->second;
-        }
-    }
-    return rows;
 }
 
 std::uint32_t FileNames::node_of(std::uint32_t def) const {

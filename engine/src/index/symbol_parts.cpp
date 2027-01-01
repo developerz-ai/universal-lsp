@@ -7,6 +7,7 @@
 #include "engine/core/error.hpp"
 #include "engine/core/hash.hpp"
 #include "engine/index/queries.hpp"
+#include "index/file_tables.hpp"
 #include "index/file_text.hpp"
 #include "index/name_verdict.hpp"
 

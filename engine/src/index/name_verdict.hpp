@@ -47,11 +47,6 @@ namespace ulsp::indexer {
 class IndexedRust;
 class ModuleMeanings;
 
-/// The row of each definition of `facts`, those of `file` by another text than was indexed;
-/// kNoIndex: the index has none of its key.
-std::vector<analysis::index::Row> rows_now(const IndexSnapshot& snap, std::uint32_t file,
-                                           const analysis::extract::FileFacts& facts);
-
 class FileNames {
 public:
     /// `text`: what the file holds now. When it is not what was indexed its facts are those that

@@ -6,6 +6,7 @@
 
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/support/strings.hpp"
+#include "engine/index/index_snapshot.hpp"
 #include "index/spans_at.hpp"
 
 #include <cstdint>
@@ -18,6 +19,11 @@
 #include <vector>
 
 namespace ulsp::indexer {
+
+/// The row of each definition of `facts`, those of `file` by another text than was indexed;
+/// kNoIndex: the index has none of its key.
+std::vector<analysis::index::Row> rows_now(const IndexSnapshot& snap, std::uint32_t file,
+                                           const analysis::extract::FileFacts& facts);
 
 /// Of one thread. Borrows the facts and their text.
 class FileTables {

@@ -1,6 +1,7 @@
 #include "index/file_tables.hpp"
 
 #include "analysis/extract/code_words.hpp"
+#include "analysis/extract/symbol_key.hpp"
 #include "index/name_subject.hpp"
 #include "index/name_syntax.hpp"
 
@@ -8,6 +9,22 @@
 #include <functional>
 
 namespace ulsp::indexer {
+
+std::vector<analysis::index::Row> rows_now(const IndexSnapshot& snap, std::uint32_t file,
+                                           const analysis::extract::FileFacts& facts) {
+    std::vector<analysis::index::Row> rows(facts.defs.size(), kNoIndex);
+    std::map<std::string, analysis::index::Row> indexed;
+    for (const auto row : snap.rows_of_file(file)) {
+        indexed.emplace(snap.symbols().key(row).canonical(), row);
+    }
+    const auto keys = analysis::extract::symbol_keys(snap.files()[file]->path, facts);
+    for (std::size_t d = 0; d < keys.size(); ++d) {
+        if (const auto it = indexed.find(keys[d].canonical()); it != indexed.end()) {
+            rows[d] = it->second;
+        }
+    }
+    return rows;
+}
 
 using analysis::extract::DefKind;
 using analysis::extract::kNone;

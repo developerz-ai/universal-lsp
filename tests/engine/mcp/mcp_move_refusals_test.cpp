@@ -189,6 +189,30 @@ TEST_F(EngineMcpMoveRefusals, AGoFileWhoseInitChangesPlacesIsTold) {
     EXPECT_EQ(without.text.find("what changes"), std::string::npos) << without.text;
 }
 
+// A build for Android takes the files of Linux too, one for illumos those of Solaris, and one for
+// iOS those of macOS.
+TEST_F(EngineMcpMoveRefusals, AGoFileOfASystemThatIsBuiltWithAnother) {
+    const std::string init = "package shop\n\nfunc init() {}\n";
+    const std::vector<std::pair<std::string, std::string>> systems{
+        {"linux", "android"}, {"solaris", "illumos"}, {"darwin", "ios"}};
+    std::map<std::string, std::string> files{{"shop/c_windows.go", init}};
+    for (const auto& [wide, narrow] : systems) {
+        files.emplace("shop/a_" + wide + ".go", init);
+        files.emplace("shop/b_" + narrow + ".go", init);
+    }
+    begin(files);
+    for (const auto& [wide, narrow] : systems) {
+        const auto r = move("shop/a_" + wide + ".go", "shop/z_" + wide + ".go");
+        EXPECT_NE(r.text.find("the `init` of shop/z_" + wide +
+                              ".go will run after that of shop/b_" + narrow + ".go"),
+                  std::string::npos)
+            << r.text;
+    }
+    const auto alone = move("shop/c_windows.go", "shop/a_windows.go");
+    EXPECT_TRUE(alone.text.starts_with("status: preview\n")) << alone.text;
+    EXPECT_EQ(alone.text.find("what changes"), std::string::npos) << alone.text;
+}
+
 // The one import is listed, and `keep` says that it is edited in the same change.
 TEST_F(EngineMcpMoveRefusals, AnImportThatNoSpellingKeeps) {
     begin({{"packages/ui/package.json",

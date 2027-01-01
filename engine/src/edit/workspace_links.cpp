@@ -16,7 +16,7 @@ namespace fs = std::filesystem;
 
 /// The path that a link in the directory `at` says by `target`, without a `..`. That goes up from
 /// where the link before it leads to, and not from the link: `pivot/../clock.ts` is in sub/ where
-/// `pivot` leads to sub/inner. `ec`: a link on the way leads nowhere, or cannot be read.
+/// `pivot` leads to sub/inner. `ec`: what is on the way is not there, or cannot be read.
 fs::path without_ways_back(fs::path at, const fs::path& target, const fs::path& root,
                            std::error_code& ec) {
     if (target.is_absolute()) {
@@ -30,8 +30,11 @@ fs::path without_ways_back(fs::path at, const fs::path& target, const fs::path& 
             at /= part;
             continue;
         }
-        std::error_code none; // what is not there is no link
-        if (fs::is_symlink(at, none)) {
+        if (!fs::is_directory(at, ec)) { // nothing is above what is not there
+            ec = ec ? ec : std::make_error_code(std::errc::no_such_file_or_directory);
+            return {};
+        }
+        if (fs::is_symlink(at, ec)) {
             at = fs::canonical(at, ec);
             const auto real_root = ec ? fs::path{} : fs::canonical(root, ec);
             if (ec) {

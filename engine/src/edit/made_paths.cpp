@@ -123,8 +123,8 @@ std::optional<MadePath> next_made_path(std::string_view text, std::string_view l
         }
         constexpr std::size_t longest = 400; // a bundle is one line
         auto line = rest.substr(0, longest);
-        line = line.substr(0, line.find('\n'));
-        const auto close = closes(line);
+        const auto close = closes(line); // what is put in may go over lines
+        line = line.substr(0, line.find('\n', close));
         const auto end =
             close == std::string_view::npos ? close : line.find_first_of("\"'`", close);
         if (end == std::string_view::npos) {

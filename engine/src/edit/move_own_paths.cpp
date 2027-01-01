@@ -204,7 +204,8 @@ bool find_own_paths(const Layouts& layouts, const std::filesystem::path& root,
         const auto beside = text.substr(begin, 3);
         if (rest != std::string_view::npos && text[rest] == closed && text[end] == ' ' &&
             (beside.starts_with("./") || beside == "../")) {
-            end = rest; // `./my data.txt`: whether that is there the disk says
+            // `./my data.txt`: whether that is there the disk says
+            end = std::min(rest, text.find_first_of("?#", end));
         }
         const auto said = text.substr(begin, end - begin);
         const char last = end < text.size() ? text[end] : '\0';

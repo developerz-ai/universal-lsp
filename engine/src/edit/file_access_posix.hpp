@@ -155,7 +155,9 @@ inline std::error_code give_access(const fs::path& root, const fs::path& from, c
     }
     const auto others = access->mode & S_IRWXO;
     const bool group_as_others = access->acl.empty() && (access->mode & S_IRWXG) >> 3U == others;
-    const bool owner_as_others = group_as_others && (access->mode & S_IRWXU) >> 6U == others;
+    // Where everybody takes out only their own, as in /tmp, its owner may take out all.
+    const bool owner_as_others = group_as_others && (access->mode & S_ISVTX) == 0 &&
+                                 (access->mode & S_IRWXU) >> 6U == others;
     access->mode = static_cast<mode_t>(access->mode | S_IRWXU);
     // To be the one or the other, or in one of the two groups, says nothing then.
     if (owner_as_others && ::fchown(new_dir.get(), access->owner, access->group) != 0) {

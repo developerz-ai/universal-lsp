@@ -6,7 +6,9 @@
 // read which facts segments and packs it names, link those. A checkpoint that
 // raced in between may have removed one — then the attempt starts over.
 // Across filesystems, where links fail, the files are copied instead. The
-// result is verified by loading it before success is reported.
+// result is verified by loading it, in a directory of its own in the new one, and
+// only then gets its names there, the index last. Nothing that has one of them
+// is replaced, and none is taken away again.
 #ifndef ULSP_ENGINE_CACHE_SNAPSHOT_EXPORT_HPP
 #define ULSP_ENGINE_CACHE_SNAPSHOT_EXPORT_HPP
 
@@ -23,7 +25,8 @@ struct SnapshotExport {
 };
 
 /// `to` must not exist or be an empty directory. Throws ConfigError for a
-/// non-empty `to`, CacheRejected when `from` holds no usable checkpoint.
+/// non-empty `to`, CacheRejected when `from` holds no usable checkpoint or `base`
+/// has not the facts it needs, FileExists when somebody else writes to `to`.
 SnapshotExport export_snapshot(const std::filesystem::path& from, const std::filesystem::path& to,
                                const indexer::FactsLookup& base);
 

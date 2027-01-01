@@ -305,6 +305,79 @@ TEST_F(EngineMcpMoveStopped, WhatItHasPutThereIsInTheWay) {
     EXPECT_EQ(slurp(repo() / save / "main.ts"), was + "// a save\n");
 }
 
+// On a disk that cannot swap two files nothing has the name of one for a moment, and a call was
+// killed then. A plan that is made now lacks what is in it, so each write that counts uses gives it
+// back first, and says to call again. So does an edit of what is in that file.
+TEST_F(EngineMcpMoveStopped, AWriteGivesAFileBackThatHasNoNameFirst) {
+    const std::string tax = "export function tax() {\n  return 1\n}\n";
+    const std::string user = "import { tax } from './rates'\nexport const due = tax()\n";
+    const auto dir = "src/" + staging_name('w', user, "// new\n" + user, "user.ts");
+    write_only({{"src/rates.ts", tax}});
+    start();
+    const std::vector<std::pair<std::string, std::string>> writes{
+        {"edit_symbol", R"("handle":"due","op":"replace_body","text":"export const due = 2")"},
+        {"edit_symbol", R"("handle":"tax","op":"delete")"},
+        {"rename", R"("handle":"tax","new_name":"duty")"},
+        {"rename", R"("handle":"src/rates.ts","new_name":"src/duty.ts")"}};
+    for (const auto& [tool, asked] : writes) {
+        SCOPED_TRACE(tool + " " + asked);
+        fs::remove(repo() / "src/user.ts");
+        write_all({{dir + "/user.ts", user},
+                   {dir + "/" + ulsp::edit::detail::staged_name, "// new\n" + user}});
+        settle_disk();
+        static_cast<void>(call(tool, "{" + asked + "}"));
+        EXPECT_FALSE(there("src/user.ts")) << "a preview writes nothing";
+        const auto r = call(tool, "{" + asked + R"(,"apply":true})");
+        EXPECT_TRUE(r.text.starts_with("status: refused\nsummary: a call that was stopped had 1 "
+                                       "file out of place, now put back"))
+            << r.text;
+        EXPECT_NE(r.text.find("- src/user.ts\n"), std::string::npos) << r.text;
+        EXPECT_EQ(slurp(repo() / "src/user.ts"), user);
+        EXPECT_EQ(slurp(repo() / "src/rates.ts"), tax);
+        EXPECT_EQ(names("src"), (std::vector<std::string>{"rates.ts", "user.ts"}));
+    }
+    settle_disk();
+    const auto r = call("rename", "{" + writes[2].second + R"(,"apply":true})");
+    EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
+    EXPECT_EQ(slurp(repo() / "src/user.ts"),
+              "import { duty } from './rates'\nexport const due = duty()\n");
+}
+
+// It writes one file and counts no use: it does not go through the workspace for that.
+TEST_F(EngineMcpMoveStopped, AnEditThatKeepsTheNameLooksForNoOtherFile) {
+    const std::string user = "import { tax } from './rates'\n";
+    const auto dir = "src/" + staging_name('w', user, "2\n", "user.ts");
+    write_only({{"src/rates.ts", "export function tax() {\n  return 1\n}\n"},
+                {dir + "/user.ts", user},
+                {dir + "/" + ulsp::edit::detail::staged_name, "2\n"}});
+    start();
+    const auto r = call("edit_symbol", R"({"handle":"tax","op":"replace_body","apply":true,)"
+                                       R"("text":"export function tax() {\n  return 2\n}"})");
+    EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
+    EXPECT_EQ(slurp(repo() / "src/rates.ts"), "export function tax() {\n  return 2\n}\n");
+    EXPECT_FALSE(there("src/user.ts")) << "nobody has looked";
+    EXPECT_EQ(slurp(repo() / dir / "user.ts"), user);
+}
+
+// Whether the call in another container is at work is not seen: nothing is written without the
+// file.
+TEST_F(EngineMcpMoveStopped, NothingIsWrittenWhileAnotherContainerHasAFile) {
+    const std::string tax = "export function tax() {\n  return 1\n}\n";
+    const auto dir =
+        "src/" + staging_name('w', "1\n", "2\n", "user.ts", ulsp::test::nobody, "0badcafe-");
+    write_only({{"src/rates.ts", tax},
+                {dir + "/user.ts", "1\n"},
+                {dir + "/" + ulsp::edit::detail::staged_name, "2\n"}});
+    start();
+    const auto r = call("rename", R"({"handle":"tax","new_name":"duty","apply":true})");
+    EXPECT_TRUE(r.text.starts_with("status: refused\nsummary: src/user.ts is out of its place: a "
+                                   "call in another container has it in " +
+                                   dir + "/"))
+        << r.text;
+    EXPECT_EQ(slurp(repo() / "src/rates.ts"), tax);
+    EXPECT_FALSE(there("src/user.ts"));
+}
+
 // Nor is a file gone that such a call has out of its place.
 TEST_F(EngineMcpMoveStopped, APreviewSaysWhereAnOldFileIs) {
     const std::string text = "export const a = 1\n";

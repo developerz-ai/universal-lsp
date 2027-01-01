@@ -44,6 +44,9 @@ std::string unproven(const fs::path& root, const fs::path& aside, const FileText
     if (is_same_file(root, kept.path, aside)) {
         return {}; // whatever was written to it by either name
     }
+    if (is_open_for_writing(aside)) { // before it is read: then nobody writes to it after that
+        return "a program has it open and may still write to it";
+    }
     const auto text = workspace::read_text_if_exists(aside);
     if (!text || (old.text && *text != *old.text)) {
         return "it was saved since";

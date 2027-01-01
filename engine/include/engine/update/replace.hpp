@@ -17,6 +17,10 @@ namespace ulsp::update {
 /// `.ulsp.previous` (`.ulsp.previous.exe` on Windows) beside `target`.
 std::filesystem::path previous_path(const std::filesystem::path& target);
 
+/// Whether `executable` is that copy itself, also by another spelling of its name where the disk
+/// takes the two for one.
+bool is_previous(const std::filesystem::path& executable);
+
 /// The command that does by hand what `ulsp update --rollback` does, for when the binary
 /// that would do it is the one that does not start.
 std::string put_back_by_hand(const std::filesystem::path& target);

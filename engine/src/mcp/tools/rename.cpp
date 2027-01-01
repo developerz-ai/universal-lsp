@@ -9,6 +9,7 @@
 #include "mcp/tools/rename_otherwise.hpp"
 #include "mcp/tools/rename_path.hpp"
 #include "mcp/tools/rename_symbol.hpp"
+#include "mcp/tools/stopped_move.hpp"
 #include "mcp/tools/write_plan.hpp"
 
 #include <algorithm>
@@ -34,6 +35,11 @@ bool identifier(std::string_view s) {
 }
 
 render::Frame rename(const ToolEnv& env, const detail::RenameParams& p) {
+    if (p.apply) {
+        if (auto ended = detail::end_stopped_writes(env, "rename", p.spec)) {
+            return *std::move(ended);
+        }
+    }
     if (auto moved = detail::rename_path(env, {p.spec, p.new_name, p.apply, p.keep})) {
         return std::move(*moved);
     }

@@ -91,6 +91,7 @@ TEST(EngineBeneath, WhatWasOpenedIsAskedWhereItStands) {
     EXPECT_TRUE(below("in", "a/b/own.c")) << "the root may be one";
     tree.dir.write("ab/own.c", "own");
     EXPECT_FALSE(below("a", "ab/own.c")) << "a name that begins alike";
+    EXPECT_FALSE(ulsp::core::opened_beneath(top, nullptr)) << "Windows does not say where it is";
 }
 #endif
 

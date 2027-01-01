@@ -67,6 +67,25 @@ file it leads to. Editors ask the same before they move a file (`workspace/willR
   they were: a look and a plain rename lose what somebody saves between the two. Whether a disk has it,
   only doing it tells. So the disk of a file that is copied to another one is tried with a file of ours
   first: an old file that is out of its place has to be able to go back.
+- **A file is written over by a swap in one step** (`RENAME_EXCHANGE`, `RENAME_SWAP`, `ReplaceFileW`): what
+  comes out is compared with what the edit was planned on, and goes back when it differs.
+- **Where the disk has no swap, by steps that take nobody's name** (`swap_by_link`): NFS, sshfs, a drive of
+  Windows under WSL. The file is renamed into our directory, whatever it is by then, and compared there. The
+  new one gets the name by a link, which fails where somebody has saved meanwhile: theirs stays, and the
+  call says that the file changed. Another text than the planned one goes back by a link too, and where that
+  fails for a later save it is kept and named. A version made a second name of the old file first and
+  renamed the new one over it: the second name was of the file before a save in between. The price is that
+  nothing has the name for a moment. A call that is killed then leaves the file in `w`, under its name and
+  beside the new text (`.ulsp-tmp-new`), and the next call that writes puts it back. That a second name is
+  possible is tried before the file is taken out.
+- **A disk that has neither is not written to** (exFAT, some mounts): a rename over the file would lose what
+  somebody saves right before it. The answer says so.
+- **Who has the old file open for writing keeps it.** A save in place is a handle that is open till its last
+  byte, and with another file under the new name that byte would be lost. With the old file out of its
+  place nobody gets a new handle, and Linux (a lease) and Windows (the sharing mode) say whether there is
+  one: then it goes back, and is told. macOS does not say it, nor does every network disk: there such a
+  write is lost that comes once the old text was read for the last time. NFS and SMB answer to a lease
+  whether the server has made a promise, and not whether there is a writer: of them nothing is asked.
 - **No move and no edit reaches what version control keeps** (`engine/edit/closed_places.hpp`). `tools` to
   `.git/hooks` was a move like any other, and the next commit ran it: whoever lets an agent move files had
   let it run programs. The name is compared in any case, and a directory with `HEAD`, `objects` and `refs`
@@ -142,13 +161,19 @@ file it leads to. Editors ask the same before they move a file (`workspace/willR
 | it stages                    | `F`, `I`; in `n` the text of `T` and in `w` the new one of `I`, or a part | removes them, for nobody else ever had them; begins anew                                   |
 | the new names come           | `F`, `I`; some `T`: a second name of `F`, or a file of its own, `n` empty | takes such a `T` for done, by its identity or by `n`; makes the others                     |
 | the importers are written    | `F`, `T`; some `I` new, the old one in `w`, some old, the new text in `w` | writes those that are old; lets an old text go where its file has the new one              |
+| it writes `I` without a swap | as above; or no `I`, and both its texts in `w`                            | puts the old one back, and says to settle and call again                                   |
 | the old names go             | `T`; some `F` in `o`, and `n` until `T` is proven                         | removes `F` if `T` is where `o` says, and is `F` or both texts are its; else puts `F` back |
 | all is done                  | `T`, `I` new; directories with nothing in them                            | removes them                                                                               |
 | it takes back what it did    | `F`; some `I` old again, the new text in `w`; `T`, or `T` in `o`          | lets `T` go, for `F` is there with the text of `o`; begins anew                            |
 | a file without a second name | `T` and no `F`; nobody imports it                                         | finds the rest of its directory, and goes on with that                                     |
 
 So at each step every import finds a file, and each text that a user wrote has a name in the
-workspace or in a directory that the next call puts back.
+workspace or in a directory that the next call puts back. That is any call that writes, and not the same one
+alone, for what has no name is in no plan: `rename` with `apply` and `sg --rewrite` look for such a `w` first,
+in each directory that the index enters (`put_back_stopped`), and clear the others whose record lets them.
+`edit_symbol` writes one file, and looks only where its symbol or its file is not there, or where it takes a
+name away whose uses count. A reader does not write, so till then the file is missing for it. One case is
+taken for another: killed right behind the link, and then the user deletes the file. That comes back.
 
 **Nothing is removed unless a call of ours made it and nobody else can have written to it, or its text
 stands in a file that stays.** For a directory that a later call finds: its record says that it is ours, its

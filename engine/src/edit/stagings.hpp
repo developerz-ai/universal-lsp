@@ -45,8 +45,12 @@ std::optional<bool> is_as_it_was_put(const fs::path& file, const fs::path& old);
 /// one may go.
 bool clear_staging(const fs::path& staging);
 
-/// The same for all in the directories `dirs` below `root`. Never an old file that was out of its
-/// place: that is finish_move's.
+/// The file that `staging` has out of its place, by its record `of`: an old one of a move, or one
+/// that was to be written in steps (swap_by_link) while nothing has its name. nullopt: none.
+std::optional<fs::path> taken_out(const fs::path& staging, const StagingRecord& of);
+
+/// The same as clear_staging() for all in the directories `dirs` below `root`. Never an old file
+/// that was out of its place: that is finish_move's.
 void clear_staged(const fs::path& root, const std::set<fs::path>& dirs);
 
 } // namespace ulsp::edit::detail

@@ -133,7 +133,7 @@ std::vector<fs::path> named(const fs::path& dir, std::string_view prefix) {
 core::Result<std::monostate> finish_the_last(const fs::path& target) {
     const fs::path previous = previous_path(target);
     std::error_code error;
-    if (target.filename() == previous.filename()) {
+    if (is_previous(target)) {
 #if defined(_WIN32)
         const fs::path installed = sibling(target, "ulsp.exe");
 #else
@@ -212,6 +212,17 @@ fs::path previous_path(const fs::path& target) {
 #endif
 }
 
+bool is_previous(const fs::path& executable) {
+    const fs::path previous = previous_path(executable);
+    if (executable.filename() == previous.filename()) {
+        return true;
+    }
+    // One file with two names is no such spelling: killed half way, an update leaves both.
+    std::error_code ignored; // one of them is not there
+    return fs::equivalent(executable, previous, ignored) &&
+           fs::hard_link_count(executable, ignored) == 1;
+}
+
 std::string put_back_by_hand(const fs::path& target) {
     const std::string previous = previous_path(target).string();
 #if defined(_WIN32)
@@ -278,6 +289,12 @@ core::Result<std::monostate> rollback_binary(const fs::path& target, const Accep
             "update::rollback", "no previous binary at " + previous.string(),
             "rollback restores the binary `ulsp update` replaced; there has been no update "
             "from this location yet"));
+    }
+    if (fs::equivalent(previous, target, error)) { // killed before the new one was in its place
+        return core::fail(core::ConfigError(
+            "update::rollback", previous.string() + " is " + target.string() + " itself",
+            "an update was stopped before it replaced anything, so there is nothing to undo: run "
+            "`ulsp update` again"));
     }
     if (core::Result<std::monostate> accepted = accept(previous); !accepted) {
         return accepted;

@@ -177,6 +177,15 @@ TEST_F(EngineMovedDirectoryAccess, OneOfAnotherOwnerIsNotMadeOurs) {
     EXPECT_EQ(info_of(at("shared")).st_mode & 0777U, 0777U);
 }
 
+// Everybody may write there, and its owner alone may take out what others have put in it.
+TEST_F(EngineMovedDirectoryAccess, OneLikeTmpKeepsItsOwnerOrStays) {
+    const auto tmp = info_of("/tmp");
+    if (tmp.st_uid == ::geteuid() || (tmp.st_mode & 07777U) != 01777U) {
+        GTEST_SKIP() << "/tmp is ours, or not everybody's";
+    }
+    EXPECT_TRUE(ulsp::edit::detail::give_access({}, "/tmp", at("shared")));
+}
+
 #if defined(__linux__)
 constexpr const char* access_list = "system.posix_acl_access";
 constexpr const char* default_list = "system.posix_acl_default"; // of what is made in it

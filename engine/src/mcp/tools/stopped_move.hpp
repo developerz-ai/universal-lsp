@@ -1,4 +1,4 @@
-// What an earlier `rename` of a path had begun when its process was killed.
+// What an earlier call had begun when its process was killed: a `rename` of a path, or any write.
 #ifndef ULSP_ENGINE_SRC_MCP_TOOLS_STOPPED_MOVE_HPP
 #define ULSP_ENGINE_SRC_MCP_TOOLS_STOPPED_MOVE_HPP
 
@@ -17,6 +17,13 @@ namespace ulsp::mcp::detail {
 /// go with a script are gone from their old place too. Both paths are workspace-relative.
 std::optional<render::Frame> end_stopped_call(const ToolEnv& env, const std::string& from,
                                               const std::string& to);
+
+/// Puts back what any call that writes had out of its place when it was killed in the middle of
+/// that (edit::put_back_stopped). The answer of the write `target` of `tool`, if there was
+/// something: no plan that was made without these files is whole. It looks into each directory of
+/// the index, so it is for a write that is applied and would miss something without them.
+std::optional<render::Frame> end_stopped_writes(const ToolEnv& env, const std::string& tool,
+                                                const std::string& target);
 
 /// The directories that calls which were stopped have left where a move is asked for. What is in
 /// one may be the only copy of a save, so they are named whatever is answered, and first of all

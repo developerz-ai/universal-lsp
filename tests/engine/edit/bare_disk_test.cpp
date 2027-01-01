@@ -122,6 +122,29 @@ TEST_F(EngineBareDisk, AnOldFileWhoseDirectoryIsElsewhereByNowStays) {
     EXPECT_EQ(slurp(at("lib/till.ts")), "export {}\n");
 }
 
+// A file comes to its place by a second name there, and a kill leaves both. Somebody put a save
+// beside the one that is staged: it is told, whichever of the two the disk lists first.
+TEST_F(EngineBareDisk, ASaveBesideASecondNameIsTold) {
+    for (int i = 0; i < 12; ++i) {
+        const auto number = std::to_string(i);
+        const auto dir = ulsp::test::staging_name('w', kUser, number, "main.ts");
+        fs::create_directories(at(dir));
+        const auto link = [&] {
+            fs::create_hard_link(at("app/main.ts"), at(dir + "/link" + number));
+        };
+        if (i % 2 == 0) {
+            link();
+        }
+        dir_.write(dir + "/save" + number, "mine");
+        if (i % 2 != 0) {
+            link();
+        }
+        fs::rename(at(dir), at("app/" + dir));
+        const std::vector<fs::path> one{at("app/" + dir)};
+        EXPECT_EQ(ulsp::edit::left_by_stopped(dir_.path(), one), one) << i;
+    }
+}
+
 #if defined(__linux__)
 
 /// What a disk cannot do.
@@ -192,6 +215,7 @@ TEST_F(EngineBareDisk, WithSecondNamesAloneItIsMoved) {
     EXPECT_TRUE(*moved);
     EXPECT_FALSE(fs::exists(at("src/till.ts")));
     EXPECT_EQ(slurp(at("lib/till.ts")), "export {}\n");
+    EXPECT_EQ(slurp(at("app/main.ts")), "import '../lib/till'\n");
     EXPECT_TRUE(fs::equivalent(at("lib/dev.log"), at("other.log")));
     EXPECT_EQ(fs::hard_link_count(at("other.log")), id + 1);
     EXPECT_TRUE(ulsp::test::stagings_below(dir_.path()).empty());
@@ -310,49 +334,40 @@ TEST_F(EngineBareDisk, WhatSomebodyPutInTheNewPlaceDoesNotGoBack) {
     EXPECT_EQ(slurp(at("src/till.ts")), "export {}\n");
 }
 
-// A link that came in the place of a file cannot be swapped where the disk has no such rename, nor
-// on Windows: replaced, it could not come back for a later file that cannot be written.
+// Of a link the answer says that it is one, and where to edit.
 TEST_F(EngineBareDisk, ALinkThatCouldNotBePutBackIsNotReplaced) {
     dir_.write("target.ts", kUser);
     fs::create_symlink("target.ts", at("link.ts"));
     const auto refused = where(Lacks::exclusive_renames, [&] {
-        const std::vector<Replacement> files{{at("app/main.ts"), kUser, "new"},
-                                             {at("link.ts"), kUser, "new"}};
+        const std::vector<Replacement> files{{at("link.ts"), kUser, "new"}};
         const auto out = ulsp::edit::replace_files(files);
-        return out.written == 0 && out.blocked.size() == 1 && out.blocked[0].file == 1 &&
+        return out.written == 0 && out.blocked.size() == 1 &&
                out.blocked[0].problem.find("is a symbolic link") != std::string::npos;
     });
     SKIP_IF_NOT_HAD(refused);
     EXPECT_TRUE(*refused);
     EXPECT_EQ(fs::read_symlink(at("link.ts")), "target.ts");
     EXPECT_EQ(slurp(at("target.ts")), kUser);
-    EXPECT_EQ(slurp(at("app/main.ts")), kUser);
 }
 
-// A disk that has links and no swap, as NFS: the file that goes back is the one that was there, and
-// its other name still leads to it.
-TEST_F(EngineBareDisk, WithSecondNamesAloneTheVeryFileGoesBack) {
+// What is saved between the last look and a rename over it would be lost there.
+// written_in_steps_test.cpp has the disk that can give a second name.
+TEST_F(EngineBareDisk, WithNeitherNoFileIsWritten) {
     dir_.write("app/other.ts", kUser);
     fs::create_hard_link(at("app/main.ts"), at("twin.ts"));
     const std::vector<Replacement> files{{at("app/main.ts"), kUser, "new"},
                                          {at("app/other.ts"), kUser, "new"}};
-    const auto back = where(Lacks::exclusive_renames, [&] {
-        const auto out = ulsp::edit::replace_files(files, [&](const fs::path& path) {
-            if (path == at("app/other.ts")) {
-                throw ulsp::core::IoError("test", "the disk is full", "make room");
-            }
-        });
-        return out.written == 0 && !out.failed && out.blocked.size() == 1;
+    const auto refused = where(Lacks::both, [&] {
+        const auto out = ulsp::edit::replace_files(files);
+        return out.written == 0 && !out.failed && out.blocked.size() == 1 &&
+               out.blocked[0].problem.find("this disk can neither swap two files in one step nor "
+                                           "give one a second name") != std::string::npos;
     });
-    SKIP_IF_NOT_HAD(back);
-    EXPECT_TRUE(*back);
+    SKIP_IF_NOT_HAD(refused);
+    EXPECT_TRUE(*refused);
     EXPECT_EQ(slurp(at("app/main.ts")), kUser);
+    EXPECT_EQ(slurp(at("app/other.ts")), kUser);
     EXPECT_TRUE(fs::equivalent(at("app/main.ts"), at("twin.ts")));
-    const auto written = where(Lacks::exclusive_renames,
-                               [&] { return ulsp::edit::replace_files(files).written == 2; });
-    EXPECT_EQ(written, true);
-    EXPECT_EQ(slurp(at("app/main.ts")), "new");
-    EXPECT_EQ(slurp(at("twin.ts")), kUser);
     EXPECT_TRUE(ulsp::test::stagings_below(dir_.path()).empty());
 }
 

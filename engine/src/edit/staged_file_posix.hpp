@@ -310,10 +310,40 @@ public:
         return entry.link == link_ && FileAccess::read(entry.file.get()) == access_;
     }
 
-    Swap exchange() { return exchange(swap_names); }
+    Swap exchange() {
+        const auto here = open();
+        const auto refused = swap_names(here.dir.get(), here.parent.get(), name_.c_str());
+        if (refused == std::errc::not_supported) {
+            return Swap::unsupported;
+        }
+        if (refused) {
+            cannot("replace", target_, refused.value(), replace_fix);
+        }
+        settle(here.parent.get());
+        return Swap::done;
+    }
 
-    /// The same where the disk has no swap, in steps that a kill can come between (swap_by_link).
-    Swap exchange_by_link() { return exchange(swap_by_link); }
+    /// The same by swap_by_link(), for a disk that has no swap. After one that it throws held() is
+    /// the staged file, or the other one, which could not go back.
+    template <class Proof>
+    Swap exchange_by_link(const Proof& is_expected) {
+        const auto here = open();
+        dir_.holds(staged_name); // till it is done the other one is not ours to remove
+        try {
+            const auto swapped = swap_by_link(here.dir.get(), here.parent.get(), name_.c_str(),
+                                              target_, is_expected);
+            dir_.holds(name_);
+            settle(here.parent.get());
+            return swapped;
+        } catch (const core::Error&) {
+            struct stat staged {};
+
+            if (::fstatat(here.dir.get(), staged_name, &staged, AT_SYMLINK_NOFOLLOW) != 0) {
+                dir_.holds(name_); // which is the staged one again
+            }
+            throw;
+        }
+    }
 
     /// Puts the file in place where nothing is; false: something is there.
     bool place() {
@@ -341,6 +371,8 @@ public:
         dir_.holds({});
         settle(here.parent.get());
     }
+
+    bool is_written_to() const { return is_open_for_writing(path()); }
 
     /// Whether what is held here is the target as it was staged for, with `text`.
     bool holds_original(std::string_view text) const {
@@ -382,19 +414,6 @@ public:
     void keep() noexcept { dir_.keep(); }
 
 private:
-    Swap exchange(std::error_code (*swap)(int, int, const char*)) {
-        const auto here = open();
-        const auto refused = swap(here.dir.get(), here.parent.get(), name_.c_str());
-        if (refused == std::errc::not_supported) {
-            return Swap::unsupported;
-        }
-        if (refused) {
-            cannot("replace", target_, refused.value(), replace_fix);
-        }
-        settle(here.parent.get());
-        return Swap::done;
-    }
-
     /// Brings the names of a directory to the disk, before the old text loses its last one. The
     /// new file is in place and whole by now, whatever this comes to: no reason to say it failed.
     static void settle(int directory) { static_cast<void>(::fsync(directory)); }

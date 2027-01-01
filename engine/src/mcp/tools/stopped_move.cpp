@@ -6,6 +6,7 @@
 #include "engine/edit/move_plan.hpp"
 #include "mcp/tools/bounded_lists.hpp"
 #include "mcp/tools/carried_files.hpp"
+#include "mcp/tools/write_plan.hpp"
 #include "workspace/read_text.hpp"
 
 #include <algorithm>
@@ -104,6 +105,33 @@ std::optional<render::Frame> end_stopped_call(const ToolEnv& env, const std::str
                 ": a call that was stopped had moved it, and the old one is gone now; 0 edits in "
                 "0 files";
     return f;
+}
+
+std::optional<render::Frame> end_stopped_writes(const ToolEnv& env, const std::string& tool,
+                                                const std::string& target) {
+    const auto stopped = edit::put_back_stopped(env.root, [&env] { return env.deadline.passed(); });
+    if (stopped.back.empty() && stopped.stuck.empty()) {
+        return std::nullopt;
+    }
+    WriteRequest request;
+    request.tool = tool;
+    request.target = target;
+    request.apply = true;
+    audit(env, request,
+          "refused_stopped back=" + std::to_string(stopped.back.size()) +
+              " stuck=" + std::to_string(stopped.stuck.size()));
+    if (stopped.stuck.empty()) {
+        return put_back(env, stopped.back);
+    }
+    const auto& staging = stopped.stuck.front();
+    const auto place = edit::out_of_its_place(staging);
+    return move_refused(
+        (place ? core::path_beneath(env.root, *place) : "a file") +
+            " is out of its place: a call " +
+            (edit::is_made_elsewhere(staging) ? "in another container" : "that was stopped") +
+            " has it in " + core::path_beneath(env.root, staging) + "/",
+        "see that no call is at work there, move it back by hand and settle, then make the same "
+        "call");
 }
 
 void LeftStagings::add(std::string_view path) {

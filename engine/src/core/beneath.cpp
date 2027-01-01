@@ -76,7 +76,7 @@ bool opened_beneath(const fs::path& root, void* file) {
     std::wstring above = place_of(directory.get());
     const std::wstring at = place_of(file);
     if (above.empty() || at.empty()) {
-        return true;
+        return false;
     }
     if (!above.ends_with(L'\\')) { // the root of a disk has one
         above += L'\\';

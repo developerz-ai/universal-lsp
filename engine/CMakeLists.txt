@@ -100,6 +100,7 @@ add_library(ulsp_engine
     src/workspace/config.cpp
     src/workspace/defaults.cpp
     src/workspace/file_table.cpp
+    src/workspace/find_directories.cpp
     src/workspace/followed_config.cpp
     src/workspace/git_index.cpp
     src/workspace/gitignore.cpp

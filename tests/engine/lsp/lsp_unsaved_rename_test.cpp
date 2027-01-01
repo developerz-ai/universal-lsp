@@ -294,6 +294,50 @@ TEST_F(LspPartialType, ANameThatItsOtherPartHasIsTaken) {
     taken_for(spot("shop/Door.cs", "Late"), "shop/Keep.cs:3");
 }
 
+/// A class, and one that is built on it: in another file, and below it.
+class LspTypedBelow : public LspBuffers {
+protected:
+    void SetUp() override {
+        show({{"cove/base.py", "class Base:\n    def load(self):\n        return 1\n\n\n"
+                               "class Late(Base):\n    pass\n"},
+              {"cove/child.py", "from cove.base import Base\n\n\nclass Child(Base):\n    pass\n"},
+              {"cove/free.py", "from cove.base import Base\n\n\n"
+                               "class Free:\n    def fresh(self):\n        return 2\n"},
+              {"cove/other.py", "class Other:\n    pass\n"}});
+    }
+
+    void taken_for(const Loc& from, const std::string& place) {
+        EXPECT_EQ(renamed(from), std::nullopt);
+        const auto why = refusal(from);
+        EXPECT_NE(why.find("is something else there already"), std::string::npos) << why;
+        EXPECT_NE(why.find("/" + place), std::string::npos) << why;
+    }
+
+    const std::string kFresh = "    def fresh(self):\n        return 2\n";
+};
+
+// `Child().load()` would call the other one from then on.
+TEST_F(LspTypedBelow, ANameThatATypeBuiltOnItHasIsTaken) {
+    const auto load = spot("cove/base.py", "load");
+    edit("cove/other.py", "    pass\n", kFresh);
+    EXPECT_EQ(renamed(load), Places{load}) << refusal(load);
+    edit("cove/child.py", "    pass\n", kFresh);
+    taken_for(load, "cove/child.py:5");
+    edit("cove/child.py", kFresh, "    pass\n");
+    edit("cove/base.py", "    pass\n", kFresh);
+    taken_for(load, "cove/base.py:7");
+    edit("cove/base.py", kFresh, "    pass\n");
+    edit("cove/free.py", "class Free", "class Free(Base)");
+    taken_for(load, "cove/free.py:5");
+}
+
+// The one that is typed is renamed, to what the base has.
+TEST_F(LspTypedBelow, ANameThatItsBaseHasIsTaken) {
+    edit("cove/child.py", "    pass\n", "    def late(self):\n        return 2\n");
+    edit("cove/base.py", "def load", "def fresh");
+    taken_for(spot("cove/child.py", "late"), "cove/base.py:2");
+}
+
 /// So many classes with a method `shut` that no edge guesses which of them a call means.
 class LspPresumedToBeAnothers : public LspBuffers {
 protected:

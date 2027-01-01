@@ -6,6 +6,7 @@
 
 #include "analysis/extract/file_facts.hpp"
 #include "engine/index/index_snapshot.hpp"
+#include "index/side_by_side.hpp"
 
 #include <cstdint>
 #include <span>
@@ -31,6 +32,11 @@ struct TakenBeside {
 /// are called the same: for a text that no index has.
 bool hidden_in_one_scope(const analysis::extract::FileFacts& facts, std::uint32_t a,
                          std::uint32_t b);
+
+/// Whether no type that is built on its own has `of` once that is called `name`: a private one of
+/// Java, Python's `__load`, but for that of a class called by underscores alone, which mangles
+/// none.
+bool own_alone(const DefinedIn& of, std::string_view name);
 
 /// Those called `name` beside `nodes`, a symbol and what is renamed with it: each once, by row.
 std::vector<TakenBeside> taken_beside(const IndexSnapshot& snap,

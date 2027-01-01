@@ -128,7 +128,7 @@ struct Refs {
     std::vector<std::uint8_t> mixin;
 
     Mixin mixed(std::uint32_t row) const {
-        return static_cast<Mixin>(mixin[row] & ~(kMixinListed | kBaseValue));
+        return static_cast<Mixin>(mixin[row] & ~(kMixinListed | kBaseValue | kImplemented));
     }
 
     /// Of a base of TypeScript or JavaScript: `B` of `class A extends B`, no type but a value.

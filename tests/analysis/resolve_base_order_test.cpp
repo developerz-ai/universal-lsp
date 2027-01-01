@@ -161,6 +161,10 @@ INSTANTIATE_TEST_SUITE_P(
              "mixin Ask { void shut(); }\n"
              "class Till extends Gone with Ask { void go() { shut(); } }",
              "Ask", "candidate"),
+        dart("and an interface that is not here writes nothing",
+             "mixin Ask { void shut(); }\n"
+             "class Till with Ask implements Gone { void go() { shut(); } }",
+             "Ask"),
         dart("super's", "class Till extends Low with Mix { void go() { super.shut(); } }", "Mix"),
         dart("what a mixin is `on` is no base of it, which would go before the class",
              "mixin On on Low {}\nclass Mid extends Low { void shut() {} }\n"
@@ -197,6 +201,13 @@ INSTANTIATE_TEST_SUITE_P(
                           "certain", "turn"),
                       php("or of one that is not here", "$this->turn();", "Mix", "candidate",
                           "turn", {}, "Gone"),
+                      EdgeCase{"and an interface that is not here writes nothing",
+                               {{"a.php", kPhp + "interface Near extends Far {}\n"
+                                                 "class Till implements Near, Gone {\n  use Mix;\n"
+                                                 "  function go() { $this->turn(); }\n}\n"}},
+                               "a.php:Till::go",
+                               "a.php:Mix::turn",
+                               "certain"},
                       php("a class above has it from its trait", "parent::shut();", "Mix",
                           "certain", "shut", "class Low2 extends Low { use Mix; }\n", "Low2")));
 

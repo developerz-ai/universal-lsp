@@ -184,6 +184,8 @@ enum class Mixin : std::uint8_t { none, included, prepended, extended, extended_
 inline constexpr std::uint8_t kMixinListed = 1U << 7U;
 /// Beside it in Refs::mixin (Refs::base_is_value, Refs::checked_against).
 inline constexpr std::uint8_t kBaseValue = 1U << 6U;
+/// Beside it of a base that a class of PHP or Dart `implements`: it has no body for a member.
+inline constexpr std::uint8_t kImplemented = 1U << 5U;
 
 constexpr bool of_singleton_class(Mixin mixin) noexcept {
     return mixin == Mixin::extended || mixin == Mixin::extended_first;

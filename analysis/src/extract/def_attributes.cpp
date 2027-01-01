@@ -156,6 +156,10 @@ std::uint8_t mixed_in(std::string_view language, TSNode name) {
     const auto around = parse::parent_of(name);
     bool mixed = (language == "php" && is(around, "use_declaration")) ||
                  (language == "dart" && is(around, "mixins"));
+    if ((language == "php" && is(around, "class_interface_clause")) ||
+        (language == "dart" && is(around, "interfaces"))) {
+        return kImplemented;
+    }
     if (language == "java") { // `implements a.Till<Row>, Lamp`
         constexpr int kDeepest = 4;
         auto list = around;

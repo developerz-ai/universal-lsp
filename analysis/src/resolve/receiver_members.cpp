@@ -309,6 +309,7 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
     there.member_depth_ = depth + 1;
     const auto parents = order.rows();
     bool gone = false;             // a base is not here, and none has been found to have it
+    bool may_write = false;        // and it is more than an interface, which has no body for it
     std::vector<SymRef> asked_for; // by a trait or a mixin that does not write it
     bool hidden = false;           // and that one may have it before those behind it
     // An attribute that a Python class assigns is its own where no base here declares it.
@@ -332,6 +333,7 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
                 continue;
             }
             gone = true;
+            may_write = may_write || !o.base(r).implemented;
             hidden = hidden || order.hides(r);
             if (hidden && !guesses_past(o.language)) {
                 return std::nullopt;
@@ -382,7 +384,7 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
             return with_extended(overloads.above(refused, std::move(*inherited)));
         }
     }
-    if (!asked_for.empty() && gone) { // one that is not here may write it
+    if (!asked_for.empty() && may_write) {
         ws_.behind = std::move(asked_for);
         return std::nullopt;
     }

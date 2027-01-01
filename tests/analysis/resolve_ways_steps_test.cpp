@@ -12,6 +12,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
 
 namespace {
 
@@ -21,10 +22,17 @@ using Files = std::map<std::string, std::string>;
 
 constexpr int kFew = 250;
 
+/// Of files with the same text once: what is counted is the looking up, and the extraction of
+/// thousands of them was most of what a test cost.
 std::shared_ptr<const resolve::FactsSource> facts(const std::string& language,
                                                   const std::string& text) {
-    return resolve::in_memory(
-        std::make_shared<const extract::FileFacts>(test::extract(language, text)));
+    static std::map<std::pair<std::string, std::string>, std::shared_ptr<const extract::FileFacts>>
+        known;
+    auto& its = known[{language, text}];
+    if (!its) {
+        its = std::make_shared<const extract::FileFacts>(test::extract(language, text));
+    }
+    return resolve::in_memory(its);
 }
 
 /// What the imports and references of `files` cost to look up, their extraction left out.

@@ -191,11 +191,10 @@ TEST_P(EngineKilledMove, BeforeEachChangeOfTheDisk) {
 
 INSTANTIATE_TEST_SUITE_P(Ways, EngineKilledMove,
                          ::testing::Values(Way{"Usual"}, Way{"WithoutLinks", false},
-                                           Way{"WithoutExclusiveRenames", true, false},
                                            Way{"GivingUp", true, true, false},
                                            Way{"GivingUpWithoutLinks", false, true, false},
-                                           Way{"GivingUpWithoutExclusiveRenames", true, false,
-                                               false}),
+                                           // where no importer can be written
+                                           Way{"WithoutExclusiveRenames", true, false, false}),
                          [](const auto& way) { return way.param.name; });
 
 } // namespace

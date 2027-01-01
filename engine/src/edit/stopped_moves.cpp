@@ -95,11 +95,12 @@ void end_one(const fs::path& root, const fs::path& staging, const fs::path& was,
     const bool leads = of->leads(old, kept);
     bool proven = leads && is_same_file(root, kept, file);
     if (leads && !proven) {
-        const auto which = held_at(kept); // before it is read
+        const auto which = held_at(kept);            // before it is read
+        const bool busy = is_open_for_writing(file); // before it is read as well
         const auto text = workspace::read_text_if_exists(file);
         const auto other = another_file(root, kept, file);
-        proven = text && other && of->was(*text) && of->becomes(*other) && of->is_for(which) &&
-                 has_access_of(file, kept);
+        proven = !busy && text && other && of->was(*text) && of->becomes(*other) &&
+                 of->is_for(which) && has_access_of(file, kept);
         if (proven) {
             for (const auto& record : records_of_new(kept, old, *text, *other)) {
                 fs::remove(record, ignored);

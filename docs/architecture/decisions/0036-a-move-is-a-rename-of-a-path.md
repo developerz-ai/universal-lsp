@@ -67,6 +67,16 @@ file it leads to. Editors ask the same before they move a file (`workspace/willR
   they were: a look and a plain rename lose what somebody saves between the two. Whether a disk has it,
   only doing it tells. So the disk of a file that is copied to another one is tried with a file of ours
   first: an old file that is out of its place has to be able to go back.
+- **A file is written over by a swap in one step, or not at all** (`RENAME_EXCHANGE`, `RENAME_SWAP`,
+  `ReplaceFileW`): what comes out is compared with what the edit was planned on, and goes back when it
+  differs. A disk that has no such step (NFS, exFAT) is refused, as a rename over the file would lose what
+  somebody saves right before it. A version did that there, with a second name of the old file first: the
+  second name was of the file before the save. A move that has no importer to write is made there.
+- **Who has the old file open for writing keeps it.** A save in place is a handle that is open till its last
+  byte, and with another file under the new name that byte would be lost. With the old file out of its
+  place nobody gets a new handle, and Linux (a lease) and Windows (the sharing mode) say whether there is
+  one: then it goes back, and is told. macOS does not say it, nor does every network disk: there such a
+  write is lost that comes once the old text was read for the last time.
 - **No move and no edit reaches what version control keeps** (`engine/edit/closed_places.hpp`). `tools` to
   `.git/hooks` was a move like any other, and the next commit ran it: whoever lets an agent move files had
   let it run programs. The name is compared in any case, and a directory with `HEAD`, `objects` and `refs`

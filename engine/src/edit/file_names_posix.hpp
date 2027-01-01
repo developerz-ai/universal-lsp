@@ -21,6 +21,7 @@
 
 #if defined(__linux__)
 #include <linux/fs.h>
+#include <signal.h>
 #include <sys/syscall.h>
 #endif
 
@@ -52,6 +53,27 @@ inline std::optional<Held> held_at(const fs::path& path) {
     struct stat info {};
 
     return ::lstat(path.c_str(), &info) == 0 ? std::optional(held_of(info)) : std::nullopt;
+}
+
+/// Whether a process that has the file `path` open may still write to it. Of a file that is out of
+/// its place nobody gets a new handle, so a no stays one. Only Linux tells it, by a lease that it
+/// gives for no file which is open so, and not on every disk: elsewhere the answer is no.
+inline bool is_open_for_writing(const fs::path& path) {
+#if defined(__linux__)
+    const core::UniqueFd file(::open(path.c_str(), O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC));
+    // Who opens it while the lease is held is made to wait, and this process gets a signal: one
+    // that ends nobody, as the usual one would.
+    if (!file.valid() || ::fcntl(file.get(), F_SETSIG, SIGURG) != 0) {
+        return false;
+    }
+    if (::fcntl(file.get(), F_SETLEASE, F_RDLCK) != 0) {
+        return errno == EAGAIN;
+    }
+    ::fcntl(file.get(), F_SETLEASE, F_UNLCK);
+#else
+    static_cast<void>(path);
+#endif
+    return false;
 }
 
 /// Whether another name than `path` leads to the file too.
@@ -223,32 +245,6 @@ inline std::error_code move_new(int from, const char* old_name, int to, const ch
         errno = taken ? EEXIST : ENOTSUP;
     }
     return {errno, std::system_category()};
-}
-
-/// The same as swap_names() where the disk has no such step: the file of `in` gets a second name in
-/// `own`, and then loses its own to the other. So it is the very file that is held, with its other
-/// names. What somebody renames there between the two is lost. std::errc::not_supported: it can
-/// have no second name, or is a link.
-inline std::error_code swap_by_link(int own, int in, const char* name) {
-    struct stat there {};
-
-    if (::fstatat(in, name, &there, AT_SYMLINK_NOFOLLOW) != 0) {
-        return {errno, std::system_category()};
-    }
-    if (!S_ISREG(there.st_mode)) {
-        return std::make_error_code(std::errc::not_supported);
-    }
-    if (::linkat(in, name, own, replaced_name, 0) != 0) {
-        return {is_no_link(errno) ? ENOTSUP : errno, std::system_category()};
-    }
-    if (::renameat(own, name, in, name) != 0) {
-        const std::error_code refused(errno, std::system_category());
-        ::unlinkat(own, replaced_name, 0);
-        return refused;
-    }
-    return ::renameat(own, replaced_name, own, name) == 0
-               ? std::error_code{}
-               : std::error_code{errno, std::system_category()};
 }
 
 /// One of the two for paths below `root`.

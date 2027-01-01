@@ -1,6 +1,8 @@
 // edit::move_files and a file that others have: a process that writes to it, another name, a second
 // call of the same move. What does not change is not copied, so nothing of it is left behind.
 #include "edit_files.hpp"
+#include "engine/core/error.hpp"
+#include "engine/core/handles.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/edit/move_files.hpp"
 #include "stopped_calls.hpp"
@@ -17,6 +19,7 @@
 #include <vector>
 
 #if defined(__linux__)
+#include <fcntl.h>
 #include <sys/xattr.h>
 #endif
 #if !defined(_WIN32)
@@ -282,7 +285,8 @@ TEST_F(EngineMoveOpenFiles, AStopTakesTheNewNameBackAndNotTheFile) {
 
 #if !defined(_WIN32)
 // The last of its saves is out of its place when the move gives up, and may be the one copy: it is
-// kept, and the answer has its path.
+// kept, and the answer has its path. What is in place was saved over the new text, so both files
+// that it may import are there.
 TEST_F(EngineMoveOpenFiles, AStopByAProgramThatNeverStopsSavingNamesTheCopyItKeeps) {
     int saves = 0;
     const auto out = move_files(dir_.path(), log(), main(), {}, [&](const fs::path& path) {
@@ -290,15 +294,79 @@ TEST_F(EngineMoveOpenFiles, AStopByAProgramThatNeverStopsSavingNamesTheCopyItKee
             ulsp::test::save_by_rename(path, std::to_string(++saves));
         }
     });
-    EXPECT_FALSE(out.moved);
-    EXPECT_FALSE(fs::exists(at("lib")));
-    ASSERT_EQ(out.blocked.size(), 1U);
+    EXPECT_TRUE(fs::equivalent(at("dev.log"), at("lib/dev.log")));
+    ASSERT_TRUE(out.failed);
     const auto kept = ulsp::test::staged_beside(at("main.ts"));
     ASSERT_FALSE(kept.empty());
     EXPECT_EQ(slurp(kept / "main.ts"), std::to_string(saves));
-    EXPECT_NE(out.blocked[0].problem.find(ulsp::core::path_to_utf8(kept / "main.ts")),
+    EXPECT_NE(out.failed->problem.find(ulsp::core::path_to_utf8(kept / "main.ts")),
               std::string::npos)
+        << out.failed->problem;
+}
+
+// Somebody saved the importer right before it was written, and again with the new import in it, and
+// then the first save cannot be put back. The file that the import leads to stays.
+TEST_F(EngineMoveOpenFiles, ASaveMadeFromTheNewTextKeepsWhatItImports) {
+    const std::string with_more = "import './lib/util'\n// mine\n";
+    int calls = 0;
+    const auto out = move_files(dir_.path(), util(), main(), {}, [&](const fs::path& path) {
+        if (path != at("main.ts")) {
+            return;
+        }
+        if (++calls == 1) {
+            ulsp::test::save_by_rename(path, "import './util'\n// first\n");
+        } else if (calls == 2) {
+            ulsp::test::save_by_rename(path, with_more);
+            throw ulsp::core::IoError("test", "the disk is gone", "none");
+        }
+    });
+    EXPECT_EQ(slurp(at("main.ts")), with_more);
+    EXPECT_EQ(slurp(at("lib/util.ts")), "import '../log'\n");
+    EXPECT_EQ(slurp(at("util.ts")), "import './log'\n");
+    EXPECT_TRUE(out.failed);
+    EXPECT_EQ(out.stuck.size(), 1U);
+}
+#endif
+
+#if defined(__linux__)
+/// Whether the system says of `file` that nobody has it open for writing.
+bool tells_of_writers(const fs::path& file) {
+    const ulsp::core::UniqueFd open(::open(file.c_str(), O_RDONLY | O_CLOEXEC));
+    return ::fcntl(open.get(), F_SETLEASE, F_RDLCK) == 0 &&
+           ::fcntl(open.get(), F_SETLEASE, F_UNLCK) == 0;
+}
+
+// A save in place is a file that is open till its last byte is written. The new file is another
+// one, so the old one stays for it: also where it was written out of its place, before it went.
+TEST_F(EngineMoveOpenFiles, AnOldFileThatAProgramIsWritingToStays) {
+    if (!tells_of_writers(at("util.ts"))) {
+        GTEST_SKIP() << "this disk does not tell who has a file open";
+    }
+    std::ofstream program(at("util.ts"), std::ios::app | std::ios::binary);
+    const auto out = move_files(dir_.path(), util(), main());
+    program << "// saved\n" << std::flush;
+    EXPECT_TRUE(out.moved);
+    ASSERT_EQ(out.left.size(), 1U);
+    EXPECT_EQ(out.left[0].path, at("util.ts"));
+    EXPECT_EQ(out.left[0].why, "a program has it open and may still write to it");
+    EXPECT_EQ(slurp(at("util.ts")), "import './log'\n// saved\n");
+}
+
+// Nor is a file written over that one has open.
+TEST_F(EngineMoveOpenFiles, AnImporterThatAProgramIsWritingToIsNotWritten) {
+    if (!tells_of_writers(at("main.ts"))) {
+        GTEST_SKIP() << "this disk does not tell who has a file open";
+    }
+    std::ofstream program(at("main.ts"), std::ios::app | std::ios::binary);
+    const auto out = move_files(dir_.path(), util(), main());
+    program << "// saved\n" << std::flush;
+    EXPECT_FALSE(out.moved);
+    EXPECT_TRUE(out.left.empty());
+    ASSERT_EQ(out.blocked.size(), 1U);
+    EXPECT_NE(out.blocked[0].problem.find("is open in a program"), std::string::npos)
         << out.blocked[0].problem;
+    EXPECT_EQ(slurp(at("main.ts")), "import './util'\n// saved\n");
+    EXPECT_FALSE(fs::exists(at("lib")));
 }
 #endif
 

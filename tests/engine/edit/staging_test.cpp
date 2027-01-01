@@ -198,7 +198,8 @@ TEST(EngineStaging, AProgramThatNeverStopsSavingLosesNothing) {
         save_by_rename(path, std::to_string(++saves));
     });
     EXPECT_EQ(saves, 4) << "the edit, and three times putting back";
-    EXPECT_EQ(out.written, 0U);
+    EXPECT_TRUE(out.failed) << "what is there may be made from the new text";
+    EXPECT_EQ(out.written, 1U);
     const auto* stopped = stopped_by(out);
     ASSERT_NE(stopped, nullptr);
     EXPECT_FALSE(stopped->drifted);

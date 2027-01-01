@@ -82,6 +82,15 @@ inline std::optional<Held> held_at(const fs::path& path) {
                 info->ftLastWriteTime.dwHighDateTime, info->ftLastWriteTime.dwLowDateTime};
 }
 
+/// Whether a process that has the file `path` open may still write to it. Of a file that is out of
+/// its place nobody gets a new handle, so a no stays one.
+inline bool is_open_for_writing(const fs::path& path) {
+    const auto alone = core::own_handle(
+        ::CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
+                      OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+    return !alone && ::GetLastError() == ERROR_SHARING_VIOLATION;
+}
+
 /// Whether another name than `path` leads to the file too.
 inline bool has_other_name(const fs::path& path) {
     const auto info = information(path);
@@ -362,9 +371,6 @@ public:
                      : replace_fix);
     }
 
-    /// Not needed: what ReplaceFile cannot replace has no second name either (FAT), or is a link.
-    static Swap exchange_by_link() { return Swap::unsupported; }
-
     /// Puts the file in place where nothing is; false: something is there.
     bool place() {
         if (const auto refused = move_new(held_, target_)) {
@@ -381,6 +387,8 @@ public:
             cannot("replace", target_, ec.value(), replace_fix);
         }
     }
+
+    bool is_written_to() const { return is_open_for_writing(held_); }
 
     bool has_text(std::string_view text) const {
         const auto file = core::MappedFile::open(held_);

@@ -10,7 +10,6 @@
 #include <optional>
 #include <string>
 #include <system_error>
-#include <utility>
 
 namespace ulsp::edit {
 
@@ -50,19 +49,7 @@ bool is_placed(const fs::path& staging, const fs::path& file) {
     return held.empty() || (held.size() == 1 && is_one_file(file, held.front()));
 }
 
-/// `all` that is in `staging`, but for a second name of the file that is in its place: the kill
-/// came inside of a swap that is made of two steps (swap_by_link).
-std::vector<fs::path> held_alone(const fs::path& staging, const StagingRecord& of,
-                                 std::vector<fs::path> all) {
-    std::erase_if(all, [&](const fs::path& file) {
-        return of.what == Staged::written && file.filename() == replaced_name &&
-               is_one_file(file, in_place(staging, of));
-    });
-    return all;
-}
-
-/// Whether nobody needs what `staging` holds, by what its record says and the disk has. `held` is
-/// that, by held_alone().
+/// Whether nobody needs what `staging` holds, by what its record says and the disk has.
 bool is_done_with(const fs::path& staging, const StagingRecord& of,
                   const std::vector<fs::path>& held) {
     if (held.size() == 1 && held.front().filename() == unfinished_name) {
@@ -162,8 +149,7 @@ bool clear_staging(const fs::path& staging) {
     if (!of || of->what == Staged::old || owner_of(staging, *of) != Owner::gone) {
         return false;
     }
-    const auto all = entries_of(staging);
-    const auto held = held_alone(staging, *of, all);
+    const auto held = entries_of(staging);
     std::error_code ignored; // it stays, as it did
     if (of->what == Staged::made && held.size() == 1 &&
         is_one_file(in_place(staging, *of), held.front())) {
@@ -173,7 +159,7 @@ bool clear_staging(const fs::path& staging) {
     if (!is_done_with(staging, *of, held)) {
         return false;
     }
-    for (const auto& file : all) {
+    for (const auto& file : held) {
         fs::remove(file, ignored);
     }
     return fs::remove(staging, ignored);
@@ -200,16 +186,14 @@ std::vector<fs::path> left_by_stopped(const fs::path& root, std::span<const fs::
         if (owner == detail::Owner::at_work || !detail::is_staging_below(root, staging)) {
             continue;
         }
-        auto held = detail::entries_of(staging);
-        if (of) {
-            held = detail::held_alone(staging, *of, std::move(held));
-        }
+        const auto held = detail::entries_of(staging);
         if (held.empty()) {
             continue; // the record of a new file, or nothing at all
         }
         const bool known = of && of->what != detail::Staged::old && owner == detail::Owner::gone;
         if (!known || !(detail::is_done_with(staging, *of, held) ||
-                        detail::is_one_file(detail::in_place(staging, *of), held.front()))) {
+                        (held.size() == 1 &&
+                         detail::is_one_file(detail::in_place(staging, *of), held.front())))) {
             out.push_back(staging);
         }
     }

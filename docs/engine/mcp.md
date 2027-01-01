@@ -975,7 +975,11 @@ doc comment, and what a plugin marks as `@doc.attribute` (Elixir's `@doc` and `@
 
 A file with CRLF line ends gets CRLF from every edit. The new file is on the disk before it takes
 the old one's name (fsync, then the swap, then the directory): a machine that stops has one or the
-other, never an empty one.
+other, never an empty one. No tool writes to a file on a disk that cannot swap two files in one step (NFS,
+exFAT, some mounts): a save made at that moment would be lost. The answer is an error that says so, and the
+preview shows what to write by hand. A file that a program has open for writing is not written either, where
+the system tells it: on Linux and Windows, not on macOS, and not on every network disk. There what that
+program writes after the edit is lost.
 
 Not seen as a part of the function below it: a Haskell type signature and an Erlang `-spec`. They
 stay after a `delete`, and neither parse check nor definition says so.
@@ -1177,8 +1181,8 @@ same call goes on from there.
 - **A file whose text stays is the same file under its new name** (a hard link, then the old name goes):
   a process that has it open, a database or a log, goes on writing to it, and its other names, times,
   owner and attributes stay. On another file system it is a copy, and so it is where the file system has no
-  links, or refuses this one. The answer says so: what a process that has the old one open writes from
-  then on is in neither. Without links a file that is not indexed is renamed instead, never onto one that
+  links, or refuses this one. The answer says so. On Linux and Windows an old file that a process has open for
+  writing stays then, and is told; elsewhere what that process writes from then on is in neither. Without links a file that is not indexed is renamed instead, never onto one that
   is there. If a file that moves or is written has its name in it, the move is refused, and says to move
   that one by hand first.
 - **On Windows a file that somebody has open may keep both names.** A program that does not share the
@@ -1195,7 +1199,8 @@ same call goes on from there.
   summary says so, and the body names each under `moved or removed by somebody else meanwhile`. Where the
   file is found at another place too, or the new one is gone as well, the status is `error`: which place is
   wanted, only the two who asked know.
-- **A file whose text changes** is written anew, as by every edit: its other hard links keep the old text.
+- **A file whose text changes** is written anew, as by every edit: its other hard links keep the old text. Where
+  a program has the old one open for writing, that stays beside the new one, and is told.
 - **An old name goes by way of a `.ulsp-tmp-o*` directory** beside it. While it is there the new one is
   read once more, and has to be that same file, or the one that this move made, with the planned text and the
   access rules of the old one;

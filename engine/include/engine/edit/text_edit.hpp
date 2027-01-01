@@ -90,11 +90,12 @@ using ReplaceFault = std::function<void(const std::filesystem::path&)>;
 /// cannot be replaced, those before it are put back if that can be done: a disk
 /// that is full, or a save of the new text, may keep one from it. So nothing was
 /// written only where `written` is 0; otherwise `failed` is set, `left` names each
-/// file that holds its new text, and every other one is as it was. A process that is
-/// killed half way takes nothing back: a file whose old text says what is still to
-/// be done belongs last. Below `root`, if it is given, a file is reached by
-/// directories alone, also when a link takes the place of one meanwhile, and one of
-/// version control's own is blocked (closed_places.hpp).
+/// file that holds its new text, or one that may be made from it, and every other
+/// one is as it was. A disk that cannot swap two files in one step is not written to. A process
+/// that is killed half way takes nothing back: a file whose old text says what is still to be done
+/// belongs last. Below `root`, if it is given, a file is reached by directories alone, also when a
+/// link takes the place of one meanwhile, and one of version control's own is blocked
+/// (closed_places.hpp).
 ReplaceOutcome replace_files(std::span<const Replacement> files, const ReplaceFault& fault = {},
                              const std::filesystem::path& root = {});
 

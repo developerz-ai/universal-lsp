@@ -13,6 +13,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <system_error>
 #include <variant>
 #include <vector>
 
@@ -149,6 +150,37 @@ TEST_F(EngineUpdateRollback, TheCopyToGoBackToIsNotReplacedByItself) {
     EXPECT_EQ(running(), "broken");
     EXPECT_EQ(names(), (std::vector<std::string>{previous_name(), "ulsp"}));
 }
+
+#if !defined(_WIN32)
+// On a disk that takes `.ULSP.PREVIOUS` for it, that is the same entry. A link stands for it here:
+// another name too, by which the one file is reached.
+TEST_F(EngineUpdateRollback, NorByAnotherNameThatLeadsToIt) {
+    const fs::path kept = ulsp::update::previous_path(target());
+    spit(target(), "v2");
+    spit(kept, "v1");
+    const fs::path other = dir_.path() / ".ULSP.PREVIOUS";
+    std::error_code same; // where the disk takes the two for one
+    fs::create_symlink(kept.filename(), other, same);
+    EXPECT_FALSE(ulsp::update::replaceable(other));
+    EXPECT_FALSE(ulsp::update::replace_binary(other, "v3", any));
+    EXPECT_EQ(slurp(kept), "v1");
+    EXPECT_EQ(slurp(other), "v1");
+}
+
+// Killed once the running binary had its second name, and before the new one came: there is nothing
+// to go back to, and the next update is made.
+TEST_F(EngineUpdateRollback, AnUpdateThatWasKilledBeforeItReplacedAnything) {
+    spit(target(), "v1");
+    fs::create_hard_link(target(), ulsp::update::previous_path(target()));
+    const auto back = ulsp::update::rollback_binary(target(), any);
+    ASSERT_FALSE(back);
+    EXPECT_NE(back.error().problem().find("itself"), std::string::npos) << back.error().problem();
+    EXPECT_TRUE(ulsp::update::replaceable(target()));
+    ASSERT_TRUE(ulsp::update::replace_binary(target(), "v2", any));
+    EXPECT_EQ(running(), "v2");
+    EXPECT_EQ(previous(), "v1");
+}
+#endif
 
 TEST_F(EngineUpdateRollback, TheCommandToDoItByHandIsOfWordsWhateverThePath) {
     const fs::path target = fs::path("/opt/o'brien") / "ulsp";

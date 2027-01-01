@@ -122,7 +122,7 @@ Manager detect_manager(const std::filesystem::path& executable) {
 }
 
 bool replaceable(const std::filesystem::path& executable) {
-    if (executable.filename() == previous_path(executable).filename()) {
+    if (is_previous(executable)) {
         return false; // the copy to go back to, run in place of one that does not start
     }
     const std::filesystem::path dir = executable.parent_path();

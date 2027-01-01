@@ -98,9 +98,9 @@ if ($env:OS -eq 'Windows_NT') {
 # text it is a directory nobody has.
 $directories = {
   param([string]$path)
-  $path -split ';' | ForEach-Object {
-    if ($kind -eq 'ExpandString') { [Environment]::ExpandEnvironmentVariables($_) } else { $_ }
-  }
+  # All of it, and then its parts: one %VAR% may hold several.
+  if ($kind -eq 'ExpandString') { $path = [Environment]::ExpandEnvironmentVariables($path) }
+  $path -split ';'
 }
 $onPath = (& $directories $userPath) -contains $bin
 # A % or a ; may be in the name of a directory. PATH has no way to say that it is.

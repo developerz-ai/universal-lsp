@@ -67,7 +67,8 @@ function suitesOf({ args: [names = [], ...args], written }: Command, commands: C
   return names.map((suite, i) => [
     ...args.flatMap((files, at) => (goesAlong(at, files) ? files.slice(i, i + 1) : files)),
     ...commands
-      .filter(({ name, args: [target] }) => name === 'target_sources' && target?.includes(suite))
+      .filter(({ name, called, offWindows }) => name === 'target_sources' && !called && !offWindows)
+      .filter(({ args: [target] }) => target?.includes(suite))
       .flatMap((more) => more.args.slice(1).flat()),
   ]);
 }

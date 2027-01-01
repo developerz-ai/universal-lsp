@@ -61,6 +61,14 @@ describe('empty-suites', () => {
     const below = { 'x/CMakeLists.txt': add, 'x/a_test.cpp': POSIX };
     expect(await files('if(NOT WIN32)\n  add_subdirectory(x)\nendif()\n', below)).toEqual([]);
     expect(await files('add_subdirectory(x)\n', below)).toEqual(['tests/x/a_test.cpp']);
+    // Two ways lead there, and one of them is Windows' own, whichever is followed first.
+    const deep = { 'x/CMakeLists.txt': 'add_subdirectory(y)\n', 'x/y/CMakeLists.txt': add };
+    for (const condition of ['WIN32', 'NOT WIN32']) {
+      const list = `if(${condition})\n  add_subdirectory(x)\nelse()\n  add_subdirectory(x)\nendif()\n`;
+      expect(await files(list, { ...deep, 'x/y/a_test.cpp': POSIX })).toEqual([
+        'tests/x/y/a_test.cpp',
+      ]);
+    }
   });
 
   it('asks all files of one suite together', async () => {
@@ -77,6 +85,9 @@ describe('empty-suites', () => {
       'target_sources(one PRIVATE b_test.cpp)\n';
     const tests = { 'a_test.cpp': POSIX, 'b_test.cpp': EVERYWHERE, 'c_test.cpp': POSIX };
     expect(await files(list, tests)).toEqual(['tests/c_test.cpp']);
+    // Not where Windows does not come by.
+    const elsewhere = list.replace(/target_sources.*/, 'if(NOT WIN32)\n  $&\nendif()');
+    expect(await files(elsewhere, tests)).toEqual(['tests/a_test.cpp', 'tests/c_test.cpp']);
   });
 
   it('takes each word of a loop for a suite of its own', async () => {

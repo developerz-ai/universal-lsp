@@ -177,6 +177,17 @@ const std::string* Workspace::unlisted_above(std::string_view path) const {
     return below ? &*std::prev(after) : nullptr;
 }
 
+bool Workspace::stays_by_unread_rules(std::string_view path) const {
+    const bool below = std::ranges::any_of(unread_, [&](const auto& each) {
+        const std::string_view file = each.first;
+        return detail::names_ignore_file(file) &&
+               path.starts_with(file.substr(0, file.rfind('/') + 1)); // npos + 1 is 0
+    });
+    const std::string git_path = prefix_ + std::string(path);
+    return below && table_.find(path) && config_->wants_file(git_path) &&
+           config_->verdict(nullptr, tracked_, git_path, false) == Verdict::take;
+}
+
 std::vector<WalkProblem> Workspace::unread() const {
     std::vector<WalkProblem> out;
     for (const std::string& dir : unlisted_) {

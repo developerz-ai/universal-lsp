@@ -264,9 +264,20 @@ void Workspace::commit(const watch::Batch& batch) {
         unlisted_.empty() ? std::vector<core::FileId>{} : table_.live_under(unlisted_);
     for (const core::FileId id : table_.live_under(scan.subtrees)) {
         const std::string& path = table_.path(id);
-        if (!scan.candidates.contains(path) && !std::ranges::binary_search(kept, id)) {
-            scan.gone.insert(path);
+        if (scan.candidates.contains(path) || std::ranges::binary_search(kept, id)) {
+            continue;
         }
+        if (stays_by_unread_rules(path)) {
+            const auto info = scan.names.stat(root_, path);
+            if (!info) {
+                continue;
+            }
+            if (info.value() && info.value()->kind == detail::EntryKind::file) {
+                scan.candidates.emplace(path, info.value()->stat);
+                continue;
+            }
+        }
+        scan.gone.insert(path);
     }
 
     std::vector<std::string> paths;
@@ -378,7 +389,8 @@ void Workspace::check_path(const std::string& path, Scan& scan) {
     if (verdict == Verdict::left_out) {
         note_left_out(path);
     }
-    if (verdict != Verdict::take || !config_->wants_file(git_path) || core::has_control(path)) {
+    if ((verdict != Verdict::take || !config_->wants_file(git_path) || core::has_control(path)) &&
+        !(present->kind == detail::EntryKind::file && stays_by_unread_rules(path))) {
         forget_skipped(path);
         scan.gone.insert(path);
         return;

@@ -314,7 +314,7 @@ count as changed.
   `require_relative` (beside the file and nowhere else, as Ruby has it), `require` over `lib/`, `app/`, root (a constant that no file requires:
   _Ruby constants by their place_ below); C/C++
   includer directory (of `<till.h>` last, and not where the system has a header of that name), then
-  compile_commands.json's `-iquote` (not of `<till.h>`), `-I` and `-isystem`, in that order, and for a
+  compile_commands.json's `-iquote` (not of `<till.h>`), `-I` and `-isystem`, in that order (a directory that both say is of the last), and for a
   file that has a command there nothing else: what those directories have not is not indexed. For any other,
   then `include/`, then the one workspace header whose path ends in a spec that
   names a directory (`engine/core/error.hpp`), or for a bare quoted `"lib.h"` the one in a

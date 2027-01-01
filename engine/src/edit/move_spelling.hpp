@@ -10,6 +10,7 @@
 #include "engine/edit/move_plan.hpp"
 
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <optional>
 #include <string>
@@ -68,6 +69,7 @@ std::string path_before(const std::vector<PathMove>& moves, std::string_view pat
 
 /// The two layouts of the workspace.
 struct Layouts {
+    const std::filesystem::path& root;
     const analysis::parse::LanguageRegistry& languages;
     const analysis::resolve::ProjectConfig& project;
     const analysis::resolve::ProjectConfig& project_after;

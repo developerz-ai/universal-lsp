@@ -144,6 +144,52 @@ TEST_F(EngineMcpMovePythonDoubt, NotANameThatThePackageGivesTheModule) {
              {"main.py", "from app import desk as till\n\ntill.open()\n"}});
 }
 
+// `desk.till` would be read of the parameter, and the import would take the place of the variable.
+TEST_F(EngineMcpMovePythonDoubt, APackageWhoseNewNameIsTaken) {
+    const std::string why = "  `desk` means something else where `app.till` is used\n";
+    refuses({{"app/__init__.py", ""},
+             {"app/till.py", kTill},
+             {"desk/__init__.py", ""},
+             {"a.py", "import app.till\n\n\ndef run(desk):\n    app.till.open()\n"
+                      "    return desk\n"},
+             {"b.py", "import app.till\n\ndesk = app.till.open()\n"}},
+            "app/till.py", "desk/till.py",
+            "- a.py:1  import app.till\n" + why + "- b.py:1  import app.till\n" + why);
+}
+
+TEST_F(EngineMcpMovePythonDoubt, NotAPackageWhoseNewNameIsTakenElsewhere) {
+    applies({{"app/__init__.py", ""},
+             {"app/till.py", kTill},
+             {"desk/__init__.py", ""},
+             {"desk/lamp.py", kTill},
+             {"main.py", "import app.till\nimport desk.lamp\n\napp.till.open()\ndesk.lamp.open()\n"
+                         "\n\ndef run(desk):\n    return desk\n"}},
+            "app/till.py", "desk/till.py",
+            {{"main.py", "import desk.till\nimport desk.lamp\n\ndesk.till.open()\n"
+                         "desk.lamp.open()\n\n\ndef run(desk):\n    return desk\n"}});
+}
+
+// `python -m src.app.run` finds no `other`, and nothing says that src/ is searched.
+TEST_F(EngineMcpMovePythonDoubt, ANeighbourThatLeavesThePackageBelowSrc) {
+    refuses({{"src/app/__init__.py", ""},
+             {"src/app/run.py", "from . import till\n"},
+             {"src/app/till.py", kTill},
+             {"src/other/__init__.py", ""}},
+            "src/app/till.py", "src/other/till.py",
+            "- src/app/run.py:1  from . import till\n  `src/other` is not below a directory that "
+            "this file is known to import from\n");
+}
+
+TEST_F(EngineMcpMovePythonDoubt, NotWhereTheProjectSaysThatSrcIsSearched) {
+    applies({{"pyproject.toml", "[tool.setuptools.packages.find]\nwhere = [\"src\"]\n"},
+             {"src/app/__init__.py", ""},
+             {"src/app/run.py", "from . import till\n"},
+             {"src/app/till.py", kTill},
+             {"src/other/__init__.py", ""}},
+            "src/app/till.py", "src/other/till.py",
+            {{"src/app/run.py", "from other import till\n"}});
+}
+
 // The `app` of one function is none of another's.
 TEST_F(EngineMcpMovePythonDoubt, APackageThatOnlyAnotherFunctionImports) {
     refuses({{"app/__init__.py", ""},

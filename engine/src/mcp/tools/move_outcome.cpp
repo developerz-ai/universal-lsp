@@ -29,6 +29,14 @@ void say_what_stays(render::Frame& f, const fs::path& root, const edit::MoveOutc
     });
 }
 
+/// Whether nothing is at `path`, nor behind a link that somebody put there.
+bool leads_nowhere(const fs::path& path) {
+    std::error_code ignored; // then nothing says that it is gone
+    const auto there = fs::symlink_status(path, ignored).type();
+    return there == fs::file_type::not_found ||
+           (there == fs::file_type::symlink && !fs::exists(path, ignored));
+}
+
 /// An old file that stays, or came back, though its new one is there, and is another file than
 /// that: two that say different things. Not a directory, nor a file that somebody has open on
 /// Windows and that has both names till he is done. Nor where the new one is gone by now: the old
@@ -39,8 +47,9 @@ void say_which_are_two(render::Frame& f, const fs::path& root, const edit::MoveO
         const auto move = std::ranges::find(moves, left.path, &edit::FileMove::from);
         std::error_code ignored; // then nothing says that it is one
         return !fs::is_directory(left.path, ignored) &&
-               (move == moves.end() || (fs::exists(fs::symlink_status(move->to, ignored)) &&
-                                        !fs::equivalent(move->from, move->to, ignored)));
+               (move == moves.end() ||
+                (fs::exists(fs::symlink_status(move->to, ignored)) && !leads_nowhere(move->to) &&
+                 !fs::equivalent(move->from, move->to, ignored)));
     });
     if (two == done.left.end()) {
         return;
@@ -59,9 +68,7 @@ void say_which_is_missing(render::Frame& f, const fs::path& root, const edit::Mo
                           std::span<const edit::FileMove> moves) {
     for (const auto& left : done.left) {
         const auto move = std::ranges::find(moves, left.path, &edit::FileMove::from);
-        std::error_code ignored; // then nothing says that it is gone
-        if (move == moves.end() ||
-            fs::symlink_status(move->to, ignored).type() != fs::file_type::not_found) {
+        if (move == moves.end() || !leads_nowhere(move->to)) {
             continue;
         }
         const auto old = core::path_beneath(root, move->from);

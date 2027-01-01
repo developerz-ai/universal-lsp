@@ -77,6 +77,26 @@ TEST_F(EngineMcpMoveOutcome, NorIsAnOldFileWhoseNewOneIsGone) {
     EXPECT_EQ(f.body.find("remove the old one"), std::string::npos) << f.body;
 }
 
+#if !defined(_WIN32)
+// A link that leads to nothing, or to itself, is no second copy.
+TEST_F(EngineMcpMoveOutcome, NorIsAnOldFileWhoseNewOneIsALinkToNothing) {
+    fs::create_directories(root_ / "lib");
+    for (const std::string to : {"none.ts", "b.ts"}) {
+        fs::remove(root_ / "lib/b.ts");
+        fs::create_symlink(to, root_ / "lib/b.ts");
+        MoveOutcome done;
+        done.moved = true;
+        done.left = {{root_ / "src/b.ts", "lib/b.ts is not another file with the text"}};
+        const auto f = said(done);
+        EXPECT_EQ(f.status, "error");
+        EXPECT_TRUE(f.body.starts_with("cause: lib/b.ts is gone since this call put it there"))
+            << f.body;
+        EXPECT_NE(f.body.find("\nfix: keep src/b.ts, "), std::string::npos) << f.body;
+        EXPECT_EQ(f.body.find("remove the old one"), std::string::npos) << f.body;
+    }
+}
+#endif
+
 // Somebody saved the old one meanwhile: it says something that the new one does not.
 TEST_F(EngineMcpMoveOutcome, NorIsAnOldFileThatStaysBesideItsNewOne) {
     MoveOutcome done;

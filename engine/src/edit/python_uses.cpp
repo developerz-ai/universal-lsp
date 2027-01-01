@@ -161,6 +161,28 @@ std::string PythonUses::rename(std::uint32_t module, std::string_view spec, std:
         return "its uses are not told apart";
     }
     const bool same_first = first_of(to) == first;
+    const auto now = first_of(to);
+    std::set<std::uint32_t> others; // variables called `desk` that no import of that package binds
+    const auto variables = names_->variables();
+    const auto there = packages_.find(now);
+    for (std::uint32_t v = 0; v < variables.size() && !same_first; ++v) {
+        if (variables[v].name == now &&
+            (there == packages_.end() ||
+             std::ranges::find(there->second.loaded, v, &Loaded::variable) ==
+                 there->second.loaded.end())) {
+            others.insert(v);
+        }
+    }
+    const auto is_taken = [&](std::uint32_t at) {
+        return !others.empty() && std::ranges::any_of(names_->visible(at), [&](std::uint32_t v) {
+            return others.contains(v);
+        });
+    };
+    const auto taken =
+        "`" + std::string(now) + "` means something else where `" + std::string(spec) + "` is used";
+    if (is_taken(module)) { // the import itself would bind it anew
+        return taken;
+    }
     bool kept = false;                           // another import still gives the code here `app`
     std::set<std::uint32_t> held{own->variable}; // each variable that holds that `app`
     const auto& loaded = package->second.loaded;
@@ -190,6 +212,9 @@ std::string PythonUses::rename(std::uint32_t module, std::string_view spec, std:
         if (end && (here || same_first)) {
             if (text_.substr(use.at, *end - use.at).find('#') != std::string_view::npos) {
                 return "`" + std::string(spec) + "` is used with a comment in its name";
+            }
+            if (is_taken(use.at)) { // `def run(desk):`
+                return taken;
             }
             edits.push_back({use.at, static_cast<std::uint32_t>(*end), std::string(to)});
         } else if (end || (here && (use.write || (!kept && !another && !same_first)))) {

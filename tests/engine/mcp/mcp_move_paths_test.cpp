@@ -189,12 +189,22 @@ const MovedFiles kCases[] = {
                {"main.c", "#if __has_include(\"src/till.h\") && !__has_include( \"src/lamp.h\")\n"
                           "#include \"src/till.h\"\n#endif\nint main(void) { return 0; }\n"},
                {"split.c", "#if __has_include /* ours */ \\\n    ( /* or none */ \"src/till.h\")\n"
-                           "#include \"src/till.h\"\n#endif\n"}},
+                           "#include \"src/till.h\"\n#endif\n"},
+               {"behind.c", "/* optional */ #if __has_include(\"src/till.h\")\n"
+                            "#include \"src/till.h\"\n#endif\n"},
+               {"lines.c",
+                "/* it is\n   optional */ #if 1 /* and\n */ && __has_include(\"src/till.h\")\n"
+                "#include \"src/till.h\"\n#endif\n"}},
      .after = {{"main.c",
                 "#if __has_include(\"src/desk/till.h\") && !__has_include( \"src/lamp.h\")\n"
                 "#include \"src/desk/till.h\"\n#endif\nint main(void) { return 0; }\n"},
                {"split.c",
                 "#if __has_include /* ours */ \\\n    ( /* or none */ \"src/desk/till.h\")\n"
+                "#include \"src/desk/till.h\"\n#endif\n"},
+               {"behind.c", "/* optional */ #if __has_include(\"src/desk/till.h\")\n"
+                            "#include \"src/desk/till.h\"\n#endif\n"},
+               {"lines.c",
+                "/* it is\n   optional */ #if 1 /* and\n */ && __has_include(\"src/desk/till.h\")\n"
                 "#include \"src/desk/till.h\"\n#endif\n"}}},
     // A string or a comment that has the words says what it said, and is told.
     {.test = "WhatOnlySpellsThatQuestion",

@@ -1077,6 +1077,7 @@ rename to src/desk/till.ts
 - **What the moved file imports** is written from its new place, a file that is not indexed too
   (`./logo.svg`, `__DIR__ . "/../vendor/autoload.php"`).
 - **What names the path and is no import** is listed and not changed: `jest.mock("./till")`,
+  `#if __has_include("till.h")` in a file that does not include it,
   `patch("app.till.open")`, `import_module(".till", __package__)` or with `"app"`, Lua's
   `package.loaded["app.till"]`, `File.expand_path("../src/till", __FILE__)`, a list in `CMakeLists.txt`, a
   page, a symbolic link to it (`- pkg/till.ts  a symbolic link to ../src/till.ts`; an answer says if not
@@ -1154,7 +1155,7 @@ Refused, with the reason and nothing written:
   another by it: a package `desk/` before `desk.py`, a `core.py` before all that is in
   a `core/` without an `__init__.py`, and for `from app import desk` a `desk` that `app/__init__.py` binds;
 - `import app.till` that leaves `app`, in a file or a function that says more of `app` and has no other
-  import of it;
+  import of it, or whose new name (`desk` of `desk.till`) is a parameter or a variable where it is used;
 - a Sass module of which a file and a partial are there (`colors.scss`, `_colors.scss`): Sass takes neither;
 - `import app.till` whose uses have a comment in the name (`app  # ours`, and `.till` a line below): blanks
   and line breaks there are written over, a comment is somebody's;

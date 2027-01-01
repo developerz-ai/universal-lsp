@@ -77,12 +77,12 @@ public:
         request.again = again();
         request.keeps_edits = std::ranges::any_of(
             kept_, [](const auto& each) { return each.second.kind == Site::Kind::proven; });
-        if (auto refused = refuse_unseen(env_, request, family_.nodes, p_.bare)) {
+        if (auto refused = refuse_unseen(env_, request, family_.nodes, p_.new_name)) {
             return std::move(*refused);
         }
         std::string notes = renamed_all_the_same(snap_, definitions_, p_.keep);
         taken_ = taken_name(env_, p_, family_, written_places(open));
-        own_ = own_file_after(snap_, row_, p_.bare, p_.keep);
+        own_ = own_file_after(snap_, row_, p_.new_name, p_.keep);
         if (!unread) {
             ask_of_what_stays();
             if (auto refused = refuse_idle(env_, request, p_.keep)) {

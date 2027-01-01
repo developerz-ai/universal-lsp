@@ -9,6 +9,10 @@ std::optional<render::Frame> refuse_unseen(const ToolEnv& env, const WriteReques
                                            std::span<const std::uint32_t> family,
                                            std::optional<std::string_view> new_name) {
     const auto scan = name_scan_to_write(env, 0);
+    if (new_name) { // what that is called: `class` of `@class`
+        const auto row = env.snap->graph().ref(family.front()).row;
+        new_name = indexer::rename_identity(env.snap->symbols().language(row), *new_name);
+    }
     const auto blocker = indexer::mutation_blocker(*env.snap, family, new_name, scan);
     if (!blocker) {
         return std::nullopt;

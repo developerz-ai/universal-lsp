@@ -10,8 +10,13 @@
 
 namespace ulsp::indexer {
 
-/// Whether nothing of `kind` can be called `word`: `type` of Rust. JavaScript and PHP let a member
-/// have any name. False for a language whose plugin lists no keywords.
+/// Whether rename_targets() (mutation_safety.hpp) knows what may be called what in `language`, at
+/// each place that is written.
+bool checks_targets(std::string_view language);
+
+/// Whether nothing of `kind` can be called `word`: `type` of Go. JavaScript and PHP let a member
+/// have any name. False for a language whose plugin lists no keywords, and for one that
+/// checks_targets(): there the place says it, and not the kind.
 bool is_reserved(const analysis::parse::Language& language, std::string_view word,
                  analysis::extract::DefKind kind);
 

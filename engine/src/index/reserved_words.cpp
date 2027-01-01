@@ -51,12 +51,18 @@ bool is_contextual(std::string_view language, std::string_view word) {
 
 } // namespace
 
+bool checks_targets(std::string_view language) {
+    return language == "typescript" || language == "tsx" || language == "java" ||
+           language == "rust" || language == "csharp";
+}
+
 bool is_reserved(const analysis::parse::Language& language, std::string_view word, DefKind kind) {
     const auto id = language.id();
     const auto& keywords = language.completion().keywords;
     const bool any_name = (kind == DefKind::method || kind == DefKind::field) &&
                           (id == "php" || speech(id) == speech("typescript"));
-    return !any_name && std::ranges::find(keywords, word) != keywords.end() &&
+    return !any_name && !checks_targets(id) &&
+           std::ranges::find(keywords, word) != keywords.end() &&
            (analysis::extract::names_type(kind) || !is_contextual(id, word));
 }
 

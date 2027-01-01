@@ -81,8 +81,10 @@ TEST_F(LspFixedName, ANewNameThatSaysMoreIsRefused) {
 
     const std::string word = "is a word of the language itself";
     const std::vector<Sent> all{
-        {{"till/d.rs", "rust", "pub fn load(by: i32) -> i32 { by }\n", 0, 7, word}, "type"},
-        {{"till/d.rs", "rust", "pub fn load(by: i32) -> i32 { by }\n", 0, 12, word}, "type"},
+        {{"till/d.go", "go", "package till\n\nfunc load(by int) int { return by }\n", 2, 5, word},
+         "type"},
+        {{"till/d.go", "go", "package till\n\nfunc load(by int) int { return by }\n", 2, 10, word},
+         "type"},
         {{"till/d.js", "javascript", "export class Desk {\n  load() { return 1; }\n}\n", 1, 3,
           "is the language's name for the constructor of Desk"},
          "constructor"},

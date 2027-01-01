@@ -125,7 +125,7 @@ TEST_F(EngineMcpExtensionDeleted, IsRefusedWhereItMayBeCalled) {
                             "  void A(IServices services) { services.AddShop(); }\n}\n");
     start();
     const auto done =
-        call("edit_symbol", R"({"op":"delete","handle":"Setup.AddShop","apply":true})").text;
+        call("edit_symbol", R"({"op":"delete","handle":"Shop.Setup.AddShop","apply":true})").text;
     EXPECT_TRUE(done.starts_with("status: refused\n")) << done;
     EXPECT_NE(done.find("Use.cs:4"), std::string::npos) << done;
     EXPECT_EQ(slurp(repo() / "Setup.cs"), setup);

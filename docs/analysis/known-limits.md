@@ -1193,6 +1193,10 @@ just read by index. Then:
 
 What needs macro expansion, or what cargo would evaluate, stays unknown or a candidate:
 
+- **`mod r#type;` has no file.** The module is indexed, and `type.rs` too, but nothing says that they
+  are one: what goes through `r#type::` has no edge into the file, and a rename of the module is refused,
+  for its file would have to go along. Pinned: `AModuleWithAnEscapedNameIsNotRenamedWithoutItsFile`.
+
 - **A `fn main()` at the top of a module is taken for a program's.** Which file is the root of a crate
   no file says, and a rename of the one that starts a program breaks it. So a rename of
   `cli::main` is refused, though the program calls it by that name: rename it by hand. Of three large

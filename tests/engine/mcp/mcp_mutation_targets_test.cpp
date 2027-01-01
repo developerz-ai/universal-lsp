@@ -361,6 +361,9 @@ TEST_F(MutationSafety, WriteTargetCsharp) {
         check(input, "Fetch", "Till.cs:1", {}, word,
               {{"Till.cs", std::string("class Till { void ") + word + "() {} }\n"}}, false);
     }
+    check({{"Till.cs", "class Till { void @class() {} void Use() { @class(); } }\n"}}, "@class",
+          "Till.cs:1", {}, "Fetch",
+          {{"Till.cs", "class Till { void Fetch() {} void Use() { Fetch(); } }\n"}}, false);
 }
 
 TEST_F(MutationSafety, WriteTargetQualifiedDelete) {

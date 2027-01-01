@@ -79,6 +79,33 @@ TEST_F(EngineMcpRustRename, TheFileOfAModuleGoesAlong) {
                                             "    heading::text() + crate::heading::text()\n}\n");
 }
 
+// The escape is of the code and not of what it names.
+TEST_F(EngineMcpRustRename, TheFileOfAModuleWithAnEscapedNameHasNone) {
+    with_title("src/title.rs");
+    start();
+    const auto r = rename("src/lib.rs:title", "r#type");
+    EXPECT_TRUE(r.starts_with("status: applied\n")) << r;
+    EXPECT_FALSE(there("src/title.rs"));
+    EXPECT_TRUE(there("src/type.rs")) << r;
+    EXPECT_EQ(slurp(repo() / "src/lib.rs"), "pub mod r#type;\n\npub fn go() -> u32 {\n"
+                                            "    r#type::text() + crate::r#type::text()\n}\n");
+}
+
+// A known limit: no file is found for `mod r#type;` (docs/analysis/known-limits.md).
+TEST_F(EngineMcpRustRename, AModuleWithAnEscapedNameIsNotRenamedWithoutItsFile) {
+    const std::string lib = "pub mod r#type;\n\npub fn go() -> u32 {\n"
+                            "    r#type::text() + crate::r#type::text()\n}\n";
+    spit(repo() / "Cargo.toml", "[package]\nname = \"shop\"\nversion = \"0.1.0\"\n");
+    spit(repo() / "src/lib.rs", lib);
+    spit(repo() / "src/type.rs", kText);
+    start();
+    const auto r = rename("src/lib.rs:r#type", "heading");
+    EXPECT_TRUE(r.starts_with("status: refused\n")) << r;
+    EXPECT_NE(r.find("its file has to be renamed with it"), std::string::npos) << r;
+    EXPECT_EQ(slurp(repo() / "src/lib.rs"), lib);
+    EXPECT_TRUE(there("src/type.rs"));
+}
+
 // A path goes through the module, wherever it begins, whatever else is called so beside it.
 TEST_F(EngineMcpRustRename, EachPathThroughAModuleIsWritten) {
     with_title("src/title.rs");

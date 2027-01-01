@@ -86,9 +86,7 @@ render::Frame rename(const ToolEnv& env, const detail::RenameParams& p) {
         f.body = "fix: edit the definition and what `relations` lists as its callers\n";
         return f;
     }
-    auto asked = p;
-    asked.bare = indexer::rename_identity(language, p.new_name);
-    return detail::rename_symbol(env, asked, *row);
+    return detail::rename_symbol(env, p, *row);
 }
 
 } // namespace

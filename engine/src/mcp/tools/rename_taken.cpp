@@ -6,6 +6,7 @@
 #include "engine/index/fixed_names.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/render/uses.hpp"
+#include "index/mutation_safety.hpp"
 #include "index/taken_beside.hpp"
 #include "index/taken_names.hpp"
 #include "mcp/tools/rename_modules.hpp"
@@ -118,12 +119,17 @@ std::vector<std::uint32_t> heads_of(const indexer::IndexSnapshot& snap,
     return out;
 }
 
+/// What `row` is called then: `class` by the new name `@class`.
+std::string bare(const indexer::IndexSnapshot& snap, indexer::Row row, const RenameParams& params) {
+    return std::string(indexer::rename_identity(snap.symbols().language(row), params.new_name));
+}
+
 /// What the name makes of the definition `row`, where that is more than how it is called.
 TakenName made_by_name(const ToolEnv& env, const RenameParams& params, indexer::Row row,
                        std::span<const indexer::SitePlace> places, const indexer::NameScan& scan) {
     const auto& snap = *env.snap;
     TakenName out;
-    for (auto& made : indexer::new_name(snap, row, params.bare, places, scan)) {
+    for (auto& made : indexer::new_name(snap, row, bare(snap, row, params), places, scan)) {
         const bool itself = made.uses.empty();
         if (itself) {
             made.uses.push_back(as_use(snap, {.row = row}));
@@ -155,10 +161,10 @@ TakenName taken_name(const ToolEnv& env, const RenameParams& params,
                      std::span<const indexer::SitePlace> places) {
     const auto& snap = *env.snap;
     const auto nodes = heads_of(snap, family);
-    const auto& name = params.bare;
     auto scan = name_scan(env, listed);
     scan.expired = half_the_time(env); // the edits are still to be made
     const auto row = snap.graph().ref(family.nodes.front()).row;
+    const auto name = bare(snap, row, params);
     const auto kind =
         snap.files()[snap.row_file(row)]->extracted->surface().defs.kind[snap.row_def(row)];
     // Of a module of Elixir each place was read for that already (rename_modules.hpp).

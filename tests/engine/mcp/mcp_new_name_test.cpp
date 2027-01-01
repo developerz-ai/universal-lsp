@@ -40,13 +40,13 @@ const std::string kGoOther = "package main\n\nimport \"m/till\"\n\n"
 
 const std::vector<NewName>& cases() {
     static const std::vector<NewName> kCases{
-        {"KeywordRust",
-         "src/lib.rs:load",
+        {"KeywordGo",
+         "till.go:load",
          "type",
-         {{"Cargo.toml", "[package]\nname = \"till\"\nversion = \"0.1.0\"\n"},
-          {"src/lib.rs", "pub fn load() -> i32 { 1 }\n"}},
+         {{"go.mod", "module till\n"},
+          {"till.go", "package till\n\nfunc load() int { return 1 }\n"}},
          "is a word of the language itself",
-         {"src/lib.rs:1  function load"}},
+         {"till.go:3  function load"}},
         {"KeywordOfAModuleJavaScript",
          "a.mjs:load",
          "await",

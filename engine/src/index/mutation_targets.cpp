@@ -5,6 +5,7 @@
 #include "analysis/parse/parser_pool.hpp"
 #include "index/indexed_rust.hpp"
 #include "index/mutation_safety.hpp"
+#include "index/reserved_words.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -334,7 +335,9 @@ bool expanded(std::string_view id, TSNode old, TSNode key, TSNode value,
                 (before == "field_pattern" && after == before &&
                  parse::type_of(old) == "shorthand_field_identifier" &&
                  ts_node_eq(parse::field(to, "name"), key) &&
-                 ts_node_eq(parse::field(to, "pattern"), value))) &&
+                 ts_node_eq(parse::field(to, "pattern"), value)) ||
+                (before == "token_tree" && after == before && // `vec![Sq { w, h }]`
+                 ts_node_eq(ts_node_next_named_sibling(key), value))) &&
                !ts_node_has_error(to);
     }
     if (id != "csharp" || !ts_node_eq(to, ts_node_parent(value)) ||
@@ -395,7 +398,7 @@ std::optional<MutationBlocker> rename_targets(const parse::Language& language,
                                               std::vector<edit::TextEdit>& edits,
                                               std::uint16_t edition, const std::stop_token& stop) {
     const auto id = language.id();
-    if (edits.empty() || (!script(id) && id != "java" && id != "rust" && id != "csharp")) {
+    if (edits.empty() || !checks_targets(id)) {
         return std::nullopt;
     }
     const auto blocker = [&](const edit::TextEdit& edit, std::string_view why) {

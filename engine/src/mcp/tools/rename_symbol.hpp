@@ -15,7 +15,6 @@ namespace ulsp::mcp::detail {
 struct RenameParams {
     std::string spec;
     std::string new_name;
-    std::string bare; // what that is called: `class` of `@class` (indexer::rename_identity)
     bool apply = false;
     bool allow_heuristic = false;
     Keep keep;

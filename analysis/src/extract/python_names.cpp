@@ -68,6 +68,12 @@ FlatMap<std::string_view, std::span<const TopNames::Named>> bound_twice(const To
     return out;
 }
 
+/// Whether only stars may bind `name`, and more than one does.
+bool by_stars_alone(const TopNames& names, std::string_view name) {
+    return names.stars().size() > 1 &&
+           std::ranges::equal_range(names.all(), name, {}, &TopNames::Named::name).empty();
+}
+
 } // namespace
 
 bool says_of_a_module(std::string_view label) noexcept {
@@ -283,18 +289,19 @@ std::vector<ReadBetween> read_between(const FileFacts& facts) {
         if (const auto dot = path.find('.'); dot != std::string_view::npos) {
             name.length = static_cast<std::uint32_t>(dot); // `m` of `m.kinds.Till`
         }
-        const auto known = twice.find(facts.str(name));
-        if (known == twice.end()) {
+        const auto spelled = facts.str(name);
+        const auto known = twice.find(spelled);
+        if (known == twice.end() && !by_stars_alone(names, spelled)) {
             continue;
         }
         const auto at = refs.range[r].bytes.begin;
-        const auto& own = known->second;
+        const auto own = known == twice.end() ? std::span<const TopNames::Named>{} : known->second;
         const auto below =
             std::ranges::upper_bound(own, at, {}, [](const auto& n) { return n.by.end; });
         const auto star = std::ranges::upper_bound(stars, at, {}, &TopBinding::end);
         const bool above =
             star != stars.begin() || (below != own.begin() && std::prev(below)->by.end != 0);
-        const auto place = std::tuple(known->first, static_cast<std::size_t>(below - own.begin()),
+        const auto place = std::tuple(spelled, static_cast<std::size_t>(below - own.begin()),
                                       static_cast<std::size_t>(star - stars.begin()));
         if (above && (below != own.end() || star != stars.end()) && said.insert(place).second) {
             out.push_back({.name = name, .at = refs.range[r]});
@@ -402,6 +409,11 @@ std::vector<std::pair<std::string_view, std::string>> names_bound_again(const Fi
             out.emplace_back(at->name, std::move(how));
         }
         at = end;
+    }
+    for (const auto name : read) {
+        if (by_stars_alone(names, name)) {
+            out.emplace_back(name, "* read");
+        }
     }
     return out;
 }

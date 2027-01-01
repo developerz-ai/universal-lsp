@@ -346,8 +346,9 @@
       name: (identifier) @_o (#not-eq? @_o "MapGroup")))) @route.prefix
 
 ; What starts a program: a static `Main`, `private` or not, that gives `void`, `int`, `Task` or
-; `Task<int>`, "with or without a `string[]` parameter".
+; `Task<int>`, "with or without a `string[]` parameter", and has no type parameters.
 ((method_declaration
+  !type_parameters
   (modifier) @_static
   returns: (_) @_gives
   name: (identifier) @definition.implicit

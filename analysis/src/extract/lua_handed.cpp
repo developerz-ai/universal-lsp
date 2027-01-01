@@ -75,11 +75,12 @@ struct Variable {
     bool nearer = false;    // another variable has the name in a part of the file
 };
 
-/// Whether `value` is another one than `name` has already: not `Kit or {}`, nor `nil`.
+/// Whether `value` is another one than `name` has already: not `Kit or {}`.
 bool another_value(TSNode value, std::string_view name, std::string_view source) {
-    const auto kind = parse::type_of(value);
-    const auto first = kind == "binary_expression" ? first_of(value) : table_in(value, source);
-    return kind != "nil" && (ts_node_is_null(first) || parse::node_text(first, source) != name);
+    const bool kept = parse::type_of(value) == "binary_expression" &&
+                      parse::type_of(ts_node_child(value, 1)) == "or"; // no `Kit and {}`
+    const auto first = kept ? first_of(value) : table_in(value, source);
+    return ts_node_is_null(first) || parse::node_text(first, source) != name;
 }
 
 /// Adds what `node`, one of the places that name it, says of it.
@@ -109,7 +110,10 @@ void add_place(Variable& out, TSNode node, TSNode root, std::string_view source)
     }
     if (sets) { // the one that it is declared with counts as it is: `local Kit = Kit or {}`
         const TSNode value = beside(node, list, parse::last_named_child(set));
-        const bool given = declares ? parse::type_of(value) != "nil"
+        const bool none = parse::type_of(value) == "nil";
+        // In a function `Kit = nil` is for later.
+        const bool given = declares ? !none
+                           : none   ? ts_node_eq(parse::parent_of(set), root)
                                     : another_value(value, parse::node_text(node, source), source);
         out.values += given ? 1U : 0U;
     } else if (around == "function_declaration") {
@@ -160,12 +164,12 @@ public:
                named(parse::field(to, "table"), statement);
     }
 
-    /// Whether a statement of the file's own makes that table its environment: `_ENV = kit`,
-    /// `local _ENV = {}`. One in a function or a `do` is for what stands in there.
-    bool is_environment() const {
+    /// Where a statement of the file's own makes that table its environment: `_ENV = kit`,
+    /// `local _ENV = {}`. One in a function or a `do` is for what stands in there. kNone: nowhere.
+    std::uint32_t environment() const {
         constexpr std::string_view kEnvironment = "_ENV";
         if (name_.empty() || source_.find(kEnvironment) == std::string_view::npos) {
-            return false;
+            return kNone;
         }
         for (const TSNode statement : parse::named_children(root_)) {
             const TSNode sets = parse::type_of(statement) == "variable_declaration"
@@ -180,11 +184,11 @@ public:
                 if (parse::node_text(to, source_) == kEnvironment &&
                     (name_ == kEnvironment ||
                      parse::node_text(table_in(from, source_), source_) == name_)) {
-                    return true;
+                    return ts_node_start_byte(statement);
                 }
             }
         }
-        return false;
+        return kNone;
     }
 
     /// Whether what Lua 5.1's `module(...)` makes is what `require` gives: a file that returns
@@ -240,7 +244,7 @@ void mark_handed(FileFacts& f, TSNode root, std::string_view source) {
                         source);
     std::vector<std::uint32_t> given;      // names, each of which `strings` holds once
     const bool sets = f.language == "lua"; // Luau has no such words
-    bool environment = sets && handed.is_environment();
+    auto environment = sets ? handed.environment() : kNone; // what stands above is in another
     const auto& refs = f.refs;
     for (std::size_t r = 0; r < refs.size(); ++r) {
         if (refs.receiver[r].length != 0) {
@@ -248,8 +252,9 @@ void mark_handed(FileFacts& f, TSNode root, std::string_view source) {
         }
         const auto at = refs.range[r].bytes;
         if (refs.context[r] == RefContext::call) {
-            environment =
-                environment || (sets && f.str(refs.name[r]) == "module" && handed.is_module());
+            if (sets && f.str(refs.name[r]) == "module" && handed.is_module()) {
+                environment = std::min(environment, at.begin);
+            }
         } else if (refs.context[r] == RefContext::read && keeps_its_name(source, at) &&
                    handed.has(at)) {
             given.push_back(refs.name[r].offset);
@@ -261,9 +266,9 @@ void mark_handed(FileFacts& f, TSNode root, std::string_view source) {
         const bool bare = defs.parent[d] == kNone &&
                           defs.qualified_name[d].length == defs.name[d].length &&
                           (callable(defs.kind[d]) || holds_value(defs.kind[d]));
-        const bool global = defs.visibility[d] == Visibility::unspecified;
-        if (bare &&
-            ((environment && global) || std::ranges::binary_search(given, defs.name[d].offset))) {
+        const bool global = defs.visibility[d] == Visibility::unspecified &&
+                            defs.range[d].bytes.begin >= environment;
+        if (bare && (global || std::ranges::binary_search(given, defs.name[d].offset))) {
             defs.modifiers[d] |= modifier::handed;
         }
     }

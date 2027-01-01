@@ -185,28 +185,43 @@ EdgeCase starred(const char* what, const std::string& kit, const std::string& te
             expected};
 }
 
+/// The same between the stars of two modules that have one, and nothing else in use.py has.
+EdgeCase betweenStars(const char* what, const std::string& to, const std::string& expected,
+                      const std::string& above = "") {
+    return {what,
+            {{"kit.py", kOpens},
+             {"kat.py", kOpens},
+             {"use.py", above + "from kit import *\n\n\n" + kGoes + "from kat import *\n"}},
+            "use.py:go",
+            to + ":Till.open",
+            expected};
+}
+
 // A star binds what its module has, and a class that only stands between the two reads neither.
 INSTANTIATE_TEST_SUITE_P(
     BelowAStar, PythonAnnotations,
-    ::testing::Values(opened("an import, and what stands between names none", kLow, "use.py",
-                             "certain", "", kGoes),
-                      starred("of a module that has none", "LIMIT = 3\n", kLow + kOpens + kGoes,
-                              "certain"),
-                      starred("of one that has none, and read above the class", "LIMIT = 3\n",
-                              kGoes + kOpens, "certain"),
-                      starred("of a module that has one", kOpens, kLow + kOpens + kGoes, "certain"),
-                      starred("of one that has one, and read above the class", kOpens,
-                              kGoes + kOpens, "candidate"),
-                      EdgeCase{"of a library",
-                               {{"use.py", "from lib import *\n\n\n" + kLow + kOpens + kGoes}},
-                               "use.py:go",
-                               "use.py:Till.open",
-                               "certain"},
-                      EdgeCase{"of a library, and read above the class",
-                               {{"use.py", "from lib import *\n\n\n" + kGoes + kOpens}},
-                               "use.py:go",
-                               "use.py:Till.open",
-                               "candidate"}));
+    ::testing::Values(
+        opened("an import, and what stands between names none", kLow, "use.py", "certain", "",
+               kGoes),
+        starred("of a module that has none", "LIMIT = 3\n", kLow + kOpens + kGoes, "certain"),
+        starred("of one that has none, and read above the class", "LIMIT = 3\n", kGoes + kOpens,
+                "certain"),
+        starred("of a module that has one", kOpens, kLow + kOpens + kGoes, "certain"),
+        starred("of one that has one, and read above the class", kOpens, kGoes + kOpens,
+                "candidate"),
+        betweenStars("between two, of the one above", "kit.py", "candidate"),
+        betweenStars("and of the one below", "kat.py", "candidate"),
+        betweenStars("the last, by the import that says so", "kat.py", "certain", kFuture),
+        EdgeCase{"of a library",
+                 {{"use.py", "from lib import *\n\n\n" + kLow + kOpens + kGoes}},
+                 "use.py:go",
+                 "use.py:Till.open",
+                 "certain"},
+        EdgeCase{"of a library, and read above the class",
+                 {{"use.py", "from lib import *\n\n\n" + kGoes + kOpens}},
+                 "use.py:go",
+                 "use.py:Till.open",
+                 "candidate"}));
 
 const std::string kKinds = "class Till:\n    class Kind:\n        pass\n";
 

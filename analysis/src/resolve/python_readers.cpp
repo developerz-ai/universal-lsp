@@ -102,6 +102,9 @@ public:
         for (const auto& [name, rows] : beside_) {
             out.insert(name);
         }
+        for (const auto& [name, places] : annotated_) { // stars alone may bind it
+            out.emplace(name);
+        }
     }
 
     /// What gives it `name`, in its order, with the files that it runs in between, and what of the

@@ -207,3 +207,11 @@
   (#eq? @_main "main")
   (#eq? @definition.implicit "main")
   (#any-of? @_static "static" "class"))
+; That of an `extension` too: whether its type has the `@main`, another file may say.
+((class_declaration
+  declaration_kind: "extension"
+  body: (class_body (function_declaration
+    (modifiers (property_modifier) @_static)
+    name: (simple_identifier) @definition.implicit "(" . ")")))
+  (#eq? @definition.implicit "main")
+  (#any-of? @_static "static" "class"))

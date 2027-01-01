@@ -134,6 +134,24 @@ INSTANTIATE_TEST_SUITE_P(
         declares("by a decorator whose name only ends so",
                  "    @not_staticmethod\n    def go(cls):\n", "", "certain")));
 
+/// The same where a function in `go` assigns it, whose body is `body`, and an object is asked.
+EdgeCase assigned(const char* what, const std::string& body, const std::string& expected) {
+    return {what,
+            {{"desk.py", "class Desk:\n    @classmethod\n    def go(cls, other):\n"
+                         "        def tell():\n" +
+                             body +
+                             "            cls.side = 1\n\n        return tell\n\n"
+                             "    def area(self):\n        return self.side\n"}},
+            "desk.py:Desk.area",
+            "desk.py:Desk.side",
+            expected};
+}
+
+INSTANTIATE_TEST_SUITE_P(InAFunctionInIt, PythonCls,
+                         ::testing::Values(assigned("on the class", "", "certain"),
+                                           assigned("on what that calls so itself",
+                                                    "            cls = other\n", "none")));
+
 const std::string kStores = "class Store:\n    def open(self):\n        return 1\n\n\n"
                             "class Fake:\n    def open(self):\n        return 2\n";
 

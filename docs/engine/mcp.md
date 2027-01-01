@@ -750,7 +750,8 @@ where `prepareRename` says so already: by another one nothing would run the defi
   module `Main`, outside every module and without a parameter in Rust, `pub` or not,
   `main(Array<String>)` or `main()` outside every type or with `@JvmStatic` in Kotlin, `void
   main(String[])` or `void main()` that is not `private` in Java, `main(Array[String])` in Scala, a
-  static `Main(string[])` or `Main()` in C#, in Swift the static `main()` of a type with `@main`;
+  static `Main(string[])` or `Main()` in C#, in Swift the static `main()` of a type with `@main` or of
+  an `extension`;
 - what the language runs by itself: an operator, a destructor, Python's `__str__`, Go's `init`,
   Objective-C's `dealloc`, `+load` and `+initialize`, Perl's `import` and `DESTROY`, Elixir's
   `__using__`, Julia's `__init__`, GDScript's `_init`.

@@ -179,6 +179,11 @@ INSTANTIATE_TEST_SUITE_P(
                           "export declare function find(at: string): Desk;\n"
                           "export declare function find(at: null): Row;",
                           "find(null).run();", "Row", "candidate"),
+                      far("nor does a parameter of that name say which",
+                          "export declare function find(at: undefined): Desk;\n"
+                          "export declare function find(at: string): Row;",
+                          "[name].map((undefined: string) => find(undefined).run());", "Desk",
+                          "candidate"),
                       far("all give one",
                           "export declare function find(at: string): Row;\n"
                           "export declare function find(at: number): Row;",

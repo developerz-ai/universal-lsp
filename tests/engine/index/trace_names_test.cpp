@@ -55,6 +55,12 @@ TEST_F(TraceNames, TwoMethodsOfRubyOnOneLineAreTwo) {
     EXPECT_EQ(frames("till.rb", "def b; raise; end; def a; b; end\na\n",
                      "till.rb:1:in `b'\ntill.rb:1:in `a'\n"),
               (Frames{{"b", Named::there}, {"a", Named::there}}));
+    // Each alone too: a log may have one line of the trace.
+    for (const std::string name : {"b", "a"}) {
+        EXPECT_EQ(frames("till.rb", "def b; raise; end; def a; b; end\na\n",
+                         "till.rb:1:in `" + name + "'\n"),
+                  (Frames{{name, Named::there}}));
+    }
 }
 
 // `#open` is another method than `open`. A frame may call either without the mark.

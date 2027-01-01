@@ -141,6 +141,25 @@ TEST(EnginePoolThreads, APoolGoesOnWithThoseItHas) {
     EXPECT_EQ(threads(), before);
 }
 
+// The pool may have two threads and gets no second one: who waits is the only worker there is.
+TEST(EnginePoolThreads, AWorkerRunsWhatItWaitsForWhereNoOtherOneComes) {
+    pid_t outer = 0;
+    pid_t inner = 0;
+    std::promise<void> ended;
+    BackgroundPool pool(2); // joined before those go
+    const NoNewThreads limit;
+    if (!NoNewThreads::binds()) {
+        GTEST_SKIP() << "root may start any number";
+    }
+    pool.submit(0, [&](const std::stop_token&) {
+        outer = ::gettid();
+        pool.submit(0, [&](const std::stop_token&) { inner = ::gettid(); }).wait();
+        ended.set_value();
+    });
+    ASSERT_EQ(ended.get_future().wait_for(30s), std::future_status::ready) << "nobody runs it";
+    EXPECT_EQ(inner, outer);
+}
+
 TEST(EnginePoolThreads, NoneAtAllIsAnErrorThatSaysWhatToDo) {
     const NoNewThreads limit;
     if (!NoNewThreads::binds()) {

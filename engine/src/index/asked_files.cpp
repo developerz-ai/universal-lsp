@@ -16,6 +16,9 @@
 namespace ulsp::indexer {
 namespace {
 
+/// What a word of a query ends at.
+constexpr std::string_view between = " \t\r\n\"'`()[]{}<>,;|=*";
+
 /// Where a word of `query` that may be a path stands.
 struct Word {
     std::size_t begin = 0;
@@ -23,7 +26,6 @@ struct Word {
 };
 
 std::vector<Word> words_of(std::string_view query) {
-    constexpr std::string_view between = " \t\r\n\"'`()[]{}<>,;|=*";
     std::vector<Word> out;
     for (auto at = query.find_first_not_of(between); at != std::string_view::npos;
          at = query.find_first_not_of(between, at)) {
@@ -207,28 +209,37 @@ std::vector<std::uint32_t> files_called(const IndexSnapshot& snap, std::string_v
     return out;
 }
 
-/// Takes the paths with a space in them out of `query`, into `out`: what is left of it. What stands
-/// behind one is asked for in it: `open` of `"app/my tools.py:open"`.
+static void add_absent(AskedFiles& out, AbsentFile absent) {
+    if (std::ranges::none_of(out.absent,
+                             [&](const AbsentFile& other) { return other.path == absent.path; })) {
+        out.absent.push_back(std::move(absent));
+    }
+}
+
+/// Takes the paths that are several words (`app/my tools.py`, `app/(shop)/page.tsx`) out of
+/// `query`, into `out`: what is left of it. What stands behind one is asked for in it: `open` of
+/// `"app/my tools.py:open"`.
 static std::string without_spaced(const IndexSnapshot& snap, const Asked& asked,
                                   std::string_view query, bool question, AskedFiles& out) {
     std::string rest;
     std::size_t taken = 0;
     for (const Phrase& phrase : phrases_of(query)) {
         const auto path = path_of(phrase.text);
-        if (phrase.begin < taken || path.find(' ') == std::string_view::npos ||
+        if (phrase.begin < taken || path.find_first_of(between) == std::string_view::npos ||
             path.find_first_of("/\\.") == std::string_view::npos) {
             continue;
         }
         auto spelled = asked.spelled(path).value_or(std::string(path));
         const auto absent = [&] { return asked.absent(path, question); };
+        const bool sought = phrase.quoted && path.find(' ') != std::string_view::npos;
         if (auto here = asked.there(path) ? absent() : std::nullopt) {
-            out.absent.push_back(std::move(*here)); // whatever else ends in it
+            add_absent(out, std::move(*here)); // whatever else ends in it
         } else if (!files_called(snap, spelled).empty()) {
             out.spaced.push_back(std::move(spelled));
-        } else if (auto gone = phrase.quoted && asked.one_source(path) ? absent() : std::nullopt) {
-            out.absent.push_back(std::move(*gone));
+        } else if (auto gone = sought && asked.one_source(path) ? absent() : std::nullopt) {
+            add_absent(out, std::move(*gone));
         } else {
-            continue; // a message, a question with a file in it, or two files
+            continue; // a message, a question with a file in it, two files, or a call
         }
         rest += query.substr(taken, phrase.begin - taken);
         const auto behind = phrase.text.substr(path.size());
@@ -264,11 +275,8 @@ AskedFiles asked_files(const IndexSnapshot& snap, const std::filesystem::path& r
             taken = word.begin + path.size();
             continue;
         }
-        auto absent = asked.absent(path, question);
-        if (absent && std::ranges::none_of(out.absent, [&](const AbsentFile& other) {
-                return other.path == absent->path;
-            })) {
-            out.absent.push_back(std::move(*absent));
+        if (auto absent = asked.absent(path, question)) {
+            add_absent(out, std::move(*absent));
         }
     }
     out.query += query.substr(taken);

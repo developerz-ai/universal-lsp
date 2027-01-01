@@ -1319,7 +1319,8 @@ tests that run a function proven edges lead to under half ([evals.md](evals.md))
 passes makes it every test file too, with `status: partial` and no cursor: the next answer has
 another list, so the `next:` is the same call from its start. The dependents have no cursor either
 where the deadline cut the walk to them, or with `allow_heuristic` the search for what the diff takes
-away.
+away. Source over the size limit is in no index: where it may be one more test, or lead to one, the
+list is `partial` too and names it, without a `retry_after`.
 
 The search reads test files alone, for the names of the first 50 changed symbols, until the
 deadline. It parses 256 KiB of them, or 64 KiB where a test is proven; what it left is said:
@@ -1441,7 +1442,7 @@ elsewhere comes before them. The summary says where such a name stands: `no symb
 no symbol has, and for nothing else, and
 two names that the file defines need no reading of it. Of several files 2 MiB are read, and none that
 changed since it was indexed: the others are named (`text not searched: app/log.py`), for what is asked
-may stand there. A path with a space in it is one in quotes (`"app/my tools.py"`), or as the whole query.
+may stand there. A path with a space or a bracket in it is one in quotes (`"app/my tools.py"`), or as the whole query.
 A path alone is answered by what is in the file,
 not by the namespace around it; a file that defines nothing (`export * from './a'`) by its first 60
 lines, those around what else is asked and where it writes the names that were asked for, and one that

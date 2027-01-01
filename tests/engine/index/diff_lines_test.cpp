@@ -172,6 +172,16 @@ TEST(UnifiedDiff, ReadsEveryPrefixAndQuotingGitWrites) {
     EXPECT_EQ(paths("--- a/a.py\n+++ a/a.py\n@@ -1 +1 @@\n-a\n+b\n"), Paths{"a/a.py"})
         << "noprefix, in a directory named a";
     EXPECT_EQ(paths("--- /dev/null\n+++ b/new.py\n@@ -0,0 +1 @@\n+b\n"), Paths{"new.py"});
+    // Of one that came or went, one side has no name: `diff --git` says whether `b/` is a prefix.
+    EXPECT_EQ(paths("diff --git b/new.py b/new.py\nnew file mode 100644\nindex 0000000..6178079\n"
+                    "--- /dev/null\n+++ b/new.py\n@@ -0,0 +1 @@\n+b\n"),
+              Paths{"b/new.py"});
+    EXPECT_EQ(paths("diff --git a/old.py a/old.py\ndeleted file mode 100644\n"
+                    "index 6178079..0000000\n--- a/old.py\n+++ /dev/null\n@@ -1 +0,0 @@\n-b\n"),
+              Paths{"a/old.py"});
+    EXPECT_EQ(paths("diff --git a/b/new.py b/b/new.py\nnew file mode 100644\n"
+                    "index 0000000..6178079\n--- /dev/null\n+++ b/b/new.py\n@@ -0,0 +1 @@\n+b\n"),
+              Paths{"b/new.py"});
     EXPECT_EQ(paths("--- \"a/na\\303\\257ve \\\"x\\\".py\"\n+++ \"b/na\\303\\257ve \\\"x\\\".py\"\n"
                     "@@ -1 +1 @@\n-a\n+b\n"),
               Paths{"na\303\257ve \"x\".py"});

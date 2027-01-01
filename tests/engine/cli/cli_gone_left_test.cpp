@@ -48,6 +48,28 @@ TEST_F(CliGone, OfAFileThatIsNotReadAnyMoreNothingIsSaid) {
 
 // The type is where the file is now, and so is what moved with it. What the same diff takes out of
 // it is nowhere, and was told as little.
+// `reset` of a.c is no other file's: one that all may call may have gone to b.c, a static one not.
+TEST_F(CliGone, AStaticFunctionIsGoneWhateverAnotherFileCallsItsOwn) {
+    for (const std::string is : {"static void", "void"}) {
+        index({{"src/a.c", "int one(void) {\n    return 2;\n}\n"},
+               {"src/b.c", is + " reset(void) {\n}\n\nvoid run(void) {\n    reset();\n}\n"}});
+        const auto r = run({"impact", "--diff", "-", "--json"},
+                           "--- a/src/a.c\n+++ b/src/a.c\n@@ -1,6 +1,3 @@\n-" + is +
+                               " reset(void) {\n-}\n-\n int one(void) {\n-    return 1;\n"
+                               "+    return 2;\n }\n");
+        const auto json = r.json();
+        const auto gone = json.root().require("data").require("gone").elements();
+        if (is == "void") {
+            EXPECT_TRUE(gone.empty()) << r.out;
+            continue;
+        }
+        ASSERT_EQ(gone.size(), 1U) << r.out;
+        EXPECT_EQ(gone[0].require("name").as_string(), "reset");
+        EXPECT_EQ(gone[0].require("path").as_string(), "src/a.c");
+        EXPECT_TRUE(gone[0].require("uses").elements().empty()) << r.out;
+    }
+}
+
 TEST_F(CliGone, AMethodThatWentWhileItsFileMovedIsGone) {
     index({{"app/__init__.py", ""},
            {"app/desk.py", "class Till:\n    def shut(self):\n        return 1\n"},

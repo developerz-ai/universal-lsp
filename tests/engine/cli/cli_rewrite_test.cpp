@@ -162,7 +162,11 @@ TEST_F(CliRewrite, SgRewriteThatFailsMidwayPutsBackWhatItWroteOrNamesIt) {
             EXPECT_TRUE(data.require("files").elements().empty());
             ASSERT_EQ(data.require("refused").elements().size(), 1U);
             EXPECT_EQ(data.require("refused").elements()[0].require("path").as_string(), "rw/b.ts");
-            EXPECT_FALSE(data.field("not_written").present());
+            std::vector<std::string> left; // as in 1.6: what a script still has to do
+            for (const auto& each : data.require("not_written").elements()) {
+                left.emplace_back(each.as_string());
+            }
+            EXPECT_EQ(left, files);
             continue;
         }
         EXPECT_EQ(data.require("refused").elements().size(), 0U);

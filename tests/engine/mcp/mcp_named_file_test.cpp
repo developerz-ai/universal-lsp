@@ -357,9 +357,34 @@ TEST_F(EngineMcpNamedFile, APathWithASpaceIsOnePath) {
         const auto r = explore(query);
         EXPECT_EQ(first(listed(r)), "shut") << query << r.text;
     }
+    // One that is asked for again leaves the others their place.
+    std::string missing;
+    for (const std::string name : {"one", "one", "one", "one", "two"}) {
+        missing += R"(\"app/missing )" + name + R"(.py\" )";
+    }
+    const auto absent = explore(missing);
+    EXPECT_TRUE(has(absent, "`app/missing one.py` is not indexed")) << absent.text;
+    EXPECT_TRUE(has(absent, "`app/missing two.py` is not indexed")) << absent.text;
     // Two files, and a message with one in it, are no such path.
     EXPECT_TRUE(has(explore("app/tools.py app/none.py"), "`app/none.py` is not indexed"));
     EXPECT_FALSE(has(explore(R"(\"cannot read app/tools.py\")"), "not indexed"));
+}
+
+// Next.js groups its routes so. `/page.tsx` was "outside of the workspace".
+TEST_F(EngineMcpNamedFile, APathWithABracketIsOnePath) {
+    spit(repo() / "app/(shop)/page.tsx", "export function Till() {\n  return 1;\n}\n");
+    spit(repo() / "app/[id]/page.tsx", "export function Desk() {\n  return 1;\n}\n");
+    start();
+    for (const std::string query :
+         {R"(\"app/(shop)/page.tsx\")", "`app/(shop)/page.tsx`", "app/(shop)/page.tsx",
+          R"(what is in \"app/(shop)/page.tsx\")", R"(\"app/(shop)/page.tsx:2\")"}) {
+        SCOPED_TRACE(query);
+        const auto r = explore(query);
+        EXPECT_EQ(shown(r), std::vector<std::string>{"app/(shop)/page.tsx"}) << r.text;
+        EXPECT_FALSE(has(r, "not indexed")) << r.text;
+    }
+    const auto r = explore("`app/[id]/page.tsx`");
+    EXPECT_EQ(shown(r), std::vector<std::string>{"app/[id]/page.tsx"}) << r.text;
 }
 
 } // namespace

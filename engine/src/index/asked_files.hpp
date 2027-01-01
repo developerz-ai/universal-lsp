@@ -23,12 +23,12 @@ struct AskedFiles {
     /// The query, with each file and directory that the index has spelled as it does, and without
     /// `spaced`.
     std::string query;
-    /// The paths with a space in them that lead to files of the index, spelled as it does: in
-    /// quotes
-    /// (`"app/my tools.py"`), or all of the query. Its words are no words of the question.
+    /// The paths of several words, with a space or a bracket in them, that lead to files of the
+    /// index, spelled as it does: in quotes (`"app/my tools.py"`), or all of the query. Its words
+    /// are no words of the question.
     std::vector<std::string> spaced;
-    std::vector<AbsentFile>
-        absent; // each once, in the order of the query behind those with a space
+    /// Each once, in the order of the query behind those of several words.
+    std::vector<AbsentFile> absent;
 };
 
 /// `question`: the query asks in words, where `node.js` is no file unless there is one.

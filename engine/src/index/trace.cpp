@@ -252,7 +252,11 @@ void hold_to_name(const IndexSnapshot& snap, std::uint32_t file, ResolvedFrame& 
     } else {
         nearest = nearest_of(has_name);
     }
-    if (nearest) {
+    const bool there = nearest && !r.frame.v8_column && // whose column says which is meant
+                       t.start_line[*nearest] <= line && line <= t.end_line[*nearest];
+    if (there) {
+        r.symbol = nearest; // of several on one line: `def b; raise; end; def a; b; end`
+    } else if (nearest) {
         r.named = ResolvedFrame::Named::elsewhere;
         r.at_line = std::exchange(r.symbol, nearest);
     } else if (!r.frame.v8_column) { // V8 calls `setTimeout`'s callback `_onTimeout`

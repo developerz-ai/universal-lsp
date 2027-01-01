@@ -250,6 +250,11 @@ Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::st
     if (!outcome.blocked.empty()) {
         a.summary = "nothing was written: " + outcome.blocked.front().problem +
                     " (fix: " + outcome.blocked.front().fix + ")";
+        const auto not_written = d.array();
+        for (const auto& each : plan) {
+            d.push(not_written, d.string(each.path));
+        }
+        d.set(s.data(), "not_written", not_written);
     } else if (outcome.failed) {
         a.exit = Exit::internal;
         a.summary = "stopped half way, and " + std::to_string(done.size()) + " of " +

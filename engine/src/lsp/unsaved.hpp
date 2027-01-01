@@ -24,6 +24,8 @@ struct LiveUse {
     bool open = false;
     /// It is certain by its text, and the index would not say so.
     bool by_text = false;
+    /// Asked::overloaded_anew(): no text proves which of two it is.
+    bool overloaded = false;
 };
 
 /// Where the document of `ask`, a buffer that is not the text the index read, uses `symbol`, a row

@@ -14,6 +14,7 @@
 #include "engine/index/name_uses.hpp"
 #include "engine/render/uses.hpp"
 #include "index/module_spellings.hpp"
+#include "lsp/asked.hpp"
 #include "lsp/compared.hpp"
 #include "lsp/ends.hpp"
 #include "lsp/features.hpp"
@@ -108,12 +109,13 @@ std::set<std::uint32_t> still_sure(Service& service, const Symbol& symbol, std::
         return out;
     }
     const auto compared = open->compared(record, stop);
-    const auto& facts = open->facts(stop);
+    Asked ask(service, open, {symbol.folder, record->path, symbol.snap, file}, stop);
+    const auto& facts = ask.facts;
     for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
         const auto* were = facts.written(r) == symbol.name ? compared->as(r) : nullptr;
-        if (were != nullptr && std::ranges::all_of(*were, [&](std::uint32_t begin) {
-                return sure.contains({file, begin});
-            })) {
+        if (were != nullptr && !ask.overloaded_anew(r) &&
+            std::ranges::all_of(
+                *were, [&](std::uint32_t begin) { return sure.contains({file, begin}); })) {
             out.insert(
                 indexer::identifier_in(open->text(), facts.refs.range[r].bytes, symbol.name).begin);
         }

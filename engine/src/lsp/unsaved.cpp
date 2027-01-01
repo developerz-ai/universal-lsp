@@ -331,11 +331,9 @@ std::vector<LiveUse> live_uses(Asked& ask, const Symbol& symbol,
     if (!ask.ctx.file) {
         return {}; // unsaved_uses() has those of a document that the index has not
     }
-    const auto file = *ask.ctx.file;
     const indexer::IndexSnapshot& snap = *symbol.snap;
-    const DocView& view = *ask.view;
     const FileFacts& live = ask.facts;
-    const auto compared = view.compared(snap.files()[file], ask.stop);
+    const auto compared = ask.view->compared(snap.files()[*ask.ctx.file], ask.stop);
     const Sites its(sites);
     std::map<const Compared::Alike*, Told> told; // each once, whatever number is alike
     std::map<const Compared::Alike*, bool> guesses;
@@ -352,13 +350,17 @@ std::vector<LiveUse> live_uses(Asked& ask, const Symbol& symbol,
         if (were != nullptr && !told.contains(were)) {
             told.emplace(were, its.told(*were));
         }
+        if (were != nullptr && ask.overloaded_anew(r) &&
+            (told.at(were) != Told::another || ask.brings(symbol))) {
+            uses.push_back({.ref = r, .certain = false, .open = true, .overloaded = true});
+            continue;
+        }
         if (were != nullptr && told.at(were) == Told::another) {
             continue;
         }
         const bool asked =
             were != nullptr && told.at(were) == Told::guess && its.of_the_text(*were);
         if (were == nullptr || asked) {
-            const auto name = identifier_in(view.text(), live.refs.range[r].bytes, symbol.name);
             const auto* like = !asked && compared->same_names() ? compared->written_as(r) : nullptr;
             if (asked) {
                 edged.insert(untold.size());
@@ -369,7 +371,7 @@ std::vector<LiveUse> live_uses(Asked& ask, const Symbol& symbol,
                     guessed.insert(untold.size());
                 }
             }
-            untold.push_back({file, name.begin, false});
+            untold.push_back({*ask.ctx.file, ask.cursor(r).begin, false});
             at.push_back(uses.size());
         }
         uses.push_back({r, were != nullptr && told.at(were) == Told::proven});

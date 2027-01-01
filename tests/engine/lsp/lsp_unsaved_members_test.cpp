@@ -13,6 +13,11 @@ class LspUnsavedMembers : public LspBuffers {
 protected:
     void SetUp() override {
         show({{"hold/keel.cpp", "int trim() { return 1; }\nint list() { return trim(); }\n"},
+              {"hold/wide.hpp", "#pragma once\nint moor(long a);\n"},
+              {"hold/exact.hpp", "#pragma once\nint moor(int a);\n"},
+              {"hold/use.cpp", "#include \"wide.hpp\"\nint go() { return moor(1); }\n"},
+              {"hold/own.cpp", "int heel(long a) { return 1; }\nint go() { return heel(1); }\n"},
+              {"hold/heel.hpp", "#pragma once\nint heel(int a);\n"},
               {"hold/Keel.scala",
                "class Keel {\n  def trim(): Int = 1\n  def list(): Int = trim()\n}\n"},
               {"bay/base.ts", "export class Base {\n  veer() { return 1; }\n}\n"},
@@ -57,6 +62,20 @@ protected:
         EXPECT_EQ(std::ranges::find(places, other), places.end());
     }
 };
+
+// C++ takes the one that fits best of all that it sees, and nobody has asked which that is since.
+TEST_F(LspUnsavedMembers, ACallMayBeOfAnOverloadThatAnotherHeaderBrings) {
+    const auto wide = spot("hold/wide.hpp", "moor");
+    edit("hold/use.cpp", "int go", "#include <vector>\nint go");
+    EXPECT_EQ(renamed(wide), (Places{spot("hold/use.cpp", "moor"), wide})) << refusal(wide);
+    edit("hold/use.cpp", "<vector>", "\"exact.hpp\"");
+    refused_for(wide, "hold/use.cpp:3");
+    refused_for(spot("hold/exact.hpp", "moor"), "hold/use.cpp:3");
+    const auto own = spot("hold/own.cpp", "heel");
+    EXPECT_EQ(renamed(own), (Places{own, spot("hold/own.cpp", "heel", 1)})) << refusal(own);
+    edit("hold/own.cpp", "int heel", "#include \"heel.hpp\"\nint heel");
+    refused_for(spot("hold/own.cpp", "heel", 1), "hold/own.cpp:3"); // below the `#include`
+}
 
 // The one above has the place that the other had when the file was read.
 TEST_F(LspUnsavedMembers, AnOverloadThatIsTypedAboveOneThatTakesNothing) {

@@ -16,8 +16,20 @@ using analysis::resolve::ImportFiles;
 
 Includes IncludedFiles::has(std::string_view path, const FileFacts& facts,
                             std::string_view header) {
+    Paths seen;
+    return follow(path, facts, header, seen);
+}
+
+IncludedFiles::Paths IncludedFiles::all(std::string_view path, const FileFacts& facts) {
+    Paths seen;
+    (void)follow(path, facts, {}, seen); // no file is called ""
+    return seen;
+}
+
+Includes IncludedFiles::follow(std::string_view path, const FileFacts& facts,
+                               std::string_view header, Paths& seen) {
     bool open = false; // something that it includes is not here
-    std::set<std::string, std::less<>> seen{std::string(path)};
+    seen.emplace(path);
     std::vector<std::string> next;
     const auto read = [&](std::string_view from, const FileFacts& its) {
         for (std::uint32_t row = 0; row < its.imports.size(); ++row) {

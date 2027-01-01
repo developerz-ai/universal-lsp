@@ -49,6 +49,9 @@ protected:
              {"quay/Mine.java", "package quay;\nclass Mine extends Base {}\n"},
              {"dock/Cart.swift", "struct Cart {\n  func pick(at a: Int) {}\n"
                                  "  func pick(to a: Int) {}\n  func go() { pick(at: 1) }\n}\n"},
+             {"dock/till.cpp", "int one();\nint two();\nstruct Till {\n"
+                               "  int open(int a) & { return one(); }\n"
+                               "  int open(int a) && { return two(); }\n};\n"},
              {"quay/Hatch.java", "package quay;\npublic class Hatch {\n"
                                  "  public boolean isOpen() { return true; }\n}\n"},
              {"quay/ashore.kts", "package quay\nval hatch = Hatch()\nprintln(hatch.isOpen)\n"
@@ -81,6 +84,25 @@ protected:
             out.push_back(loc(end.require("uri"), end.require("selectionRange")));
         }
         std::ranges::sort(out);
+        return out;
+    }
+
+    /// The item of a call hierarchy of what is there.
+    std::string item_at(const Loc& from) {
+        const auto& [path, line, character] = from;
+        const Reply prepared =
+            request("textDocument/prepareCallHierarchy", at(uri(path), line, character));
+        rpc::MutDoc d;
+        return d.write(d.copy(prepared.result().elements().at(0)));
+    }
+
+    /// What is called by the one that `item` is of.
+    std::vector<std::string> called_by(const std::string& item) {
+        const Reply r = request("callHierarchy/outgoingCalls", R"({"item":)" + item + "}");
+        std::vector<std::string> out;
+        for (const auto& call : r.result().elements()) {
+            out.emplace_back(call.require("to").require("name").as_string());
+        }
         return out;
     }
 
@@ -280,24 +302,15 @@ TEST_F(LspUnsavedEdges, ACallWithAnotherLabelIsOfAnotherMethod) {
     EXPECT_EQ(jump(spot("dock/Cart.swift", "pick(at: 1")), Places{at});
     EXPECT_EQ(calls("incomingCalls", at), Places{spot("dock/Cart.swift", "go")});
     edit("dock/Cart.swift", "pick(at: 1", "pick(to: 1");
-    EXPECT_EQ(std::ranges::count(jump(spot("dock/Cart.swift", "pick(to: 1")), at), 0);
+    const Loc to = spot("dock/Cart.swift", "pick(to a");
+    EXPECT_EQ(jump(spot("dock/Cart.swift", "pick(to: 1")), Places{to});
     EXPECT_EQ(calls("incomingCalls", at), Places{});
+    EXPECT_EQ(calls("incomingCalls", to), Places{spot("dock/Cart.swift", "go")});
 }
 
 TEST_F(LspUnsavedEdges, AnItemIsOfItsOverloadWhereAnotherWasTypedAboveIt) {
-    const auto [path, line, character] = spot("quay/Cart.java", "add");
-    const Reply prepared =
-        request("textDocument/prepareCallHierarchy", at(uri(path), line, character));
-    rpc::MutDoc d;
-    const std::string item = d.write(d.copy(prepared.result().elements().at(0)));
-    const auto called = [&] {
-        const Reply r = request("callHierarchy/outgoingCalls", R"({"item":)" + item + "}");
-        std::vector<std::string> out;
-        for (const auto& call : r.result().elements()) {
-            out.emplace_back(call.require("to").require("name").as_string());
-        }
-        return out;
-    };
+    const std::string item = item_at(spot("quay/Cart.java", "add"));
+    const auto called = [&] { return called_by(item); };
     edit("quay/Cart.java", "  void add(int a) {}",
          "  void add(long far) { two(); }\n  void add(int a) { one(); }");
     EXPECT_EQ(called(), std::vector<std::string>{"one"});
@@ -305,6 +318,17 @@ TEST_F(LspUnsavedEdges, AnItemIsOfItsOverloadWhereAnotherWasTypedAboveIt) {
     edit("quay/Cart.java", "  void add(long far) { two(); }\n  void add(int a)",
          "  void add(char a)");
     EXPECT_EQ(called(), std::vector<std::string>{"one"});
+}
+
+// Two that differ in nothing but the object that they are called on change places.
+TEST_F(LspUnsavedEdges, AnItemIsOfItsOverloadByWhatItSaysOfTheObject) {
+    const std::string first = item_at(spot("dock/till.cpp", "open"));
+    const std::string second = item_at(spot("dock/till.cpp", "open", 1));
+    edit("dock/till.cpp",
+         "  int open(int a) & { return one(); }\n  int open(int a) && { return two(); }\n",
+         "  int open(int a) && { return two(); }\n  int open(int a) & { return one(); }\n");
+    EXPECT_EQ(called_by(first), std::vector<std::string>{"one"});
+    EXPECT_EQ(called_by(second), std::vector<std::string>{"two"});
 }
 
 } // namespace

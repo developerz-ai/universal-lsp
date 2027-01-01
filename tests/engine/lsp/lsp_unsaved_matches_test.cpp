@@ -27,6 +27,8 @@ protected:
                           "    def chain(self, xs):\n        return self.base.using(1).sift(xs)\n\n"
                           "    def plain(self, xs):\n        return xs.sift(1)\n"},
               {"other.py", "class Other:\n    def sift(self, a):\n        return a\n"},
+              {"dock/vec.c", "struct vec { int size; };\n"
+                             "void init(struct vec *it) { it->size = 1; }\n"},
               {"dock/trimmer.cpp", "int trimmer(int);\nint trimmer(int x) { return x; }\n"},
               {"quay/Hoist.java", "package quay;\nclass Hoist {\n  void lift(int a) {}\n"
                                   "  void lift(int a, int b) {}\n}\n"},
@@ -107,6 +109,14 @@ TEST_F(LspUnsavedMatches, AGuessOfTheIndexStaysOneAfterAnEditElsewhere) {
     check("a comment above it");
     edit("rows.py", "# typed", "from os import sep as using");
     check("names that come from elsewhere");
+}
+
+// `it->size = 1` is a use of the field and no call of it, before an edit and after one.
+TEST_F(LspUnsavedMatches, AFieldThatIsWrittenHasNoCallers) {
+    const auto [path, line, character] = spot("dock/vec.c", "size");
+    EXPECT_EQ(hierarchy_ends("incomingCalls", path, line, character), Places{});
+    edit("dock/vec.c", "void init", "// typed\nvoid init");
+    EXPECT_EQ(hierarchy_ends("incomingCalls", path, line, character), Places{});
 }
 
 // The item says which it was. One less is there, and nobody tells that it is another.

@@ -88,12 +88,13 @@ jobs:
           fi
           mcp-publisher login github-oidc
           # The registry reads the npm package, and npm serves a version it took only minutes
-          # later (the npm job of release.yml waits up to 20 for the platform packages).
-          for _ in {1..20}; do
+          # later (the npm job of release.yml waits up to 20 for the platform packages). The waiting
+          # is done here: the publisher, told to retry, lists a release that was pulled meanwhile.
+          for _ in {1..40}; do
             is_public # still, at each try: what is listed cannot be taken back
-            if mcp-publisher publish --skip-existing --retry-timeout 1m "$server"; then
+            if mcp-publisher publish --skip-existing --retry-timeout 0 "$server"; then
               exit 0
             fi
-            sleep 5
+            sleep 30
           done
           exit 1

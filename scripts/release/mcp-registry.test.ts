@@ -48,7 +48,7 @@ printf '{"version":"${version}"}' >"$out/server.json"
 echo '${sum}  server.json' >"$out/SHA256SUMS"
 echo signature >"$out/SHA256SUMS.minisig"`,
   );
-  await stub('sleep', '');
+  await stub('sleep', `echo "sleep $1" >>"${scratch.dir}/calls"`);
   await stub('minisign', `echo '${signed}'`);
   // `publish` reads the file it is handed, its last argument.
   await stub(
@@ -99,15 +99,21 @@ describe('mcp-registry.yml', () => {
       'gh release download v1.5.2',
       'publisher login github-oidc',
       'gh release view v1.5.2',
-      expect.stringMatching(/^publisher publish --skip-existing --retry-timeout 1m \//),
+      expect.stringMatching(/^publisher publish --skip-existing --retry-timeout 0 \//),
     ]);
     expect(JSON.parse(published)).toEqual({ version: '1.5.2' });
   });
 
-  it('fails when the registry refuses', async () => {
+  it('fails when the registry refuses, for as long as npm may take, and asks before every try', async () => {
     const { code, calls } = await publish('v1.5.2', '1.5.2', { publishExit: 1 });
     expect(code).toBe(1);
-    expect(calls.match(/publisher publish/g)).toHaveLength(20);
+    const [, tries = ''] = calls.split('publisher login github-oidc\n');
+    // No retry of the publisher's own: it would not see that the release was pulled.
+    const one =
+      /gh release view v1\.5\.2\npublisher publish --skip-existing --retry-timeout 0 \S+\nsleep (\d+)\n/g;
+    expect(tries.replace(one, '')).toBe('');
+    const waited = [...tries.matchAll(one)].reduce((sum, [, seconds]) => sum + Number(seconds), 0);
+    expect(waited).toBe(20 * 60);
   });
 
   it('nor goes on with one that is pulled while npm is waited for', async () => {

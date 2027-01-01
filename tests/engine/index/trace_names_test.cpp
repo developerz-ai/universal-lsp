@@ -48,6 +48,11 @@ TEST_F(TraceNames, AMethodOfRubysOwnIsWhereItIsCalled) {
     EXPECT_EQ(frames("till.rb", "def each\nend\n\ndef open(all)\n  all.each { |x| x }\nend\n",
                      "till.rb:5:in `each'\ntill.rb:5:in `open'\n"),
               (Frames{{"open", Named::there}, {"open", Named::there}}));
+    // So it is where that one frame was pasted, for its line calls it. Another name moved.
+    const std::string text = "def each\nend\n\ndef open(all)\n  all.each { |x| x }\nend\n";
+    EXPECT_EQ(frames("till.rb", text, "till.rb:5:in `each'\n"), (Frames{{"open", Named::there}}));
+    EXPECT_EQ(frames("till.rb", text + "\ndef shut\nend\n", "till.rb:5:in `shut'\n"),
+              (Frames{{"shut", Named::elsewhere}}));
 }
 
 // Of two methods on one line the frame of the first has the place of the second's too.

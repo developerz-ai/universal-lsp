@@ -183,12 +183,18 @@ protected:
         show(
             {{"rust/Cargo.toml", "[package]\nname = \"quay\"\nversion = \"0.1.0\"\n"},
              {"rust/src/lib.rs", "pub mod a;\npub mod b;\npub mod store;\npub mod api;\n"
-                                 "pub mod hold;\n"},
+                                 "pub mod hold;\npub mod two;\npub mod tub;\n"},
              {"rust/src/a.rs", "pub trait Load {\n    fn load(&self) -> u8;\n}\n"
-                               "pub trait Stow {\n    fn stow(&self) -> u8;\n}\n"},
+                               "pub trait Stow {\n    fn stow(&self) -> u8;\n}\n"
+                               "pub trait Moor {\n    fn moor(&self) -> u8;\n}\n"},
              {"rust/src/b.rs", "pub trait Load {\n    fn load(&self) -> u8;\n}\n"
-                               "pub trait Stow {\n    fn stow(&self) -> u8;\n}\n"},
+                               "pub trait Stow {\n    fn stow(&self) -> u8;\n}\n"
+                               "pub trait Moor {\n    fn moor(&self) -> u8;\n}\n"},
              {"rust/src/api.rs", "pub use crate::a::Stow;\n"},
+             {"rust/src/two.rs", "pub mod api {\n    pub use crate::a::Moor;\n}\n"
+                                 "pub mod spare {\n    pub use crate::b::Moor;\n}\n"},
+             {"rust/src/tub.rs", "use crate::two::api;\npub struct Tub;\n"
+                                 "impl api::Moor for Tub {\n    fn moor(&self) -> u8 { 1 }\n}\n"},
              {"rust/src/hold.rs", "use crate::api;\npub struct Hold;\n"
                                   "impl api::Stow for Hold {\n    fn stow(&self) -> u8 { 1 }\n}\n"},
              {"rust/src/store.rs", "use crate::a::Load;\npub struct Store;\n"
@@ -223,6 +229,19 @@ TEST_F(LspUnsavedTraits, AMethodIsOfTheTraitThatAnotherFileHandsOnNow) {
         EXPECT_EQ(renamed(from), std::nullopt);
         EXPECT_NE(refusal(from).find("rust/src/hold.rs:4"), std::string::npos) << refusal(from);
     }
+}
+
+// Each `use` says what it did, in a module of another name.
+TEST_F(LspUnsavedTraits, AMethodIsOfTheTraitThatItsModuleHandsOnNow) {
+    const auto a = spot("rust/src/a.rs", "moor");
+    const auto own = spot("rust/src/tub.rs", "moor");
+    EXPECT_EQ(implementations(a), Places{own});
+    edit("rust/src/two.rs", "mod api", "mod held"); // and no `api` is there
+    EXPECT_EQ(renamed(a), std::nullopt);
+    EXPECT_NE(refusal(a).find("rust/src/tub.rs:4"), std::string::npos) << refusal(a);
+    edit("rust/src/two.rs", "mod spare", "mod api");
+    EXPECT_EQ(implementations(a), Places{});
+    EXPECT_EQ(implementations(spot("rust/src/b.rs", "moor")), Places{own});
 }
 
 } // namespace

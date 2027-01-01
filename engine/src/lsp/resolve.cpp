@@ -307,9 +307,10 @@ std::vector<Symbol> resolve_past_locals(Asked& ask, const Cursor& cursor) {
                 }
                 add_namesakes(ask, cursor, seen, out);
             }
-            // The text leaves out all that the index has for it, `pick(at: 1)` that is `pick(to:
-            // 1)` by now: it is as new here as any other, and one of the file may be it.
+            // The text leaves out all that the index has for it: what was `pick(at: 1)` is
+            // `pick(to: 1)` by now. It is as new here as any other, and may be of its own type.
             if (!out.empty() && facts.refs.receiver[cursor.index].length == 0 &&
+                ask.view->language()->rules().receivers.implicit_self &&
                 std::ranges::all_of(out, [&](const Symbol& each) {
                     return each.namesake && !seen.contains(each.row);
                 })) {

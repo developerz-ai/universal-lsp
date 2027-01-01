@@ -144,6 +144,8 @@ INSTANTIATE_TEST_SUITE_P(
         Main{"csharp", "class A { static void Main(string[,] args) { } }\n", false},
         Main{"csharp", "class A { static void Main(string[][] args) { } }\n", false},
         Main{"csharp", "class A { static void Main(string[] args, int n) { } }\n", false},
+        Main{"csharp", "class A { static void Main<T>() { } }\n", false},
+        Main{"csharp", "class A { static void Main<T>(string[] args) { } }\n", false},
         Main{"csharp", "class A { static bool Main() { return true; } }\n", false},
         Main{"csharp", "class A { void Main() { } }\n", false}));
 
@@ -153,6 +155,10 @@ INSTANTIATE_TEST_SUITE_P(
         Main{"swift", "@main\nstruct A {\n  static func main() async throws {}\n}\n", true},
         Main{"swift", "@main\nenum A {\n  static func main() {}\n}\n", true},
         Main{"swift", "@main\nfinal class A {\n  public class func main() {}\n}\n", true},
+        Main{"swift", "@main\nstruct A {}\nextension A {\n  static func main() {}\n}\n", true},
+        Main{"swift", "extension A {\n  static func main() async {}\n}\n", true},
+        Main{"swift", "extension A {\n  func main() {}\n}\n", false},
+        Main{"swift", "extension A {\n  static func main(_ n: Int) {}\n}\n", false},
         Main{"swift", "@main\nstruct A {\n  func main() {}\n}\n", false},
         Main{"swift", "@main\nstruct A {\n  static func main(_ n: Int) {}\n}\n", false},
         Main{"swift", "struct A {\n  static func main() {}\n}\n", false}));

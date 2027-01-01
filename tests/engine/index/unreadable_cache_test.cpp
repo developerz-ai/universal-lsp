@@ -32,7 +32,7 @@ constexpr int files = 1200;
 class LostPages {
 public:
     explicit LostPages(const fs::path& lost, std::uintmax_t kept = 0) {
-        lost_ = lost;
+        lost_ = fs::canonical(lost); // as the system names it in `maps`
         kept_ = kept;
         core::meddle_with_read = &take;
     }

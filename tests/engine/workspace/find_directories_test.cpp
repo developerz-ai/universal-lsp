@@ -46,7 +46,7 @@ std::vector<std::string> walked(const fs::path& root) {
 
 TEST(EngineFindDirectories, LooksWhereTheWalkGoesAndNowhereElse) {
     const ulsp::test::TempDir dir;
-    const auto repo = dir.path() / "repo";
+    const auto repo = fs::canonical(dir.path()) / "repo"; // macOS has a link in front of it
     const ulsp::test::GitRepository git(repo / ".git");
     ulsp::test::GitRepository::write(
         repo / ".git/index", ulsp::test::git_index_bytes({"app/out/kept/a.c", "app/src/b.c"}));

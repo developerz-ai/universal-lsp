@@ -156,12 +156,8 @@ private:
         auto scan =
             name_scan_to_write(env_, all ? std::numeric_limits<std::size_t>::max() : rename_limit);
         scan.again = scan.modules_told = true; // spell_modules()
-        do {
-            uses_ = indexer::family_uses(snap_, family_, scan);
-        } while (p_.allow_heuristic &&
-                 indexer::take_in(snap_, family_,
-                                  open_definitions(snap_, old_name_, uses_.unexplained, p_.keep),
-                                  name_scan(env_, rename_limit)));
+        uses_ = p_.allow_heuristic ? uses_in_rounds(env_, p_, node_, family_, scan)
+                                   : indexer::family_uses(snap_, family_, scan);
     }
 
     /// Every site with its text checked. False: a file drifted, `f` says so.

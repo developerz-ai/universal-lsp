@@ -44,6 +44,21 @@ void SessionState::note_focus(const std::vector<std::string>& items) {
     }
 }
 
+SessionState::Rounds SessionState::rounds_of(core::Hash128 call) const {
+    const std::scoped_lock lock(mutex_);
+    const auto known = std::ranges::find(rounds_, call, &std::pair<core::Hash128, Rounds>::first);
+    return known == rounds_.end() ? Rounds{} : known->second;
+}
+
+void SessionState::note_rounds(core::Hash128 call, Rounds rounds) {
+    const std::scoped_lock lock(mutex_);
+    std::erase_if(rounds_, [&](const auto& each) { return each.first == call; });
+    if (rounds_.size() == max_rounds) {
+        rounds_.erase(rounds_.begin());
+    }
+    rounds_.emplace_back(call, std::move(rounds));
+}
+
 void SessionState::note_preview(core::Hash128 call, core::Hash128 shown) {
     const std::scoped_lock lock(mutex_);
     const auto known = std::ranges::find(previews_, call, &Shown::call);

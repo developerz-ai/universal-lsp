@@ -76,6 +76,7 @@ set(_suites
     rails_rename
     rank_lower
     reopened
+    rename_rounds
     rival_members
     rival_outside
     rival_scopes

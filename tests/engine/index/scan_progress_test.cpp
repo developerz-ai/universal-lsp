@@ -124,6 +124,11 @@ TEST(ScanProgress, CountsPlacesAndQuestions) {
     progress.add(all[1], {}, of_places(60)); // in the place of the 30
     EXPECT_EQ(progress.files(), 1U);
     EXPECT_TRUE(progress.of(all[1], {}, {}));
+    auto longer = of_places(60);
+    longer.judged.found.back().use.code.append(40 * sizeof(indexer::FoundUse), 'x');
+    progress.ask(all[0]);
+    progress.add(all[0], {}, longer); // as many, and one with more to keep of its line
+    EXPECT_FALSE(progress.of(all[1], {}, {}));
     for (std::size_t i = 2; i < all.size(); ++i) {
         progress.ask(all[i]);
     }

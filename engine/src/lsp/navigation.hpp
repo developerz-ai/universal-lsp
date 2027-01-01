@@ -228,7 +228,8 @@ std::vector<Site> references(Service& service, Places& places, const Symbol& sym
 /// The uses of `symbol` that spell another name, so no rename of it may touch them: where
 /// an instance is made of the type it is a constructor of, and where an import gives it
 /// another name (indexer::construction_sites, alias_sites).
-std::vector<Site> uses_by_other_names(Places& places, const Symbol& symbol);
+std::vector<Site> uses_by_other_names(Service& service, Places& places, const Symbol& symbol,
+                                      const std::stop_token& stop);
 
 /// How the text is searched for the symbol's name: an open document's from its buffer.
 indexer::NameScan name_scan(Service& service, const Symbol& symbol, std::size_t limit,

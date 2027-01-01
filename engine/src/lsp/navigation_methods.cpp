@@ -191,7 +191,8 @@ rpc::MutVal find_references(Service& service, rpc::RequestContext& context, cons
         context.throw_if_cancelled();
         std::ranges::move(references(service, places, symbol, declaration, context.stop()),
                           std::back_inserter(sites));
-        std::ranges::move(uses_by_other_names(places, symbol), std::back_inserter(sites));
+        std::ranges::move(uses_by_other_names(service, places, symbol, context.stop()),
+                          std::back_inserter(sites));
         if (symbol.certain) {
             break; // a proven target answers alone; guesses answer together
         }

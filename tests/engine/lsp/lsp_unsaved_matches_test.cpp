@@ -170,5 +170,54 @@ TEST_F(LspUnsavedMatches, ATextOfNoLanguageHasNothingOfWhatWasIndexed) {
     EXPECT_EQ(hierarchy_ends("incomingCalls", "moor/a.ts", 0, 16), Places{});
 }
 
+/// A comment at the end of a file changes no answer about it.
+class LspCommentAtTheEnd : public LspBuffers {
+protected:
+    void SetUp() override {
+        show(
+            {{"lib/diff.ex",
+              "defmodule Diff do\n  def go(quoted, wrap), do: run(quoted, &safe/2, wrap)\n"
+              "  defp run(quoted, fun, wrap), do: fun.(quoted, wrap)\n"
+              "  defp safe({:^, _, _} = name, _wrap), do: name\n"
+              "  defp safe(name, _wrap), do: name\nend\n"},
+             {"quay/Snap.java", "package quay;\nimport java.io.File;\nclass Snap {\n"
+                                "  private final boolean exists;\n"
+                                "  Snap(File file) { this.exists = file.exists(); }\n}\n"},
+             {"shop/Pass.cs", "namespace Shop;\npublic class Pass {\n  public Pass() : this(1) {}\n"
+                              "  public Pass(int n) {}\n}\n"}});
+    }
+
+    void comment(const std::string& path, const std::string& mark) {
+        const std::string last = files_.at(path).substr(files_.at(path).size() - 8);
+        edit(path, last, last + mark + " said\n");
+    }
+};
+
+// The function that is handed on may be either clause, and both are renamed.
+TEST_F(LspCommentAtTheEnd, AFunctionOfTwoClausesIsRenamedWhereItIsHandedOn) {
+    const auto first = spot("lib/diff.ex", "safe", 1);
+    ASSERT_EQ(renamed(first), all_of("safe")) << refusal(first);
+    comment("lib/diff.ex", "#");
+    EXPECT_EQ(renamed(first), all_of("safe")) << refusal(first);
+}
+
+// The index has an edge from the constructor to the field: which of the two it is for says the
+// text.
+TEST_F(LspCommentAtTheEnd, AFieldHasNoUseInTheCallOfAMethodOfItsName) {
+    const auto field = spot("quay/Snap.java", "exists");
+    const Places uses{field, spot("quay/Snap.java", "exists", 1)};
+    ASSERT_EQ(references(field), uses);
+    comment("quay/Snap.java", "//");
+    EXPECT_EQ(references(field), uses);
+}
+
+TEST_F(LspCommentAtTheEnd, AConstructorIsUsedByTheOneThatCallsItByAnotherWord) {
+    const auto taking = spot("shop/Pass.cs", "Pass", 2);
+    const Places uses{spot("shop/Pass.cs", "this"), taking};
+    ASSERT_EQ(references(taking), uses);
+    comment("shop/Pass.cs", "//");
+    EXPECT_EQ(references(taking), uses);
+}
+
 } // namespace
 } // namespace ulsp::test

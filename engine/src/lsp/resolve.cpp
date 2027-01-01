@@ -6,6 +6,7 @@
 #include "engine/index/callers.hpp"
 #include "engine/index/reference_sites.hpp"
 #include "lsp/asked.hpp"
+#include "lsp/compared.hpp"
 #include "lsp/patterns.hpp"
 #include "lsp/unsaved.hpp"
 

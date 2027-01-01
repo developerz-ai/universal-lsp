@@ -535,6 +535,7 @@ add_library(ulsp_index
     src/lsp/assist.cpp
     src/lsp/built_on.cpp
     src/lsp/calls.cpp
+    src/lsp/compared.cpp
     src/lsp/completion.cpp
     src/lsp/def_like.cpp
     src/lsp/diagnostics.cpp

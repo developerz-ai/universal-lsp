@@ -14,6 +14,7 @@
 #include "engine/index/name_uses.hpp"
 #include "engine/render/uses.hpp"
 #include "index/module_spellings.hpp"
+#include "lsp/compared.hpp"
 #include "lsp/ends.hpp"
 #include "lsp/features.hpp"
 #include "lsp/led_files.hpp"
@@ -34,9 +35,11 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <iterator>
 #include <map>
 #include <set>
+#include <string_view>
 #include <tuple>
 
 namespace ulsp::lsp::detail {
@@ -86,6 +89,38 @@ std::vector<std::string> new_texts(Service& service, const FilesByUri& files, co
     return out;
 }
 
+/// Where the places of file `file` that are in `sure`, which the index has, are by now: in a text
+/// that was edited those that are written as they were.
+std::set<std::uint32_t> still_sure(Service& service, const Symbol& symbol, std::uint32_t file,
+                                   const std::set<std::pair<std::uint32_t, std::uint32_t>>& sure,
+                                   const Site& in, const std::stop_token& stop) {
+    const auto& record = symbol.snap->files()[file];
+    const std::string_view text = in.text.locator->text();
+    std::set<std::uint32_t> out;
+    if (core::hash128(text) == record->content) {
+        for (auto it = sure.lower_bound({file, 0}); it != sure.end() && it->first == file; ++it) {
+            out.insert(it->second);
+        }
+        return out;
+    }
+    const ViewPtr open = open_view(service, *symbol.folder, record->path);
+    if (!open || open->language() == nullptr || record->is_config()) {
+        return out;
+    }
+    const auto compared = open->compared(record, stop);
+    const auto& facts = open->facts(stop);
+    for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
+        const auto* were = facts.written(r) == symbol.name ? compared->as(r) : nullptr;
+        if (were != nullptr && std::ranges::all_of(*were, [&](std::uint32_t begin) {
+                return sure.contains({file, begin});
+            })) {
+            out.insert(
+                indexer::identifier_in(open->text(), facts.refs.range[r].bytes, symbol.name).begin);
+        }
+    }
+    return out;
+}
+
 /// Where the family is used: a place that one of them proves is proven.
 std::vector<Site> family_references(Service& service, Places& places, const FilesByUri& files,
                                     const RenameFamily& all, const std::optional<Local>& own,
@@ -125,15 +160,14 @@ std::vector<Site> family_references(Service& service, Places& places, const File
         }
     }
     const auto [at, index] = indexed_places(files, symbol, sites);
-    std::map<std::uint32_t, bool> unchanged;
+    std::map<std::uint32_t, std::set<std::uint32_t>> now; // by file
     for (std::size_t k = 0; k < at.size(); ++k) {
         Site& site = sites[index[k]];
-        const auto [known, fresh] = unchanged.try_emplace(at[k].file, false);
+        const auto [known, fresh] = now.try_emplace(at[k].file);
         if (fresh) {
-            known->second = core::hash128(site.text.locator->text()) ==
-                            symbol.snap->files()[at[k].file]->content;
+            known->second = still_sure(service, symbol, at[k].file, sure, site, stop);
         }
-        site.certain = site.certain || (known->second && sure.contains({at[k].file, at[k].begin}));
+        site.certain = site.certain || known->second.contains(at[k].begin);
     }
     return sites;
 }

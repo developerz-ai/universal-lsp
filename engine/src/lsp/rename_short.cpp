@@ -5,10 +5,10 @@
 #include "engine/index/callers.hpp"
 #include "index/short_names.hpp"
 #include "index/single_refs.hpp"
+#include "lsp/compared.hpp"
 #include "lsp/ends.hpp"
 #include "lsp/owners.hpp"
 #include "lsp/rename_refusals.hpp"
-#include "lsp/unsaved.hpp"
 #include "lsp/unsaved_documents.hpp"
 
 #include <algorithm>

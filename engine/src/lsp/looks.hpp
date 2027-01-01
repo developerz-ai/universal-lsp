@@ -1,5 +1,5 @@
 // How the text of a file writes its names, and what says which name each is: what two versions of
-// one file are compared by (unsaved.hpp).
+// one file are compared by (compared.hpp).
 #ifndef ULSP_ENGINE_SRC_LSP_LOOKS_HPP
 #define ULSP_ENGINE_SRC_LSP_LOOKS_HPP
 

@@ -84,6 +84,19 @@ std::span<const std::uint32_t> python_rows(Workspace& ws, FileId file, Sid name,
 /// The arms at the top of `file`, for the same batch.
 const extract::PythonArms& python_arms(Workspace& ws, FileId file);
 
+/// What the lookups ask of the body of a class again and again.
+struct PythonClassBody {
+    std::vector<std::uint32_t> methods; // in the order of the file
+    /// Where its statements begin: what begins further in stands under a condition, or in a method.
+    std::uint32_t column = 0;
+
+    /// The last method before `def`, or extract::kNone.
+    std::uint32_t method_before(std::uint32_t def) const;
+};
+
+/// Of class `cls`, for the same batch.
+const PythonClassBody& python_class_body(Workspace& ws, SymRef cls);
+
 /// The interned binding_of() a name of the module `file`.
 Sid python_binding(Workspace& ws, FileId file, Sid name);
 

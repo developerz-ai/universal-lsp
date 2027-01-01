@@ -146,6 +146,10 @@ private:
     /// name in one of these: the nearer of the two, or either where both are in the same.
     Outcome or_imported(Outcome o, std::uint32_t def, Sid name, extract::RefContext context,
                         std::uint32_t enclosing);
+    /// `o`, the definition `def` of a class for code in its body: where it stands under a
+    /// condition, `if NEW: class Row: ..`, that or what the name means outside of the class.
+    Outcome or_outside(Outcome o, std::uint32_t def, std::string_view name,
+                       extract::RefContext context);
     /// `name` of a module for code that runs at `at` here: python_read().
     const Workspace::ExportWalk& attribute(FileId module, Sid name, std::uint32_t at);
     Outcome read(FileId module, std::string_view name, extract::RefContext context,

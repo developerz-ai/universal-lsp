@@ -1140,10 +1140,10 @@ just read by index. Then:
   as the package is, `shop` in `tests`. Of 91,500 imports that the root of Django or of Home Assistant
   answers none has the choice.
   Pinned: `PythonRoots`, "the root's own comes first".
-- **Python: a class that another class's body defines under a condition is taken to be there.**
-  Below `if NEW: class Row: ..` in `Box`, `-> Row` of a method is that one for certain, though a
-  `Row` of the module is meant where `NEW` is false. A value under a condition (`if NEW: Row = int`)
-  has no row, and nothing is said of its uses. Pinned: `PythonClassScopes`.
+- **Python: a value that a class's body gives under a condition has no row.** Nothing is said of the
+  uses of `Row` below `if NEW: Row = int` in `Box`. Of a class or a method there it is a guess whether
+  that one is meant or the module's, where that has one of the name (`PythonUses::or_outside`), also
+  where both stand under the same condition. Pinned: `PythonClassScopes`.
 - **Python: a name that two statements may give is a guess**, also where the one that is meant is
   plain to a reader: `try: from lib import run`, `except ImportError: def run()` where the library
   is never there, `if NEW: class Field` with an `else: from lib import Field`, and a value under a

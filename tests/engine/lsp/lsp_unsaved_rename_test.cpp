@@ -247,6 +247,53 @@ TEST_F(LspBesideAProvenOne, TheOtherStopsTheRenameOfAMethodThatWasTyped) {
     refused_for(spot("bay/gate.ts", "open"), "bay/use.ts:4");
 }
 
+/// The same beside a file that nobody has open.
+class LspWrittenSince : public LspBuffers {
+protected:
+    void SetUp() override {
+        spit(repo() / "bay/use.ts", kUse);
+        show({{"bay/gate.ts", "export class Gate {\n}\n"}});
+    }
+
+    const std::string kUse = "export function go(pending: any) {\n  pending.open();\n}\n";
+};
+
+// The index has not read it again yet.
+TEST_F(LspWrittenSince, APlaceIsWhereTheFileHasItByNow) {
+    edit("bay/gate.ts", "{\n}", "{\n  open() { return 2; }\n}");
+    refused_for(spot("bay/gate.ts", "open"), "bay/use.ts:2");
+    spit(repo() / "bay/use.ts", "// " + std::string(60, '-') + "\n" + kUse);
+    refused_for(spot("bay/gate.ts", "open"), "bay/use.ts:3");
+}
+
+/// A class in two files.
+class LspPartialType : public LspBuffers {
+protected:
+    void SetUp() override {
+        show({{"shop/Load.cs", "namespace Shop;\npublic partial class Till {\n"
+                               "  public void Load() {}\n}\n"},
+              {"shop/More.cs", "namespace Shop;\npublic partial class Till {\n}\n"},
+              {"shop/Keep.cs", "namespace Shop;\npublic partial class Door {\n"
+                               "  public void fresh() {}\n}\n"},
+              {"shop/Door.cs", "namespace Shop;\npublic partial class Door {\n}\n"}});
+    }
+
+    void taken_for(const Loc& from, const std::string& place) {
+        EXPECT_EQ(renamed(from), std::nullopt);
+        const auto why = refusal(from);
+        EXPECT_NE(why.find("is something else there already"), std::string::npos) << why;
+        EXPECT_NE(why.find("/" + place), std::string::npos) << why;
+    }
+};
+
+// Either of the two is typed: what would get the name, or what has it.
+TEST_F(LspPartialType, ANameThatItsOtherPartHasIsTaken) {
+    edit("shop/More.cs", "{\n}", "{\n  public void fresh() {}\n}");
+    taken_for(spot("shop/Load.cs", "Load"), "shop/More.cs:3");
+    edit("shop/Door.cs", "{\n}", "{\n  public void Late() {}\n}");
+    taken_for(spot("shop/Door.cs", "Late"), "shop/Keep.cs:3");
+}
+
 /// So many classes with a method `shut` that no edge guesses which of them a call means.
 class LspPresumedToBeAnothers : public LspBuffers {
 protected:

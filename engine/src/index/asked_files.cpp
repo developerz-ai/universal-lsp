@@ -231,7 +231,10 @@ static std::string without_spaced(const IndexSnapshot& snap, const Asked& asked,
         }
         auto spelled = asked.spelled(path).value_or(std::string(path));
         const auto absent = [&] { return asked.absent(path, question); };
-        const bool sought = phrase.quoted && path.find(' ') != std::string_view::npos;
+        // `"app/(shop)/page.tsx"`, and not `"a.py,b.py"` or `"path=a.py"`.
+        const bool sought =
+            phrase.quoted && (path.find(' ') != std::string_view::npos ||
+                              path.find_first_of("\"'`<>,;|=*") == std::string_view::npos);
         if (auto here = asked.there(path) ? absent() : std::nullopt) {
             add_absent(out, std::move(*here)); // whatever else ends in it
         } else if (!files_called(snap, spelled).empty()) {

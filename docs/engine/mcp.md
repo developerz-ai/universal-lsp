@@ -804,7 +804,7 @@ too ``:
   namespace has, and in Java and Kotlin what the file's own package has in any source root that it is compiled with
   (`engine/src/index/seen_packages.hpp`), which is nearer than an `import till.*`, all of it whether that file writes the name or not (`engine/src/index/far_names.hpp`); a second `export { fetch } from './b'`; a member of the
   same type, or of one that is proven to be above or below it, which would override or be overridden, a private
-  `virtual` one of C++ too; what
+  one of C++ too where it is `virtual` or the lower of the two; what
   another file of the same package has in Go, Java, Kotlin, Scala and C#, in `src/test/java` for `src/main/java` too; and a member of the type that an
   extension of Kotlin or C# is written for, which always wins (`engine/src/index/taken_beside.hpp`). And
   the other way round what uses the name with nothing that declares it, `fetch("/till")` of the browser's

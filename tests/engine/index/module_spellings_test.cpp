@@ -54,6 +54,20 @@ TEST_F(ModuleSpellings, AnAliasOfAMacroHidesWhatIsCalledLikeTheNewName) {
               (std::map<std::string, How>{{"kit.ex:4", How::proven}, {"use.ex:3", How::taken}}));
 }
 
+// The new name begins with a word that an alias binds to what the module was in.
+TEST_F(ModuleSpellings, AnAliasThatNamesTheFormerPlaceByTheNewOneHidesIt) {
+    load({{"till.ex", "defmodule Old.Till do\n  def open(x), do: x\nend\n"},
+          {"kit.ex", "defmodule Kit do\n  defmacro __using__(_) do\n    quote do\n"
+                     "      alias Old, as: Shop\n    end\n  end\nend\n"},
+          {"own.ex", "defmodule Own do\n  alias Old, as: Shop\n"
+                     "  def go, do: Shop.Till.open(1)\nend\n"},
+          {"use.ex", "defmodule Use do\n  use Kit\n  def go, do: Shop.Till.open(1)\nend\n"}});
+    EXPECT_EQ(spelled("Old.Till", "Shop.One"),
+              (std::map<std::string, How>{{"own.ex:3", How::taken}, {"use.ex:3", How::taken}}));
+    EXPECT_EQ(spelled("Old.Till", "Old.One"),
+              (std::map<std::string, How>{{"own.ex:3", How::proven}, {"use.ex:3", How::unproven}}));
+}
+
 const std::string kOwn = "defmodule Shop.Till do\n  def open(x), do: x\nend\n";
 
 /// `name`, whose `__using__` quotes `code`.
@@ -161,6 +175,16 @@ TEST_F(ModuleSpellings, AModuleThatAMacroMayMakeInItIsAskedAbout) {
           {"use.ex", use},
           {"shop.ex", "defmodule Shop do\nend\n"}});
     EXPECT_EQ(spelled("shop.ex:Shop", "Store"), (std::map<std::string, How>{}));
+    const auto inner = [&](const std::string& before) { // in the module around, or in one beside it
+        load({{"kit.ex", kit},
+              {"use.ex", "defmodule Use do\n  def go, do: Shop.Desk.Child.open(1)\nend\n"},
+              {"shop.ex", before + "  defmodule Desk do\n    Kit.child()\n  end\nend\n"}});
+        return spelled("Shop.Desk", "Row");
+    };
+    EXPECT_EQ(inner("defmodule Shop do\n  require Kit\n"),
+              (std::map<std::string, How>{{"use.ex:2", How::unproven}}));
+    EXPECT_EQ(inner("defmodule Low do\n  require Kit\nend\n\ndefmodule Shop do\n"),
+              (std::map<std::string, How>{}));
 }
 
 } // namespace

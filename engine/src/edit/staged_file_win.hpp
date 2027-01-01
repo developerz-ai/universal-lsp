@@ -345,6 +345,12 @@ public:
     /// rules: ReplaceFile gives the new file those the old one has by then.
     bool target_unchanged() const { return fs::is_symlink(target_) == link_; }
 
+    /// For a disk that gives second names and has no swap. None is known here.
+    template <class Proof>
+    static Swap exchange_by_link(const Proof& /*is_expected*/) {
+        return Swap::unsupported;
+    }
+
     Swap exchange() {
         if (!target_unchanged()) {
             return Swap::drifted;

@@ -208,13 +208,14 @@ TEST_F(EngineBareDisk, WithSecondNamesAloneItIsMoved) {
     fs::create_hard_link(at("src/dev.log"), at("other.log"));
     const auto moved = where(Lacks::exclusive_renames, [&] {
         const std::vector<FileMove> two{till(), loose("dev.log")};
-        const auto out = move_files(dir_.path(), two, {});
+        const auto out = move_files(dir_.path(), two, user());
         return out.moved && out.left.empty() && out.copied.empty();
     });
     SKIP_IF_NOT_HAD(moved);
     EXPECT_TRUE(*moved);
     EXPECT_FALSE(fs::exists(at("src/till.ts")));
     EXPECT_EQ(slurp(at("lib/till.ts")), "export {}\n");
+    EXPECT_EQ(slurp(at("app/main.ts")), "import '../lib/till'\n");
     EXPECT_TRUE(fs::equivalent(at("lib/dev.log"), at("other.log")));
     EXPECT_EQ(fs::hard_link_count(at("other.log")), id + 1);
     EXPECT_TRUE(ulsp::test::stagings_below(dir_.path()).empty());
@@ -349,34 +350,25 @@ TEST_F(EngineBareDisk, ALinkThatCouldNotBePutBackIsNotReplaced) {
     EXPECT_EQ(slurp(at("target.ts")), kUser);
 }
 
-// What is saved between the last look and a rename over it would be lost there, and a file with
-// other names could not go back as it was.
-TEST_F(EngineBareDisk, WithoutASwapNoFileIsWritten) {
+// What is saved between the last look and a rename over it would be lost there.
+// written_in_steps_test.cpp has the disk that can give a second name.
+TEST_F(EngineBareDisk, WithNeitherNoFileIsWritten) {
     dir_.write("app/other.ts", kUser);
     fs::create_hard_link(at("app/main.ts"), at("twin.ts"));
     const std::vector<Replacement> files{{at("app/main.ts"), kUser, "new"},
                                          {at("app/other.ts"), kUser, "new"}};
-    for (const auto lacks : {Lacks::exclusive_renames, Lacks::both}) {
-        const auto refused = where(lacks, [&] {
-            const auto out = ulsp::edit::replace_files(files);
-            return out.written == 0 && !out.failed && out.blocked.size() == 1 &&
-                   out.blocked[0].problem.find("this disk cannot swap two files in one step") !=
-                       std::string::npos;
-        });
-        SKIP_IF_NOT_HAD(refused);
-        EXPECT_TRUE(*refused);
-        EXPECT_EQ(slurp(at("app/main.ts")), kUser);
-        EXPECT_EQ(slurp(at("app/other.ts")), kUser);
-        EXPECT_TRUE(fs::equivalent(at("app/main.ts"), at("twin.ts")));
-        EXPECT_TRUE(ulsp::test::stagings_below(dir_.path()).empty());
-    }
-    // Nor is a file moved that one of them would have to follow.
-    const auto moved = where(Lacks::exclusive_renames, [&] {
-        const std::vector<FileMove> one{till()};
-        return is_refused(move_files(dir_.path(), one, user()), "cannot swap two files", "by hand");
+    const auto refused = where(Lacks::both, [&] {
+        const auto out = ulsp::edit::replace_files(files);
+        return out.written == 0 && !out.failed && out.blocked.size() == 1 &&
+               out.blocked[0].problem.find("this disk can neither swap two files in one step nor "
+                                           "give one a second name") != std::string::npos;
     });
-    EXPECT_EQ(moved, true);
-    expect_untouched();
+    SKIP_IF_NOT_HAD(refused);
+    EXPECT_TRUE(*refused);
+    EXPECT_EQ(slurp(at("app/main.ts")), kUser);
+    EXPECT_EQ(slurp(at("app/other.ts")), kUser);
+    EXPECT_TRUE(fs::equivalent(at("app/main.ts"), at("twin.ts")));
+    EXPECT_TRUE(ulsp::test::stagings_below(dir_.path()).empty());
 }
 
 // The importer could not be written, and then nothing could be made beside the new file either. It

@@ -103,6 +103,15 @@ protected:
             });
     }
 
+    /// As each call that writes does it first. Only a file that is written in steps has no name for
+    /// a moment.
+    void give_back() const {
+        const auto stopped = ulsp::edit::put_back_stopped(dir_->path());
+        EXPECT_TRUE(stopped.stuck.empty());
+        EXPECT_TRUE(stopped.back.empty() || (GetParam().links && !GetParam().exclusive))
+            << stopped.back.front();
+    }
+
     void expect_that_it_works() const {
         for (const auto* user : {"app/main.ts", "app/other.ts"}) {
             const auto text = slurp(at(user));
@@ -179,6 +188,7 @@ TEST_P(EngineKilledMove, BeforeEachChangeOfTheDisk) {
         }
         ASSERT_TRUE(ended == Ended::killed || ended == Ended::by_itself)
             << "it came to something else, or crashed";
+        give_back();
         expect_that_it_works();
         expect_that_the_next_call_ends_it();
         if (ended == Ended::by_itself) {
@@ -189,13 +199,13 @@ TEST_P(EngineKilledMove, BeforeEachChangeOfTheDisk) {
     EXPECT_LT(nth, far_more_than_it_makes);
 }
 
-INSTANTIATE_TEST_SUITE_P(Ways, EngineKilledMove,
-                         ::testing::Values(Way{"Usual"}, Way{"WithoutLinks", false},
-                                           Way{"GivingUp", true, true, false},
-                                           Way{"GivingUpWithoutLinks", false, true, false},
-                                           // where no importer can be written
-                                           Way{"WithoutExclusiveRenames", true, false, false}),
-                         [](const auto& way) { return way.param.name; });
+INSTANTIATE_TEST_SUITE_P(
+    Ways, EngineKilledMove,
+    ::testing::Values(Way{"Usual"}, Way{"WithoutLinks", false}, Way{"GivingUp", true, true, false},
+                      Way{"GivingUpWithoutLinks", false, true, false},
+                      Way{"WithoutExclusiveRenames", true, false},
+                      Way{"GivingUpWithoutExclusiveRenames", true, false, false}),
+    [](const auto& way) { return way.param.name; });
 
 } // namespace
 #endif

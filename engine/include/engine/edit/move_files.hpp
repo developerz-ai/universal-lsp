@@ -29,6 +29,7 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -132,6 +133,22 @@ struct Resumed {
 Resumed finish_move(const std::filesystem::path& root, const std::filesystem::path& from,
                     const std::filesystem::path& to);
 
+/// What calls that were killed in the middle of a write have left.
+struct StoppedWrites {
+    std::vector<std::filesystem::path> back; // files that are in their places again
+    /// The directories of those that are not: it was made elsewhere (is_made_elsewhere), or the
+    /// file cannot go back.
+    std::vector<std::filesystem::path> stuck;
+};
+
+/// On a disk that cannot swap two files a file is written in steps, and between two of them nothing
+/// has its name (replace_files). Looks everywhere below `root` for what a kill left so and puts it
+/// back, over nothing; what else a write was staged in goes as by clear_stopped(). For a call that
+/// writes, before it is planned: the index has no such file, so a plan would miss what is in it. It
+/// is not looked to the end where `expired` says so.
+StoppedWrites put_back_stopped(const std::filesystem::path& root,
+                               const std::function<bool()>& expired = {});
+
 /// Whether `name` is that of a directory in which an edit is staged: no part of the workspace.
 bool is_staging(const std::filesystem::path& name);
 
@@ -142,8 +159,8 @@ std::vector<std::filesystem::path> left_by_stopped(const std::filesystem::path& 
                                                    std::span<const std::filesystem::path> stagings);
 
 /// Where the file belongs that such a call has out of its place in `staging`: finish_move() puts it
-/// there again, or removes it for the new one, but not where is_made_elsewhere(). nullopt: that is
-/// not what `staging` is for.
+/// there again, or removes it for the new one, and put_back_stopped() what was to be written, but
+/// neither where is_made_elsewhere(). nullopt: that is not what `staging` is for.
 std::optional<std::filesystem::path> out_of_its_place(const std::filesystem::path& staging);
 
 /// Whether it was made in another PID namespace, as in another container or before this one was

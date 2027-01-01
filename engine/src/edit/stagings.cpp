@@ -7,9 +7,11 @@
 #include "staged_file_win.hpp"
 #include "workspace/read_text.hpp"
 
+#include <algorithm>
 #include <optional>
 #include <string>
 #include <system_error>
+#include <utility>
 
 namespace ulsp::edit {
 
@@ -49,7 +51,19 @@ bool is_placed(const fs::path& staging, const fs::path& file) {
     return held.empty() || (held.size() == 1 && is_one_file(file, held.front()));
 }
 
-/// Whether nobody needs what `staging` holds, by what its record says and the disk has.
+/// `all` that is in `staging`, but for a second name of the file that is in its place: the kill
+/// came inside of swap_by_link().
+std::vector<fs::path> held_alone(const fs::path& staging, const StagingRecord& of,
+                                 std::vector<fs::path> all) {
+    if (of.what == Staged::written) {
+        const auto place = in_place(staging, of);
+        std::erase_if(all, [&](const fs::path& file) { return is_one_file(file, place); });
+    }
+    return all;
+}
+
+/// Whether nobody needs what `staging` holds, by what its record says and the disk has. `held` is
+/// that, by held_alone().
 bool is_done_with(const fs::path& staging, const StagingRecord& of,
                   const std::vector<fs::path>& held) {
     if (held.size() == 1 && held.front().filename() == unfinished_name) {
@@ -149,7 +163,8 @@ bool clear_staging(const fs::path& staging) {
     if (!of || of->what == Staged::old || owner_of(staging, *of) != Owner::gone) {
         return false;
     }
-    const auto held = entries_of(staging);
+    const auto all = entries_of(staging);
+    const auto held = held_alone(staging, *of, all);
     std::error_code ignored; // it stays, as it did
     if (of->what == Staged::made && held.size() == 1 &&
         is_one_file(in_place(staging, *of), held.front())) {
@@ -159,10 +174,27 @@ bool clear_staging(const fs::path& staging) {
     if (!is_done_with(staging, *of, held)) {
         return false;
     }
-    for (const auto& file : held) {
+    for (const auto& file : all) {
         fs::remove(file, ignored);
     }
     return fs::remove(staging, ignored);
+}
+
+std::optional<fs::path> taken_out(const fs::path& staging, const StagingRecord& of) {
+    const auto held = entries_of(staging);
+    const auto file =
+        std::ranges::find_if(held, [&](const fs::path& each) { return of.names(each); });
+    if (file == held.end()) {
+        return std::nullopt;
+    }
+    if (of.what == Staged::old) {
+        return held.size() == 1 ? std::optional(*file) : std::nullopt;
+    }
+    const bool between =
+        of.what == Staged::written && held.size() == 2 &&
+        kind_of(staging / staged_name) == fs::file_type::regular &&
+        kind_of(staging.parent_path() / file->filename()) == fs::file_type::not_found;
+    return between ? std::optional(*file) : std::nullopt;
 }
 
 void clear_staged(const fs::path& root, const std::set<fs::path>& dirs) {
@@ -186,7 +218,10 @@ std::vector<fs::path> left_by_stopped(const fs::path& root, std::span<const fs::
         if (owner == detail::Owner::at_work || !detail::is_staging_below(root, staging)) {
             continue;
         }
-        const auto held = detail::entries_of(staging);
+        auto held = detail::entries_of(staging);
+        if (of) {
+            held = detail::held_alone(staging, *of, std::move(held));
+        }
         if (held.empty()) {
             continue; // the record of a new file, or nothing at all
         }
@@ -202,11 +237,10 @@ std::vector<fs::path> left_by_stopped(const fs::path& root, std::span<const fs::
 
 std::optional<fs::path> out_of_its_place(const fs::path& staging) {
     const auto of = detail::record_of(staging);
-    const auto held = detail::entries_of(staging);
-    return of && of->what == detail::Staged::old && held.size() == 1 && of->names(held.front()) &&
-                   detail::owner_of(staging, *of) != detail::Owner::at_work
-               ? std::optional(staging.parent_path() / held.front().filename())
-               : std::nullopt;
+    const auto file = of && detail::owner_of(staging, *of) != detail::Owner::at_work
+                          ? detail::taken_out(staging, *of)
+                          : std::nullopt;
+    return file ? std::optional(staging.parent_path() / file->filename()) : std::nullopt;
 }
 
 bool is_made_elsewhere(const fs::path& staging) {

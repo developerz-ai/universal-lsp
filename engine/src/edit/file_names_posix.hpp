@@ -21,7 +21,9 @@
 
 #if defined(__linux__)
 #include <linux/fs.h>
+#include <linux/magic.h>
 #include <signal.h>
+#include <sys/statfs.h>
 #include <sys/syscall.h>
 #endif
 
@@ -55,6 +57,27 @@ inline std::optional<Held> held_at(const fs::path& path) {
     return ::lstat(path.c_str(), &info) == 0 ? std::optional(held_of(info)) : std::nullopt;
 }
 
+#if defined(__linux__)
+/// Whether the open file `file` is on a server. What such a disk answers to a lease is whether the
+/// server has promised this machine to tell of a writer, and not whether there is one.
+inline bool is_on_server(int file) {
+    struct statfs disk {};
+
+    if (::fstatfs(file, &disk) != 0) {
+        return false;
+    }
+    switch (static_cast<std::uint32_t>(disk.f_type)) {
+    case NFS_SUPER_MAGIC:
+    case SMB_SUPER_MAGIC:
+    case 0xFF534D42U: // CIFS and SMB2: newer than some headers
+    case 0xFE534D42U:
+        return true;
+    default:
+        return false;
+    }
+}
+#endif
+
 /// Whether a process that has the file `path` open may still write to it. Of a file that is out of
 /// its place nobody gets a new handle, so a no stays one. Only Linux tells it, by a lease that it
 /// gives for no file which is open so, and not on every disk: elsewhere the answer is no.
@@ -67,7 +90,7 @@ inline bool is_open_for_writing(const fs::path& path) {
         return false;
     }
     if (::fcntl(file.get(), F_SETLEASE, F_RDLCK) != 0) {
-        return errno == EAGAIN;
+        return errno == EAGAIN && !is_on_server(file.get());
     }
     ::fcntl(file.get(), F_SETLEASE, F_UNLCK);
 #else
@@ -207,8 +230,8 @@ inline std::error_code swap_names(int own, int in, const char* name) {
     return {none ? ENOTSUP : errno, std::system_category()};
 }
 
-/// The same in a directory that no other account can enter: a look is enough where there is no such
-/// step.
+/// Renames an entry in a directory that no other account can enter, to where nothing may be: a look
+/// is enough where there is no such step.
 inline std::error_code rename_private(int dir, const char* old_name, const char* new_name) {
     const auto refused = rename_new(dir, old_name, dir, new_name);
     if (refused != std::errc::not_supported) {
@@ -245,6 +268,76 @@ inline std::error_code move_new(int from, const char* old_name, int to, const ch
         errno = taken ? EEXIST : ENOTSUP;
     }
     return {errno, std::system_category()};
+}
+
+/// The same as swap_names() in steps, where the disk has no such one but can give a file a second
+/// name; `target` is the file of `in`. That is taken into `own` first, whatever it is by then, and
+/// so nothing is ever renamed over it. There it has its own name, and the staged one staged_name:
+/// put_back_stopped() knows by the two that a call was killed while nothing had the name. Then
+/// `is_expected` says whether it is the file that is to be replaced. If it is, the staged one gets
+/// its name by a link, which takes nobody's; else it goes back, and that by one too.
+/// Swap::drifted: it was another one, or somebody has saved there since, and what was saved last is
+/// in place. Throws IoError; a file that could not go back is in `own` then, beside staged_name.
+template <class Proof>
+Swap swap_by_link(int own, int in, const char* name, const fs::path& target,
+                  const Proof& is_expected) {
+    struct stat there {};
+
+    if (::fstatat(in, name, &there, AT_SYMLINK_NOFOLLOW) == 0 && !S_ISREG(there.st_mode)) {
+        return Swap::drifted;
+    }
+    // It has to be able to come back, and only doing it tells: before it is taken out.
+    if (::linkat(in, name, own, staged_name, 0) != 0) {
+        if (is_no_link(errno)) {
+            return Swap::unsupported;
+        }
+        cannot("replace", target, errno, space_fix);
+    }
+    ::unlinkat(own, staged_name, 0);
+    if (::renameat(own, name, own, staged_name) != 0) {
+        cannot("replace", target, errno, space_fix);
+    }
+    // The staged one alone is held again. A file that is there by its name then goes.
+    const auto take_up = [&] { ::renameat(own, staged_name, own, name); };
+    if (::renameat(in, name, own, name) != 0) {
+        const int error = errno;
+        take_up();
+        cannot("replace", target, error, replace_fix);
+    }
+    const auto give_back = [&] {
+        const auto failed = move_new(own, name, in, name);
+        if (!failed) {
+            take_up();
+        }
+        return failed;
+    };
+    bool expected = false;
+    try {
+        expected = is_expected();
+    } catch (const core::Error&) {
+        static_cast<void>(give_back()); // or it is held, as whoever catches this can see
+        throw;
+    }
+    std::error_code refused; // the staged one
+    if (expected) {
+        if (::linkat(own, staged_name, in, name, 0) == 0) {
+            ::unlinkat(own, staged_name, 0);
+            return Swap::done;
+        }
+        refused.assign(errno, std::system_category());
+    }
+    const auto stuck = refused == std::errc::file_exists ? refused : give_back();
+    if (expected && stuck == std::errc::file_exists) {
+        take_up(); // a newer one has its place, and nobody misses the text that was planned on
+        return Swap::drifted;
+    }
+    if (stuck) {
+        cannot("put back", target, stuck.value(), space_fix);
+    }
+    if (refused) {
+        cannot("replace", target, refused.value(), space_fix);
+    }
+    return Swap::drifted;
 }
 
 /// One of the two for paths below `root`.

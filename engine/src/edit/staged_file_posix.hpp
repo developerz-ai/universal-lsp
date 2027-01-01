@@ -323,6 +323,28 @@ public:
         return Swap::done;
     }
 
+    /// The same by swap_by_link(), for a disk that has no swap. After one that it throws held() is
+    /// the staged file, or the other one, which could not go back.
+    template <class Proof>
+    Swap exchange_by_link(const Proof& is_expected) {
+        const auto here = open();
+        dir_.holds(staged_name); // till it is done the other one is not ours to remove
+        try {
+            const auto swapped = swap_by_link(here.dir.get(), here.parent.get(), name_.c_str(),
+                                              target_, is_expected);
+            dir_.holds(name_);
+            settle(here.parent.get());
+            return swapped;
+        } catch (const core::Error&) {
+            struct stat staged {};
+
+            if (::fstatat(here.dir.get(), staged_name, &staged, AT_SYMLINK_NOFOLLOW) != 0) {
+                dir_.holds(name_); // which is the staged one again
+            }
+            throw;
+        }
+    }
+
     /// Puts the file in place where nothing is; false: something is there.
     bool place() {
         const auto here = open();

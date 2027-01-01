@@ -44,14 +44,14 @@ inline constexpr const char* way_fix = "check that it is there, and is reached f
                         "names the file), or on another disk");
 }
 
-/// For a disk that cannot swap two names in one step, as NFS and exFAT: what is saved between the
-/// last look and a rename over it would be lost, so nothing is written.
+/// For a disk that can neither swap two names in one step nor give a file a second one, as exFAT:
+/// what is saved between the last look and a rename over it would be lost, so nothing is written.
 [[noreturn]] inline void cannot_swap(const fs::path& path) {
     throw core::IoError(
         "edit::atomic_write",
         core::path_to_utf8(path) +
-            " cannot be written for certain: this disk cannot swap two files in one "
-            "step, and what is saved there meanwhile would be lost",
+            " cannot be written for certain: this disk can neither swap two files in one step "
+            "nor give one a second name, and what is saved there meanwhile would be lost",
         "write it by hand while nothing else writes there, or on another disk");
 }
 
@@ -69,9 +69,15 @@ inline void require_beneath(const fs::path& root, const fs::path& path) {
 /// recognised; engine/src/workspace/defaults.cpp keeps them out of the index.
 inline constexpr const char* staging_prefix = ".ulsp-tmp-";
 
-/// What Windows calls the two files in a staging directory: the text that is to be written, and the
-/// file that it replaces. The others have the name of the file itself there.
+/// What the text that is to be written is called in a staging directory while the file that it
+/// replaces may be there too: always on Windows, which calls that one by the second name, and
+/// elsewhere where the disk has no swap (swap_by_link). Else each has the name of the file itself
+/// there. A file of a workspace may be called `new`.
+#if defined(_WIN32)
 inline constexpr const char* staged_name = "new";
+#else
+inline constexpr const char* staged_name = ".ulsp-tmp-new";
+#endif
 inline constexpr const char* replaced_name = "old";
 
 /// What a text is called there while it is written. It gets the other name once it is whole, so a
@@ -91,7 +97,7 @@ using FileId = std::array<std::uint64_t, 3>;
 enum class Swap : std::uint8_t {
     done,        // the target holds the staged file, and the stage the target's
     unsupported, // this filesystem cannot
-    drifted,     // the target is no longer the kind of file it was
+    drifted,     // the target is no longer the file it was, or not of its kind
 };
 
 /// Whom a new directory lets in: as any that is made there, or this account alone.

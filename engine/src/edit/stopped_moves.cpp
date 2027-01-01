@@ -1,9 +1,12 @@
 // What a call that was killed had out of its place, and the call after it takes up: an old file
-// that was to go for the new one, or a new one that was taken back for the old one. The record of
-// its directory (staging_record.hpp) has both texts, so neither the plan nor the process is needed.
+// that was to go for the new one, or a new one that was taken back for the old one; and any that
+// was to be written on a disk that has no swap. The record of its directory (staging_record.hpp)
+// has both texts, so neither the plan nor the process is needed.
 #include "edit/move_entries.hpp"
 #include "edit/stagings.hpp"
+#include "edit/workspace_links.hpp"
 #include "engine/core/beneath.hpp"
+#include "engine/core/path_encoding.hpp"
 #include "engine/edit/move_files.hpp"
 #include "staged_file_posix.hpp"
 #include "staged_file_win.hpp"
@@ -11,6 +14,7 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <system_error>
 #include <vector>
@@ -136,6 +140,28 @@ Resumed finish_move(const fs::path& root, const fs::path& from, const fs::path& 
     for (const auto& dir : directories) {
         end_in(dir, from, to, out.finished);
         end_in(dir == from ? to : to / below(dir, from), to, from, undone);
+    }
+    return out;
+}
+
+StoppedWrites put_back_stopped(const fs::path& root, const std::function<bool()>& expired) {
+    StoppedWrites out;
+    for (const auto& each : read_links(root, expired).stagings) {
+        const auto staging = root / core::path_from_utf8(each);
+        const auto of = record_of(staging);
+        const auto owner = of ? owner_of(staging, *of) : Owner::unknown;
+        if (!of || of->what != Staged::written || owner == Owner::at_work) {
+            continue;
+        }
+        if (const auto file = taken_out(staging, *of)) {
+            const auto place = staging.parent_path() / file->filename();
+            if (owner == Owner::gone && !move_new(root, *file, place)) {
+                out.back.push_back(place);
+            } else if (!is_there(place)) {
+                out.stuck.push_back(staging);
+            }
+        }
+        clear_staging(staging); // now, while the file in its place says what in it is of no use
     }
     return out;
 }

@@ -166,10 +166,10 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
                               .type_call = receivers.type_call,
                               .backslash = f.language == "php",
                               .decorator = python || script,
-                              .global = f.language == "cpp" || f.language == "rust"
-                                            ? GlobalPath::after_operator
-                                        : ruby ? GlobalPath::after_space
-                                               : GlobalPath::none,
+                              .global = f.language == "cpp"    ? GlobalPath::cpp
+                                        : f.language == "rust" ? GlobalPath::rust
+                                        : ruby                 ? GlobalPath::after_space
+                                                               : GlobalPath::none,
                               .plain_self = f.language == "c"};
     // `auto size() const -> Size;`: in C++ a type behind an arrow is what is returned, and no
     // member.

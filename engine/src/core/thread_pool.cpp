@@ -34,18 +34,6 @@
 
 namespace ulsp::core {
 
-bool TaskHandle::done() const {
-    return valid() && done_.wait_for(std::chrono::seconds{0}) == std::future_status::ready;
-}
-
-void TaskHandle::wait() const {
-    if (!valid()) {
-        throw InvariantError("core::TaskHandle::wait", "wait() on an empty TaskHandle",
-                             "only wait on handles returned by a pool's submit()");
-    }
-    done_.get();
-}
-
 namespace detail {
 
 TaskHandle handle_for(QueuedTask& task) {
@@ -54,8 +42,9 @@ TaskHandle handle_for(QueuedTask& task) {
 
 namespace {
 
-/// The lane whose worker this thread is; null off every pool.
-thread_local const Lane* current_lane = nullptr;
+/// The lane whose worker this thread is, and which one of it; null off every pool.
+thread_local Lane* current_lane = nullptr;
+thread_local std::size_t current_slot = 0;
 
 /// Completes each task's handle as `Cancelled` without running its body.
 void complete_cancelled(std::deque<QueuedTask>& tasks) {
@@ -240,8 +229,39 @@ std::optional<QueuedTask> Lane::pop_locked() {
     return task;
 }
 
+void Lane::run_if_queued(const std::stop_source& awaited) {
+    std::optional<QueuedTask> task;
+    std::stop_source waiting{std::nostopstate};
+    {
+        const std::scoped_lock lock(mutex_);
+        for (auto* queue : {&window_, &fifo_}) {
+            const auto at = std::ranges::find_if(
+                *queue, [&](const QueuedTask& queued) { return queued.stop == awaited; });
+            if (at != queue->end()) {
+                task = std::move(*at);
+                queue->erase(at);
+                break;
+            }
+        }
+        if (!task) {
+            return;
+        }
+        waiting = std::exchange(running_[current_slot], task->stop);
+    }
+    task->run();
+    {
+        const std::scoped_lock lock(mutex_);
+        running_[current_slot] = waiting;
+        if (!stopping_) {
+            return;
+        }
+    }
+    waiting.request_stop(); // the shutdown may have found the other task in its place
+}
+
 void Lane::work(const std::stop_token& stop, std::size_t slot, std::uint64_t released) {
     current_lane = this;
+    current_slot = slot;
     bool worked = false;
     for (;;) {
         std::optional<QueuedTask> task;
@@ -281,6 +301,21 @@ void Lane::ran(std::size_t slot) {
 }
 
 } // namespace detail
+
+bool TaskHandle::done() const {
+    return valid() && done_.wait_for(std::chrono::seconds{0}) == std::future_status::ready;
+}
+
+void TaskHandle::wait() const {
+    if (!valid()) {
+        throw InvariantError("core::TaskHandle::wait", "wait() on an empty TaskHandle",
+                             "only wait on handles returned by a pool's submit()");
+    }
+    if (detail::current_lane != nullptr) {
+        detail::current_lane->run_if_queued(stop_);
+    }
+    done_.get();
+}
 
 BackgroundPool::BackgroundPool(std::size_t threads, Priority priority)
     : threads_(threads), lane_(threads, priority) {}

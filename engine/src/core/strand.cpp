@@ -15,8 +15,8 @@ Strand::~Strand() {
         }
     }
     if (pool_.runs_on_this_thread()) {
-        // Waiting here can never end on a one-worker pool: the drain is queued
-        // behind the very task doing the waiting. Die loudly instead of hanging.
+        // Waiting here never ends where the drain runs the very task doing the
+        // waiting. Die loudly instead of hanging.
         (void)std::fputs("ulsp: fatal: core::Strand destroyed on a worker of the pool it runs "
                          "on; destroy a strand from outside its pool\n",
                          stderr);

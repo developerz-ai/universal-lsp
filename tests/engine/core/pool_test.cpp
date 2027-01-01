@@ -125,6 +125,53 @@ TEST(EnginePool, ATaskWaitingOnWorkItSubmittedDuringShutdownDoesNotHang) {
     EXPECT_TRUE(cleanup_cancelled);
 }
 
+// The one that waits runs the other itself: both are running then, and both are stopped.
+TEST(EnginePool, ShutdownStopsATaskThatItsWaiterRunsAndTheWaiter) {
+    std::promise<void> started;
+    bool inner_stopped = false;
+    bool outer_stopped = false;
+    {
+        BackgroundPool pool(1);
+        pool.submit(0, [&](const std::stop_token& outer) {
+            pool.submit(0,
+                        [&](const std::stop_token& inner) {
+                            started.set_value();
+                            wait_for_stop(inner);
+                            inner_stopped = inner.stop_requested();
+                        })
+                .wait();
+            wait_for_stop(outer);
+            outer_stopped = outer.stop_requested();
+        });
+        EXPECT_EQ(started.get_future().wait_for(std::chrono::seconds{30}),
+                  std::future_status::ready)
+            << "nobody runs it";
+    }
+    EXPECT_TRUE(inner_stopped);
+    EXPECT_TRUE(outer_stopped);
+}
+
+TEST(EnginePool, ATaskThatWaitsForAnotherLeavesTheRestOfTheQueueInOrder) {
+    std::vector<int> ran;
+    std::promise<void> ended;
+    BackgroundPool pool(1);
+    pool.submit(0, [&](const std::stop_token&) {
+        pool.submit(0, [&](const std::stop_token&) { ran.push_back(1); });
+        const TaskHandle failing = pool.submit(0, [&](const std::stop_token&) {
+            ran.push_back(2);
+            throw ulsp::core::IoError("test", "boom", "none");
+        });
+        pool.submit(0, [&](const std::stop_token&) {
+            ran.push_back(3);
+            ended.set_value();
+        });
+        EXPECT_THROW(failing.wait(), ulsp::core::IoError);
+        ran.push_back(0);
+    });
+    ASSERT_EQ(ended.get_future().wait_for(std::chrono::seconds{30}), std::future_status::ready);
+    EXPECT_EQ(ran, (std::vector<int>{2, 0, 1, 3}));
+}
+
 TEST(EnginePool, SubmittingDuringShutdownIsCancelledNotRun) {
     std::promise<void> started;
     TaskHandle late;

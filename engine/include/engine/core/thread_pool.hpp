@@ -85,7 +85,9 @@ public:
 
     bool done() const;
     /// Blocks until the task finished. Rethrows what it threw; throws
-    /// `Cancelled` when it was cancelled before it started.
+    /// `Cancelled` when it was cancelled before it started. On a worker of its own background
+    /// pool, a task that none has taken yet runs here: there may be no other worker, and none
+    /// to come.
     void wait() const;
 
 private:
@@ -158,6 +160,9 @@ public:
     /// Has every idle worker collect its own heap, soon after; a busy one does when it
     /// goes idle.
     void release_free_heaps();
+
+    /// On a worker of this lane: runs the task that has this stop source, if it is still queued.
+    void run_if_queued(const std::stop_source& awaited);
 
     /// True on one of this lane's worker threads.
     bool owns_this_thread() const noexcept;

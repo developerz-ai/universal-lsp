@@ -81,10 +81,10 @@ std::string not_read_lines(const indexer::IndexSnapshot& snap, const indexer::Na
                "fix: with keep or allow_heuristic it goes to the end\n";
     }
     if (uses.only_beside_unknown()) {
-        out += "a class beside its own, which a subclass joins to it, has the name more than once: "
-               "which "
-               "of these it runs instead of was not worked out\n"
-               "fix: to ask again changes nothing: rename it by hand, with those\n";
+        out +=
+            std::string(indexer::beside_unknown) +
+            "\nfix: to ask again changes nothing: rename it by hand, with what it may run instead "
+            "of\n";
     } else if (!uses.complete) {
         out += "the search for other uses stopped early: " + core::counted(uses.unread, "file") +
                " not read to the end\nfix: ask again: the search goes on where it stopped\n";

@@ -437,7 +437,7 @@ ByType FileNames::by_type(std::string_view written, const NameSubject& subject) 
         on && !stands_alone(*on, subject.language) && !of_ours(snap_, *on, subject);
     const auto may_be = [&](std::string_view word) {
         return related_types(snap_, word, on ? *on : std::string_view(subject.owner)) ||
-               type_parameter(text_, word);
+               tables().may_be_parameter(word);
     };
     if (any_word(written, may_be)) {
         return ByType::open;

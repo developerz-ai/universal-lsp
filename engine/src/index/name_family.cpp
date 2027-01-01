@@ -314,7 +314,9 @@ namespace {
 template <class Place, class Certain>
 void leave_renamed(const IndexSnapshot& snap, const NameFamily& family, const NameScan& scan,
                    std::vector<Place>& places, const Certain& certain) {
-    for (const auto node : family.nodes) {
+    // A family may have hundreds, and each is asked of every place.
+    const auto named = [&](std::uint32_t node) { return may_have_another_name(snap, node); };
+    for (const auto node : family.nodes | std::views::filter(named)) {
         std::vector<ReferenceSite> sites;
         sites.reserve(places.size());
         for (const Place& each : places) {

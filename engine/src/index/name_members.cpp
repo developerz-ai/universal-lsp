@@ -179,7 +179,7 @@ NameVerdict FileNames::through(const NameSubject& subject, const Place& place,
     }
     if (!value) {
         const bool type_like = !root.empty() && root.front() >= 'A' && root.front() <= 'Z';
-        if ((path || type_like) && type_parameter(text_, root)) {
+        if ((path || type_like) && tables().may_be_parameter(root)) {
             return NameVerdict::open; // `T::run()`
         }
         if (path && type_like && in_a_macros_body(begin, true)) {

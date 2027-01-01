@@ -52,7 +52,6 @@ TEST(RenameTargets, AnOrdinaryNameNeedsNoParse) {
              {"java", "class Till { void load() {} }\n", "load", "fetchAll"},
              {"rust", "fn load() {}\n", "load", "fetch_all"},
              {"csharp", "class Till { void @class() {} }\n", "@class", "Fetch"},
-             {"csharp", "class Till { void Load() {} }\n", "Load", "Öffnen"},
          }) {
         const auto said = unparsed(c.language, c.text, c.old, c.now);
         EXPECT_FALSE(said) << ::testing::PrintToString(c) << ": " << said->message();
@@ -71,6 +70,9 @@ TEST(RenameTargets, WhatMayBeMoreThanANameIsParsed) {
              {"rust", "fn load() {}\n", "load", "r#type"},
              {"csharp", "class Till { void Load() {} }\n", "Load", "from"},
              {"csharp", "class Till { void Load() {} }\n", "Load", "@class"},
+             // Which letters beyond ASCII a name may have the grammar says.
+             {"csharp", "class Till { void Load() {} }\n", "Load", "Öffnen"},
+             {"rust", "fn load() {}\n", "load", "💡"},
              // No whole name is replaced: it would be one with what is beside it.
              {"rust", "fn load_all() {}\n", "load", "fetch"},
          }) {

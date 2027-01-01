@@ -50,6 +50,9 @@ public:
     const Rows& bases(std::uint32_t def);
     /// holds_module() (index/name_syntax.hpp) of the file's text.
     bool loads(std::string_view name);
+    /// Whether the text may have `name` for a type parameter (type_parameter(),
+    /// index/place_verdict.hpp): asked of a place for each symbol that it may mean.
+    bool may_be_parameter(std::string_view name);
     /// Whether `spelled`, `self.run`, is given something in the text of definition `def`:
     /// `self.run = 1`, `self.run: int`.
     bool given_in(std::uint32_t def, std::string_view spelled);
@@ -65,6 +68,7 @@ private:
     std::optional<std::set<std::string_view>> at_top_;
     std::optional<analysis::FlatMap<std::uint32_t, Rows>> bases_;
     std::map<std::string, bool, std::less<>> loads_;
+    std::map<std::string, bool, std::less<>> parameters_;
     std::map<std::pair<std::uint32_t, std::string>, bool> given_;
     Rows none_;
 };

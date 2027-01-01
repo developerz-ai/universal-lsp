@@ -243,13 +243,9 @@ void refuse_unexplained(const Symbol& symbol, const indexer::NameUses& uses) {
                "the MCP rename tool, whose keep passes it");
     }
     if (uses.only_beside_unknown()) {
-        refuse(
-            "rename of `" + symbol.name +
-                "` refused: a class beside its own, which a subclass joins to it, has the name "
-                "more "
-                "than once, and which of these it runs instead of was not worked out; nothing was "
-                "changed",
-            "rename it by hand, with those");
+        refuse("rename of `" + symbol.name + "` refused: " + std::string(indexer::beside_unknown) +
+                   "; nothing was changed",
+               "rename it by hand, with what it may run instead of");
     }
     if (uses.unexplained.empty() && !uses.complete) {
         refuse("rename of `" + symbol.name +

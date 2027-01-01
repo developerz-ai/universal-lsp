@@ -35,15 +35,14 @@ struct FoundUse {
 /// would begin the first again.
 class ScanProgress {
 public:
-    /// How many readings are kept, some 10 MB, before those go whose question was asked longest
-    /// ago.
-    static constexpr std::size_t most = std::size_t{1} << 16U;
-    /// How many questions stay, whatever they come to: with fewer than an answer asks, the first of
-    /// them is forgotten each time, and in a repository that is large enough none gets to its end.
-    static constexpr std::size_t least = 4;
+    /// How many bytes are kept. Past that those go whose question was asked longest ago, and never
+    /// those of the one that is judged. A name that stands in most files of a repository as large
+    /// as vscode comes to some 8 MB for each question, and a rename of it asks up to five.
+    static constexpr std::size_t most = std::size_t{64} << 20U;
+    /// How many questions: one that had no time for a single file is remembered as well.
+    static constexpr std::size_t most_questions = 64;
 
-    explicit ScanProgress(std::size_t readings = most, std::size_t questions = least)
-        : most_(readings), least_(questions) {}
+    explicit ScanProgress(std::size_t bytes = most) : most_(bytes) {}
 
     struct Question {
         std::filesystem::path root;
@@ -80,9 +79,13 @@ public:
         Judged judged;
     };
 
-    /// What follows is about `question`. Those about the same root at another epoch are dropped: no
-    /// answer is given from that index any more.
+    /// What follows is about `question`. Those about the same root at an earlier epoch are dropped:
+    /// no answer is given from that index any more. Where a later one was asked already nothing is
+    /// kept for this one, whose index that is.
     void ask(const Question& question);
+
+    /// What `kept` is counted as, with its place in the list.
+    static std::size_t bytes_of(const Kept& kept);
 
     /// What is kept of `reading`, when `text`, the hash of what the file holds, is what was judged.
     std::optional<Kept> of(const Question& question, const Reading& reading,
@@ -96,6 +99,7 @@ private:
     struct Asked {
         Question question;
         std::map<Reading, Kept> files;
+        std::size_t bytes = 0;
     };
 
     /// The one that is `question`, or the end. Under the lock.
@@ -103,8 +107,7 @@ private:
 
     mutable std::mutex mutex_;
     std::size_t most_;
-    std::size_t least_;
-    std::size_t kept_ = 0;
+    std::size_t kept_ = 0;     // bytes
     std::vector<Asked> asked_; // the one asked last is the last
 };
 

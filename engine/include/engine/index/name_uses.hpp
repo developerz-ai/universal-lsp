@@ -58,6 +58,12 @@ struct NameUse {
     friend bool operator==(const NameUse&, const NameUse&) = default;
 };
 
+/// Why NameUses::only_beside_unknown(), of both ways to it.
+inline constexpr std::string_view beside_unknown =
+    "what it may run instead of was not worked out: of the classes that a subclass joins to its "
+    "own "
+    "one has the name more than once, or they are too many to go through";
+
 struct NameUses {
     /// By path, then offset; at most NameScan::limit. The name stands there, but for an attribute
     /// written without the end of it: C#'s `[Audit]` of an `AuditAttribute`.
@@ -303,9 +309,13 @@ std::vector<RenamedSpelling> renamed_spellings(const IndexSnapshot& snap, std::u
                                                std::span<const SitePlace> places,
                                                const std::string& new_name, const NameScan& scan);
 
+/// Whether any module may give the symbol another name: none gives a method one.
+bool may_have_another_name(const IndexSnapshot& snap, std::uint32_t node);
+
 /// Which of `sites`, places of the symbol, write another name of it that is spelled like its own:
 /// `open()` behind a module that says `export { inner as open }`. Each is a use, and stays as it is
 /// when the symbol is renamed, for the module goes on calling it so.
+/// None of any where the symbol has none (may_have_another_name()).
 std::vector<bool> by_another_name(const IndexSnapshot& snap, std::uint32_t node,
                                   std::span<const ReferenceSite> sites, const NameScan& scan);
 

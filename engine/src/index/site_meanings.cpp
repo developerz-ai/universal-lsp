@@ -227,21 +227,27 @@ bool given_anew(const IndexSnapshot& snap, std::string_view language, std::strin
 
 } // namespace
 
-std::vector<bool> by_another_name(const IndexSnapshot& snap, std::uint32_t node,
-                                  std::span<const ReferenceSite> sites, const NameScan& scan) {
-    std::vector<bool> out(sites.size());
+bool may_have_another_name(const IndexSnapshot& snap, std::uint32_t node) {
     const auto row = snap.graph().ref(node).row;
-    if (row == kNoIndex || sites.empty()) {
-        return out;
+    if (row == kNoIndex) {
+        return false;
     }
     const auto& t = snap.symbols();
     const auto language = t.language(row);
-    if ((!is_script(language) && language != "rust") ||
-        t.kind[row] == analysis::graph::NodeKind::method ||
-        t.kind[row] == analysis::graph::NodeKind::field || // which no module gives a name
-        !given_anew(snap, language, t.name(row))) {
+    return (is_script(language) || language == "rust") &&
+           t.kind[row] != analysis::graph::NodeKind::method &&
+           t.kind[row] != analysis::graph::NodeKind::field && // which no module gives a name
+           given_anew(snap, language, t.name(row));
+}
+
+std::vector<bool> by_another_name(const IndexSnapshot& snap, std::uint32_t node,
+                                  std::span<const ReferenceSite> sites, const NameScan& scan) {
+    std::vector<bool> out(sites.size());
+    if (sites.empty() || !may_have_another_name(snap, node)) {
         return out;
     }
+    const auto& t = snap.symbols();
+    const auto row = snap.graph().ref(node).row;
     std::vector<SitePlace> places;
     places.reserve(sites.size());
     std::ranges::transform(sites, std::back_inserter(places), [](const ReferenceSite& site) {

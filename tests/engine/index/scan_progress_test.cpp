@@ -43,7 +43,7 @@ TEST_F(NameUses, TwoQuestionsOfOneAnswerBothGoOn) {
 }
 
 TEST(ScanProgress, KeepsNoMoreThanItMayAndNothingOfAnOlderIndex) {
-    indexer::ScanProgress progress(3, 1);
+    indexer::ScanProgress progress(3 * indexer::ScanProgress::bytes_of({}));
     using Question = indexer::ScanProgress::Question;
     const auto asked = [](std::uint64_t epoch, std::size_t limit) {
         Question out;
@@ -84,20 +84,50 @@ TEST(ScanProgress, KeepsNoMoreThanItMayAndNothingOfAnOlderIndex) {
     EXPECT_EQ(progress.files(), 4U);
 }
 
-TEST(ScanProgress, TheLastQuestionsStayHoweverManyFilesTheyHave) {
-    indexer::ScanProgress progress(3);
-    std::vector<indexer::ScanProgress::Question> all(indexer::ScanProgress::least + 1);
+// Two of one session, and the older began first: what the newer has judged is not lost to it.
+TEST(ScanProgress, AnOlderIndexTakesNothingFromANewer) {
+    indexer::ScanProgress progress;
+    indexer::ScanProgress::Question newer;
+    newer.epoch = 2;
+    indexer::ScanProgress::Question older;
+    older.epoch = 1;
+    progress.ask(newer);
+    progress.add(newer, {}, {});
+    progress.ask(older);
+    EXPECT_TRUE(progress.of(newer, {}, {}));
+    progress.add(older, {}, {});
+    EXPECT_FALSE(progress.of(older, {}, {}));
+    older.root = "/another";
+    progress.ask(older);
+    progress.add(older, {}, {});
+    EXPECT_TRUE(progress.of(older, {}, {}) && progress.of(newer, {}, {}));
+}
+
+// What a file adds is counted by its places, and a question by itself: one may be asked that no
+// file was ever judged for.
+TEST(ScanProgress, CountsPlacesAndQuestions) {
+    const auto of_places = [](std::size_t n) {
+        indexer::ScanProgress::Kept out;
+        out.judged.found.resize(n, {.symbol = 0, .list = nullptr, .use = {.code = "till.open()"}});
+        return out;
+    };
+    indexer::ScanProgress progress(indexer::ScanProgress::bytes_of(of_places(100)));
+    std::vector<indexer::ScanProgress::Question> all(indexer::ScanProgress::most_questions + 2);
     for (std::size_t i = 0; i < all.size(); ++i) {
         all[i].limit = i;
+    }
+    progress.ask(all[0]);
+    progress.add(all[0], {}, of_places(60));
+    progress.ask(all[1]);
+    progress.add(all[1], {}, of_places(30));
+    EXPECT_EQ(progress.files(), 2U);
+    progress.add(all[1], {}, of_places(60)); // in the place of the 30
+    EXPECT_EQ(progress.files(), 1U);
+    EXPECT_TRUE(progress.of(all[1], {}, {}));
+    for (std::size_t i = 2; i < all.size(); ++i) {
         progress.ask(all[i]);
-        for (std::uint32_t file = 0; file < 10; ++file) {
-            progress.add(all[i], {.file = file, .group = 0}, {});
-        }
     }
-    EXPECT_FALSE(progress.of(all.front(), {}, {}));
-    for (std::size_t i = 1; i < all.size(); ++i) {
-        EXPECT_TRUE(progress.of(all[i], {}, {})) << i;
-    }
+    EXPECT_EQ(progress.files(), 0U); // asked longest ago of as many as may be
 }
 
 } // namespace

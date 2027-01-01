@@ -4,6 +4,7 @@
 #include "analysis/extract/symbol_key.hpp"
 #include "index/name_subject.hpp"
 #include "index/name_syntax.hpp"
+#include "index/place_verdict.hpp"
 
 #include <algorithm>
 #include <functional>
@@ -136,6 +137,13 @@ const FileTables::Rows& FileTables::bases(std::uint32_t def) {
         }
     }
     return found(*bases_, def, none_);
+}
+
+bool FileTables::may_be_parameter(std::string_view name) {
+    const auto it = parameters_.find(name);
+    return it != parameters_.end()
+               ? it->second
+               : parameters_.emplace(name, type_parameter(text_, name)).first->second;
 }
 
 bool FileTables::loads(std::string_view name) {

@@ -130,13 +130,15 @@ bool expanded(std::string_view id, TSNode old, TSNode key, TSNode value,
 }
 
 /// Whether `edit` puts a name that is nothing but one in the place of a whole name: then it is a
-/// name there too, whatever is around it.
+/// name there too, whatever is around it. None with a letter beyond ASCII: which of those a name
+/// may have its language says, and the parse knows.
 bool is_plain(const parse::Language& language, std::string_view text, const edit::TextEdit& edit) {
     const auto id = language.id();
     const auto goes_on = [&](std::size_t at) {
         return at < text.size() && (analysis::extract::name_byte(text[at]) || text[at] == '$');
     };
-    return edit.begin < edit.end && !goes_on(edit.end) &&
+    const auto ascii = [](unsigned char c) { return c < 0x80U; };
+    return edit.begin < edit.end && std::ranges::all_of(edit.text, ascii) && !goes_on(edit.end) &&
            (edit.begin == 0 || !goes_on(edit.begin - 1)) &&
            rename_identifier(id, text.substr(edit.begin, edit.end - edit.begin)) &&
            rename_identifier(id, edit.text) && rename_identity(id, edit.text) == edit.text &&

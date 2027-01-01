@@ -12,17 +12,36 @@ std::vector<ScanProgress::Asked>::iterator ScanProgress::find(const Question& qu
 
 void ScanProgress::ask(const Question& question) {
     const std::scoped_lock lock(mutex_);
+    const auto same_root = [&](const Asked& each) { return each.question.root == question.root; };
     std::erase_if(asked_, [&](const Asked& each) {
-        const bool over =
-            each.question.root == question.root && each.question.epoch != question.epoch;
-        kept_ -= over ? each.files.size() : 0;
+        const bool over = same_root(each) && each.question.epoch < question.epoch;
+        kept_ -= over ? each.bytes : 0;
         return over;
     });
     if (const auto known = find(question); known != asked_.end()) {
         std::rotate(known, known + 1, asked_.end());
-    } else {
-        asked_.push_back({question, {}});
+        return;
     }
+    if (std::ranges::any_of(asked_, [&](const Asked& each) {
+            return same_root(each) && each.question.epoch > question.epoch;
+        })) {
+        return;
+    }
+    if (asked_.size() == most_questions) {
+        kept_ -= asked_.front().bytes;
+        asked_.erase(asked_.begin());
+    }
+    asked_.push_back({question, {}, 0});
+}
+
+std::size_t ScanProgress::bytes_of(const Kept& kept) {
+    constexpr std::size_t node = 4 * sizeof(void*); // of a std::map
+    std::size_t out =
+        node + sizeof(Reading) + sizeof(Kept) + kept.judged.ended.size() * sizeof(std::size_t);
+    for (const FoundUse& each : kept.judged.found) {
+        out += sizeof(FoundUse) + each.use.code.size();
+    }
+    return out;
 }
 
 std::optional<ScanProgress::Kept> ScanProgress::of(const Question& question, const Reading& reading,
@@ -41,20 +60,29 @@ void ScanProgress::add(const Question& question, const Reading& reading, Kept ju
     const std::scoped_lock lock(mutex_);
     const auto known = find(question);
     if (known == asked_.end()) {
-        return; // dropped meanwhile, by a scan of a newer index
+        return; // dropped meanwhile, or never kept: a newer index was asked about
     }
-    kept_ += known->files.insert_or_assign(reading, std::move(judged)).second ? 1U : 0U;
-    while (kept_ > most_ && asked_.size() > least_) {
+    const auto [held, fresh] = known->files.try_emplace(reading);
+    const auto before = fresh ? 0 : bytes_of(held->second);
+    const auto now = bytes_of(judged);
+    held->second = std::move(judged);
+    known->bytes += now - before;
+    kept_ += now - before;
+    while (kept_ > most_ && asked_.size() > 1) {
         const auto oldest = std::ranges::find_if(
             asked_, [&](const Asked& each) { return !(each.question == question); });
-        kept_ -= oldest->files.size();
+        kept_ -= oldest->bytes;
         asked_.erase(oldest);
     }
 }
 
 std::size_t ScanProgress::files() const {
     const std::scoped_lock lock(mutex_);
-    return kept_;
+    std::size_t out = 0;
+    for (const Asked& each : asked_) {
+        out += each.files.size();
+    }
+    return out;
 }
 
 namespace {

@@ -143,9 +143,9 @@ struct StoppedWrites {
 
 /// On a disk that cannot swap two files a file is written in steps, and between two of them nothing
 /// has its name (replace_files). Looks in every directory of the index below `root` for what a kill
-/// left so and puts it back, over nothing; what else a write was staged in goes as by
-/// clear_stopped(). For a call that writes, before it is planned: the index has no such file, so a
-/// plan would miss what is in it. It is not looked to the end where `expired` says so.
+/// left so and puts it back, over nothing. What else a write has left stays: that is
+/// clear_stopped()'s. For a call that writes, before it is planned: the index has no such file, so
+/// a plan would miss what is in it. It is not looked to the end where `expired` says so.
 StoppedWrites put_back_stopped(const std::filesystem::path& root,
                                const std::function<bool()>& expired = {});
 

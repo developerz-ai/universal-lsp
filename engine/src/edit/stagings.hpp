@@ -39,10 +39,10 @@ std::optional<bool> is_as_it_was_put(const fs::path& file, const fs::path& old);
 
 /// Removes `staging` if whoever made it is gone and nobody needs what is in it. That is a text that
 /// was not whole yet (unfinished_name), the whole one of a new file, or nothing at all; or one of
-/// the two texts of the record, while the file that it is of is there with one of them too. By no
-/// other likeness: what has the name of the file may have been swapped out of its place, and may be
-/// the only copy. The record of a new file stays while that is there: it is the proof that the old
-/// one may go.
+/// the two texts of the record, or both, while the file that it is of is there with one of them
+/// too. By no other likeness: what has the name of the file may have been swapped out of its place,
+/// and may be the only copy. The record of a new file stays while that is there: it is the proof
+/// that the old one may go.
 bool clear_staging(const fs::path& staging);
 
 /// The file that `staging` has out of its place, by its record `of`: an old one of a move, or one

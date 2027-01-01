@@ -118,6 +118,32 @@ const extract::PythonArms& python_arms(Workspace& ws, FileId file) {
     return ws.python.arms.try_emplace(file, r.surface()).first->second;
 }
 
+std::uint32_t PythonClassBody::method_before(std::uint32_t def) const {
+    const auto after = std::ranges::lower_bound(methods, def);
+    return after == methods.begin() ? extract::kNone : *std::prev(after);
+}
+
+const PythonClassBody& python_class_body(Workspace& ws, SymRef cls) {
+    const auto key = (std::uint64_t{cls.file} << 32U) | cls.def;
+    const auto [at, fresh] = ws.python_class_bodies.try_emplace(key);
+    auto& out = at->second;
+    if (fresh) {
+        const auto& defs = ws.records[cls.file].surface().defs;
+        const auto end = defs.range[cls.def].bytes.end;
+        out.column = extract::kNone;
+        for (auto d = cls.def + 1; d < defs.size() && defs.range[d].bytes.begin < end; ++d) {
+            if (defs.parent[d] != cls.def) {
+                continue;
+            }
+            out.column = std::min(out.column, defs.range[d].start_col);
+            if (extract::callable(defs.kind[d])) {
+                out.methods.push_back(d);
+            }
+        }
+    }
+    return out;
+}
+
 PythonName& python_name(Workspace& ws, FileId file, Sid name) {
     const auto key = (std::uint64_t{file} << 32U) | name;
     const auto known = ws.python_names.find(key);

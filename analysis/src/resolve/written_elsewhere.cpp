@@ -205,7 +205,8 @@ bool written_on_any(Workspace& ws, Sid name, Sid on, Sid spoken, FileId except, 
 /// Python: whether methods alone give `klass` of `record` its `name`, `self.api = Api()`. Of what
 /// its body has, `name = CharField()`, a framework may make another thing in each object (Django's
 /// models), and any write may be one of those.
-bool given_by_methods(const FileRecord& record, Sid klass, Sid name) {
+bool given_by_methods(Workspace& ws, FileId file, Sid klass, Sid name) {
+    const auto& record = ws.records[file];
     const auto& defs = record.surface().defs;
     bool found = false;
     for (const auto row : record.by_name.find(name)) {
@@ -213,12 +214,8 @@ bool given_by_methods(const FileRecord& record, Sid klass, Sid name) {
         if (cls == kNone || record.def_name[cls] != klass) {
             continue;
         }
-        auto before = row - 1; // the method that starts last before it is the one around it, if any
-        while (before > cls &&
-               (defs.parent[before] != cls || !extract::callable(defs.kind[before]))) {
-            --before;
-        }
-        if (!assigned_in(defs, before > cls ? before : kNone, row)) {
+        // The method that starts last before it is the one around it, if any.
+        if (!assigned_in(defs, python_class_body(ws, {file, cls}).method_before(row), row)) {
             return false;
         }
         found = true;
@@ -283,7 +280,7 @@ WrittenBy written(Workspace& ws, FileId home, const Member& member, Sid reads,
     // nobody tells the class of is taken for no write of what a method gives its own, as a type
     // checker takes it: the class says what its objects hold.
     const bool given =
-        python && given_by_methods(ws.records[home], klass, name) && few_have(ws, name, spoken);
+        python && given_by_methods(ws, home, klass, name) && few_have(ws, name, spoken);
     const auto unknown =
         member.klass.empty()
             ? MemberWrite::of_module(ws.strings.intern(module_name(ws.files.path(home))))

@@ -281,7 +281,11 @@ TEST(OverloadsInJava, ANameOfTwoPackagesIsTwoTypes) {
     EXPECT_EQ(puts(util + base, sql + low), kEither);
     EXPECT_EQ(puts("import java.util.Date;\n" + base, sql + low), kEither);
     EXPECT_EQ(puts(util + base, util + low), kItsOwn);
-    EXPECT_EQ(puts(util + base, sql + util + low), kItsOwn);
+    // Which of them has a `Date` nothing says: `java.sql` may, which one of the two opens.
+    const std::string time = "import java.time.*;\n";
+    EXPECT_EQ(puts(util + base, sql + util + low), kEither);
+    EXPECT_EQ(puts(util + time + base, sql + time + low), kEither);
+    EXPECT_EQ(puts(util + time + base, time + util + low), kItsOwn);
     EXPECT_EQ(puts("import java.util.Date;\n" + base, util + low), kItsOwn);
     EXPECT_EQ(puts(base, util + low), kItsOwn) << "nothing says that they are two";
     // What Java itself has, and what the class is given, are of no package.
@@ -295,6 +299,10 @@ TEST(OverloadsInJava, ANameOfTwoPackagesIsTwoTypes) {
     EXPECT_EQ(puts(util + "class Base<T> { void put(T at, Row of) {} }\nclass Row { }",
                    sql + "class Low<T> extends Base<T> { void put(T at, Row of) {} }", "at, at"),
               kItsOwn);
+    // One letter is not always a variable.
+    EXPECT_EQ(puts(util + "class Base { void put(X at) {} }",
+                   sql + "class Low extends Base { void put(X at) {} }"),
+              kEither);
 }
 
 // `java.util.List` is the type that `import java.util.List;` names.

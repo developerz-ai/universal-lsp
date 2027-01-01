@@ -200,6 +200,7 @@ struct Workspace {
     FlatMap<FileId, std::vector<Sid>> python_circles; // python_circle()
     /// Where Python imports lead, for the same batch.
     PythonModules::Known python;
+    std::map<std::uint64_t, PythonClassBody> python_class_bodies; // python_class_body()
     /// The Python modules that may run more files than before, until the next batch, each with
     /// those that it ran (dependents_of_circles).
     std::vector<std::pair<FileId, std::vector<FileId>>> python_ran;
@@ -300,6 +301,7 @@ struct Workspace {
         python_names.clear();
         python_circles.clear();
         python.clear();
+        python_class_bodies.clear();
         rust.clear();
         cpp_units.clear();
         cpp_functions.clear();

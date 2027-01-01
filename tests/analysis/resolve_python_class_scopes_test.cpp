@@ -138,11 +138,21 @@ INSTANTIATE_TEST_SUITE_P(
         box("nor the module's then",
             "    if make():\n        Row = int\n\n    def go(self) -> Row:\n        return 1\n",
             "Box.go", "lib.py:Row", "none"),
-        // Known limit, and wrong where the condition does not hold.
         box("a class under a condition",
             "    if make():\n        class Row:\n            pass\n\n"
             "    def go(self) -> Row:\n        return 1\n",
-            "Box.go", "a.py:Box.Row", "certain"),
+            "Box.go", "a.py:Box.Row", "candidate"),
+        box("or the module's, where it does not hold",
+            "    if make():\n        class Row:\n            pass\n\n"
+            "    def go(self) -> Row:\n        return 1\n",
+            "Box.go", "lib.py:Row", "candidate"),
+        box("one that nothing else is called like",
+            "    if make():\n        class Lid:\n            pass\n\n"
+            "    def go(self) -> Lid:\n        return 1\n",
+            "Box.go", "a.py:Box.Lid", "certain"),
+        box("nor is a method there the only one",
+            "    if DOMAIN:\n        def make(n=1):\n            return n\n\n    first = make()\n",
+            "Box.first", "lib.py:make", "candidate"),
         // The first `def wide` and the one of the setter are one property.
         box("a property that is told more",
             "    @property\n    def wide(self):\n        return 1\n\n    @wide.setter\n"

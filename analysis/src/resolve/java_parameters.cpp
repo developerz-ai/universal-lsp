@@ -6,6 +6,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
 #include <string_view>
 #include <variant>
 #include <vector>
@@ -52,7 +55,7 @@ std::string_view imported_from(const FileRecord& r, Sid type) {
     return spec.substr(0, spec.rfind('.'));
 }
 
-/// The packages that `r` opens, `java.util` of `import java.util.*;`.
+/// The packages that `r` opens, `java.util` of `import java.util.*;`, sorted.
 std::vector<std::string_view> opened(const FileRecord& r) {
     std::vector<std::string_view> out;
     for (const auto row : r.wildcard_imports) {
@@ -61,12 +64,17 @@ std::vector<std::string_view> opened(const FileRecord& r) {
             out.push_back(spec.substr(0, spec.size() - 2));
         }
     }
+    std::ranges::sort(out);
+    const auto again = std::ranges::unique(out);
+    out.erase(again.begin(), again.end());
     return out;
 }
 
-/// Whether `type`, which both files spell so and neither has here, may be one of one package.
-bool may_be_one(StringPool& strings, const FileRecord& a, const FileRecord& b,
-                std::string_view type) {
+/// Whether `type`, which both files spell so and neither has here, is of one package for certain:
+/// they look for it in the same ones, or an import names it. Two that are open both and have it are
+/// an error (JLS 6.5.5.1), but which of them has it nothing says.
+bool of_one_package(StringPool& strings, const FileRecord& a, const FileRecord& b,
+                    std::string_view type) {
     const auto name = strings.find(type);
     const auto from = name ? imported_from(a, *name) : std::string_view{};
     const auto other = name ? imported_from(b, *name) : std::string_view{};
@@ -76,8 +84,9 @@ bool may_be_one(StringPool& strings, const FileRecord& a, const FileRecord& b,
     const auto packages = opened(a);
     const auto others = opened(b);
     if (from.empty() && other.empty()) {
-        return packages.empty() || others.empty() ||
-               std::ranges::find_first_of(packages, others) != packages.end();
+        // What their own package has comes before what one of them opens.
+        return packages == others ||
+               (a.package == b.package && (packages.empty() || others.empty()));
     }
     const auto said = from.empty() ? other : from;
     const auto& open = from.empty() ? packages : others;
@@ -86,12 +95,32 @@ bool may_be_one(StringPool& strings, const FileRecord& a, const FileRecord& b,
            std::ranges::find(open, said) != open.end();
 }
 
+/// Whether `type` in the head of method `def` is the variable of a class, `T` of `class Box<T>`:
+/// the facts have no reference to one (Collector::type_parameter).
+bool type_variable(const FileRecord& r, std::uint32_t def, std::string_view type) {
+    const auto facts = r.source->full();
+    const auto& refs = facts->refs;
+    const auto within = facts->defs.range[def].bytes;
+    const auto begin = [](const extract::Range& range) { return range.bytes.begin; };
+    const auto first = std::ranges::lower_bound(refs.range, within.begin, {}, begin);
+    for (auto row = static_cast<std::size_t>(first - refs.range.begin());
+         row < refs.size() && begin(refs.range[row]) < within.end; ++row) {
+        if (refs.context[row] == RefContext::type && facts->str(refs.name[row]) == type) {
+            return false;
+        }
+    }
+    return true;
+}
+
 } // namespace
 
 bool Overloads::java_spells_one(SymRef own, SymRef member) const {
-    const auto finds = [&](SymRef from, std::string_view type) {
+    const auto meant = [&](SymRef from, std::string_view type) {
         Lookup there(in_.ws_, from.file, in_.rec(from.file).surface(), in_.consulted_, in_.stems_);
-        return there.by_name(type, RefContext::type, from.def).found();
+        const auto o = there.by_name(type, RefContext::type, from.def);
+        return o.certain() && o.provenance == graph::Provenance::resolved
+                   ? std::optional(o.targets.front())
+                   : std::nullopt;
     };
     auto list = in_.rec(own.file).surface().parameters_of(own.def);
     if (list.size() < 2) {
@@ -101,11 +130,19 @@ bool Overloads::java_spells_one(SymRef own, SymRef member) const {
     while (!list.empty()) {
         const auto each = take_parameter(list);
         const auto type = each.substr(0, each.find('['));
-        const bool plain = primitive(type) || type.size() == 1 || // `T`, of the class
-                           type.find('.') != std::string_view::npos ||
-                           !java_lang_type(type).empty();
-        if (!plain && !may_be_one(in_.ws_.strings, in_.rec(own.file), in_.rec(member.file), type) &&
-            !finds(own, type) && !finds(member, type)) {
+        if (primitive(type) || type.find('.') != std::string_view::npos) {
+            continue;
+        }
+        const auto here = meant(own, type);
+        const auto there = meant(member, type);
+        const auto& mine = in_.rec(own.file);
+        const auto& its = in_.rec(member.file);
+        const bool one = here || there ? here == there
+                                       : !java_lang_type(type).empty() ||
+                                             of_one_package(in_.ws_.strings, mine, its, type) ||
+                                             (type_variable(mine, own.def, type) &&
+                                              type_variable(its, member.def, type));
+        if (!one) {
             return false;
         }
     }

@@ -159,12 +159,16 @@ private:
         return ours && on != extract::kCls ? on : std::string_view{};
     }
 
-    /// Whether an annotation leaves open what the object is: `typing.Any`, or a name that the file
-    /// gives a value, `T = TypeVar("T")`, `Some = Union[Box, Till]`, `type Some = Box | Till`.
+    /// Whether an annotation leaves open what the object is: `typing.Any`, whatever an import calls
+    /// it, or a name that the file gives a value, `T = TypeVar("T")`, `Some = Union[Box, Till]`,
+    /// `type Some = Box | Till`.
     bool names_no_class(std::string_view name) const {
-        const auto own = last_name(name);
+        const auto open = [](std::string_view own) { return own == "Any" || own == "object"; };
         const auto& defs = facts_.defs;
-        return own == "Any" || own == "object" ||
+        return open(last_name(name)) ||
+               std::ranges::any_of(
+                   bound_by(name),
+                   [&](const Bound& each) { return each.taken && open(each.name); }) ||
                std::ranges::any_of(record_.by_name.find(strings_.intern(name)), [&](auto d) {
                    const auto kind = defs.kind[d];
                    return defs.parent[d] == kNone &&

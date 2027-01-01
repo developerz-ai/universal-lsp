@@ -31,10 +31,8 @@ bool PythonUses::declared(std::span<const SymRef> found) const {
 bool PythonUses::assigned(SymRef member) const {
     const auto& defs = in_.rec(member.file).surface().defs;
     const auto cls = defs.parent[member.def];
-    const auto& methods = in_.python_super().methods({member.file, cls});
-    const auto after = std::ranges::lower_bound(methods, member.def);
-    return assigned_in(defs, after == methods.begin() ? extract::kNone : *std::prev(after),
-                       member.def);
+    const auto& body = python_class_body(in_.ws_, {member.file, cls});
+    return assigned_in(defs, body.method_before(member.def), member.def);
 }
 
 Outcome PythonUses::value(std::uint32_t ref) {
@@ -354,6 +352,28 @@ Outcome PythonUses::or_imported(Outcome o, std::uint32_t def, Sid name, RefConte
     return either;
 }
 
+Outcome PythonUses::or_outside(Outcome o, std::uint32_t def, std::string_view name,
+                               RefContext context) {
+    const auto& defs = in_.self_.surface().defs;
+    const auto cls = defs.parent[def];
+    if (!o.found() || !extract::names_type(defs.kind[cls]) ||
+        defs.range[def].start_col <= python_class_body(in_.ws_, {in_.file_, cls}).column) {
+        return o;
+    }
+    auto around = defs.parent[cls]; // no class further out is seen from the body of this one
+    while (around != extract::kNone && extract::names_type(defs.kind[around])) {
+        around = defs.parent[around];
+    }
+    const auto outside = in_.by_name(name, context, around);
+    if (!outside.found() && outside.kind != Outcome::Kind::external) {
+        return o;
+    }
+    o.targets.insert(o.targets.end(), outside.targets.begin(), outside.targets.end());
+    o = Outcome::of(std::move(o.targets), graph::Provenance::resolved);
+    o.demote();
+    return o;
+}
+
 Outcome PythonUses::as_bound(Outcome o, std::string_view name, RefContext context,
                              std::uint32_t enclosing) {
     const auto& self = in_.self_;
@@ -365,7 +385,8 @@ Outcome PythonUses::as_bound(Outcome o, std::string_view name, RefContext contex
     const auto sid = in_.consult(name);
     if (own != o.targets.end()) {
         const auto def = own->def;
-        return or_imported(std::move(o), def, sid, context, enclosing);
+        return or_outside(or_imported(std::move(o), def, sid, context, enclosing), def, name,
+                          context);
     }
     const auto* has = bound(sid, context, enclosing);
     if (has == &untold()) {

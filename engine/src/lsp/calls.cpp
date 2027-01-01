@@ -1,8 +1,10 @@
 #include "engine/index/callers.hpp"
 #include "engine/index/reference_sites.hpp"
 #include "index/file_refs.hpp"
+#include "lsp/compared.hpp"
 #include "lsp/ends.hpp"
 #include "lsp/other_names.hpp"
+#include "lsp/still_calls.hpp"
 #include "lsp/unsaved.hpp"
 #include "lsp/unsaved_documents.hpp"
 
@@ -82,76 +84,6 @@ std::vector<Span> spans(const Written& written, const std::optional<Places::Text
         out.push_back(identifier_in(text->locator->text(), {site.begin, site.end}, name));
     }
     return out;
-}
-
-/// The words by which `source` uses `target` and that are no name of it: `start` of
-/// `import { open as start }`, `Till` for its constructor.
-std::set<std::string> otherwise(const indexer::IndexSnapshot& snap, std::uint32_t source,
-                                std::uint32_t target, indexer::FileRefs& read) {
-    std::set<std::string> out;
-    for (const auto& sites : {indexer::construction_sites(snap, target, &read),
-                              indexer::alias_sites(snap, target, &read)}) {
-        for (const auto& site : sites) {
-            if (site.source == source) {
-                out.insert(site.as);
-            }
-        }
-    }
-    return out;
-}
-
-/// How often definition `def` of `facts` writes what, by what stands before it and its name.
-std::map<std::pair<std::string_view, std::string_view>, std::size_t>
-written_in(const FileFacts& facts, std::uint32_t def) {
-    std::map<std::pair<std::string_view, std::string_view>, std::size_t> out;
-    for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
-        if (facts.refs.enclosing[r] == def && facts.refs.context[r] != RefContext::import) {
-            ++out[{facts.str(facts.refs.receiver[r]), facts.written(r)}];
-        }
-    }
-    return out;
-}
-
-bool calls(RefContext context) {
-    const auto kind = analysis::graph::edge_kind(context);
-    return kind && analysis::graph::is_call(*kind);
-}
-
-/// How definition `def` of `facts` writes any of `words`.
-std::set<RefContext> ways_of(const FileFacts& facts, std::uint32_t def,
-                             const std::set<std::string>& words) {
-    std::set<RefContext> out;
-    for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
-        if (facts.refs.enclosing[r] == def && facts.refs.context[r] != RefContext::import &&
-            words.contains(std::string(facts.written(r)))) {
-            out.insert(facts.refs.context[r]);
-        }
-    }
-    return out;
-}
-
-/// Whether definition `def` of a buffer still has the call that `source`, what it was when it was
-/// indexed, makes by one of `words`: `return start` in place of `return start()` is none. Where
-/// nobody knows by which (Kotlin's `super(1)` of a class that takes its arguments in its head), all
-/// that it wrote has to be there yet.
-bool still_calls(const indexer::IndexSnapshot& snap, std::uint32_t source, const FileFacts& facts,
-                 std::uint32_t def, const std::set<std::string>& words) {
-    const auto& ref = snap.graph().ref(source);
-    const FileFacts& indexed = snap.files()[ref.file]->extracted->facts();
-    const auto from = ref.row == indexer::kNoIndex ? kNone : snap.row_def(ref.row);
-    if (!words.empty()) {
-        const auto before = ways_of(indexed, from, words);
-        const bool called = std::ranges::any_of(before, calls);
-        return std::ranges::any_of(ways_of(facts, def, words), [&](RefContext way) {
-            return calls(way) || (before.contains(way) && !(called && way == RefContext::read));
-        });
-    }
-    const auto now = written_in(facts, def);
-    const auto was = written_in(indexed, from);
-    return std::ranges::all_of(was, [&](const auto& each) {
-        const auto its = now.find(each.first);
-        return its != now.end() && its->second >= each.second;
-    });
 }
 
 /// The definition of an indexed file that is `node`, or what the file runs outside of any.
@@ -257,6 +189,19 @@ private:
     std::map<std::uint32_t, At> found_; // kNone: outside of any definition
 };
 
+/// What `source` calls by the index, each with its surest edge.
+std::map<std::uint32_t, indexer::EdgeProof> calls_of(const indexer::IndexSnapshot& snap,
+                                                     std::uint32_t source) {
+    std::map<std::uint32_t, indexer::EdgeProof> out;
+    for (const indexer::QueryEdge& e : snap.graph().entity_out(source)) {
+        if (analysis::graph::is_call(e.kind)) {
+            auto& proof = out.try_emplace(e.node, indexer::EdgeProof::guess).first->second;
+            proof = std::max(proof, indexer::proof_of(e));
+        }
+    }
+    return out;
+}
+
 /// What the buffer of `ask` calls in definition `def`, kNone: outside of any.
 std::vector<Call> live_callees(Asked& ask, Places& places, std::uint32_t def) {
     const FileFacts& facts = ask.facts;
@@ -271,6 +216,9 @@ std::vector<Call> live_callees(Asked& ask, Places& places, std::uint32_t def) {
             out[its->second].at.push_back(*at);
         }
     };
+    const auto compared = ask.record ? ask.view->compared(ask.record, ask.stop) : nullptr;
+    // Calls of what a variable holds, which an edge alone says: by those that were alike.
+    std::map<const Compared::Alike*, std::vector<Span>> held;
     for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
         if (facts.refs.enclosing[r] != def || !calls(facts.refs.context[r]) ||
             facts.refs.keyword_owner(r) != nullptr) {
@@ -283,6 +231,9 @@ std::vector<Call> live_callees(Asked& ask, Places& places, std::uint32_t def) {
             }
             if (each.row == kNoRow && each.view == ask.view) {
                 if (each.local && !may_be_called(each)) {
+                    if (const auto* were = compared ? compared->as(r) : nullptr) {
+                        held[were].push_back({cursor.begin, cursor.end});
+                    }
                     continue;
                 }
                 each = ask.symbol(each.def, each.certain, each.name);
@@ -298,16 +249,25 @@ std::vector<Call> live_callees(Asked& ask, Places& places, std::uint32_t def) {
     const auto& snap = *ask.ctx.snap;
     const auto source = row == kNoRow ? snap.file_node(*ask.ctx.file) : snap.row_node(row);
     const Symbol own{.folder = ask.ctx.folder, .snap = ask.ctx.snap, .view = {}, .name = {}};
-    for (const indexer::QueryEdge& e : snap.graph().entity_out(source)) {
-        if (!analysis::graph::is_call(e.kind) || snap.graph().ref(e.node).row == kNoRow) {
+    for (const auto& [node, proof] : calls_of(snap, source)) {
+        if (snap.graph().ref(node).row == kNoRow) {
             continue;
         }
-        const auto proof = indexer::proof_of(e);
-        if (written(snap, source, called(snap, e.node, ask.read()), proof, ask.read())
-                .sites.empty() &&
-            still_calls(snap, source, facts, def, otherwise(snap, source, e.node, ask.read()))) {
-            add(end_of(ask.service, own, e.node, proof == indexer::EdgeProof::proven, ask.stop),
-                std::nullopt);
+        const auto sites =
+            written(snap, source, called(snap, node, ask.read()), proof, ask.read()).sites;
+        const bool proven = proof == indexer::EdgeProof::proven;
+        if (sites.empty() &&
+            still_calls(snap, source, facts, def, otherwise(snap, source, node, ask.read()))) {
+            add(end_of(ask.service, own, node, proven, ask.stop), std::nullopt);
+        }
+        for (const auto& [were, spans_now] : held) {
+            const auto begin = were->front();
+            if (std::ranges::any_of(sites,
+                                    [&](const auto& site) { return site.first.begin == begin; })) {
+                for (const Span& at : spans_now) {
+                    add(end_of(ask.service, own, node, proven, ask.stop), at);
+                }
+            }
         }
     }
     return out;
@@ -465,16 +425,9 @@ std::vector<Call> callees(Service& service, Places& places, const Symbol& symbol
     const auto source =
         symbol.row == kNoRow ? snap.file_node(symbol.module) : snap.row_node(symbol.row);
     indexer::FileRefs read(snap);
-    std::map<std::uint32_t, indexer::EdgeProof> used; // by node, the surest edge
-    for (const indexer::QueryEdge& e : snap.graph().entity_out(source)) {
-        if (analysis::graph::is_call(e.kind)) {
-            auto& proof = used.try_emplace(e.node, indexer::EdgeProof::guess).first->second;
-            proof = std::max(proof, indexer::proof_of(e));
-        }
-    }
     const auto text =
         places.file(*symbol.folder, snap.files()[snap.graph().ref(source).file]->path);
-    for (const auto& [node, proof] : used) {
+    for (const auto& [node, proof] : calls_of(snap, source)) {
         const Called its = called(snap, node, read);
         if (its.names.empty()) {
             continue; // a file

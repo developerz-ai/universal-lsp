@@ -180,6 +180,10 @@ protected:
               "  defp run(quoted, fun, wrap), do: fun.(quoted, wrap)\n"
               "  defp safe({:^, _, _} = name, _wrap), do: name\n"
               "  defp safe(name, _wrap), do: name\nend\n"},
+             {"dock/kit.lua", "local M = {}\nfunction M.berth() return 1 end\n"
+                              "return function() return M end\n"},
+             {"dock/use.lua", "local n = require('dock.kit')()\nlocal berth = n.berth\n"
+                              "local function go()\n  berth()\nend\n"},
              {"quay/Snap.java", "package quay;\nimport java.io.File;\nclass Snap {\n"
                                 "  private final boolean exists;\n"
                                 "  Snap(File file) { this.exists = file.exists(); }\n}\n"},
@@ -209,6 +213,15 @@ TEST_F(LspCommentAtTheEnd, AFieldHasNoUseInTheCallOfAMethodOfItsName) {
     ASSERT_EQ(references(field), uses);
     comment("quay/Snap.java", "//");
     EXPECT_EQ(references(field), uses);
+}
+
+// `berth` is a variable, and the index guesses what it holds by its name.
+TEST_F(LspCommentAtTheEnd, AFunctionThatAVariableHoldsIsCalledByThatName) {
+    const auto [path, line, character] = spot("dock/use.lua", "go");
+    const Places called{spot("dock/kit.lua", "berth")};
+    ASSERT_EQ(hierarchy_ends("outgoingCalls", path, line, character), called);
+    comment(path, "--");
+    EXPECT_EQ(hierarchy_ends("outgoingCalls", path, line, character), called);
 }
 
 TEST_F(LspCommentAtTheEnd, AConstructorIsUsedByTheOneThatCallsItByAnotherWord) {

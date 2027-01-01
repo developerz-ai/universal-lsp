@@ -132,7 +132,7 @@ TEST_F(EngineMcpMixins, AMethodOfAMixinNamesTheCallersOfTheOneItRunsInsteadOf) {
     EXPECT_TRUE(has(unused, "Loud.rest")) << unused.text;
 }
 
-TEST_F(EngineMcpMixins, APhpTraitWithTooManyUsersReportsTheRelationshipLimit) {
+TEST_F(EngineMcpMixins, ATraitThatHundredsTakeInNamesWhoMayCallIt) {
     ulsp::test::fs::remove_all(repo());
     spit(repo() / "php/Soft.php", "<?php\ntrait Soft { function perform() {} }\n");
     spit(repo() / "php/Model.php", "<?php\nclass Model {\n  function perform() {}\n"
@@ -146,13 +146,8 @@ TEST_F(EngineMcpMixins, APhpTraitWithTooManyUsersReportsTheRelationshipLimit) {
 
     const auto r = call("relations", R"({"handle":"Soft::perform"})");
     ASSERT_FALSE(r.is_error) << r.text;
-    EXPECT_TRUE(has(r, "unexplained: unknown,")) << r.text;
-    EXPECT_TRUE(has(r, "the override relationship search did not finish")) << r.text;
-    EXPECT_FALSE(has(r, "the deadline stopped the search")) << r.text;
-    EXPECT_FALSE(has(r, "was not read")) << r.text;
-    EXPECT_FALSE(has(r, "were not read")) << r.text;
-    EXPECT_FALSE(has(r, "user of ")) << r.text;
-    EXPECT_FALSE(has(r, "which it overrides, may call it")) << r.text;
+    EXPECT_TRUE(has(r, "1 user of Model::perform (php/Model.php:3), which it overrides")) << r.text;
+    EXPECT_FALSE(has(r, "did not finish")) << r.text;
     EXPECT_FALSE(has(r, "none found in the indexed files")) << r.text;
 }
 

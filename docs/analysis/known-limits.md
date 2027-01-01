@@ -346,9 +346,9 @@ a rename of one neither takes the other along nor refuses for it:
   PHP resolution inspects at most 256 inclusion rows per trait and visits at most 64 distinct
   traits, including the starting trait. Crossing either bound, directly or in a nested branch,
   marks the walk over budget and adds none of its edges.
-  The engine's beside query separately counts up to 256 distinct canonical types, including
-  the method's owner and types walked below and above it, not just trait users. That query is
-  incomplete if it crosses its bound or finds competing PHP methods in an owner. Neither
+  The engine's beside query goes through every type below and above the method's owner, not just
+  trait users, up to 65,536 distinct ones (`kMostBeside`). That query is incomplete if it crosses
+  its bound or finds competing PHP methods in an owner, and then a rename is refused. Neither
   walk returns an order-selected prefix; independently recorded edges remain, and an incomplete
   beside query does not prove dead code.
   Pinned: `MixinOverrides`, `AMethodOfAMixinNamesTheCallersOfTheOneItRunsInsteadOf`.

@@ -141,6 +141,11 @@ struct NameUses {
     /// mean a file was skipped.
     bool relationship_limited = false;
 
+    /// Whether that is all that is missing: each file was read, and the next scan finds no more.
+    bool only_beside_unknown() const noexcept {
+        return relationship_limited && unread == 0 && !more;
+    }
+
     /// Nothing in the code spells it that is not known to mean it or something else. Not where
     /// the limit ended the scan: of what it found some may be told as something else since
     /// (drop_guessed), and what comes after it was never judged.

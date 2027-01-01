@@ -242,6 +242,15 @@ void refuse_unexplained(const Symbol& symbol, const indexer::NameUses& uses) {
                "make it readable, or leave it out (`exclude` under [index] in ulsp.toml); or use "
                "the MCP rename tool, whose keep passes it");
     }
+    if (uses.only_beside_unknown()) {
+        refuse(
+            "rename of `" + symbol.name +
+                "` refused: a class beside its own, which a subclass joins to it, has the name "
+                "more "
+                "than once, and which of these it runs instead of was not worked out; nothing was "
+                "changed",
+            "rename it by hand, with those");
+    }
     if (uses.unexplained.empty() && !uses.complete) {
         refuse("rename of `" + symbol.name +
                    "` refused: the search for other uses of the name did "

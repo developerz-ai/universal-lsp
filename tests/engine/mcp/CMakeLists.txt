@@ -98,6 +98,7 @@ set(_suites
     unseen_write
     verdicts
     whole_answers
+    wide_base
     wide_rename
     write
     write_guard

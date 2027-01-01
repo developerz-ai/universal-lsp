@@ -38,8 +38,15 @@ public:
     const indexer::RecordPtr& record() const noexcept { return record_; }
 
     /// Those that were as reference `ref` of the buffer is; null: it is new, it is written in
-    /// another way, or what it goes by is another.
+    /// another way, what it goes by is another, or it does not say what it is called on.
     const Alike* as(std::uint32_t ref) const;
+
+    /// Those that were written as `ref` is, whatever the names of the file come from by now: they
+    /// prove nothing of it, and what was a guess of them is one of it. Null: there are none.
+    const Alike* written_as(std::uint32_t ref) const;
+
+    /// Whether the names of the file come from where they did.
+    bool same_names() const noexcept { return same_names_; }
 
 private:
     /// Of the references that write one name.

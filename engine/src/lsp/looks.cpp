@@ -236,12 +236,15 @@ void Looks::each(
         return;
     }
     for (const auto r : those->second) {
-        const bool untold =
-            facts_.str(refs.receiver[r]) == "?" && refs.receiver_type[r].length == 0;
-        if (refs.keyword_owner(r) == nullptr && !untold) {
+        if (refs.keyword_owner(r) == nullptr) {
             visit(r, of(r));
         }
     }
+}
+
+bool Looks::tells(std::uint32_t ref) const {
+    const auto& refs = facts_.refs;
+    return facts_.str(refs.receiver[ref]) != "?" || refs.receiver_type[ref].length != 0;
 }
 
 std::string Looks::of(std::uint32_t ref) const {

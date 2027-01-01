@@ -58,10 +58,13 @@ public:
     /// `facts` must outlive it.
     explicit Looks(const analysis::extract::FileFacts& facts);
 
-    /// `visit(ref, look)` for each reference that writes `name`, but for those that do not say what
-    /// they are called on: `rows[0].open()`.
+    /// `visit(ref, look)` for each reference that writes `name`.
     void each(std::string_view name,
               const std::function<void(std::uint32_t ref, const std::string& look)>& visit) const;
+
+    /// Whether `ref` says what it is called on: `rows[0].open()` does not, and looks as
+    /// `till().open()`.
+    bool tells(std::uint32_t ref) const;
 
 private:
     /// The statements that say what one name is.

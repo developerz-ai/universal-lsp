@@ -23,6 +23,10 @@ protected:
               {"crane.py", "class Till:\n    pass\n"},
               {"user.py", "from berth import Till\nimport crane\n\n\n"
                           "def go(one: Till, two):\n    return one\n"},
+              {"rows.py", "class Rows:\n    def sift(self, a):\n        return self\n\n"
+                          "    def chain(self, xs):\n        return self.base.using(1).sift(xs)\n\n"
+                          "    def plain(self, xs):\n        return xs.sift(1)\n"},
+              {"other.py", "class Other:\n    def sift(self, a):\n        return a\n"},
               {"dock/trimmer.cpp", "int trimmer(int);\nint trimmer(int x) { return x; }\n"},
               {"quay/Hoist.java", "package quay;\nclass Hoist {\n  void lift(int a) {}\n"
                                   "  void lift(int a, int b) {}\n}\n"},
@@ -79,6 +83,30 @@ TEST_F(LspUnsavedMatches, TheFirstOfTwoHasItsCallersWithTheParametersOfTheSecond
     };
     EXPECT_EQ(callers(0), Places{spot("quay/Crew.java", "go")});
     EXPECT_EQ(callers(1), Places{spot("quay/Crew.java", "stop")});
+}
+
+// What is called on the result of a call does not say on what, so nothing proves that it means what
+// it did. But it was no more than a guess before, and is as good a one now.
+TEST_F(LspUnsavedMatches, AGuessOfTheIndexStaysOneAfterAnEditElsewhere) {
+    const auto ends = [&](const char* way, const std::string& path, const std::string& name) {
+        const auto [file, line, character] = spot(path, name);
+        return hierarchy_ends(way, file, line, character);
+    };
+    const auto check = [&](const std::string& edited) {
+        EXPECT_EQ(ends("incomingCalls", "rows.py", "sift"),
+                  (Places{spot("rows.py", "chain"), spot("rows.py", "plain")}))
+            << edited;
+        for (const char* caller : {"chain", "plain"}) {
+            EXPECT_EQ(ends("outgoingCalls", "rows.py", caller),
+                      (Places{spot("other.py", "sift"), spot("rows.py", "sift")}))
+                << edited << ' ' << caller;
+        }
+    };
+    check("as it was indexed");
+    edit("rows.py", "class Rows", "# typed\nclass Rows");
+    check("a comment above it");
+    edit("rows.py", "# typed", "from os import sep as using");
+    check("names that come from elsewhere");
 }
 
 // The item says which it was. One less is there, and nobody tells that it is another.

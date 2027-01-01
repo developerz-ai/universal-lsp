@@ -230,9 +230,10 @@ Compared::Compared(indexer::RecordPtr record, const FileFacts& buffer)
 }
 
 const Compared::Alike* Compared::as(std::uint32_t ref) const {
-    if (!same_names_) {
-        return nullptr;
-    }
+    return same_names_ && now_.tells(ref) ? written_as(ref) : nullptr;
+}
+
+const Compared::Alike* Compared::written_as(std::uint32_t ref) const {
     const Named& those = named(buffer_.written(ref));
     const auto known = those.as.find(ref);
     return known == those.as.end() ? nullptr : known->second;
@@ -428,22 +429,36 @@ void hold_to_text(Asked& ask, const Cursor& cursor, std::uint32_t source,
         compared = ask.view->compared(ask.record, ask.stop);
         were = compared->as(cursor.index);
     }
+    // The edges are of all that `source` writes: is that to `each` of these places?
+    const indexer::IndexSnapshot& snap = *ask.ctx.snap;
+    const auto told_of = [&](const Symbol& each, const Compared::Alike& places) {
+        const auto twins = snap.graph().entity(snap.row_node(each.row));
+        const auto sites = indexer::sites_between(
+            snap, source, twins, cursor.name,
+            each.certain ? indexer::EdgeProof::proven : indexer::EdgeProof::guess, {}, &ask.read());
+        return Sites(sites).told(places);
+    };
     if (were == nullptr) {
+        std::set<Row> guessed; // where the same was written: more than the name speaks for these
+        const auto* like = compared->written_as(cursor.index);
+        for (const Symbol& each : like == nullptr ? std::vector<Symbol>{} : found) {
+            const auto told = told_of(each, *like);
+            if (told == Told::guess || (told == Told::proven && compared->same_names())) {
+                guessed.insert(each.row);
+            }
+        }
         hold(ask, cursor, false, found);
+        for (Symbol& each : found) {
+            each.namesake = each.namesake && !guessed.contains(each.row);
+        }
         return;
     }
     if (found.size() == 1) {
         return;
     }
-    // The edges are of all that `source` writes: which of them is of this place?
-    const indexer::IndexSnapshot& snap = *ask.ctx.snap;
     std::vector<Symbol> kept;
     for (const Symbol& each : found) {
-        const auto twins = snap.graph().entity(snap.row_node(each.row));
-        const auto sites = indexer::sites_between(
-            snap, source, twins, cursor.name,
-            each.certain ? indexer::EdgeProof::proven : indexer::EdgeProof::guess, {}, &ask.read());
-        const auto told = Sites(sites).told(*were);
+        const auto told = told_of(each, *were);
         if (told != Told::another) {
             kept.push_back(each);
             kept.back().certain = told == Told::proven;

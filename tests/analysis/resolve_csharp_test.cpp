@@ -137,10 +137,12 @@ TEST(CSharpNamespaces, APathThatStartsWithAnAliasIsNotProvenByTheNamespaceOfThat
         expect(plain, "u.cs:App.User." + use);
         EXPECT_EQ(aliased.find("u.cs:App.User." + use), std::string::npos) << aliased;
     }
+    expect(aliased, "u.cs:App.User.Made -calls[resolved]-> a.cs:C.Desk.Open");
+    expect(aliased, "u.cs:App.User.Named -calls[resolved]-> a.cs:C.Desk.Shut");
     // Of an object the type is asked for in each place that writes `A`, the alias's too
     // (types/places.hpp), and is a guess where they differ.
     expect(elsewhere, "u.cs:App.User.Named -calls[resolved]-> a.cs:A.Desk.Shut");
-    expect(elsewhere, "u.cs:App.User.Given -calls[heuristic]-> a.cs:A.Desk.Open");
+    expect(elsewhere, "u.cs:App.User.Given -calls_candidate[heuristic of 1]-> a.cs:A.Desk.Open");
 }
 
 // The path stands in b.cs, and so does the alias that comes: u.cs, which asks through it, says
@@ -183,6 +185,46 @@ TEST(CSharpNamespaces, ANamespaceComingAndGoingLeavesNothingStale) {
     g.remove("s.cs");
     g.settle();
     EXPECT_EQ(test::reference_edges(g), "");
+}
+
+TEST(CSharpNamespaces, ARecoveredBlockUsingNamesOnlyItsNamespace) {
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
+    test::load(g, {{"use.cs", "{\nusing Acme.Shapes;\n}\n"},
+                   {"type.cs", "namespace Acme { public class Shapes { } }\n"}});
+    EXPECT_EQ(test::reference_edges(g), "");
+
+    test::feed(g, "other.cs", "namespace Other.Shapes;\n");
+    g.settle();
+    EXPECT_EQ(test::reference_edges(g), "");
+
+    test::feed(g, "shapes.cs", "namespace Acme.Shapes;\n");
+    g.settle();
+    const auto found = test::reference_edges(g);
+    expect(found, "use.cs -references[resolved]-> shapes.cs:Acme.Shapes");
+    EXPECT_EQ(found.find("-> type.cs:"), std::string::npos) << found;
+    EXPECT_EQ(found.find("-> other.cs:"), std::string::npos) << found;
+
+    g.remove("shapes.cs");
+    g.settle();
+    EXPECT_EQ(test::reference_edges(g), "");
+}
+
+TEST(CSharpNamespaces, AUsingLocalDeclarationStillNamesATypeByArity) {
+    const std::string user = "class User {\n"
+                             "  void Plain() { using Acme.Shapes item = null; }\n"
+                             "  void Generic() { using Acme.Shapes<int> item = null; }\n"
+                             "}\n";
+    const std::string plain = "namespace Acme { public class Shapes : System.IDisposable { "
+                              "public void Dispose() { } } }\n";
+    const std::string generic = "namespace Acme { public class Shapes<T> : System.IDisposable { "
+                                "public void Dispose() { } } }\n";
+    const auto found = edges({{"use.cs", user},
+                              {"shapes.cs", "namespace Acme.Shapes;\n"},
+                              {"plain.cs", plain},
+                              {"generic.cs", generic}});
+    expect(found, "use.cs:User.Plain -references[resolved]-> plain.cs:Acme.Shapes");
+    expect(found, "use.cs:User.Generic -references[resolved]-> generic.cs:Acme.Shapes");
+    EXPECT_EQ(found.find("-> shapes.cs:"), std::string::npos) << found;
 }
 
 } // namespace

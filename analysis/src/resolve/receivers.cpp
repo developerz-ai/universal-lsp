@@ -83,8 +83,7 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     }
     const bool rust = self_.language == "rust";
     rust_value_ = rust && !path;
-    // `{ save }` may fill a method, which no write means.
-    context = receiver == extract::kObjectOfKey ? RefContext::read : context;
+    context = receiver == extract::kObjectOfKey ? RefContext::read : context; // `{ save }`
     // `@shelf.mark` calls what it names; an annotation of Java is a type.
     if (context == RefContext::decorate && self_.language == "python") {
         context = RefContext::call;
@@ -138,12 +137,12 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
                 return own;
             }
         }
-        // Tier 3 proved the receiver's type: it decides, even for an
-        // expression receiver (`make().get()`).
+        // A proven receiver type decides even for expressions such as `make().get()`.
         if (auto o = typed(hint, name, context, enclosing); o.certain()) {
             ++ws_.typed_receivers;
             return o;
         } else if (o.kind == Outcome::Kind::external ||
+                   (self_.language == "csharp" && o.kind == Outcome::Kind::parked) ||
                    (o.found() && (o.closed || self_.language == "kotlin" ||
                                   self_.language == "csharp" || run))) {
             return o; // one of the type's overloads, or an extension the value may take
@@ -221,9 +220,7 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     if (elixir_module_name(receiver)) {
         return elixir_named(elixir_module(receiver, enclosing) + "." + std::string(name), context);
     }
-    if (self_.language == "csharp" && receiver == "base") {
-        receiver = "super"; // a word of the language: nothing else is called so
-    }
+    receiver = self_.language == "csharp" && receiver == "base" ? "super" : receiver;
     const bool late = self_.language == "php" && receiver == "static";
     if (self_.language == "php") {
         // `static::make()` starts at the class called, which may be one below.
@@ -238,8 +235,12 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     if (is_self(receiver) || (self_.language == "python" && receiver == extract::kCls &&
                               extract::class_of_cls(facts_, enclosing) != extract::kNone)) {
         if (const auto owner = owner_of(enclosing)) {
-            if (auto o = of_this(*owner, receiver == "super", name, context, enclosing);
-                o.found()) {
+            auto o = of_this(*owner, receiver == "super", name, context, enclosing);
+            if (self_.language == "csharp" && receiver == "this") {
+                o = csharp_extensions(std::move(o), *owner, Provenance::resolved, name, context,
+                                      enclosing);
+            }
+            if (o.found()) {
                 ClosedSets(*this).of_members(o, *owner);
                 const bool is_enum =
                     rec(owner->file).surface().defs.kind[owner->def] == DefKind::enum_;
@@ -248,12 +249,14 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
                 }
                 return o;
             }
-            if (receiver == "super") {
-                return global_past(*owner, name_sid, context, enclosing);
+            if (receiver == "super" || self_.language == "csharp") {
+                return self_.language == "csharp"
+                           ? Outcome::park()
+                           : global_past(*owner, name_sid, context, enclosing);
             }
             if (self_.language == "cpp" && context == RefContext::write) {
-                if (auto o = cpp_initialized(*owner, name)) {
-                    return *std::move(o);
+                if (auto initialized = cpp_initialized(*owner, name)) {
+                    return *std::move(initialized);
                 }
             }
         }
@@ -381,13 +384,17 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
                                               : global(name_sid, context, true, false, enclosing);
         }
         if (self_.language == "cpp" && cpp().hides(type, facts_.bindings.at[*b], enclosing)) {
-            Outcome o; // a template parameter or an alias: whatever it stands for
-            o.kind = Outcome::Kind::parked;
-            return o;
+            return Outcome::park(); // a template parameter or an alias: whatever it stands for
         }
         if (self_.language == "csharp") {
             // A visible value shadows the alias even if its type is unresolved.
-            return {};
+            const bool dynamic = type == "dynamic" || type == "dynamic`0";
+            if (!type.empty() && !dynamic) {
+                return Outcome::park();
+            }
+            auto guess = global(name_sid, context, true, !dynamic, enclosing);
+            guess.demote();
+            return guess;
         }
         const auto defined = ws_.names.by_name(consult(cpp_last(type)));
         const auto a_type = [&](const NameEntry& e) {
@@ -399,27 +406,17 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             // `Map` is not one), nor as the owner of a qualified `T.m` (a Lua
             // class table): `std::stop_token s`, `new Map()`. Its members are
             // that type's, never a same-named function or method elsewhere.
-            Outcome o;
-            o.kind = Outcome::Kind::parked;
-            return o;
+            return Outcome::park();
         }
-    } else if (self_.language == "csharp") {
-        if (receiver_binding.visible) {
-            return global(name_sid, context, true, /*instance_only=*/true, enclosing);
-        }
-        if (auto alias = csharp_alias_member(receiver_sid, receiver, name, context, enclosing);
-            alias.kind != Outcome::Kind::none) {
-            return alias;
-        }
+    } else if (self_.language == "csharp" && receiver_binding.visible) {
+        return global(name_sid, context, true, /*instance_only=*/true, enclosing);
     }
     const auto of_type = [&](const Outcome& type) {
         return type.certain()
                    ? with(called_on(type.targets.front(), name, context), type.provenance)
                    : Outcome{};
     };
-    // C#: which `Constants` it is, the usings and the projects say; a whole name does not.
-    const bool scoped = own || (self_.language == "csharp" && !path);
-    auto types = scoped ? types_named(receiver, enclosing) : Outcome{};
+    auto types = own ? types_named(receiver, enclosing) : Outcome{};
     if (auto o = of_type(types); o.kind != Outcome::Kind::none) {
         return o;
     }
@@ -462,7 +459,7 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     // A receiver naming a type, or spelled as a path (`T::m`, `mod::f`), says
     // where `m` lives. Not found there — an external or unresolved T, or a T
     // without an m — is unknown: never a candidate on some other type.
-    if (!scoped && !no_value) {
+    if (!own && !no_value && self_.language != "csharp") {
         types = self_.language == "scala" ? by_name(receiver, RefContext::read, enclosing)
                                           : types_named(receiver, enclosing);
         const auto module = [&](SymRef t) {

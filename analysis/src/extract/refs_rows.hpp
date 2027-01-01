@@ -12,8 +12,8 @@
 
 namespace ulsp::analysis::extract::detail {
 
-/// Calls `fn(column)` for each of them. `keyword_labels` and `keyword_calls` hold
-/// row numbers, one per label: whoever moves rows moves those too.
+/// Calls `fn(column)` for each row-aligned column present. `keyword_labels` and
+/// `keyword_calls` hold row numbers, one per label: whoever moves rows moves those too.
 template <class Fn>
 void each_refs_column(Refs& refs, Fn&& fn) {
     fn(refs.context);
@@ -26,6 +26,9 @@ void each_refs_column(Refs& refs, Fn&& fn) {
     fn(refs.receiver_via);
     fn(refs.guarded);
     fn(refs.mixin);
+    if (!refs.csharp_identity.empty()) {
+        fn(refs.csharp_identity);
+    }
 }
 
 /// Keeps the rows `kept(row)` says, in order.
@@ -102,6 +105,7 @@ inline void insert_refs(FileFacts& facts, std::vector<NewRef> added) {
     std::ranges::stable_sort(added, {}, &NewRef::behind);
     auto& refs = facts.refs;
     const auto old = static_cast<std::uint32_t>(refs.size());
+    const bool identities = !refs.csharp_identity.empty();
     for (const NewRef& each : added) {
         refs.context.push_back(each.context);
         refs.name.push_back(each.name);
@@ -113,6 +117,9 @@ inline void insert_refs(FileFacts& facts, std::vector<NewRef> added) {
         refs.receiver_via.push_back(each.via);
         refs.guarded.push_back(each.guarded);
         refs.mixin.push_back(0);
+        if (identities) {
+            refs.csharp_identity.emplace_back();
+        }
     }
     std::vector<std::uint32_t> order; // which row stands at each place
     std::vector<std::uint32_t> moved(old);
@@ -126,6 +133,9 @@ inline void insert_refs(FileFacts& facts, std::vector<NewRef> added) {
         }
     }
     each_refs_column(refs, [&order](auto& column) {
+        if (column.empty()) {
+            return;
+        }
         auto before = column;
         for (std::size_t at = 0; at < order.size(); ++at) {
             column[at] = before[order[at]];

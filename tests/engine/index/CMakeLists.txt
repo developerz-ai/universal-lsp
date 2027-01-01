@@ -25,12 +25,20 @@ target_compile_definitions(engine_live_index_test PRIVATE
 
 ulsp_add_test(engine_cache_test
     SOURCES cache_test.cpp cache_layout_test.cpp digest_codec_test.cpp facts_codec_test.cpp
-            facts_guests_test.cpp facts_using_scope_test.cpp
+            facts_guests_test.cpp facts_using_scope_test.cpp csharp_arity_test.cpp
     LINK    ulsp::index
     LABELS  concurrency)
 target_compile_definitions(engine_cache_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}"
     ULSP_REPO_ROOT="${PROJECT_SOURCE_DIR}" ULSP_PLUGIN_SAMPLES="${PROJECT_SOURCE_DIR}/tests/plugins")
 target_include_directories(engine_cache_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+if(CMAKE_CROSSCOMPILING)
+    set(_cache_emulator "$<TARGET_PROPERTY:engine_cache_test,CROSSCOMPILING_EMULATOR>")
+endif()
+add_test(NAME ulsp_18_csharp_arity
+    COMMAND ${CMAKE_COMMAND} "-DTEST_EXE=$<TARGET_FILE:engine_cache_test>"
+        "-DTEST_EMULATOR=${_cache_emulator}"
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/csharp_arity_alias.cmake)
+set_tests_properties(ulsp_18_csharp_arity PROPERTIES LABELS "engine_cache_test;unit;concurrency")
 
 # A change that shows in neither size nor mtime, from one process to the next.
 ulsp_add_test(engine_unseen_change_test

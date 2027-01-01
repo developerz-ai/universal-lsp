@@ -131,7 +131,7 @@ using extract::definition_at;
 /// whether the class may not have it (Ruby `include M if x`), and how it has it
 /// (Refs::mixin).
 using BaseEntry = std::tuple<std::string, std::string, std::string, std::string, std::uint32_t,
-                             bool, std::uint8_t>;
+                             bool, std::uint8_t, std::string>;
 std::vector<BaseEntry> inheritance(const extract::FileFacts& facts);
 
 /// The last name of what Ruby's base `row` is of (FileRecord::mixed_into); empty where nothing

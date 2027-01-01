@@ -382,10 +382,12 @@ std::vector<BaseEntry> inheritance(const extract::FileFacts& facts) {
     for (std::uint32_t r = 0; r < refs.size(); ++r) {
         const auto owner = refs.enclosing[r];
         if (refs.context[r] == extract::RefContext::inherit && owner != kNone) {
+            const auto identity = refs.csharp_identity.empty() ? std::string_view{}
+                                                               : facts.str(refs.csharp_identity[r]);
             out.emplace_back(facts.str(facts.defs.name[owner]), facts.str(refs.name[r]),
                              facts.str(facts.defs.qualified_name[owner]),
                              facts.str(refs.receiver[r]), positions[owner]++, refs.guarded[r] != 0,
-                             refs.mixin[r]);
+                             refs.mixin[r], identity);
         } else if (refs.context[r] == extract::RefContext::inherit && ruby) {
             // `extend M` is credited to no class, but its readers are the
             // class's around it (RubyLookup::extended); `other.extend M` no class's.
@@ -401,7 +403,7 @@ std::vector<BaseEntry> inheritance(const extract::FileFacts& facts) {
             const auto into = around == kNone ? made_into : name(facts.defs.qualified_name);
             out.emplace_back(ruby_holder(facts, r), facts.str(refs.name[r]), into,
                              facts.str(refs.receiver[r]), unnamed++, refs.guarded[r] != 0,
-                             refs.mixin[r]);
+                             refs.mixin[r], std::string{});
         }
     }
     std::ranges::sort(out);

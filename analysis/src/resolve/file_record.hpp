@@ -112,6 +112,7 @@ struct BaseRef {
     bool listed = false;
     bool value = false;       // Refs::base_is_value
     bool implemented = false; // kImplemented
+    std::string_view csharp_identity{};
 };
 
 /// What resolving a file told: the part of a record that its facts do not say. A save that
@@ -197,7 +198,10 @@ struct FileRecord : Resolved {
                 .mixin = refs.mixed(row),
                 .listed = refs.mixin_listed(row),
                 .value = refs.base_is_value(row),
-                .implemented = (refs.mixin[row] & extract::kImplemented) != 0};
+                .implemented = (refs.mixin[row] & extract::kImplemented) != 0,
+                .csharp_identity = refs.csharp_identity.empty()
+                                       ? std::string_view{}
+                                       : surface().str(refs.csharp_identity[row])};
     }
 
     /// The rows called `name` that stand where `def` does: in its quoted program, or in none.

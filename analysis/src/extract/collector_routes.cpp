@@ -96,6 +96,9 @@ void Collector::add_route(FileFacts& f, Interner& intern, Rows& rows, std::uint3
     for (const auto& one : d.route->served) {
         const auto name = intern(core::one_line(one.method + " " + one.path));
         defs.kind.push_back(DefKind::route);
+        if (f.language == "csharp") {
+            defs.csharp_identity.emplace_back();
+        }
         rows.def_nodes.push_back(d.node);
         defs.name.push_back(name);
         defs.qualified_name.push_back(name);

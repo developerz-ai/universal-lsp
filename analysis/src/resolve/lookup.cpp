@@ -1,5 +1,6 @@
 #include "lookup.hpp"
 
+#include "analysis/extract/csharp_type_identity.hpp"
 #include "attribute_names.hpp"
 #include "base_order.hpp"
 #include "closed_sets.hpp"
@@ -21,7 +22,6 @@
 #include "ruby_lookup.hpp"
 
 #include <algorithm>
-#include <array>
 #include <utility>
 
 namespace ulsp::analysis::resolve {
@@ -143,8 +143,6 @@ Outcome Lookup::resolve(std::uint32_t ref) {
             o.demote_if([&](SymRef t) { return !cpp_leads(ref, t); });
         }
     }
-    // A macro decides what becomes of the name; a function is a variable of its scope too. Of a
-    // base it says that the class may not have it, not what is meant.
     if ((facts_.refs.guarded[ref] != 0 && facts_.refs.context[ref] != RefContext::inherit) ||
         (self_.language == "rust" && (facts_.refs.guarded[ref] != 0 || !rust_handed_on(o)))) {
         o.demote();
@@ -173,6 +171,9 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
     const auto text = facts_.str(refs.name[ref]), receiver = facts_.str(refs.receiver[ref]);
     const auto enclosing = scope_of(facts_, ref);
     at_ = refs.range[ref].bytes.begin;
+    if (self_.language == "csharp" && csharp_type_context(context)) {
+        return csharp_type_reference(ref);
+    }
     if (context == RefContext::inherit) {
         if (auto other = namesake(receiver, text, enclosing)) {
             return *std::move(other);
@@ -214,8 +215,8 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
         self_.unseen_names == extract::UnseenNames::es_module) {
         return member(receiver, false, text, context, enclosing, {}); // `x: api.Store`
     }
-    if (!receiver.empty()) {
-        // `x.level = v` is the call `x.level=(v)`, never the getter.
+    const auto key = csharp_receiver_identity(ref);
+    if (!receiver.empty() || !key.empty()) {
         const bool setter = self_.calls_setter(facts_, ref);
         const auto called =
             std::string(text) + std::string(setter ? self_.setter_suffix : std::string_view{});
@@ -234,20 +235,42 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
         const auto [members, type] = extract::held(facts_.str(refs.receiver_type[ref]));
         const bool told =
             !written_by_others(ws_, file_, refs.receiver_type[ref].offset, members, consulted_);
-        // Java's `MAIN::open` of a constant, which is spelled as a type may be.
-        const auto held = [&] {
-            const auto around = bindings_around(consult(receiver), enclosing);
-            return facts_.binding_at(around, enclosing, at_).row ||
-                   variable_named(receiver, enclosing);
+        const auto held = [&](std::string_view word) {
+            const auto around = bindings_around(consult(word), enclosing);
+            return facts_.binding_at(around, enclosing, at_).visible ||
+                   variable_named(word, enclosing);
         };
-        const bool path =
-            refs.receiver_is_path[ref] != 0 && !(reading_ == Reading::method && held());
-        const TypeHint hint{.via = refs.receiver_via[ref],
-                            .text = told ? type : extract::kUndecided};
+        const bool csharp = self_.language == "csharp";
+        const auto receiver_head = receiver.substr(0, receiver.find('.'));
+        const bool path = refs.receiver_is_path[ref] != 0 &&
+                          !(reading_ == Reading::method && held(receiver)) &&
+                          !(csharp && held(receiver_head));
+        const auto member_context = setter ? RefContext::call : context;
+        if (key.starts_with(extract::kCSharpInstance)) {
+            const auto instance = key.substr(extract::kCSharpInstance.size());
+            const auto old_reading = std::exchange(reading_, Reading::value);
+            auto out = typed({extract::TypeVia::type, instance}, called, member_context, enclosing);
+            reading_ = old_reading;
+            return out;
+        }
+        const auto key_head = key.substr(0, key.find('.'));
+        const bool own = csharp && (receiver == "this" || receiver == "base");
+        if (!own && !key.empty() && told &&
+            (!key_head.ends_with("`0") || key.starts_with("global::") ||
+             !held(key_head.substr(0, key_head.size() - 2)))) {
+            auto o = csharp_static_member(key, called, member_context, enclosing);
+            if (o.kind != Outcome::Kind::none) {
+                return o;
+            }
+        }
+        const bool shadowed =
+            csharp && held(receiver_head) &&
+            (type == receiver || type == key || extract::name_itself(type) == receiver);
+        const auto known = told && !shadowed ? type : extract::kUndecided;
+        const auto hint = own ? TypeHint{} : TypeHint{refs.receiver_via[ref], known};
         ws_.other_side.clear();
-        auto o =
-            member(receiver, path, called, setter ? RefContext::call : context, enclosing, hint);
-        o = or_other_side(ws_, std::move(o), called);
+        auto o = or_other_side(ws_, member(receiver, path, called, member_context, enclosing, hint),
+                               called);
         if (self_.language == "ruby") {
             ruby().class_call(ref, receiver, o);
             ruby().instance_call(o); // `self.f`
@@ -327,6 +350,9 @@ bool Lookup::reachable(const NameEntry& e) {
 }
 
 Outcome Lookup::by_name(std::string_view text, RefContext context, std::uint32_t enclosing) {
+    if (self_.language == "csharp" && csharp_type_context(context)) {
+        return csharp_written_type(text, context, enclosing);
+    }
     if (elixir_module_name(text)) {
         return elixir_named(elixir_module(text, enclosing), context);
     }
@@ -344,6 +370,9 @@ Outcome Lookup::by_name(std::string_view text, RefContext context, std::uint32_t
         return cpp_bare(text, context, enclosing, extract::kNone);
     }
     auto o = chain(text, context, enclosing);
+    if (self_.language == "csharp" && context == RefContext::read) {
+        return csharp_read_name(text, enclosing, std::move(o));
+    }
     const bool script = self_.unseen_names == extract::UnseenNames::es_module;
     return script && context == RefContext::call ? meant_as(ws_, std::move(o), context) : o;
 }
@@ -459,6 +488,10 @@ Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t e
         if (auto o = ruby().of_a_block(name, enclosing); o.kind != Outcome::Kind::none) {
             return o;
         }
+    }
+    if (self_.language == "csharp" && context == RefContext::call && enclosing != extract::kNone &&
+        owner_of(enclosing)) {
+        return Outcome::park(); // no static import or member of this receiver supplied the call
     }
     return global(name, context, false, false, enclosing);
 }

@@ -5,8 +5,10 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <map>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -290,6 +292,19 @@ INSTANTIATE_TEST_SUITE_P(
             {{"A.cs", "class A {\n  public class Store { public int Grow() { return 1; } }\n}\n"},
              {"B.cs", "class B { int Run(A.Store s) { return s.Grow(); } }\n"}},
             "B.cs:B.Run -calls[resolved]-> A.cs:A.Store.Grow"},
+        Use{"C#: constructed library base with a non-generic namesake",
+            {{"Plain.cs", "class Desk { public int Open() { return 0; } }"},
+             {"Library.cs", "class Desk<T,U> { public int Open() { return 1; } }"},
+             {"Use.cs", "class Desk<T> : Desk<T,int> { int Run() { return Open(); } }"}},
+            "Use.cs:Desk.Run -calls[resolved]-> Library.cs:Desk.Open"},
+        Use{"C#: base from the containing class's base",
+            {{"Library.cs", "class Parent { public class Till {} }"},
+             {"Use.cs", "class Outer : Parent { class Till<T> {} class Child : Till {} }"}},
+            "Use.cs:Outer.Child -extends[resolved]-> Library.cs:Parent.Till"},
+        Use{"C#: a matching direct nested base hides an inherited one",
+            {{"Library.cs", "class Parent { public class Till {} }"},
+             {"Use.cs", "class Outer : Parent { class Till {} class Child : Till {} }"}},
+            "Use.cs:Outer.Child -extends[resolved]-> Use.cs:Outer.Till"},
         Use{"Kotlin",
             {{"A.kt", "class A {\n  class Store { fun grow(): Int { return 1 } }\n"
                       "  fun run(s: Store): Int { return s.grow() }\n}\n"},
@@ -329,5 +344,46 @@ INSTANTIATE_TEST_SUITE_P(
                       "func run() int {\n\ttype Inner struct{ size int }\n"
                       "\ts := Inner{}\n\treturn s.size\n}\n"}},
             "a.go:run -reads[resolved]-> a.go:run.Inner.size"}));
+
+std::vector<std::string> nested_bases(const std::map<std::string, std::string>& files) {
+    graph::CodeGraph g(parse::LanguageRegistry::builtin(), test::kFixtureRoot);
+    test::load(g, files);
+    auto edges = g.dump_edges();
+    std::erase_if(
+        edges, [](const auto& edge) { return !edge.starts_with("Use.cs:Outer.Child -extends"); });
+    std::ranges::sort(edges);
+    return edges;
+}
+
+TEST(CSharpNestedTypes, UnknownContainingBaseDoesNotProveANestedType) {
+    EXPECT_EQ(
+        nested_bases({{"Parent.cs", "class Parent { public class Till {} }"},
+                      {"Use.cs", "class Outer : Parent, Unknown { class Child : Till {} }"}}),
+        (std::vector<std::string>{
+            "Use.cs:Outer.Child -extends_candidate[heuristic of 1]-> Parent.cs:Parent.Till"}));
+}
+
+TEST(CSharpNestedTypes, CompetingContainingBasesDoNotProveANestedTypeInEitherOrder) {
+    for (const auto* bases : {"Left, Right", "Right, Left"}) {
+        SCOPED_TRACE(bases);
+        const auto use = std::string("class Outer : ") + bases + " { class Child : Till {} }";
+        EXPECT_EQ(
+            nested_bases({{"Left.cs", "interface Left { public class Till {} }"},
+                          {"Right.cs", "interface Right : Ancestor {}\n"
+                                       "interface Ancestor { public class Till {} }"},
+                          {"Use.cs", use}}),
+            (std::vector<std::string>{
+                "Use.cs:Outer.Child -extends_candidate[heuristic of 2]-> Left.cs:Left.Till",
+                "Use.cs:Outer.Child -extends_candidate[heuristic of 2]-> Right.cs:Ancestor.Till"}));
+    }
+}
+
+TEST(CSharpNestedTypes, DiamondPathsToOneDeclarationAreCertain) {
+    EXPECT_EQ(
+        nested_bases({{"Base.cs", "interface Root { public class Till {} }\n"
+                                  "interface Left : Root {} interface Right : Root {}"},
+                      {"Use.cs", "class Outer : Left, Right { class Child : Till {} }"}}),
+        (std::vector<std::string>{"Use.cs:Outer.Child -extends[resolved]-> Base.cs:Root.Till"}));
+}
 
 } // namespace

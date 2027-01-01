@@ -108,13 +108,17 @@ TEST(StatedReceivers, ACSharpNestedInitializerReadsItsMember) {
 // referenced, not read as a value. A variable of that spelling is read.
 TEST(TypeQualifiers, ACSharpTypeQualifierIsAReferenceNotARead) {
     const auto found =
-        edges({{"a.cs", "static class Helper { public static void Assist() {} }\n"
+        edges({{"generic.cs", "static class Helper<T> { public static void Assist() {} }\n"},
+               {"a.cs", "static class Helper { public static void Assist() {} }\n"
                         "class Item { public static int Limit = 1; }\n"
                         "class P {\n  void M() { Helper.Assist(); var l = Item.Limit; }\n"
                         "  void N(Item Helper) { var x = Helper.ToString(); }\n}\n"}});
     expect(found, "a.cs:P.M -references[resolved]-> a.cs:Helper");
     expect(found, "a.cs:P.M -references[resolved]-> a.cs:Item");
+    expect(found, "a.cs:P.M -calls[resolved]-> a.cs:Helper.Assist");
     expect(found, "a.cs:P.M -reads[resolved]-> a.cs:Item.Limit");
+    expect_no(found, "-> generic.cs:Helper");
+    expect_no(found, "a.cs:P.N -references[resolved]-> a.cs:Helper\n");
     expect_no(found, "-reads[resolved]-> a.cs:Helper\n");
     expect_no(found, "-reads[resolved]-> a.cs:Item\n");
 }

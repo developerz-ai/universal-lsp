@@ -1,5 +1,4 @@
-// The reference rows of a file: one per name and owner, in document order, the
-// most specific context of each.
+#include "analysis/extract/csharp_type_identity.hpp"
 #include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "argument_counts.hpp"
@@ -391,6 +390,9 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
             owner = row == rows.by_node_span.end() ? owner : rows.emitted[row->second];
         }
         // The type a pattern says the receiver has, or what Ruby's `C.include(M)` changes.
+        const bool csharp = f.language == "csharp";
+        const auto written =
+            csharp ? intern(csharp_ref_identity(r.name, r.owner, context, source_)) : StrRef{};
         const bool bound = !ts_node_is_null(r.type);
         const auto of = bound ? r.type : into;
         const bool bare_call =
@@ -411,6 +413,9 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         for (std::uint32_t i = 0; i < count; ++i) {
             f.refs.context.push_back(context);
             f.refs.name.push_back(name);
+            if (csharp) {
+                f.refs.csharp_identity.push_back(written);
+            }
             rows.ref_nodes.push_back(r.name);
             rows.receivers_at.push_back(receiver_at);
             f.refs.range.push_back(range);

@@ -224,6 +224,23 @@ Kin kin(const IndexSnapshot& snap, Row a, Row b, const auto& of_a, const auto& o
     if (of_a.given_to != of_b.given_to || of_a.given_to == analysis::extract::kUndecided) {
         return Kin::none;
     }
+    if (of_a.language == "csharp" && of_a.role != KindRole::space) {
+        const auto identity = [&](Row row) {
+            const auto& f = snap.files()[snap.row_file(row)]->extracted->surface();
+            for (auto def = snap.row_def(row); def != analysis::extract::kNone;
+                 def = f.defs.parent[def]) {
+                if (analysis::extract::names_type(f.defs.kind[def])) {
+                    return f.defs.csharp_identity.empty() ? std::string_view{}
+                                                          : f.str(f.defs.csharp_identity[def]);
+                }
+            }
+            return std::string_view{};
+        };
+        const auto owner = identity(a);
+        if (owner.empty() || owner != identity(b)) {
+            return Kin::none;
+        }
+    }
     if (here ? of_a.internal != of_b.internal
              : of_a.internal || of_b.internal || !shared(snap, a, b, of_a)) {
         return Kin::none;

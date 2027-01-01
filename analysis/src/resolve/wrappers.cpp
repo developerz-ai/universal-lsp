@@ -80,7 +80,9 @@ std::optional<Wrappers::Opened> Wrappers::open(TypeIn in) {
             return Opened{.rule = rule, .in = in};
         }
         const auto name = extract::untagged(in.type);
-        const auto sid = lookup_.consult(name.substr(name.find_last_of(":.") + 1)); // npos + 1: 0
+        const auto leaf = name.substr(name.find_last_of(":.") + 1);
+        const auto sid = lookup_.consult(
+            rules->style == types::Style::csharp ? leaf.substr(0, leaf.find('`')) : leaf);
         const bool renamed = std::ranges::any_of(
             ws.names.by_name(sid), [](const NameEntry& e) { return e.kind == DefKind::type; });
         if (rule == nullptr && !renamed) {

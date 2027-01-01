@@ -160,6 +160,8 @@ Outcome Lookup::nested(std::string_view text, RefContext context, std::uint32_t 
                 same_package(e.ref) && (own || !is_member(rec(e.ref.file).surface(), e.ref.def)) &&
                 !(python && e.ref.file == file_ &&
                   python_unbound_yet(self_, e.ref.def, at_, context)) &&
+                (self_.language != "csharp" || !extract::names_type(defs.kind[scope]) ||
+                 csharp_same_owner({file_, scope}, e.ref)) &&
                 nearness(rec(e.ref.file).surface(), e.ref.def,
                          e.ref.file == file_ ? place(enclosing) : extract::kNone)) {
                 found.push_back(e.ref);

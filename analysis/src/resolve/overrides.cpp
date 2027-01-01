@@ -3,6 +3,7 @@
 #include "analysis/extract/block_scopes.hpp"
 #include "analysis/parse/time_limit.hpp"
 #include "asked.hpp"
+#include "imports.hpp"
 #include "overloads.hpp"
 #include "ruby_lookup.hpp"
 #include "wrappers.hpp"
@@ -116,12 +117,13 @@ const Overrides::Bases& Overrides::bases(SymRef cls) {
             continue;
         }
         out.every = false;
-        if (const auto written = record.base(row);
-            record.language == "csharp" && written.receiver.empty()) {
+        if (record.language == "csharp") {
             // `partial class Base` in several places: one class, or one of each project.
+            const auto written = record.base(row);
             there.at_ = written.begin;
-            const auto parts = there.types_named(written.name, cls.def).targets;
-            out.parts.insert(out.parts.end(), parts.begin(), parts.end());
+            const auto possible = there.csharp_type_lookup(written.csharp_identity,
+                                                           extract::RefContext::inherit, cls.def);
+            out.parts.insert(out.parts.end(), possible.targets.begin(), possible.targets.end());
         }
     }
     return out;
@@ -154,8 +156,7 @@ void Overrides::of_name(SymRef cls, Sid name, std::vector<std::uint32_t> own) {
     const auto all = ~std::uint64_t{0} >> (kMostOverloads - asking.own.size());
     above(asking, cls, all);
     if (self_.language == "csharp") {
-        // Another part of a `partial` class can name the base. Whether it is a part, or a
-        // class of another project called the same, the facts do not say.
+        // Another part of this `partial` class can name the base.
         const auto& record = rec(cls.file);
         const auto qname = record.def_qname[cls.def];
         lookup_.consulted_.insert(qname);
@@ -163,7 +164,8 @@ void Overrides::of_name(SymRef cls, Sid name, std::vector<std::uint32_t> own) {
         for (const auto& e : ws_.names.by_qname(qname)) {
             ws_.candidates_examined.step();
             if (e.ref != cls && e.family == record.family &&
-                e.kind == record.surface().defs.kind[cls.def]) {
+                e.kind == record.surface().defs.kind[cls.def] &&
+                detail::parts_of_one(ws_, cls, e.ref)) {
                 asking.guess = true;
                 asking.closed = false;
                 above(asking, e.ref, all);

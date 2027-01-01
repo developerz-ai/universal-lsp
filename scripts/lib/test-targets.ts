@@ -1,9 +1,9 @@
 /**
  * Which test binaries hold a test that `ctest -R <regex>` selects, read from the
  * sources: `bin/dev test private_dir` should not build sixty suites to run one.
- * Every ctest name is `<target>.` plus the gtest name (tests/CMakeLists.txt), and
- * a TEST macro spells the rest. What cannot be read that way, a test that is not
- * gtest, answers `all`, never a guess.
+ * Discovered ctest names are `<target>.` plus the gtest name (tests/CMakeLists.txt).
+ * Explicit aliases of known suites can be scoped too. An unknown plain
+ * registration answers `all`, never a guess.
  */
 import { alternativesOf } from './ctest-list.ts';
 import { ctestPattern } from './ctest-regex.ts';
@@ -124,6 +124,9 @@ export function testNames({ target, sources }: Suite, params: Params): string[] 
   return names;
 }
 
+// The explicit acceptance registration in tests/engine/index/CMakeLists.txt.
+const explicitTargets = new Map([['ulsp_18_csharp_arity', 'engine_cache_test']]);
+
 /** `regex` is one that ctest reads as it was meant: `unreadable` in ctest-regex.ts has said so. */
 export function selectTargets(
   regex: string,
@@ -132,9 +135,15 @@ export function selectTargets(
   params: Params,
 ): Selection {
   const pattern = ctestPattern(regex);
-  const plain = plainTests.find((name) => pattern.test(name));
-  if (plain !== undefined) return { kind: 'all', reason: `${plain} is not a gtest suite` };
   const named = suites.map((suite) => ({ target: suite.target, names: testNames(suite, params) }));
+  for (const name of plainTests) {
+    if (!pattern.test(name)) continue;
+    const target = explicitTargets.get(name);
+    if (target === undefined || !suites.some((suite) => suite.target === target)) {
+      return { kind: 'all', reason: `${name} is not a gtest suite` };
+    }
+    named.push({ target, names: [name] });
+  }
   const holding = (one: RegExp) =>
     named.filter(({ names }) => names?.some((name) => one.test(name)) ?? true);
   const dead = alternativesOf(regex).find((branch) => holding(ctestPattern(branch)).length === 0);

@@ -104,6 +104,10 @@ std::optional<SymRef> Lookup::owner_of(std::uint32_t enclosing) {
 Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefContext context,
                           std::uint32_t enclosing) {
     consult(name); // the step of a type's path (`constructor`) is a name that no reference spells
+    if (self_.language == "csharp" && !receiver.empty() && csharp_type_context(context)) {
+        return csharp_written_type(std::string(receiver) + '.' + std::string(name), context,
+                                   enclosing);
+    }
     const auto& defs = facts_.defs;
     auto scope = enclosing;
     while (scope != extract::kNone && !extract::owns_members(defs.kind[scope])) {
@@ -138,6 +142,13 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefC
                 if (e.family == self_.family && e.global && reachable(e) && takes(e) &&
                     !constructor_unmeant(rec(e.ref.file), e.ref.def, context) &&
                     !PythonUses(*this).of_instances(e.ref)) {
+                    if (self_.language == "csharp") {
+                        const auto& there = rec(e.ref.file).surface().defs;
+                        const auto parent = there.parent[e.ref.def];
+                        if (parent != extract::kNone && extract::names_type(there.kind[parent])) {
+                            continue; // the nominal path, not a display path, decides members
+                        }
+                    }
                     found.push_back(e.ref);
                 }
             }

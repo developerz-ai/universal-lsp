@@ -53,6 +53,15 @@ TEST_P(TypeConstants, AreReachedThroughTheirTypeAndBareOnlyInsideIt) {
     EXPECT_EQ(edges.find("bare"), std::string::npos) << edges;
 }
 
+TEST(Kinds, CSharpConstantsAreStaticOnTheExactWrittenType) {
+    const Files files{{"Plain.cs", "class Shelf { public const int Limit = 1; }"},
+                      {"Generic.cs", "class Shelf<T> { public const int Limit = 2; }"},
+                      {"Use.cs", "class Use { int Plain() => Shelf.Limit; "
+                                 "int Generic() => Shelf<int>.Limit; }"}};
+    EXPECT_EQ(into(files, "Plain.cs:Shelf.Limit"), "Use.cs:Use.Plain -reads[resolved]\n");
+    EXPECT_EQ(into(files, "Generic.cs:Shelf.Limit"), "Use.cs:Use.Generic -reads[resolved]\n");
+}
+
 INSTANTIATE_TEST_SUITE_P(
     Languages, TypeConstants,
     ::testing::Values(

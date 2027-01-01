@@ -3,6 +3,7 @@
 // written, so a class of the same name elsewhere never takes it. A Kotlin class's
 // member table holds the ones written on it (receiver_members); a C# value takes the
 // extension methods in scope where it is called (csharp_extensions).
+#include "analysis/extract/csharp_type_identity.hpp"
 #include "imports.hpp"
 #include "kotlin_lookup.hpp"
 #include "lookup.hpp"
@@ -135,11 +136,13 @@ Outcome Lookup::csharp_extensions(Outcome members, SymRef cls, Provenance certai
     for (std::size_t i = 0; i < hierarchy.size(); ++i) {
         const auto& o = rec(hierarchy[i].file);
         bucket(o.def_name[hierarchy[i].def], false);
+        const auto bases = o.bases.find(hierarchy[i].def);
+        if (bases.size() > kRead - read) {
+            return too_many();
+        }
+        read += bases.size();
         Lookup there(ws_, hierarchy[i].file, o.surface(), consulted_, stems_);
-        for (const auto r : o.bases.find(hierarchy[i].def)) {
-            if (++read > kRead) {
-                return too_many();
-            }
+        for (const auto r : bases) {
             const auto base = hierarchy.size() < kMost ? there.proven_base(r) : std::nullopt;
             if (!base) {
                 unproven = true;
@@ -257,19 +260,31 @@ Lookup::Reach Lookup::csharp_in_scope(SymRef e, std::uint32_t enclosing) {
     return Reach::no;
 }
 
-Outcome Lookup::csharp_project_type(Sid name, RefContext context, std::uint32_t enclosing) {
+Outcome Lookup::csharp_project_type(Sid name, RefContext context, std::uint32_t enclosing,
+                                    std::string_view identity) {
     const auto entries = ws_.names.by_name(name);
     if (entries.size() > std::size_t{4} * kCandidateCap) {
-        return {}; // global() reports it over the cap; bounded work either way
+        Outcome o;
+        o.kind = Outcome::Kind::over_cap;
+        o.count = static_cast<std::uint32_t>(entries.size());
+        return o;
     }
     std::vector<SymRef> found;
     bool sure = true;
     for (const auto& e : entries) {
         ++ws_.candidates_examined;
+        if (e.family != self_.family || !e.global || !accepts(context, e.kind) ||
+            (!identity.empty() && !extract::names_type(e.kind))) {
+            continue;
+        }
         const auto& there = rec(e.ref.file).surface();
         const auto parent = there.defs.parent[e.ref.def];
-        if (e.family != self_.family || ws_.file_local(e) || is_member(there, e.ref.def) ||
-            !accepts(context, e.kind) || parent == extract::kNone ||
+        if (!identity.empty() &&
+            (there.defs.csharp_identity.empty() ||
+             extract::csharp_leaf(there.str(there.defs.csharp_identity[e.ref.def])) != identity)) {
+            continue;
+        }
+        if (ws_.file_local(e) || is_member(there, e.ref.def) || parent == extract::kNone ||
             there.defs.kind[parent] != DefKind::module) {
             continue; // a using of a namespace shows none of what a type in it holds
         }

@@ -30,6 +30,9 @@ bool interface_member(const FileRecord& record, std::uint32_t member) {
 bool of_a_namesake(const FileRecord& record, std::uint32_t owner, std::uint32_t member) {
     const auto& facts = record.surface();
     const auto of = facts.defs.parent[member];
+    if (record.language == "csharp") {
+        return of != owner;
+    }
     if (record.unseen_names != extract::UnseenNames::es_module || of == owner ||
         of == extract::kNone) {
         return false;
@@ -122,8 +125,7 @@ std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, 
     const auto& defs = o.surface().defs;
     std::vector<SymRef> local;
     const bool quoted = o.is_quoted(owner.def);
-    if (o.unseen_names == extract::UnseenNames::package ||
-        (static_only && o.language == "csharp") || quoted) {
+    if (o.unseen_names == extract::UnseenNames::package || quoted) {
         const bool elsewhere = !quoted && shares_packages(rec(ws_.speaker), o);
         const bool any = !static_only || (elsewhere && !marks_statics(o.language));
         for (const auto row : o.named_beside(owner.def, name_sid)) {
@@ -163,10 +165,14 @@ std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, 
     std::vector<SymRef> out_of_line;
     for (const auto& e : ws_.names.by_qname(*qsid)) {
         ++ws_.candidates_examined;
-        if (e.family != o.family || !wanted(e.kind) ||
+        const bool implicit_static = o.language == "csharp" && (e.kind == DefKind::constant ||
+                                                                e.kind == DefKind::enum_member);
+        const bool callable_field = o.language == "csharp" && o.callable_fields &&
+                                    context == RefContext::call && may_hold_function(e.kind);
+        if (e.family != o.family || (!wanted(e.kind) && !callable_field) ||
             (e.ref.file != owner.file && ws_.file_local(e)) ||
             constructor_unmeant(rec(e.ref.file), e.ref.def, context) ||
-            (static_only && !rec(e.ref.file).is_static(e.ref.def))) {
+            (static_only && !implicit_static && !rec(e.ref.file).is_static(e.ref.def))) {
             continue;
         }
         if ((e.ref.file == owner.file && of_a_namesake(o, owner.def, e.ref.def)) ||
@@ -187,6 +193,9 @@ std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, 
                         defs.visibility[owner.def] == extract::Visibility::file)) {
                 continue;
             }
+        }
+        if (o.language == "csharp" && !csharp_same_owner(owner, e.ref)) {
+            continue;
         }
         (e.ref.file == owner.file ? local : out_of_line).push_back(e.ref);
     }
@@ -308,6 +317,9 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
     Lookup there(ws_, owner.file, o.surface(), consulted_, stems_);
     there.member_depth_ = depth + 1;
     const auto parents = order.rows();
+    if (o.language == "csharp" && parents.size() + asked.size() > 2U * kCandidateCap) {
+        return std::nullopt;
+    }
     bool gone = false;             // a base is not here, and none has been found to have it
     bool may_write = false;        // and it is more than an interface, which has no body for it
     std::vector<SymRef> asked_for; // by a trait or a mixin that does not write it
@@ -327,8 +339,7 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
             if (auto own = overloads.past_library(refused); !own.empty()) {
                 return with_extended(std::move(own));
             }
-            // An unavailable ancestor cannot erase the Java overloads we know.
-            // For ordered lookup, an unknown earlier base may shadow later ones.
+            // Keep known Java overloads; in ordered lookup an unknown base may shadow later ones.
             if (java_overloads) {
                 continue;
             }

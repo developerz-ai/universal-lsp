@@ -341,8 +341,8 @@ void dependents_of_change(Workspace& ws, FileId id, const FileSurface& before,
             }
         }
     }
-    // A class whose bases changed answers member lookups differently:
-    // whoever consulted it (or a base it gained or lost) resolves again.
+    // The base tuple includes C# arity. Notify by short names so both resolved
+    // and parked lookups can change when the spelling stays the same.
     for (const auto& base : changed(before.bases, after.bases)) {
         askers.add(std::get<0>(base));
         askers.add(std::get<1>(base));

@@ -2,9 +2,7 @@
 // at any other file. A pure function of (bytes, language: grammar + rules) —
 // which is what lets facts_cache key it by content hash and extractor version.
 //
-// Layout is struct-of-arrays: one column per field, row i of every column in a
-// table is one entity. Strings live once in `strings` and are referenced by
-// StrRef; identical names are interned during extraction.
+// Struct-of-arrays: row i of every column is one entity. StrRef indexes `strings`.
 //
 // Definitions are in document order (start asc, enclosing before enclosed), so
 // `defs.parent` — the outline tree — always points backwards.
@@ -75,6 +73,7 @@ struct Defs {
     /// whose members a test's body has as its own (`@test.fixture`: `Till` of gtest's
     /// `TEST_F(Till, Opens)`). The object of a script's function (given_to). Else empty, or absent.
     std::vector<StrRef> receiver;
+    std::vector<StrRef> csharp_identity; // optional scoped nominal key; an empty row is unknown
 
     std::size_t size() const noexcept { return kind.size(); }
 };
@@ -126,6 +125,7 @@ struct Refs {
     /// (kTypesWritten). Of a read behind_colons() and checked_against(), in Python and of a type
     /// kReadThere, kReadLate, elsewhere of one heads_own_block(). Of a base base_is_value().
     std::vector<std::uint8_t> mixin;
+    std::vector<StrRef> csharp_identity; // optional written type/receiver; bare names encode zero
 
     Mixin mixed(std::uint32_t row) const {
         return static_cast<Mixin>(mixin[row] & ~(kMixinListed | kBaseValue | kImplemented));

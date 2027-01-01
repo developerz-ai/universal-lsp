@@ -24,6 +24,7 @@ add_library(ulsp_analysis
     src/extract/collector_finish.cpp
     src/extract/checked_classes.cpp
     src/extract/collector_defs.cpp
+    src/extract/csharp_type_identity.cpp
     src/extract/collector_imports.cpp
     src/extract/collector_attributes.cpp
     src/extract/collector_locals.cpp
@@ -226,6 +227,7 @@ add_library(ulsp_analysis
     src/resolve/lookup_nested.cpp
     src/resolve/base_order.cpp
     src/resolve/lua_modules.cpp
+    src/resolve/csharp_type_lookup.cpp
     src/resolve/outcome.cpp
     src/resolve/overloads.cpp
     src/resolve/overloads_beside.cpp

@@ -442,8 +442,6 @@ std::size_t times(std::string_view word, std::string_view text) {
     return out;
 }
 
-// A daemon holds the surface of every file: the names of the references it has not are a third
-// of the text.
 TEST(FactsCodec, ASurfaceKeepsTheTextItNamesAndNoOther) {
     const std::vector<std::pair<const char*, std::string>> files{
         {"python", "import os.path as where\n\n\nclass Till(Base):\n"
@@ -454,12 +452,17 @@ TEST(FactsCodec, ASurfaceKeepsTheTextItNamesAndNoOther) {
                 "/* only_read */ int shop::Till::total(int rows) { return only_read(rows); }\n"},
         {"typescript", "export { a as b } from './a';\n"
                        "export class Till extends Base { sum = only_read(1); }\n"},
+        {"csharp", "class Till<T> : Base<T, int> { void Run() { only_read(); } }"},
         {"python", ""}};
     for (const auto& [language, text] : files) {
         const RoundTrip trip(extracted(language, text));
         auto whole = *trip.lazy->full();
         analysis::resolve::reduce_to_surface(whole);
         const auto& surface = trip.lazy->surface();
+        if (std::string_view(language) == "csharp") {
+            ASSERT_FALSE(surface.refs.csharp_identity.empty());
+            EXPECT_EQ(surface.str(surface.refs.csharp_identity.front()), "Base`2");
+        }
         const auto expected = cache::detail::string_columns(std::as_const(whole));
         const auto columns = cache::detail::string_columns(surface);
         std::vector<bool> named(surface.strings.size());

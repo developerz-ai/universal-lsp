@@ -13,8 +13,7 @@ using extract::RefContext;
 using graph::Provenance;
 
 bool inherits_types(std::string_view language) {
-    return language == "java" || language == "csharp" || language == "kotlin" ||
-           language == "swift" || language == "scala";
+    return language == "java" || language == "kotlin" || language == "swift" || language == "scala";
 }
 
 Outcome guess(std::vector<SymRef> types) {

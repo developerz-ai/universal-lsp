@@ -127,6 +127,10 @@ std::vector<PlacedEntry> entries(const FileRecord& r) {
         }
     }
     std::optional<KotlinTypeSources> sources;
+    for (std::uint32_t d = 0; d < defs.csharp_identity.size(); ++d) {
+        takes[d] = takes[d] * 31U +
+                   std::hash<std::string_view>{}(r.surface().str(defs.csharp_identity[d]));
+    }
     for (std::uint32_t d = 0; r.language == "kotlin" && d < defs.size(); ++d) {
         if (const auto type = r.surface().receiver_of(d); !type.empty()) {
             if (!sources) {

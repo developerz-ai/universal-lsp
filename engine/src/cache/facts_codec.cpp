@@ -68,6 +68,10 @@ void encode_body(ByteWriter& out, const FileFacts& f,
     columns::put_column(out, r.receiver);
     columns::put_column(out, r.receiver_type);
     columns::put_column(out, r.mixin);
+    if (f.language == "csharp") {
+        columns::put_column(out, d.csharp_identity);
+        columns::put_column(out, r.csharp_identity);
+    }
 
     const auto& i = f.imports;
     columns::put_column(out, i.spec);
@@ -203,6 +207,20 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     read_column(in, r.receiver, refs, "refs.receiver");
     read_column(in, r.receiver_type, refs, "refs.receiver_type");
     read_column(in, r.mixin, refs, "refs.mixin");
+    if (f.language == "csharp") {
+        read_optional(in, d.csharp_identity, defs, "defs.csharp_identity");
+        read_optional(in, r.csharp_identity, refs, "refs.csharp_identity");
+        // Empty entries also represent unsupported or incomplete syntax.
+        // No arity is inferred from an empty entry on either decode path.
+        for (const auto& column : {&d.csharp_identity, &r.csharp_identity}) {
+            for (const auto value : *column) {
+                if (value.offset > f.strings.size() ||
+                    value.length > f.strings.size() - value.offset) {
+                    in.fail("C# type identity lies outside the string pool");
+                }
+            }
+        }
+    }
 
     auto& i = f.imports;
     columns::get_column(in, i.spec);

@@ -89,6 +89,9 @@ std::optional<SymRef> Lookup::type_in(const TypeIn& in, Provenance& provenance) 
 
 Outcome Lookup::types_named(std::string_view name, std::uint32_t enclosing) {
     auto o = [&]() -> Outcome {
+        if (self_.language == "csharp") {
+            return csharp_written_type(name, RefContext::type, enclosing);
+        }
         if (name.starts_with(extract::kFileType)) {
             const auto at = std::exchange(at_, outside(facts_, at_));
             auto named = types_named(name.substr(extract::kFileType.size()), extract::kNone);
@@ -120,13 +123,6 @@ Outcome Lookup::types_named(std::string_view name, std::uint32_t enclosing) {
         if (name.find('.') != std::string_view::npos && sees_by_import()) {
             const auto type = type_at(name, enclosing); // `store.Finder`, of a module imported here
             return type ? Outcome::of({*type}, Provenance::resolved) : Outcome{};
-        }
-        // C#'s `Shop.Order` is what a reference spelled so means: a nested type, one of a
-        // namespace, of an alias.
-        if (const auto dot = name.rfind('.');
-            self_.language == "csharp" && dot != std::string_view::npos) {
-            return member(name.substr(0, dot), false, name.substr(dot + 1), RefContext::type,
-                          enclosing, {});
         }
         if (is_type_path(self_.language, name)) {
             const auto cut = name.rfind('.');

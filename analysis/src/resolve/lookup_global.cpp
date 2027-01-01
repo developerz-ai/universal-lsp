@@ -6,7 +6,6 @@
 #include "imports.hpp"
 #include "lookup.hpp"
 #include "overloads.hpp"
-#include "paths.hpp"
 #include "python_uses.hpp"
 #include "ruby_lookup.hpp"
 #include "shared_packages.hpp"
@@ -25,8 +24,9 @@ namespace {
 /// `def` of `facts` is private to the type it is in, and `enclosing` of `here`, another file,
 /// is in no part of that (C#'s `partial class`). Of a value of any type at all these languages
 /// refuse it, where TypeScript's `any` has it.
-bool out_of_reach(const extract::FileFacts& facts, std::uint32_t def,
-                  const extract::FileFacts& here, std::uint32_t enclosing) {
+bool out_of_reach(Workspace& ws, const extract::FileFacts& facts, const extract::FileFacts& here,
+                  SymRef target, FileId file, std::uint32_t enclosing) {
+    const auto def = target.def;
     const std::string_view language = facts.language;
     const auto type = facts.defs.parent[def];
     if ((language != "csharp" && language != "java" && language != "kotlin") ||
@@ -43,6 +43,14 @@ bool out_of_reach(const extract::FileFacts& facts, std::uint32_t def,
         return false;
     }
     for (auto around = enclosing; around != extract::kNone; around = here.defs.parent[around]) {
+        if (language == "csharp") {
+            if (extract::names_type(here.defs.kind[around]) &&
+                ((file == target.file && around == type) ||
+                 detail::parts_of_one(ws, {file, around}, {target.file, type}))) {
+                return false;
+            }
+            continue;
+        }
         if (here.str(here.defs.qualified_name[around]) ==
             facts.str(facts.defs.qualified_name[type])) {
             return false;
@@ -120,7 +128,8 @@ Outcome Lookup::global(Sid name, RefContext context, bool member, bool instance_
         if (is_member(there, e.ref.def) != member && !(member && e.kind == DefKind::function)) {
             continue; // bare names never land on members; `x.m` lands on members or functions
         }
-        if (member && e.ref.file != file_ && out_of_reach(there, e.ref.def, facts_, enclosing)) {
+        if (member && (e.ref.file != file_ || self_.language == "csharp") &&
+            out_of_reach(ws_, there, facts_, e.ref, file_, enclosing)) {
             continue;
         }
         if (PythonUses(*this).of_instances(e.ref)) { // a base that declares it is among them

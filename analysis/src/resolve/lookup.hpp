@@ -3,14 +3,10 @@
 // globally unique name. A member access (`x.m()`) goes through receiver typing
 // first (receivers.cpp). Another file's internal-linkage definition
 // (Visibility::file) is never a target.
-//
 // More than one target is never a certain edge: it is a candidate set,
 // capped at kCandidateCap; past the cap the reference is counted, not fanned
 // out. Every name a lookup touches is recorded in `consulted`, which is what
 // lets the reverse index re-resolve exactly the files a change can affect.
-//
-// Here: that order, what a receiver is, and what any step asks of one language and forgets. What
-// keeps answers for the next reference is a class of its own (cpp_lookup.hpp, ruby_lookup.hpp).
 #ifndef ULSP_ANALYSIS_SRC_RESOLVE_LOOKUP_HPP
 #define ULSP_ANALYSIS_SRC_RESOLVE_LOOKUP_HPP
 
@@ -48,9 +44,7 @@ class PythonSuper;
 
 class Lookup {
 public:
-    /// `consulted` and `stems` collect what the lookups depended on: names (ReverseNames) and
-    /// import-spec stems of re-exports followed. `facts`: the file's full facts for resolve();
-    /// its surface (FactsSource) is enough where no reference is read.
+    /// Use full facts for resolve(); surface facts suffice for other files.
     Lookup(Workspace& ws, FileId file, const extract::FileFacts& facts, FlatSet<Sid>& consulted,
            std::vector<std::string>& stems);
     Lookup(const Lookup&) = delete;
@@ -60,14 +54,16 @@ public:
     ~Lookup();
 
     Outcome resolve(std::uint32_t ref);
+    Outcome csharp_type_lookup(std::string_view key, extract::RefContext context,
+                               std::uint32_t enclosing);
+    Outcome csharp_type_reference(std::uint32_t ref);
+    static bool csharp_type_context(extract::RefContext context);
 
     /// The bare-name chain (no receiver) for `name` seen from `enclosing`.
     Outcome by_name(std::string_view name, extract::RefContext context, std::uint32_t enclosing);
 
-    /// What serves a route: a controller and its method (or itself), from `enclosing`.
     Outcome action(std::string_view controller, std::string_view action, std::uint32_t enclosing);
 
-    /// The files each `alias` names, set in `imports`, this file's (imports_elixir.cpp).
     void elixir_imports(std::vector<ImportResolution>& imports);
 
     /// The same of each `use` of this Rust file (rust_names.cpp).
@@ -82,7 +78,15 @@ public:
     std::optional<SymRef> type_in(const TypeIn& in, graph::Provenance& provenance);
 
 private:
-    /// Whether a name can mean a definition.
+    Outcome csharp_written_type(std::string_view name, extract::RefContext context,
+                                std::uint32_t enclosing);
+    std::string_view csharp_receiver_identity(std::uint32_t ref) const;
+    Outcome csharp_read_name(std::string_view name, std::uint32_t enclosing, Outcome value);
+    bool csharp_same_owner(SymRef owner, SymRef member);
+    Outcome csharp_candidate_members(const TypeIn& in, std::string_view name,
+                                     extract::RefContext context);
+    Outcome csharp_static_member(std::string_view key, std::string_view name,
+                                 extract::RefContext context, std::uint32_t enclosing);
     enum class Reach : std::uint8_t { no, maybe, yes };
 
     // lookup.cpp
@@ -102,7 +106,6 @@ private:
     // cpp_bare.cpp
     Outcome cpp_find_bare(std::string_view text, extract::RefContext context,
                           std::uint32_t enclosing, std::uint32_t call);
-    /// `in_scope`, or what is out of sight when that is nothing.
     Outcome cpp_or_elsewhere(Outcome in_scope, std::string_view text, extract::RefContext context,
                              std::uint32_t enclosing);
     /// What the scopes have of a bare name, macros aside.
@@ -216,8 +219,6 @@ private:
     /// exactly one class (or qualified owner) that has the member.
     Outcome typed(const TypeHint& hint, std::string_view name, extract::RefContext context,
                   std::uint32_t enclosing);
-    Outcome csharp_alias_member(Sid receiver_sid, std::string_view receiver, std::string_view name,
-                                extract::RefContext context, std::uint32_t enclosing);
     /// `receiver::name` in C++.
     Outcome cpp_path(std::string_view receiver, std::string_view name, extract::RefContext context,
                      std::uint32_t enclosing);
@@ -248,15 +249,13 @@ private:
     Reach csharp_in_scope(SymRef e, std::uint32_t enclosing);
     /// What `class Till : Till` is built on, never itself (proven_bases.cpp); nullopt: any other.
     std::optional<Outcome> namesake(std::string_view of, std::string_view base, std::uint32_t cls);
-    /// C#: a type called like that of `member` may inherit another one: `Till<T>` beside `Till`.
-    bool namesake_inherits(SymRef member, std::string_view name, extract::RefContext context);
     /// C#: the types of the name a global using of this file's project shows.
-    Outcome csharp_project_type(Sid name, extract::RefContext context, std::uint32_t enclosing);
+    Outcome csharp_project_type(Sid name, extract::RefContext context, std::uint32_t enclosing,
+                                std::string_view identity = {});
     /// Namespace `space` in scope at `enclosing`; the global-using part cached per batch.
     Tri csharp_named(std::string_view space, std::uint32_t enclosing);
     /// What `e`'s file declares is seen here: CSharpProjects::visible, cached per batch.
     Tri csharp_sees(SymRef e);
-    /// The bindings of `name` in the scopes around `enclosing`.
     std::vector<std::uint32_t> bindings_around(Sid name, std::uint32_t enclosing) const;
 
     std::uint32_t c_place(SymRef def) const; // where what `def` spells is looked up in C, for at_

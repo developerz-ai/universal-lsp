@@ -1,5 +1,6 @@
 // What a type is called where the resolver reads it (Refs::receiver_type, Defs::type): the name of
 // a class, `Promise<Row>`, or the path that leads there in another file, `Repo find()`.
+#include "analysis/extract/csharp_type_identity.hpp"
 #include "analysis/extract/type_hints.hpp"
 #include "analysis/types/infer.hpp"
 #include "seen_names.hpp"
@@ -49,7 +50,13 @@ std::string FileTypes::nominal_name(TermId type) const {
         return {};
     }
     const auto& t = store_.term(present(type));
-    return t.kind == TermKind::nominal ? path_name(t.name) : std::string{};
+    if (t.kind != TermKind::nominal) {
+        return {};
+    }
+    auto name = path_name(t.name);
+    return rules_.style == Style::csharp && name.find('`') != std::string::npos
+               ? extract::csharp_unqualified(name)
+               : name;
 }
 
 std::string_view FileTypes::built_in(TermId type) const {
@@ -73,8 +80,18 @@ std::string FileTypes::argument_path(TermId type) const {
 }
 
 std::string FileTypes::hint(TermId type, std::string_view within, int depth) const {
-    auto out = nominal_name(type);
+    if (exhausted()) {
+        return {};
+    }
     const auto t = present(type);
+    auto out =
+        store_.term(t).kind == TermKind::nominal ? path_name(store_.term(t).name) : std::string{};
+    if (rules_.style == Style::csharp && out.ends_with("`0") && out.find('`') == out.size() - 2 &&
+        out.find_first_of(".:") == std::string::npos) {
+        // Keep existing plain hints. At the C# lookup seam a bare name is an
+        // explicit arity-zero request, not an unknown identity.
+        out.resize(out.size() - 2);
+    }
     const auto args = store_.args(t);
     constexpr int kDeepest = 4;
     if (exhausted() || rules_.wrappers.empty() || store_.term(t).kind != TermKind::nominal ||
@@ -85,6 +102,10 @@ std::string FileTypes::hint(TermId type, std::string_view within, int depth) con
     // an alias in another file: such a one hands on its first argument.
     const auto name = store_.display_name(store_.term(t).name);
     const auto* wrapper = rules_.wrapper(name);
+    if (rules_.style == Style::csharp && name.find('`') != std::string_view::npos &&
+        wrapper == nullptr) {
+        return out;
+    }
     // What an `async` function gives has the one: `Coroutine[Any, Any, Row]` spells three.
     const bool own = args.size() == 1 && name == rules_.promise_type;
     const auto at = wrapper == nullptr || own ? 1U : wrapper->argument;

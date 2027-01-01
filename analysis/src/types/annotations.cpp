@@ -1,6 +1,8 @@
 // Type annotations: the type a type node spells, by its row's form.
+#include "analysis/extract/csharp_type_identity.hpp"
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/node_parts.hpp"
+#include "analysis/parse/parent_cache.hpp"
 #include "generator.hpp"
 
 #include <algorithm>
@@ -30,6 +32,115 @@ TermId Generator::nominal_path(std::string_view path, std::size_t dot, int depth
     return store_.nominal(store_.intern(path));
 }
 
+TermId Generator::csharp_annotation(TSNode n, int depth) {
+    const auto key = extract::csharp_type(n, source_);
+    if (key.empty()) {
+        return store_.unknown();
+    }
+    if (parse::type_of(n) == "identifier") {
+        if (const auto bound = named_type(text(n), depth);
+            bound != kNoId && store_.term(store_.shallow_const(bound)).kind != TermKind::nominal) {
+            return bound;
+        }
+    }
+    auto tail = n;
+    while (parse::type_of(tail) == "qualified_name" ||
+           parse::type_of(tail) == "alias_qualified_name") {
+        tail = field(tail, "name");
+    }
+    std::vector<TermId> args;
+    for (const auto list : named(tail)) {
+        if (parse::type_of(list) == "type_argument_list") {
+            for (const auto arg : named(list)) {
+                if (!ts_node_is_extra(arg)) {
+                    args.push_back(annotation(arg, depth + 1));
+                }
+            }
+        }
+    }
+    const auto local = [&](std::string request) -> std::optional<TermId> {
+        auto selected = kNoId;
+        const auto ask = [&](std::string_view candidate) {
+            if (const auto found = declared_types_.find(candidate);
+                found != declared_types_.end() && extract::csharp_matches(found->first, request)) {
+                if (selected != kNoId) {
+                    return false;
+                }
+                selected = found->second;
+            }
+            return true;
+        };
+        // Only a leading run of segments can be namespaces. Try each split, keeping
+        // every type segment's arity and rejecting competing decompositions.
+        auto candidate = request;
+        if (!ask(candidate)) {
+            return store_.unknown();
+        }
+        for (auto start = std::size_t{0};;) {
+            auto dot = candidate.find('.', start);
+            if (dot == std::string::npos) {
+                break;
+            }
+            const auto segment = std::string_view(candidate).substr(start, dot - start);
+            if (segment.ends_with("`0")) {
+                candidate.erase(dot - 2, 2);
+                dot -= 2;
+                if (!ask(candidate)) {
+                    return store_.unknown();
+                }
+            } else if (segment.find('`') != std::string_view::npos) {
+                break;
+            }
+            start = dot + 1;
+        }
+        if (selected == kNoId) {
+            return std::nullopt;
+        }
+        return store_.nominal(selected, args);
+    };
+    if (!key.starts_with("global::")) {
+        // A base clause sees the type's containing scope, not the type's members.
+        auto qualified = std::string{};
+        bool base = false;
+        for (auto p = parse::parent_of(n); !ts_node_is_null(p); p = parse::parent_of(p)) {
+            if (parse::type_of(p) == "base_list") {
+                base = true;
+            }
+            const auto* r = rule(p);
+            if (r == nullptr || r->role != Role::class_) {
+                continue;
+            }
+            qualified = extract::csharp_declaration(p, source_);
+            if (base) {
+                qualified.resize(qualified.rfind('.') == std::string::npos ? 0
+                                                                           : qualified.rfind('.'));
+            }
+            break;
+        }
+        while (!qualified.empty()) {
+            if (const auto found = local(qualified + '.' + key)) {
+                return *found;
+            }
+            const auto dot = qualified.rfind('.');
+            qualified.resize(dot == std::string::npos ? 0 : dot);
+        }
+    }
+    auto rooted = std::string_view(key);
+    if (rooted.starts_with("global::")) {
+        rooted.remove_prefix(8);
+    }
+    if (const auto found = local(std::string(rooted))) {
+        return *found;
+    }
+    // The solver recognizes await by the built-in promise symbol. Only use it
+    // after checking the local declarations at the requested arity.
+    if (args.size() == 1 && rules_.promise_type == "Task" &&
+        (key == "Task`1" || rooted == "System`0.Threading`0.Tasks`0.Task`1")) {
+        return store_.nominal(store_.intern(rules_.promise_type), args);
+    }
+    return store_.nominal(store_.intern(key), args);
+}
+
 TermId Generator::annotation(TSNode n, int depth) {
     const auto* r = annotation_rule(n);
     if (too_deep(depth)) {
@@ -38,6 +149,13 @@ TermId Generator::annotation(TSNode n, int depth) {
     }
     if (cancelled()) {
         return store_.unknown();
+    }
+    if (rules_.style == Style::csharp) {
+        const auto kind = parse::type_of(n);
+        if (kind == "generic_name" || kind == "qualified_name" || kind == "alias_qualified_name" ||
+            kind == "identifier") {
+            return csharp_annotation(n, depth);
+        }
     }
     if (r == nullptr) {
         return script() ? unnamed_.read(n, depth) : store_.unknown();

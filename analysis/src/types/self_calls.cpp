@@ -1,6 +1,7 @@
 // Languages where a bare name is a call on `self` and a class body is code
 // that runs (Ruby): instance variables, readers, class methods, constants.
 #include "../extract/ruby_examples.hpp"
+#include "analysis/extract/csharp_type_identity.hpp"
 #include "generator.hpp"
 
 #include <algorithm>
@@ -405,7 +406,6 @@ void Generator::first_declared(const std::string& path, std::uint32_t from) {
 }
 
 void Generator::find_declared_types(TSNode root) {
-    // Iterative, outermost first: a type may be named before it is declared.
     struct Place {
         TSNode node;
         std::string owner;
@@ -429,10 +429,14 @@ void Generator::find_declared_types(TSNode root) {
                     incomplete_ = true;
                     continue;
                 }
-                owner = type_path(text(name), owner);
-                declared_types_.emplace(owner, store_.intern(owner));
-                // It exists once its superclass is read: `class Base < Base`
-                // names the Base around it.
+                const bool csharp = rules_.style == Style::csharp;
+                owner =
+                    csharp ? extract::csharp_declaration(n, source_) : type_path(text(name), owner);
+                if (const auto [entry, inserted] =
+                        declared_types_.emplace(owner, store_.intern(owner));
+                    csharp && !inserted) {
+                    entry->second = store_.scoped_name(owner, ts_node_start_byte(root));
+                }
                 auto from = ts_node_end_byte(name);
                 for (const auto c : r->extends.empty() ? std::vector<TSNode>{} : named(n)) {
                     if (ts_node_type(c) == r->extends) {
@@ -472,10 +476,7 @@ void Generator::find_declared_types(TSNode root) {
 }
 
 TSNode Generator::factory_class(TSNode n) const {
-    if (rules_.class_factories.empty()) {
-        return {};
-    }
-    const auto* r = rule(n);
+    const auto* r = rules_.class_factories.empty() ? nullptr : rule(n);
     if (r == nullptr || r->role != Role::binding) {
         return {};
     }

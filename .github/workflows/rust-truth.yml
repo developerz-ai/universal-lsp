@@ -10,7 +10,7 @@ name: Rust ground truth
 # token, no secret, no cache saved. A workflow of its own, not a job of release.yml: code that
 # runs in a release could replace the artifacts that release is about to sign.
 #
-# release-please.yml starts it at each engine tag, beside release.yml, whose `verify` job waits
+# `bin/release tag` starts it at each engine tag, beside release.yml, whose `verify` job waits
 # for it: nothing is signed before. By hand: gh workflow run rust-truth.yml --ref <branch or tag>.
 on:
   workflow_dispatch:

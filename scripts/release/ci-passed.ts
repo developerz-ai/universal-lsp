@@ -11,7 +11,7 @@
  *
  *   bun run scripts/release/ci-passed.ts --sha <commit> [--check <name>] [--timeout-min 60]
  *
- * --check waits for another check, on that commit alone: what release-please.yml started at the
+ * --check waits for another check, on that commit alone: what `bin/release tag` started at the
  * tag and the release must not ship without (RUST_TRUTH_CHECK, DEEP_CHECK).
  *
  * Needs GH_TOKEN with `checks: read`, GITHUB_REPOSITORY and the commits' history.

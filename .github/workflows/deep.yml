@@ -5,7 +5,7 @@ name: Deep checks
 # check, shuffled tests, random saves and the fuzzers. What each job runs is scripts/lib/deep.ts,
 # `bin/check --deep --group <job>`, and this file names none of them.
 #
-# Before the release PR is merged: gh workflow run deep.yml --ref main. release-please.yml starts it
+# Before the release PR is merged: gh workflow run deep.yml --ref main. `bin/release tag` starts it
 # at each engine tag too, and release.yml signs that release only when the check "Deep checks" is green
 # there: at once, when main's run was green and the release PR's own commit is all there is on top of
 # it (scripts/release/deep-plan.ts), and in about an hour otherwise.

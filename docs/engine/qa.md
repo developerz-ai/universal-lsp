@@ -299,7 +299,7 @@ answers over one `serve --lsp --no-daemon` session, settled first:
 scripts and procedural macros of ripgrep and of every crate its lockfile pins, so that row is
 marked `runsProjectBuild` and `bin/qa scip` refuses it. `bin/check --deep` leaves it out and
 says so at the end. `rust-truth.yml`, a machine thrown away after the job, is the one place that
-passes `--allow-project-build`; `release-please.yml` starts it at each engine tag and
+passes `--allow-project-build`; `bin/release tag` starts it at each engine tag and
 `release.yml` signs nothing until it is green. The other six only read the project:
 `scripts/qa/project-build.ts` lists the commands that do and the options that keep them so
 (`javac -proc:none`, `GOPROXY=off`), and a manifest row with any other command must be marked.

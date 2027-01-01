@@ -727,7 +727,8 @@ base declares no such method; `keep` is about places and says nothing of it.
 **The file of a public class of Java goes along**: `Till.java` is `Chest.java` once the class is a `Chest`,
 for no compiler takes it otherwise. The diff has it as `rename from` and `rename to`, it is written as a
 file that is moved ([below](#moving-a-file)), and where something is by that name already nothing is
-written at all. A class that is not public, or stands in another, leaves its file as it is. What an
+written at all. A class that is not public, or stands in another, leaves its file as it is: a build that
+gives javac every file finds it, and one that has it look in `-sourcepath` does not. What an
 autoloader finds by its file, a model of Rails or a class of PHP that its file is called after, is said:
 `rename app/models/customer.rb in the same change` (`engine/src/mcp/tools/rename_own_file.hpp`).
 

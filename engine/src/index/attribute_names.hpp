@@ -7,11 +7,11 @@
 
 namespace ulsp::indexer {
 
-/// Whether `text` writes `owner.word`, with a blank or a comment around the dot or without. What
-/// is a string is not told apart.
+/// Whether `text` may write `owner.word`, with blanks and comments around the dots or without. What
+/// is a string is not told apart, so a yes is to be looked at, and a no is one.
 bool behind_a_dot(std::string_view text, std::string_view owner, std::string_view word);
 
-/// Whether `text` writes `word<`, or `wordAttribute<`, with what may stand before the sign.
+/// Whether `text` may write `word<`, or `wordAttribute<`, with what may stand before the sign.
 bool takes_types(std::string_view text, std::string_view word);
 
 /// `written`, the name of an attribute, without the blanks and comments in it.

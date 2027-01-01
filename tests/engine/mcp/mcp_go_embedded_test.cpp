@@ -159,6 +159,35 @@ TEST_F(EngineMcpGoEmbedded, AStructWithoutANameSaysItsFieldsItself) {
     EXPECT_EQ(slurp(repo() / "use/use.go"), use("Info")) << done;
 }
 
+// A function may be embedded too, and then the field is called.
+TEST_F(EngineMcpGoEmbedded, AFieldThatIsAFunctionIsCalled) {
+    write_types();
+    spit(repo() / "meta/meta.go", "package meta\n\ntype Meta func() string\n");
+    const auto use = [](const std::string& name, const std::string& more) {
+        return "package use\n\nimport (\n\t\"gone.dev/kit\"\n\t\"shop/api\"\n)\n\n"
+               "func Run(p api.Pod, n api.Named) string {\n\treturn p." +
+               name + "() + n.Meta()" + more + "\n}\n\nvar _ = kit.Make\n";
+    };
+    spit(repo() / "api/named.go",
+         "package api\n\ntype Named struct{}\n\nfunc (n Named) Meta() string { return \"n\" }\n");
+    spit(repo() / "use/use.go", use("Meta", ""));
+    start();
+    const auto done = rename(R"(,"apply":true)");
+    EXPECT_TRUE(done.starts_with("status: applied\n")) << done;
+    EXPECT_EQ(slurp(repo() / "use/use.go"), use("Info", "")) << done;
+}
+
+TEST_F(EngineMcpGoEmbedded, OfWhomNobodyKnowsACallMayBeOfAFunction) {
+    write_types();
+    spit(repo() / "meta/meta.go", "package meta\n\ntype Meta func() string\n");
+    spit(repo() / "use/use.go", "package use\n\nimport \"gone.dev/kit\"\n\n"
+                                "func Run() string {\n\treturn kit.Make().Meta()\n}\n");
+    start();
+    const auto said = rename(R"(,"apply":true)");
+    EXPECT_TRUE(said.starts_with("status: refused\n")) << said;
+    EXPECT_NE(said.find("use/use.go:6"), std::string::npos) << said;
+}
+
 // A field that is a struct is not called: what is called so is a method, of whomever.
 TEST_F(EngineMcpGoEmbedded, WhatIsCalledIsNoFieldOfAStruct) {
     write_types();

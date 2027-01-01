@@ -214,14 +214,18 @@ std::optional<NameVerdict> FileNames::embedded(const NameSubject& subject, const
         return std::nullopt; // `meta.ObjectMeta`, of the package
     }
     std::string_view type = key ? receiver : std::string_view{};
-    if (const auto ref = key ? std::nullopt : reference(subject.name, begin)) {
-        if (facts_->refs.context[*ref] == RefContext::call) {
-            return NameVerdict::explained; // `x.Meta()`: a struct is not called, nor an interface
-        }
+    const auto ref = key ? std::nullopt : reference(subject.name, begin);
+    if (ref) {
         type = proven_type(subject, *ref);
     }
     type.remove_prefix(std::min(type.find_first_not_of("*&"), type.size()));
     if (type.empty() || type.find_first_of(" []{}()") != std::string_view::npos) {
+        // `x.Meta()` is a method, for a struct is not called: a `type Meta func()` may be.
+        const auto row = snap_.graph().ref(subject.nodes.front()).row;
+        if (ref && facts_->refs.context[*ref] == RefContext::call &&
+            snap_.symbols().kind[row] != NodeKind::type) {
+            return NameVerdict::explained;
+        }
         const auto [named, unasked] = fields_.try_emplace({&subject, std::string{}}, Has::either);
         if (unasked && names_others_alone(subject)) {
             named->second = Has::another;

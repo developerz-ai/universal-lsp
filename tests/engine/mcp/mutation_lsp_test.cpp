@@ -171,5 +171,30 @@ TEST_F(MutationLsp, WriteTargetLocalCsharpVerbatim) {
     EXPECT_EQ(slurp(repo() / "escape.cs"), saved);
 }
 
+TEST_F(MutationLsp, CsharpAnonymousObjectLocalRename) {
+    const std::string saved = "class C { object M() { int total = 1; "
+                              "return new { a = new { total }, b = new { Total = total } }; } }\n";
+    spit(repo() / "local.cs", saved);
+    start();
+    settle_index();
+    open(uri("local.cs"), saved, "csharp");
+    const auto reply = rename("local.cs", 0, 27, "count");
+    ASSERT_EQ(reply.error(), 0) << reply.message();
+    auto changed = saved;
+    const auto edits = reply.result().require("changes").require(uri("local.cs")).elements();
+    ASSERT_EQ(edits.size(), 3U);
+    for (auto it = edits.rbegin(); it != edits.rend(); ++it) {
+        const auto range = it->require("range");
+        const auto begin = range.require("start").require("character").as_int();
+        const auto end = range.require("end").require("character").as_int();
+        changed.replace(static_cast<std::size_t>(begin), static_cast<std::size_t>(end - begin),
+                        it->require("newText").as_string());
+    }
+    EXPECT_EQ(changed,
+              "class C { object M() { int count = 1; "
+              "return new { a = new { total = count }, b = new { Total = count } }; } }\n");
+    EXPECT_EQ(slurp(repo() / "local.cs"), saved);
+}
+
 } // namespace
 } // namespace ulsp::test

@@ -591,7 +591,8 @@ See [the issue 562 regression matrix and evidence limits](mutation-baseline.md).
 Rename checks the identifier and its role at the planned edit sites in TypeScript, Rust, Java
 and C#. A contextual word can be legal at the declaration but not at a use. Rust raw identifiers
 and C# verbatim identifiers are checked as written. An invalid site blocks the entire rename
-before a diff or edit is returned. A Java public top-level class
+before a diff or edit is returned. A Java public top-level type (class, interface, enum,
+record or annotation interface)
 rename that needs a different filename names the current and required paths; it never moves
 the file. A qualified `edit_symbol` delete requires the full qualification: after deleting
 `Till.open`, repeating the request will not select `Shop.Till.open`. Read lookups are unchanged.

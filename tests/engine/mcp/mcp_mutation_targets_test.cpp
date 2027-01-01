@@ -1,3 +1,4 @@
+#include "index/mutation_safety.hpp"
 #include "mutation_safety.hpp"
 
 namespace ulsp::test {
@@ -163,19 +164,26 @@ TEST_F(MutationSafety, CppSpecialization) {
 
 TEST_F(MutationSafety, WriteTargetTypescript) {
     for (const auto* word :
-         {"await",    "break",   "case",       "catch",     "class",    "const",  "continue",
-          "debugger", "default", "delete",     "do",        "else",     "enum",   "export",
-          "extends",  "false",   "finally",    "for",       "function", "if",     "implements",
-          "import",   "in",      "instanceof", "interface", "let",      "new",    "null",
-          "package",  "private", "protected",  "public",    "return",   "static", "super",
-          "switch",   "this",    "throw",      "true",      "try",      "typeof", "var",
-          "void",     "while",   "with",       "yield"}) {
+         {"await",    "break",   "case",       "catch",     "class",    "const",    "continue",
+          "debugger", "default", "delete",     "do",        "else",     "enum",     "export",
+          "extends",  "false",   "finally",    "for",       "function", "if",       "implements",
+          "import",   "in",      "instanceof", "interface", "let",      "new",      "null",
+          "package",  "private", "protected",  "public",    "return",   "static",   "super",
+          "switch",   "this",    "throw",      "true",      "try",      "typeof",   "var",
+          "void",     "while",   "with",       "yield",     "eval",     "arguments"}) {
         SCOPED_TRACE(word);
-        check({{"a.ts", "export function fetch() {}\n"}}, "fetch", "a.ts:1", "a.ts:1", word, {},
-              false);
+        check({{"a.ts", "export function fetch() {}\n"}}, "fetch", "a.ts:1", "is reserved", word,
+              {}, false);
     }
     check({{"a.ts", "export class Till { fetch() {} }\n"}}, "fetch", "a.ts:1", {}, "class",
           {{"a.ts", "export class Till { class() {} }\n"}}, false);
+    for (const auto* word : {"eval", "arguments"}) {
+        SCOPED_TRACE(word);
+        check({{"a.ts", "export class Till { fetch() {} }\n"}}, "fetch", "a.ts:1", {}, word,
+              {{"a.ts", std::string("export class Till { ") + word + "() {} }\n"}}, false);
+        check({{"a.ts", "function fetch() {}\n"}}, "fetch", "a.ts:1", {}, word,
+              {{"a.ts", std::string("function ") + word + "() {}\n"}}, false);
+    }
     check({{"a.ts", "function* fetch() {}\n"}}, "fetch", "a.ts:1", "a.ts:1", "yield", {}, false);
 }
 
@@ -195,12 +203,68 @@ TEST_F(MutationSafety, WriteTargetRust) {
           "use",    "virtual",  "where", "while",  "yield", "r#_",    "r#crate", "r#self",
           "r#Self", "r#super"}) {
         SCOPED_TRACE(word);
-        check(files("2024", "fetch"), "fetch", "src/lib.rs:1", "src/lib.rs:1", word, {}, false);
+        const auto why = std::string_view(word).starts_with("r#")
+                             ? "cannot be a Rust raw identifier"
+                             : "is reserved";
+        check(files("2024", "fetch"), "fetch", "src/lib.rs:1", why, word, {}, false);
     }
     for (const auto* word : {"union", "gen", "r#type"}) {
         SCOPED_TRACE(word);
         check(files("2021", "fetch"), "fetch", "src/lib.rs:1", {}, word, files("2021", word),
               false);
+    }
+}
+
+TEST_F(MutationSafety, WriteTargetTypescriptDefaultReexport) {
+    const std::string text = "export { default } from './a';\n";
+    prepare({{"a.ts", "export default function fetch() {}\n"}, {"b.ts", text}});
+    const auto snap = session_->workspace("").settle({}, std::chrono::minutes{1}).snapshot;
+    ASSERT_TRUE(snap);
+    const auto* language = snap->languages().find("typescript");
+    ASSERT_NE(language, nullptr);
+    for (const auto* replacement : {"default as open", "default as eval", "default as arguments"}) {
+        std::vector<edit::TextEdit> edits{{9, 16, replacement}};
+        const auto reason = indexer::rename_targets(*language, "b.ts", text, edits, 0, {});
+        EXPECT_FALSE(reason) << (reason ? reason->message() : "");
+        EXPECT_EQ(edit::apply_edits(text, edits),
+                  std::string("export { ") + replacement + " } from './a';\n");
+    }
+    for (const auto* replacement : {"other as open", "default as open extra", "default as"}) {
+        std::vector<edit::TextEdit> edits{{9, 16, replacement}};
+        EXPECT_TRUE(indexer::rename_targets(*language, "b.ts", text, edits, 0, {}));
+    }
+}
+
+TEST_F(MutationSafety, WriteTargetTypescriptStrictBindings) {
+    prepare({{"a.ts", "export {};\n"}});
+    const auto snap = session_->workspace("").settle({}, std::chrono::minutes{1}).snapshot;
+    ASSERT_TRUE(snap);
+    const auto* language = snap->languages().find("typescript");
+    ASSERT_NE(language, nullptr);
+    for (const auto* source :
+         {"export const total = 1;", "export function f(total: number) {}",
+          "export const { total } = obj;", "export class total {}",
+          "export {}; try {} catch (total) {}", "import { value as total } from './b';"}) {
+        const std::string text = source;
+        SCOPED_TRACE(text);
+        const auto begin = static_cast<std::uint32_t>(text.find("total"));
+        for (const auto* word : {"eval", "arguments"}) {
+            std::vector<edit::TextEdit> edits{{begin, begin + 5, word}};
+            const auto reason = indexer::rename_targets(*language, "a.ts", text, edits, 0, {});
+            ASSERT_TRUE(reason) << word;
+            EXPECT_NE(reason->reason.find("is reserved"), std::string::npos) << reason->message();
+        }
+    }
+    for (const auto* source :
+         {"export {}; total();", "export { total };", "export function f(x = total) {}"}) {
+        const std::string text = source;
+        SCOPED_TRACE(text);
+        const auto begin = static_cast<std::uint32_t>(text.find("total"));
+        for (const auto* word : {"eval", "arguments"}) {
+            std::vector<edit::TextEdit> edits{{begin, begin + 5, word}};
+            const auto reason = indexer::rename_targets(*language, "a.ts", text, edits, 0, {});
+            EXPECT_FALSE(reason) << (reason ? reason->message() : "");
+        }
     }
 }
 
@@ -217,8 +281,11 @@ TEST_F(MutationSafety, WriteTargetJava) {
           "this",    "throw",      "throws",   "transient",  "true",    "try",
           "var",     "void",       "volatile", "while",      "yield"}) {
         SCOPED_TRACE(word);
-        check({{"Till.java", "class Till {}\n"}}, "Till", "Till.java:1", "Till.java:1", word, {},
-              false);
+        const auto why =
+            std::string_view("permits record sealed var yield").find(word) != std::string_view::npos
+                ? "cannot be a Java type identifier"
+                : "is reserved";
+        check({{"Till.java", "class Till {}\n"}}, "Till", "Till.java:1", why, word, {}, false);
     }
     check({{"Till.java", "class Till { void fetch() {} void use() { fetch(); } }\n"}}, "fetch",
           "Till.java:1", "unqualified", "yield", {}, false);
@@ -227,8 +294,13 @@ TEST_F(MutationSafety, WriteTargetJava) {
 }
 
 TEST_F(MutationSafety, WriteTargetJavaFilename) {
-    check({{"src/Till.java", "public class Till {}\n"}}, "Till", "src/Till.java:1",
-          "in 'src/Till.java' would require filename 'src/Counter.java'", "Counter", {}, false);
+    for (const auto* declaration : {"class Till {}", "interface Till {}", "enum Till { ONE }",
+                                    "record Till(int total) {}", "@interface Till {}"}) {
+        SCOPED_TRACE(declaration);
+        check({{"src/Till.java", std::string("public ") + declaration + "\n"}}, "Till",
+              "src/Till.java:1", "in 'src/Till.java' would require filename 'src/Counter.java'",
+              "Counter", {}, false);
+    }
     check({{"Till.java", "class Till {}\n"}}, "Till", "Till.java:1", {}, "Counter",
           {{"Till.java", "class Counter {}\n"}}, false);
     check({{"Till.java", "public class Till { public class Panel {} }\n"}}, "Panel", "Till.java:1",
@@ -250,7 +322,7 @@ TEST_F(MutationSafety, WriteTargetCsharp) {
           "throw",    "true",       "try",     "typeof",   "uint",      "ulong",    "unchecked",
           "unsafe",   "ushort",     "using",   "virtual",  "void",      "volatile", "while"}) {
         SCOPED_TRACE(word);
-        check(input, "Fetch", "Till.cs:1", "Till.cs:1", word, {}, false);
+        check(input, "Fetch", "Till.cs:1", "is reserved", word, {}, false);
     }
     for (const auto* word : {"from", "record", "@class"}) {
         SCOPED_TRACE(word);

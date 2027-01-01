@@ -147,10 +147,11 @@ set(safety
 set(lsp RefusesSavedRuntimeHook ChecksDestinationInOpenClass OrdinaryMethodReturnsExactEdit
     RefusesPythonEntryPoint)
 if(write_targets)
-    set(safety WriteTargetTypescript WriteTargetRust WriteTargetJava WriteTargetJavaFilename
-        WriteTargetCsharp WriteTargetQualifiedDelete)
+    set(safety WriteTargetTypescript WriteTargetTypescriptStrictBindings
+        WriteTargetTypescriptDefaultReexport WriteTargetRust
+        WriteTargetJava WriteTargetJavaFilename WriteTargetCsharp WriteTargetQualifiedDelete)
     set(lsp WriteTargetLiveBinding WriteTargetLiveJavaFilename WriteTargetLocalRustEdition
-        WriteTargetLocalCsharpVerbatim)
+        WriteTargetLocalCsharpVerbatim CsharpAnonymousObjectLocalRename)
 endif()
 list(TRANSFORM safety PREPEND "MutationSafety.")
 list(TRANSFORM lsp PREPEND "MutationLsp.")

@@ -1,8 +1,8 @@
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/format_names.hpp"
 #include "analysis/parse/node_parts.hpp"
+#include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/parser_pool.hpp"
-#include "engine/core/path_encoding.hpp"
 #include "index/indexed_rust.hpp"
 #include "index/mutation_safety.hpp"
 
@@ -90,6 +90,34 @@ bool js_property(TSNode node) {
             ts_node_eq(parse::field(parent, "name"), node));
 }
 
+bool js_binding(TSNode node) {
+    for (auto parent = parse::parent_of(node); !ts_node_is_null(parent);
+         node = parent, parent = parse::parent_of(parent)) {
+        const auto kind = parse::type_of(parent);
+        if (kind == "formal_parameters") {
+            return true;
+        }
+        if ((kind == "assignment_pattern" && !ts_node_eq(parse::field(parent, "left"), node)) ||
+            ((kind == "required_parameter" || kind == "optional_parameter") &&
+             !ts_node_eq(parse::field(parent, "pattern"), node)) ||
+            (kind == "pair_pattern" && !ts_node_eq(parse::field(parent, "value"), node))) {
+            return false;
+        }
+        if (word_in("object_pattern array_pattern pair_pattern rest_pattern assignment_pattern "
+                    "required_parameter optional_parameter",
+                    kind)) {
+            continue;
+        }
+        return (ts_node_eq(parse::field(parent, "name"), node) &&
+                (js_function(kind) ||
+                 word_in("class_declaration abstract_class_declaration class variable_declarator",
+                         kind))) ||
+               kind == "catch_clause" || kind == "arrow_function" ||
+               word_in("import_clause namespace_import import_specifier", kind);
+    }
+    return false;
+}
+
 // ECMAScript 12.7, with strict-mode and grammar parameters at the edited site.
 std::string_view ts_reason(TSNode node, std::string_view word, std::string_view path,
                            std::string_view text, bool is_module, bool root_strict) {
@@ -126,8 +154,9 @@ std::string_view ts_reason(TSNode node, std::string_view word, std::string_view 
             }
         }
     }
-    if ((strict && word_in(strict_words, word)) || (word == "await" && (is_module || async)) ||
-        (word == "yield" && generator)) {
+    if ((strict &&
+         (word_in(strict_words, word) || (word_in("eval arguments", word) && js_binding(node)))) ||
+        (word == "await" && (is_module || async)) || (word == "yield" && generator)) {
         return "is reserved in this TypeScript context";
     }
     const auto parent = ts_node_parent(node);
@@ -264,7 +293,8 @@ bool format_capture(TSNode literal, Span site, std::string_view text) {
 }
 
 // Both sides must land in the explicit counterpart of the original shorthand.
-bool expanded(std::string_view id, TSNode old, TSNode key, TSNode value, char separator) {
+bool expanded(std::string_view id, TSNode old, TSNode key, TSNode value,
+              std::string_view separator) {
     const auto from = ts_node_parent(old);
     const auto to = ts_node_parent(key);
     if (ts_node_is_error(to)) {
@@ -272,7 +302,14 @@ bool expanded(std::string_view id, TSNode old, TSNode key, TSNode value, char se
     }
     const auto before = parse::type_of(from);
     const auto after = parse::type_of(to);
-    if (script(id) && separator == ':') {
+    if (script(id) && separator == " as ") {
+        return before == "export_specifier" && after == before &&
+               ts_node_is_null(parse::field(from, "alias")) &&
+               ts_node_eq(parse::field(from, "name"), old) &&
+               ts_node_eq(parse::field(to, "name"), key) &&
+               ts_node_eq(parse::field(to, "alias"), value) && !ts_node_has_error(to);
+    }
+    if (script(id) && separator == ": ") {
         const auto rhs = parse::field(to, "value");
         const bool defaulted = before == "object_assignment_pattern" &&
                                parse::type_of(rhs) == "assignment_pattern" &&
@@ -287,7 +324,7 @@ bool expanded(std::string_view id, TSNode old, TSNode key, TSNode value, char se
                ts_node_eq(parse::field(to, "key"), key) && (ts_node_eq(rhs, value) || defaulted) &&
                !ts_node_has_error(to);
     }
-    if (id == "rust" && separator == ':') {
+    if (id == "rust" && separator == ": ") {
         return ((before == "shorthand_field_initializer" && after == "field_initializer" &&
                  ts_node_eq(parse::field(to, "field"), key) &&
                  ts_node_eq(parse::field(to, "value"), value)) ||
@@ -302,12 +339,12 @@ bool expanded(std::string_view id, TSNode old, TSNode key, TSNode value, char se
         parse::type_of(old) != "identifier") {
         return false;
     }
-    return (separator == '=' && before == "anonymous_object_creation_expression" &&
+    return (separator == "= " && before == "anonymous_object_creation_expression" &&
             word_in("{ ,", parse::type_of(ts_node_prev_sibling(old))) &&
             word_in(", }", parse::type_of(ts_node_next_sibling(old))) && after == before &&
             parse::type_of(ts_node_next_sibling(key)) == "=" &&
             ts_node_eq(ts_node_next_named_sibling(key), value)) ||
-           (separator == ':' && before == "argument" && after == before &&
+           (separator == ": " && before == "argument" && after == before &&
             ts_node_is_null(parse::field(from, "name")) &&
             parse::type_of(ts_node_parent(from)) == "tuple_expression" &&
             parse::type_of(ts_node_parent(to)) == "tuple_expression" &&
@@ -402,20 +439,23 @@ std::optional<MutationBlocker> rename_targets(const parse::Language& language,
         const auto old_token = at(old_root, original);
         const auto old_name = text.substr(edit.begin, edit.end - edit.begin);
         const std::string_view replacement = edit.text;
-        const auto split = replacement.find_first_of(":=");
+        const std::string_view delimiter = replacement.find(" as ") != replacement.npos ? " as "
+                                           : replacement.find(": ") != replacement.npos ? ": "
+                                                                                        : "= ";
+        const auto split = replacement.find(delimiter);
         Span replaced{next, new_end};
         bool shorthand = false;
-        if (split != replacement.npos && split > 0 && split + 2 < replacement.size() &&
-            replacement[split + 1] == ' ') {
+        if (split != replacement.npos && split > 0 &&
+            split + delimiter.size() < replacement.size()) {
             const auto left = replacement.substr(0, split - (replacement[split - 1] == ' '));
-            const auto right = replacement.substr(split + 2);
+            const auto right = replacement.substr(split + delimiter.size());
             const Span key{next, next + static_cast<std::uint32_t>(left.size())};
-            const Span value{next + static_cast<std::uint32_t>(split + 2), new_end};
+            const Span value{next + static_cast<std::uint32_t>(split + delimiter.size()), new_end};
             const auto key_token = at(new_root, key);
             const auto value_token = at(new_root, value);
             shorthand = (left == old_name || right == old_name) && exact(old_token, original) &&
                         exact(key_token, key) && exact(value_token, value) &&
-                        expanded(id, old_token, key_token, value_token, replacement[split]);
+                        expanded(id, old_token, key_token, value_token, delimiter);
             if (shorthand) {
                 replaced = left == old_name ? value : key;
             }
@@ -441,46 +481,6 @@ std::optional<MutationBlocker> rename_targets(const parse::Language& language,
         if (!shorthand && !capture && !direct) {
             return blocker(edit, "destination '" + std::string(spelling) +
                                      "' does not preserve the identifier's syntax role");
-        }
-    }
-    return std::nullopt;
-}
-
-std::optional<MutationBlocker> java_rename_file(const parse::Language& language,
-                                                const MutationDefinition& from,
-                                                std::string_view destination,
-                                                const std::stop_token& stop) {
-    const auto current = core::path_from_utf8(from.path);
-    const auto filename = core::path_from_utf8(std::string(destination) + ".java");
-    if (current.filename() == filename) {
-        return std::nullopt;
-    }
-    const auto range = from.facts.defs.name_range[from.def];
-    const auto problem = [&](std::string reason) {
-        return MutationBlocker{std::move(reason), std::string(from.path), range.start_line + 1};
-    };
-    const auto tree = parse::parse({language.ts_language(), from.text, nullptr, {}}, stop);
-    if (!tree || stop.stop_requested()) {
-        return problem("Java declaration could not be checked for a required filename");
-    }
-    const auto root = ts_tree_root_node(tree.value().get());
-    if (range.bytes.begin >= range.bytes.end || range.bytes.end > from.text.size()) {
-        return problem("Java declaration has a stale name range");
-    }
-    const auto name = at(root, range.bytes);
-    const auto cls = ts_node_parent(name);
-    if (!exact(name, range.bytes)) {
-        return problem("Java declaration has a stale name range");
-    }
-    if (parse::type_of(cls) != "class_declaration" ||
-        !ts_node_eq(parse::field(cls, "name"), name) || !ts_node_eq(ts_node_parent(cls), root)) {
-        return std::nullopt;
-    }
-    for (const auto child : parse::children(cls)) {
-        if (parse::type_of(child) == "modifiers" && child_is(child, "public")) {
-            return problem("renaming public top-level Java class in '" + std::string(from.path) +
-                           "' would require filename '" +
-                           core::path_to_utf8(current.parent_path() / filename) + "'");
         }
     }
     return std::nullopt;

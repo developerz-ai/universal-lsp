@@ -32,6 +32,20 @@ protected:
         return hierarchy_ends("incomingCalls", path, line, character);
     }
 
+    /// What is offered behind the `kit.` of the `kit.m` at `from`.
+    std::vector<std::string> offered(const Loc& from) {
+        const auto& [path, line, character] = from;
+        const Reply r = request("textDocument/completion", at(uri(path), line, character + 4));
+        EXPECT_EQ(r.error(), 0) << r.message();
+        std::vector<std::string> labels;
+        if (r.error() == 0) {
+            for (const auto& item : r.result().require("items").elements()) {
+                labels.emplace_back(item.require("label").as_string());
+            }
+        }
+        return labels;
+    }
+
     /// The line of each link and the file it goes to.
     std::vector<std::pair<std::uint32_t, std::string>> links(const std::string& path) {
         const Reply r = request("textDocument/documentLink",
@@ -131,6 +145,14 @@ TEST_F(LspNeverSaved, APropertyOfKotlinIsCalledWhereNoFunctionTakesWhatIsPassed)
     EXPECT_EQ(jump(spot("dock/Crew.kt", "run", 3)), places("dock/Crew.kt", "run", {1}));
 }
 
+// Each takes one argument, and whether `1` is a `String` nobody works out in such a text.
+TEST_F(LspNeverSaved, APropertyOfKotlinStaysBesideAFunctionThatTakesAsMany) {
+    create("dock/Crew.kt", "package dock\nclass Crew {\n  val run: (Int) -> Int = { it }\n"
+                           "  fun run(x: String): Int = 1\n  fun one() = run(1)\n}\n");
+    EXPECT_EQ(jump(spot("dock/Crew.kt", "run", 2)), places("dock/Crew.kt", "run", {0, 1}));
+    EXPECT_EQ(renamed(spot("dock/Crew.kt", "run", 1)), std::nullopt);
+}
+
 // PHP has a property and a method of one name side by side, and no way from the one to the other.
 TEST_F(LspNeverSaved, APropertyOfPhpIsNoMethodOfItsName) {
     create("quay/till.php", "<?php\nclass Other {\n  public function map() { return 1; }\n}\n"
@@ -151,14 +173,23 @@ TEST_F(LspNeverSaved, APropertyOfPhpIsNoMethodOfItsName) {
 TEST_F(LspNeverSaved, AModuleHasWhatItExportsForAnotherThatIsNotSavedEither) {
     create("bay/kit.ts", "export function moor() { return 1; }\n");
     create("bay/new.ts", "import * as kit from './kit';\nexport const go = () => kit.m;\n");
-    const auto [path, line, character] = spot("bay/new.ts", "kit.m");
-    const Reply r = request("textDocument/completion", at(uri(path), line, character + 5));
-    ASSERT_EQ(r.error(), 0) << r.message();
-    std::vector<std::string> labels;
-    for (const auto& item : r.result().require("items").elements()) {
-        labels.emplace_back(item.require("label").as_string());
-    }
-    EXPECT_EQ(labels, std::vector<std::string>{"moor"}) << dump(r);
+    EXPECT_EQ(offered(spot("bay/new.ts", "kit.m")), std::vector<std::string>{"moor"});
+}
+
+// A module of ECMAScript keeps what it does not export. One of CommonJS says what it hands out in
+// more ways than are read here.
+TEST_F(LspNeverSaved, AModuleHasNothingThatItDoesNotExport) {
+    create("bay/kit.ts", "export function moor() { return 1; }\nfunction heel() { return 2; }\n"
+                         "function late() { return heel(); }\nexport { late };\n");
+    create("bay/new.ts", "import * as kit from './kit';\nexport const go = () => kit.m;\n"
+                         "export const no = () => kit.heel();\n"
+                         "export const yes = () => kit.late();\n");
+    EXPECT_EQ(offered(spot("bay/new.ts", "kit.m")), (std::vector<std::string>{"late", "moor"}));
+    EXPECT_EQ(jump(spot("bay/new.ts", "heel")), Places{});
+    EXPECT_EQ(jump(spot("bay/new.ts", "late")), Places{spot("bay/kit.ts", "late")});
+    create("bay/old.js", "function trim() { return 1; }\nmodule.exports = { trim };\n");
+    create("bay/new.js", "import * as kit from './old';\nconst go = () => kit.t;\n");
+    EXPECT_EQ(offered(spot("bay/new.js", "kit.t")), std::vector<std::string>{"trim"});
 }
 
 // What `1` is nobody works out in a text that no index has.

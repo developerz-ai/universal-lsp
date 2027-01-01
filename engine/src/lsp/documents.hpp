@@ -47,7 +47,7 @@ struct FileRecord;
 
 namespace ulsp::lsp::detail {
 
-class Compared;       // unsaved.hpp
+class Compared;       // compared.hpp
 struct DeclaredNames; // locals.hpp
 struct RenamedDefs;   // renamed_defs.hpp
 

@@ -62,7 +62,8 @@ public:
     /// Applies `changes` in order, each against the text the previous one left
     /// (LSP 3.17). All or nothing: on a `ProtocolError` — unknown document,
     /// version not increasing, a position inside a character, end before start
-    /// — the document keeps its previous text and version, and is out of step.
+    /// — the document keeps its previous text and version, and the caller has to lose() it:
+    /// so has it to for a change that it cannot even read.
     /// Returns the edits applied, in order, converted to byte offsets. Of a
     /// document that is out of step what comes before the last whole text of
     /// `changes` is not looked at, nor the version: the result is a WholeText.

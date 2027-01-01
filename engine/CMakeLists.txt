@@ -535,6 +535,7 @@ add_library(ulsp_index
     src/lsp/assist.cpp
     src/lsp/built_on.cpp
     src/lsp/calls.cpp
+    src/lsp/compared.cpp
     src/lsp/completion.cpp
     src/lsp/def_like.cpp
     src/lsp/diagnostics.cpp
@@ -568,6 +569,7 @@ add_library(ulsp_index
     src/lsp/owners.cpp
     src/lsp/owners_imported.cpp
     src/lsp/patterns.cpp
+    src/lsp/still_calls.cpp
     src/lsp/told_apart.cpp
     src/lsp/type_imports.cpp
     src/lsp/type_imports_jvm.cpp

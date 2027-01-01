@@ -1,5 +1,6 @@
 // What the imports of a file bring to the names in it (owners.hpp): of a buffer by its own text,
 // and else by the edges that the index has of them.
+#include "analysis/extract/block_scopes.hpp"
 #include "engine/index/queries.hpp"
 #include "index/name_subject.hpp"
 #include "lsp/files_now.hpp"
@@ -21,6 +22,7 @@ namespace ulsp::lsp::detail {
 
 using analysis::extract::DefKind;
 using analysis::graph::EdgeKind;
+namespace modifier = analysis::extract::modifier;
 
 namespace {
 
@@ -29,6 +31,39 @@ bool is_module_file(std::string_view path, std::string_view name) {
     const auto file = path.substr(path.rfind('/') + 1); // npos + 1 is 0
     return file.substr(0, file.find('.')) == name ||
            directory_of(path).substr(directory_of(path).rfind('/') + 1) == name;
+}
+
+/// Whether the script of `facts` says what it exports, as ECMAScript has it. CommonJS may hand out
+/// any of its own: `module.exports = { open }`.
+bool says_exports(const FileFacts& facts) {
+    const auto& defs = facts.defs;
+    for (std::uint32_t d = 0; d < defs.size(); ++d) {
+        if (defs.parent[d] == kNone && (defs.modifiers[d] & modifier::exported) != 0 &&
+            analysis::extract::given_to(facts, d).empty()) {
+            return true;
+        }
+    }
+    return std::ranges::any_of(facts.imports.reexport, [](auto each) { return each != 0; }) ||
+           std::ranges::any_of(facts.namespace_aliases->name, [&](const auto& name) {
+               return facts.str(name) != analysis::extract::kExports;
+           });
+}
+
+/// Whether `import * as shop` has `def` of such a one by its own name; `defaults`: what
+/// `export default` declares there, which it has as `shop.default`.
+bool exports(const FileFacts& facts, std::uint32_t def,
+             const std::vector<std::uint32_t>& defaults) {
+    if ((facts.defs.modifiers[def] & modifier::exported) != 0) {
+        return !std::ranges::binary_search(defaults, def);
+    }
+    const auto& clauses = *facts.namespace_aliases; // `export { open }`
+    const auto name = facts.str(facts.defs.name[def]);
+    for (std::size_t c = 0; c < clauses.size(); ++c) {
+        if (facts.str(clauses.name[c]) == name && facts.str(clauses.target[c]) == name) {
+            return true;
+        }
+    }
+    return false;
 }
 
 } // namespace
@@ -176,10 +211,14 @@ std::vector<Declared> Owners::exported(std::string_view name, const Source& from
         return out;
     }
     for (const Source& in : modules) {
+        const bool said =
+            !bound->by_default && script(in.facts->language) && says_exports(*in.facts);
+        const auto defaults = said ? in.facts->declared_defaults() : std::vector<std::uint32_t>{};
         for (std::uint32_t d = 0; d < in.facts->defs.size(); ++d) {
             const auto kind = in.facts->defs.kind[d];
             if (in.facts->defs.parent[d] == kNone && kind != DefKind::section &&
-                kind != DefKind::route && kind != DefKind::method) {
+                kind != DefKind::route && kind != DefKind::method &&
+                (!said || exports(*in.facts, d, defaults))) {
                 out.push_back({in, d});
             }
         }

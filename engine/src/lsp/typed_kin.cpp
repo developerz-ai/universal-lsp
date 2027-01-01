@@ -96,14 +96,14 @@ private:
     /// a rename by either would leave one behind, or take one along that is another trait's.
     void ask_paths() {
         const std::vector<Def> family = members_;
-        const auto goes_along = [&](const Def& other) {
+        const auto goes_along = [&](const Def& other, Fit least) {
             return std::ranges::any_of(family, [&](const Def& each) {
-                return each.symbol.row != kNoRow && traits_.implements(each, other) != Fit::another;
+                return each.symbol.row != kNoRow && traits_.implements(each, other) <= least;
             });
         };
         for (const Def& each : family) {
             if (family.size() > 1 && each.symbol.row != kNoRow && RustTraits::in_an_impl(each) &&
-                !goes_along(each)) {
+                !goes_along(each, Fit::same)) {
                 out_.perhaps.push_back(each.symbol);
             }
         }
@@ -117,7 +117,7 @@ private:
             auto def = known_.contains(key_of(symbol))
                            ? std::nullopt
                            : def_of(service_, places_, snap_, symbol, stop_);
-            if (def && goes_along(*def)) {
+            if (def && goes_along(*def, Fit::perhaps)) {
                 take(std::move(*def), Fit::perhaps);
             }
         }

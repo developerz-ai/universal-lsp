@@ -159,6 +159,9 @@ TEST_F(LspShortAttribute, IsNamedWholeWhereItsNewShortNameIsTaken) {
     open(uri("Trace.cs"), "using System;\nnamespace Shop;\npublic class Trace : Attribute { }\n",
          "csharp");
     EXPECT_EQ(written("TraceAttribute"), std::set<std::string>{"TraceAttribute"}); // not saved
+    open(uri("Log.cs"),
+         "using System;\nnamespace Shop;\npublic class LogAttribute : Attribute { }\n", "csharp");
+    EXPECT_EQ(written("Log"), std::set<std::string>{"@Log"});
     spit(repo() / "Mark.cs", "using System;\nnamespace Shop;\npublic class Mark : Attribute { }\n");
     settle_index();
     EXPECT_EQ(written("MarkAttribute"), std::set<std::string>{"MarkAttribute"});

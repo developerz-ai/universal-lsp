@@ -1,6 +1,7 @@
 #include "lsp/unsaved_uses.hpp"
 
 #include "analysis/extract/code_words.hpp"
+#include "engine/core/hash.hpp"
 #include "engine/index/queries.hpp"
 #include "index/place_verdict.hpp"
 #include "index/single_refs.hpp"
@@ -185,6 +186,23 @@ private:
     MayMean may_;
 };
 
+/// Adds what `document` writes of the symbol of `uses`. `typed`: somebody has it open.
+void add_written(Uses& uses, Places& places, Asked ask, std::string_view name, bool typed,
+                 std::vector<Site>& out) {
+    for (const Spelled& place : spelled_in(ask, name)) {
+        const auto means =
+            !typed && uses.may_implement(ask, place) ? Means::perhaps : uses.at(ask, place);
+        if (means == Means::another) {
+            continue;
+        }
+        const auto& cursor = place.cursor;
+        const bool write = cursor.kind == Cursor::Kind::reference &&
+                           ask.facts.refs.context[cursor.index] == RefContext::write;
+        out.push_back(
+            {places.doc(ask.view), {cursor.begin, cursor.end}, means == Means::it, write, false});
+    }
+}
+
 } // namespace
 
 std::vector<Site> unsaved_uses(Service& service, Places& places, const Symbol& symbol,
@@ -206,23 +224,8 @@ std::vector<Site> unsaved_uses(Service& service, Places& places, const Symbol& s
     const auto typed = documents.size();
     std::ranges::move(as_new(service, symbol.folder, snap, led), std::back_inserter(documents));
     for (std::size_t d = 0; d < documents.size(); ++d) {
-        const Unsaved& document = documents[d];
-        Asked ask = asked_of(service, symbol.folder, snap, document, stop);
-        for (const Spelled& place : spelled_in(ask, symbol.name)) {
-            const auto means =
-                d >= typed && uses.may_implement(ask, place) ? Means::perhaps : uses.at(ask, place);
-            if (means == Means::another) {
-                continue;
-            }
-            const auto& cursor = place.cursor;
-            const bool write = cursor.kind == Cursor::Kind::reference &&
-                               ask.facts.refs.context[cursor.index] == RefContext::write;
-            out.push_back({places.doc(document.view),
-                           {cursor.begin, cursor.end},
-                           means == Means::it,
-                           write,
-                           false});
-        }
+        add_written(uses, places, asked_of(service, symbol.folder, snap, documents[d], stop),
+                    symbol.name, d < typed, out);
     }
     return out;
 }
@@ -273,9 +276,18 @@ std::vector<Site> uses_ahead(Service& service, Places& places, const Symbol& sym
                 !proven.of(r, facts.refs.enclosing[r]).empty()) {
                 continue;
             }
-            text = text ? text : places.file(*symbol.folder, record.path);
+            const bool first = !text;
+            text = first ? places.file(*symbol.folder, record.path) : text;
             if (!text) {
                 break; // it is gone from the disk
+            }
+            if (first && core::hash128(text->locator->text()) != record.content) {
+                // It was written since, and no place in it is where the index has it.
+                for (const auto& now : as_new(service, symbol.folder, snap, {f})) {
+                    add_written(uses, places, asked_of(service, symbol.folder, snap, now, stop),
+                                symbol.name, false, out);
+                }
+                break;
             }
             const std::string_view written = text->locator->text();
             if (uses.may_mean({facts, ctx, written, language->rules(), !held}, r)) {

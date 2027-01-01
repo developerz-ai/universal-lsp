@@ -105,6 +105,8 @@ private:
     std::map<std::string, Pending, std::less<>> pending_;
     /// Told while an index was not complete.
     std::map<std::string, Pending, std::less<>> owed_;
+    /// The URI that `publish_` has just now; nullopt as soon as it is forgotten.
+    std::optional<std::string> publishing_;
     std::uint64_t events_ = 0;      // up to where `owed_` was looked at again
     core::BackgroundPool owner_{1}; // last: stopped and joined first
     core::TaskHandle task_;

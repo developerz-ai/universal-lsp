@@ -5,10 +5,10 @@
 #include "engine/index/callers.hpp"
 #include "index/short_names.hpp"
 #include "index/single_refs.hpp"
+#include "lsp/compared.hpp"
 #include "lsp/ends.hpp"
 #include "lsp/owners.hpp"
 #include "lsp/rename_refusals.hpp"
-#include "lsp/unsaved.hpp"
 #include "lsp/unsaved_documents.hpp"
 
 #include <algorithm>
@@ -89,13 +89,16 @@ bool has_type(const indexer::IndexSnapshot& snap, std::string_view name,
 /// What an attribute has to write once the type is called `new_name`: that without its suffix, and
 /// the whole name where a type of `snap` or of one of `documents` has the short one. `[Trace]` is
 /// no compiler's to say then, and neither is `[TraceAttribute]` beside a `TraceAttributeAttribute`:
-/// behind an `@` stands the name and no other.
+/// behind an `@` stands the name and no other. `old_name` is the type's until then.
 std::string written_in_an_attribute(const indexer::IndexSnapshot& snap, std::string_view language,
-                                    const std::string& new_name,
+                                    std::string_view old_name, const std::string& new_name,
                                     const std::vector<Unsaved>& documents,
                                     const std::stop_token& stop) {
     const auto* its = snap.languages().find(language);
-    std::string brief(its == nullptr ? new_name : indexer::shortened(its->rules(), new_name));
+    if (its == nullptr || its->rules().attribute_suffix.empty()) {
+        return new_name;
+    }
+    std::string brief(indexer::shortened(its->rules(), new_name));
     const auto taken = [&](const std::string& name) {
         return has_type(snap, name, language) ||
                std::ranges::any_of(documents, [&](const Unsaved& document) {
@@ -106,10 +109,11 @@ std::string written_in_an_attribute(const indexer::IndexSnapshot& snap, std::str
                        });
                });
     };
-    if (brief == new_name || !taken(brief)) {
+    if (brief != new_name && !taken(brief)) {
         return brief;
     }
-    return (taken(new_name + std::string(its->rules().attribute_suffix)) ? "@" : "") + new_name;
+    const std::string whole = new_name + std::string(its->rules().attribute_suffix);
+    return (whole != old_name && taken(whole) ? "@" : "") + new_name;
 }
 
 /// Whether reference `ref` of `document`, whose file has another text in the index, stands as those
@@ -182,7 +186,8 @@ void add_short(Service& service, Places& places, const Symbol& symbol,
                                    ? snap->symbols().language(symbol.row)
                                    : std::string_view(symbol.view->facts(stop).language));
     const auto documents = unsaved_documents(service, symbol.folder, *snap, language);
-    const std::string becomes = written_in_an_attribute(*snap, language, new_name, documents, stop);
+    const std::string becomes =
+        written_in_an_attribute(*snap, language, symbol.name, new_name, documents, stop);
     if (symbol.row == kNoRow) {
         refuse_ahead(*snap, symbol, brief, language, documents);
     }

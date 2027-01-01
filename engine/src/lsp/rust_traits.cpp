@@ -84,7 +84,14 @@ bool may_be_called(const Def& method, std::string_view trait) {
     return false;
 }
 
-/// Whether the `use`s of both take the same, and show it to the same.
+/// What import `import` stands in, the `api` of `mod api { pub use crate::far::Load; }`: whoever
+/// takes it from there writes that.
+std::string_view around_import(const FileFacts& facts, std::uint32_t import) {
+    const auto def = enclosing_def(facts, facts.imports.range[import].bytes.begin);
+    return def == kNone ? std::string_view{} : facts.str(facts.defs.qualified_name[def]);
+}
+
+/// Whether the `use`s of both take the same, where they did, and show it to the same.
 bool same_uses(const FileFacts& was, const FileFacts& now) {
     const auto& before = was.imports;
     const auto& since = now.imports;
@@ -95,6 +102,7 @@ bool same_uses(const FileFacts& was, const FileFacts& now) {
         if (was.str(before.spec[i]) != now.str(since.spec[i]) ||
             was.str(before.restriction[i]) != now.str(since.restriction[i]) ||
             before.reexport[i] != since.reexport[i] ||
+            around_import(was, i) != around_import(now, i) ||
             before.bound_count[i] != since.bound_count[i]) {
             return false;
         }

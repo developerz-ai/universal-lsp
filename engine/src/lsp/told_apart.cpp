@@ -41,7 +41,7 @@ bool takes(const FileFacts& facts, std::uint32_t def, std::uint8_t passed) {
 
 /// A method and a field of one name, which Java and Kotlin have side by side: the place says which
 /// it wants. Kotlin calls a property too, `val run: (Int) -> Int`, where no method takes what the
-/// call passes.
+/// call passes: where one takes as many, of types that nobody has compared, both stay.
 void by_use(const FileFacts& facts, std::uint32_t ref, std::vector<Symbol>& found) {
     const auto calls = [&](const Symbol& each) {
         return analysis::extract::callable(facts.defs.kind[each.def]);
@@ -54,7 +54,9 @@ void by_use(const FileFacts& facts, std::uint32_t ref, std::vector<Symbol>& foun
                           std::ranges::any_of(found, [&](const Symbol& each) {
                               return calls(each) && takes(facts, each.def, *passed);
                           });
-        prefer(found, [&](const Symbol& each) { return calls(each) == runs; });
+        if (facts.language == "java" || !runs || passed == 0) {
+            prefer(found, [&](const Symbol& each) { return calls(each) == runs; });
+        }
     } else if ((context == RefContext::read || context == RefContext::write) && !handed) {
         prefer(found, std::not_fn(calls));
     }

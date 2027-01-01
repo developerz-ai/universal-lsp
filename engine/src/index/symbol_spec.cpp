@@ -163,7 +163,7 @@ namespace {
 /// it names. An example in a document is meant where nothing else is.
 std::vector<Row> resolve_operator(const IndexSnapshot& snap,
                                   const analysis::extract::AskedOperator& asked,
-                                  const std::function<bool(Row)>& here) {
+                                  const std::function<bool(Row)>& here, bool full) {
     using analysis::extract::operator_key;
     const auto& t = snap.symbols();
     const auto key = operator_key(asked.name);
@@ -187,7 +187,7 @@ std::vector<Row> resolve_operator(const IndexSnapshot& snap,
             segments.emplace_back(key);
             const Fit f = asked.owner.empty() ? Fit::exact : fit(spec, segments, t.path(r));
             if (analysis::index::in_document(t, r) != document || f == Fit::none || f < best ||
-                (asked.rooted && segments.size() != spec.size())) {
+                (full && f < Fit::respelled) || (asked.rooted && segments.size() != spec.size())) {
                 continue;
             }
             if (f > best) {
@@ -203,9 +203,7 @@ std::vector<Row> resolve_operator(const IndexSnapshot& snap,
     return rows;
 }
 
-} // namespace
-
-std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec) {
+std::vector<Row> resolve_spec(const IndexSnapshot& snap, std::string_view spec, bool full) {
     const auto& t = snap.symbols();
     std::vector<Row> rows;
     if (spec.starts_with('#')) {
@@ -214,9 +212,9 @@ std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec
         return rows;
     }
     if (const auto asked = arity_written(spec)) {
-        rows = resolve_symbol(snap, asked->name);
+        rows = resolve_spec(snap, asked->name, full);
         keep_arity(snap, asked->count, rows);
-        if (!rows.empty()) {
+        if (full || !rows.empty()) {
             return rows;
         }
     }
@@ -227,10 +225,13 @@ std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec
     };
     if (const auto asked = analysis::extract::asked_operator(written);
         asked && asked->size == written.size()) {
-        rows = resolve_operator(snap, *asked, here);
+        rows = resolve_operator(snap, *asked, here, full);
         if (!rows.empty()) {
             keep_side(snap, written, rows);
             rank_rows(t, rows);
+            return rows;
+        }
+        if (full && !asked->owner.empty()) {
             return rows;
         }
     }
@@ -247,7 +248,14 @@ std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec
         }
     }
     std::ranges::replace(exact, '#', '.'); // Ruby / Java docs: Class#method
-    const std::string qualified = dotted(exact);
+    const auto normalized = [full](std::string_view name) {
+        auto out = dotted(name);
+        if (full && out.find('/') == out.npos) {
+            std::ranges::replace(out, ':', '.');
+        }
+        return out;
+    };
+    const std::string qualified = normalized(exact);
     const Segments segments = split(qualified, '.');
     if (segments.empty()) {
         return rows;
@@ -265,12 +273,13 @@ std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec
         for (const Row r : snap.exact(written)) {
             if (here(r) && !example(r) &&
                 (t.kind[r] == analysis::graph::NodeKind::section) == prose &&
-                (t.qualified_name(r) == written || (!globally_qualified && t.name(r) == written))) {
+                (t.qualified_name(r) == written ||
+                 (!full && !globally_qualified && t.name(r) == written))) {
                 rows.push_back(r);
             }
         }
     };
-    if (is_qualified) {
+    if (is_qualified && !full) {
         as_stored(false); // the route `GET /feed.xml/:id`, PHP's namespace `App\Models`
     }
     if (rows.empty()) {
@@ -291,13 +300,15 @@ std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec
             auto& [best, named, loose] = analysis::index::in_document(t, r) ? documents : program;
             if (is_qualified) {
                 const auto stored = t.qualified_name(r);
-                const Fit f = stored == exact
-                                  ? Fit::exact
-                                  : fit(segments, split(dotted(stored), '.'), t.path(r));
-                if (f == Fit::none || f < best || (globally_qualified && f < Fit::respelled)) {
+                const auto stored_name = normalized(stored);
+                const Fit f = stored == exact ? Fit::exact
+                              : full ? (qualified == stored_name ? Fit::respelled : Fit::none)
+                                     : fit(segments, split(stored_name, '.'), t.path(r));
+                if (f == Fit::none || (!full && f < best) ||
+                    ((full || globally_qualified) && f < Fit::respelled)) {
                     continue;
                 }
-                if (f > best) {
+                if (!full && f > best) {
                     named.clear();
                     best = f;
                 }
@@ -314,16 +325,20 @@ std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec
             }
         }
     }
+    if (full && is_qualified) {
+        as_stored(false);
+    }
     if (rows.empty() && is_qualified) {
         as_stored(true); // a heading; one that quotes `Repo.find` is no rival of the method
     }
     // Lua's `Shape:area`, Erlang's `lists:map`. Last: a lone `:` is in names of its own.
     // With a `/`, what is before it is a path no file has.
-    if (rows.empty() && qualified.find(':') != std::string::npos &&
+    if (!full && rows.empty() && qualified.find(':') != std::string::npos &&
         qualified.find('/') == std::string::npos) {
         std::string respelled = qualified;
         std::ranges::replace(respelled, ':', '.');
-        return resolve_symbol(snap, file.empty() ? respelled : std::string(file) + ":" + respelled);
+        return resolve_spec(snap, file.empty() ? respelled : std::string(file) + ":" + respelled,
+                            full);
     }
     keep_side(snap, written, rows);
     rank_rows(t, rows);
@@ -332,8 +347,9 @@ std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec
     return rows;
 }
 
-std::vector<std::vector<Row>> named_symbols(const IndexSnapshot& snap, std::string_view spec) {
-    const auto rows = resolve_symbol(snap, spec);
+std::vector<std::vector<Row>> group_symbols(const IndexSnapshot& snap, std::string_view spec,
+                                            bool full) {
+    const auto rows = resolve_spec(snap, spec, full);
     const auto& t = snap.symbols();
     // For each row the first one it is the same symbol as, itself when there is none.
     std::vector<std::size_t> first(rows.size());
@@ -387,6 +403,21 @@ std::vector<std::vector<Row>> named_symbols(const IndexSnapshot& snap, std::stri
             symbol, [&](Row r) { return (t.flags[r] & analysis::index::symbol_flags::test) == 0; });
     }
     return symbols;
+}
+
+} // namespace
+
+std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec) {
+    return resolve_spec(snap, spec, false);
+}
+
+std::vector<std::vector<Row>> named_symbols(const IndexSnapshot& snap, std::string_view spec) {
+    return group_symbols(snap, spec, false);
+}
+
+std::vector<std::vector<Row>> exactly_qualified_symbols(const IndexSnapshot& snap,
+                                                        std::string_view spec) {
+    return group_symbols(snap, spec, true);
 }
 
 std::vector<Row> whole_symbol(const IndexSnapshot& snap, std::vector<Row> symbol) {

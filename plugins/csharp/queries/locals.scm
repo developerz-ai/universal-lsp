@@ -71,7 +71,8 @@
 (with_initializer . (identifier) @local.member)
 ; `new { total }` and `var pair = (left, right)` name a member after the variable.
 (anonymous_object_creation_expression (identifier) @local.member . "=")
-((anonymous_object_creation_expression (identifier) @local.reference . ["," "}"])
+; An explicit member's value (`new { Total = total }`) is not shorthand.
+((anonymous_object_creation_expression ["{" ","] . (identifier) @local.reference . ["," "}"])
   (#set! local.rename "{old} = {new}"))
 ((variable_declarator
   name: (identifier) (tuple_expression (argument . (identifier) @local.reference .)))

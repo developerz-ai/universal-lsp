@@ -146,6 +146,13 @@ set(safety
     SwiftEvidenceNeedsNoParsing SwiftOrdinaryLoad)
 set(lsp RefusesSavedRuntimeHook ChecksDestinationInOpenClass OrdinaryMethodReturnsExactEdit
     RefusesPythonEntryPoint)
+if(write_targets)
+    set(safety WriteTargetTypescript WriteTargetTypescriptStrictBindings
+        WriteTargetTypescriptDefaultReexport WriteTargetRust
+        WriteTargetJava WriteTargetJavaFilename WriteTargetCsharp WriteTargetQualifiedDelete)
+    set(lsp WriteTargetLiveBinding WriteTargetLiveJavaFilename WriteTargetLocalRustEdition
+        WriteTargetLocalCsharpVerbatim CsharpAnonymousObjectLocalRename)
+endif()
 list(TRANSFORM safety PREPEND "MutationSafety.")
 list(TRANSFORM lsp PREPEND "MutationLsp.")
 set(cases ${safety} ${lsp})
@@ -167,6 +174,11 @@ add_test(NAME engine_mcp_mutation_test.ulsp_18_mutation_safety COMMAND ${CMAKE_C
     -Dtest_binary=$<TARGET_FILE:engine_mcp_mutation_test>
     -P "${CMAKE_CURRENT_BINARY_DIR}/mutation-matrix-$<CONFIG>.cmake")
 set_tests_properties(engine_mcp_mutation_test.ulsp_18_mutation_safety PROPERTIES
+    LABELS "integration;concurrency")
+add_test(NAME engine_mcp_mutation_test.ulsp_18_write_targets COMMAND ${CMAKE_COMMAND}
+    -Dtest_binary=$<TARGET_FILE:engine_mcp_mutation_test> -Dwrite_targets=ON
+    -P "${CMAKE_CURRENT_BINARY_DIR}/mutation-matrix-$<CONFIG>.cmake")
+set_tests_properties(engine_mcp_mutation_test.ulsp_18_write_targets PROPERTIES
     LABELS "integration;concurrency")
 
 # The built binary over stdio: `ulsp init`, then `ulsp serve --mcp --no-daemon`

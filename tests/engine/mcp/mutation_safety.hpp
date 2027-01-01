@@ -74,22 +74,50 @@ protected:
         }
     }
 
+    void prepare(const Files& input) {
+        // The scenario owns the whole repository, including on the first call,
+        // when CliFixture has already copied the default polyglot sample.
+        const auto before = bytes();
+        for (const auto& [path, text] : before) {
+            if (!input.contains(path)) {
+                fs::remove(repo() / path);
+                if (session_) {
+                    events_->add(repo(), path);
+                }
+            }
+        }
+        for (const auto& [path, text] : input) {
+            const auto existing = before.find(path);
+            if (existing != before.end() && existing->second == text) {
+                continue;
+            }
+            if (session_) {
+                write_file(path, text);
+            } else {
+                spit(repo() / path, text);
+            }
+        }
+        // A table of scenarios shares one handshake and refreshes via the watcher.
+        if (session_) {
+            if (before != input) {
+                warm();
+            }
+        } else {
+            start();
+        }
+        ASSERT_EQ(bytes(), input);
+    }
+
     void check(const Files& input, const std::string& name, const std::string& where,
                std::string_view why, const std::string& destination = "renamed",
                const Files& after = {}, bool both = true,
                std::optional<std::string_view> delete_why = std::nullopt,
                const Files& after_delete = {}, bool force_rename = false,
                bool hard_rename_preview = true, bool hard_delete_preview = true) {
-        fs::remove_all(repo());
-        fs::create_directories(repo());
-        for (const auto& [path, text] : input) {
-            spit(repo() / path, text);
-        }
-        start();
+        ASSERT_NO_FATAL_FAILURE(prepare(input));
         const auto handle = handle_at(name, where);
         ASSERT_FALSE(handle.empty());
         const auto snapshot = bytes();
-        ASSERT_EQ(snapshot, input);
         const auto probe = [&](const std::string& tool, const std::string& args,
                                std::string_view blocker, const Files& expected, bool hard) {
             const auto preview_request = args + '}';

@@ -1,5 +1,3 @@
-// Rename the selected family and its proven uses. The write planner surfaces
-// uncertain references and hard semantic blockers before committing edits.
 #include "engine/core/count.hpp"
 #include "engine/index/callers.hpp"
 #include "engine/index/name_family.hpp"
@@ -18,7 +16,6 @@
 #include "mcp/tools/write_plan.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <limits>
 #include <map>
 #include <tuple>
@@ -37,16 +34,6 @@ struct RenameParams {
     bool allow_heuristic = false;
     detail::Keep keep{{}};
 };
-
-bool identifier(std::string_view s) {
-    if (s.empty() || (std::isdigit(static_cast<unsigned char>(s.front())) != 0)) {
-        return false;
-    }
-    return std::all_of(s.begin(), s.end(), [](char c) {
-        const auto u = static_cast<unsigned char>(c);
-        return std::isalnum(u) != 0 || c == '_' || c == '$' || u >= 0x80U;
-    });
-}
 
 using Site = detail::RenameSite;
 
@@ -76,8 +63,8 @@ public:
             return f;
         }
         if (const auto reason = indexer::mutation_blocker(
-                snap_, row_, p_.new_name, detail::name_scan_to_write(env_, scan_limit),
-                family_.nodes)) {
+                snap_, row_, indexer::rename_identity(snap_.symbols().language(row_), p_.new_name),
+                detail::name_scan_to_write(env_, scan_limit), family_.nodes)) {
             f.status = "refused";
             f.summary = reason->message() + "; nothing was written";
             return f;
@@ -145,7 +132,16 @@ public:
         request.again = again();
         request.notes = std::move(notes);
         for (auto& [file, edits] : edits_of(open)) {
-            request.files.push_back({file, texts_.at(file), std::move(edits)});
+            const auto& text = texts_.at(file);
+            const auto& language = detail::language_of(snap_, file);
+            if (const auto blocker = indexer::rename_targets(
+                    language, snap_.files()[file]->path, text, edits,
+                    indexer::rename_edition(&snap_, language.id(), file), env_.deadline.stop())) {
+                f.status = "refused";
+                f.summary = blocker->message() + "; nothing was written";
+                return f;
+            }
+            request.files.push_back({file, text, std::move(edits)});
         }
         f = detail::commit(env_, request);
         if (blocked && f.status == "preview") {
@@ -157,7 +153,6 @@ public:
     }
 
 private:
-    /// Every site with its text checked. False: a file drifted, `f` says so.
     bool collect(render::Frame& f) {
         std::map<std::pair<std::uint32_t, std::uint32_t>, Site> found;
         family_ = indexer::name_family(snap_, node_, detail::name_scan(env_, scan_limit));
@@ -248,7 +243,6 @@ private:
         return true;
     }
 
-    /// Moves the names that files hand it out by along with who takes it from them.
     bool hand_out(render::Frame& f) {
         auto keys = detail::follow_hand_outs(
             snap_, node_, p_.allow_heuristic, p_.keep, detail::name_scan(env_, scan_limit),
@@ -277,8 +271,6 @@ private:
         return &it->second;
     }
 
-    /// By file. A plan has a copy of the text too, which no place may ask for: that is the file's
-    /// length for each of them.
     std::map<std::uint32_t, std::vector<edit::TextEdit>> edits_of(const detail::OpenSites& open) {
         std::map<std::uint32_t, std::vector<edit::TextEdit>> out;
         detail::OpenSites renamed;
@@ -298,8 +290,14 @@ private:
         const auto spelled = indexer::renamed_spellings(snap_, node_, places, p_.new_name, scan);
         for (std::size_t i = 0; i < renamed.size(); ++i) {
             const Site& s = *renamed[i];
+            const auto before = std::string_view(texts_.at(s.file));
+            const auto id = snap_.files()[s.file]->language();
+            auto old = std::string_view(old_name_);
+            if (!before.substr(s.begin).starts_with(old)) {
+                old = indexer::rename_identity(id, old);
+            }
             out[s.file].push_back(detail::name_edit(
-                snap_.files()[s.file]->path, texts_.at(s.file), s.begin, old_name_,
+                snap_.files()[s.file]->path, before, s.begin, old,
                 keys_.along.contains({s.file, s.begin}) ? p_.new_name : spelled[i]));
         }
         return out;
@@ -354,7 +352,6 @@ private:
         return out;
     }
 
-    /// This call as a preview, naming the symbol by handle.
     render::Call again() const {
         return env_.call.without("apply").with("handle",
                                                render::quote(indexer::symbol_handle(snap_, row_)));
@@ -431,7 +428,8 @@ render::Frame rename(const ToolEnv& env, const RenameParams& p) {
     }
     const auto& t = snap.symbols();
     const std::string old_name(t.name(*row));
-    if (!identifier(p.new_name) || p.new_name == old_name) {
+    const auto language = t.language(*row);
+    if (!indexer::rename_identifier(language, p.new_name) || p.new_name == old_name) {
         throw BadArgument("rename", "new_name \"" + p.new_name + "\" is not a new identifier",
                           "pass a valid identifier different from \"" + old_name + "\"");
     }
@@ -453,7 +451,9 @@ render::Frame rename(const ToolEnv& env, const RenameParams& p) {
         f.body = "fix: edit the title where the test stands\n";
         return f;
     }
-    if (old_name.ends_with('=') && identifier(old_name.substr(0, old_name.size() - 1))) {
+    if (old_name.ends_with('=') &&
+        indexer::rename_identifier(language,
+                                   std::string_view(old_name).substr(0, old_name.size() - 1))) {
         f.status = "refused";
         f.summary = old_name + " is what an assignment calls (`x." +
                     old_name.substr(0, old_name.size() - 1) +

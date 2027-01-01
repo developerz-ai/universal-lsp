@@ -158,6 +158,12 @@ const std::vector<Taken>& cases() {
          {{"a.cpp", "class Till {\nprivate:\n  virtual int load() { return 1; }\n};\n"
                     "class Low : public Till {\n  int fetch() { return 2; }\n};\n"}},
          {"a.cpp:6  method Low::fetch, which would override this one"}},
+        // `t.fetch()` finds the one below first, and may not call it.
+        {"PrivateMethodThatHidesTheOneAboveCpp",
+         "a.cpp",
+         {{"a.cpp", "struct Base {\n  int fetch() { return 1; }\n};\nclass Low : public Base {\n"
+                    "  int load() { return 2; }\n};\nint go(Low t) { return t.fetch(); }\n"}},
+         {"a.cpp:2  method Base::fetch, which this one would override"}},
         {"FunctionOfThePackageGo",
          "till/a.go",
          {{"till/a.go", "package till\n\nfunc load() int { return 1 }\n"},
@@ -183,8 +189,34 @@ const std::vector<Taken>& cases() {
           {"main.kt", "fun go(): Int {\n    val fetch = made()\n    return load()\n}\n"}},
          {},
          {"main.kt:2  val fetch = made()"}},
+        {"LocalThatACallOnANumberGivesKotlin",
+         "a.kt",
+         {{"a.kt", "fun load(): Int = 1\n"},
+          {"main.kt", "fun go(): Int {\n    val fetch = 1.let { { 3 } }\n    return load()\n}\n"}},
+         {},
+         {"main.kt:2  val fetch = 1.let { { 3 } }"}},
+        {"LocalThatACallOnTheNextLineGivesKotlin",
+         "a.kt",
+         {{"a.kt", "fun load(): Int = 1\n"},
+          {"main.kt", "fun go(): Int {\n    val fetch = \"a\"\n        .let { { 3 } }\n"
+                      "    return load()\n}\n"}},
+         {},
+         {"main.kt:2  val fetch = \"a\""}},
+        {"LocalThatIsGivenByAFunctionCalledFunKotlin",
+         "a.kt",
+         {{"a.kt", "fun load(): Int = 1\n"},
+          {"main.kt", "fun go(): Int {\n    val fetch = fund(3)\n    return load()\n}\n"}},
+         {},
+         {"main.kt:2  val fetch = fund(3)"}},
         // Counter-examples: nothing of that name is in sight there, or it is a name of another
         // kind.
+        {"LocalThatIsANumberOrAStringKotlin",
+         "a.kt",
+         {{"a.kt", "fun load(): Int = 1\n"},
+          {"main.kt", "fun go(): Int {\n    val fetch = 3.5 // three\n    return load()\n}\n"
+                      "fun far(): Int {\n    val fetch = \"a b\"\n    return load()\n}\n"
+                      "fun low(): Int { val fetch = 3; return load() }\n"}},
+         {}},
         {"ParameterThatIsNotCalledKotlin",
          "a.kt",
          {{"a.kt", "fun load(): Int = 1\n"},

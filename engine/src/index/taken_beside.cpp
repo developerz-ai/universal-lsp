@@ -100,9 +100,11 @@ public:
         if (const auto own = own_.find(node); own != own_.end()) {
             return judged(own->second, other, Where::there, true);
         }
+        // C++ looks for the name before it asks who may use it: a private one below hides this too.
         if (const auto base = above_.find(node);
             base != above_.end() &&
-            (is_virtual(other) || (!own_alone(other) && !own_alone(base->second.first)))) {
+            (is_virtual(other) || (!own_alone(other) && (!own_alone(base->second.first) ||
+                                                         t_.language(other) == "cpp")))) {
             return judged(base->second.first, other, Where::above, base->second.second);
         }
         // A private one below hides it all the same, or is taken for one that overrides it.

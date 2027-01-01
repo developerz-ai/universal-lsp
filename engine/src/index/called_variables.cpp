@@ -14,6 +14,25 @@ std::string_view after_blanks(std::string_view text) {
     return text.substr(std::min(text.find_first_not_of(" \t\r\n"), text.size()));
 }
 
+/// Whether `value` is a number or a string and nothing behind it: what `1.let { { 3 } }` gives may
+/// be called.
+bool is_literal(std::string_view value) {
+    const bool quoted = value.starts_with('"') || value.starts_with('\'');
+    const auto end = quoted ? value.find(value.front(), 1) + 1 // 0 where that is none
+                            : std::min(value.find_first_not_of("0123456789_."), value.size());
+    if (end == 0) {
+        return false;
+    }
+    auto rest = value.substr(end);
+    rest = rest.substr(std::min(rest.find_first_not_of(" \t\r"), rest.size()));
+    if (rest.starts_with("//")) {
+        rest = rest.substr(std::min(rest.find('\n'), rest.size()));
+    }
+    const auto next = after_blanks(rest);
+    return next.empty() || std::string_view(";,)}").find(rest.front()) != std::string_view::npos ||
+           (rest.front() == '\n' && !next.starts_with('.') && !next.starts_with('?'));
+}
+
 } // namespace
 
 bool begins_arguments(std::string_view behind, std::string_view language) {
@@ -25,11 +44,11 @@ std::optional<bool> holds_a_function(const IndexSnapshot& snap, std::string_view
     behind = after_blanks(behind);
     if (behind.starts_with('=')) {
         const auto value = after_blanks(behind.substr(1));
-        if (value.starts_with('{') || value.starts_with("::") || value.starts_with("fun")) {
+        if (value.starts_with('{') || value.starts_with("::") || value.starts_with("fun(") ||
+            value.starts_with("fun ")) {
             return true;
         }
-        const bool literal = value.find_first_of("\"'0123456789") == 0;
-        return literal ? std::optional(false) : std::nullopt;
+        return is_literal(value) ? std::optional(false) : std::nullopt;
     }
     if (!behind.starts_with(':')) {
         return std::nullopt; // `{ fetch -> load() }`, `for (fetch in all)`

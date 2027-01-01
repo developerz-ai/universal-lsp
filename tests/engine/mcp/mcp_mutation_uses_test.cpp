@@ -87,6 +87,16 @@ TEST_F(MutationSafety, SwiftNameOfTheBackingOfAnother) {
           "till", "View.swift:4", "a property wrapper would declare", "_isShown", {}, false);
 }
 
+// Its own backing goes with it: `__isOpen` of the one, and `_isOpen` of the other, which is free by
+// then.
+TEST_F(MutationSafety, SwiftStateByTheNameOfItsOwnBacking) {
+    const std::string head = "import SwiftUI\nstruct Panel {\n    @State var ";
+    const Files plain{{"View.swift", head + "isOpen = false\n}\n"}};
+    const Files marked{{"View.swift", head + "_isOpen = false\n}\n"}};
+    check(plain, "isOpen", "View.swift:3", {}, "_isOpen", marked, false);
+    check(marked, "_isOpen", "View.swift:3", {}, "isOpen", plain, false);
+}
+
 // Of another type it is another's.
 TEST_F(MutationSafety, SwiftStateBesideAnotherTypesBacking) {
     const std::string other = "struct Other {\n    var _isShown = true\n}\n";

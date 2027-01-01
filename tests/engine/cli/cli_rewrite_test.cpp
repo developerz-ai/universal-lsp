@@ -2,6 +2,7 @@
 // syntax skipped per file, nothing written when a file cannot be replaced, and
 // a failure midway reported file by file. And plain `sg` with the relational
 // rules a rewrite does not take.
+#include "../edit/stopped_calls.hpp"
 #include "cli/verbs.hpp"
 #include "cli_fixture.hpp"
 
@@ -90,6 +91,30 @@ TEST_F(CliRewrite, NextOfADryRunWritesWhatItShowed) {
     EXPECT_EQ(run({words.begin() + 1, words.end()}).exit, Exit::ok) << next[0].as_string();
     EXPECT_EQ(slurp(repo() / "rw/a.ts"), "-g('a b', 'it');\n");
     EXPECT_EQ(slurp(repo() / "other/b.ts"), "f(2);\n");
+}
+
+// On a disk that cannot swap two files nothing has the name of one for a moment, and a call was
+// killed then.
+TEST_F(CliRewrite, SgRewriteGivesAFileBackThatHasNoNameFirst) {
+    spit(repo() / "rw/a.ts", "f(1);\n");
+    spit(repo() / "rw/b.ts", "f(2);\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto dir = repo() / "rw" / staging_name('w', "f(2);\n", "g(2);\n", "b.ts");
+    fs::create_directory(dir);
+    fs::rename(repo() / "rw/b.ts", dir / "b.ts");
+    spit(dir / edit::detail::staged_name, "g(2);\n");
+    const std::vector<std::string_view> rewrite{"sg",         "f($X)",     "rw",   "--lang",
+                                                "typescript", "--rewrite", "h($X)"};
+    auto dry = rewrite;
+    dry.emplace_back("--dry-run");
+    static_cast<void>(run(dry));
+    EXPECT_FALSE(fs::exists(repo() / "rw/b.ts")) << "a dry run writes nothing";
+    const auto r = run(rewrite);
+    EXPECT_EQ(r.exit, Exit::ok) << r.out << r.err;
+    EXPECT_NE(r.out.find("put back: rw/b.ts"), std::string::npos) << r.out;
+    EXPECT_EQ(slurp(repo() / "rw/a.ts"), "h(1);\n");
+    EXPECT_EQ(slurp(repo() / "rw/b.ts"), "h(2);\n");
+    EXPECT_FALSE(fs::exists(dir));
 }
 
 // `whole`: what was written goes back. Else a.ts cannot, and is named.

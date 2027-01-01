@@ -20,6 +20,7 @@
 #include "mcp/tools/common.hpp"
 #include "mcp/tools/refuse_unseen.hpp"
 #include "mcp/tools/rename_sites.hpp"
+#include "mcp/tools/stopped_move.hpp"
 #include "mcp/tools/symbol_edit.hpp"
 #include "mcp/tools/unreadable.hpp"
 #include "mcp/tools/write_plan.hpp"
@@ -228,6 +229,11 @@ render::Frame not_there(const std::string& target, const std::string& why) {
 }
 
 render::Frame edit_symbol(const ToolEnv& env, const EditParams& p) {
+    if (p.apply) {
+        if (auto ended = detail::end_stopped_writes(env, "edit_symbol", p.spec)) {
+            return *std::move(ended);
+        }
+    }
     const auto& snap = *env.snap;
     render::Frame f;
     const auto row = detail::one_to_write(env, p.spec, f);

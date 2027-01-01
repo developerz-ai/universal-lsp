@@ -9,6 +9,7 @@
 #include "engine/core/one_line.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/core/shell_word.hpp"
+#include "engine/edit/move_files.hpp"
 #include "engine/edit/structural_rewrite.hpp"
 #include "engine/edit/text_edit.hpp"
 #include "engine/index/path_scope.hpp"
@@ -139,17 +140,37 @@ std::vector<Rule> read_rules(const std::string& text, const std::string& source)
     return out;
 }
 
+/// Before the files are read, puts back what a call that was killed had out of its place. Says
+/// which.
+std::string put_back_stopped(const fs::path& root) {
+    const auto stopped = edit::put_back_stopped(root);
+    if (!stopped.stuck.empty()) {
+        throw VerbFailure(Exit::internal,
+                          "nothing was written: a call that was stopped, or one in another "
+                          "container, has a file out of its place in " +
+                              core::path_beneath(root, stopped.stuck.front()) + "/",
+                          "see that no call is at work there, and move it back by hand");
+    }
+    std::string out;
+    for (const auto& path : stopped.back) {
+        out += "put back: " + core::path_beneath(root, path) +
+               " (a call that was stopped had it out of its place)\n";
+    }
+    return out;
+}
+
 } // namespace
 
 Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::string& replacement,
                   const edit::ReplaceFault& fault) {
     const auto& lang = language(s, params.lang);
     const auto pattern = compile(lang, params.pattern);
+    const bool dry_run = s.args().has("--dry-run");
+    const auto back = dry_run ? std::string() : put_back_stopped(s.root());
     const auto snap = s.open_for_query().snapshot();
     s.attach_index(*snap);
     Session::require_fresh(*snap);
     const auto scope = scope_of(s, *snap, params.paths);
-    const bool dry_run = s.args().has("--dry-run");
 
     struct Planned {
         std::string path;
@@ -273,7 +294,7 @@ Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::st
         d.set(s.data(), "not_written", not_written);
         d.set(s.data(), "restored", restored);
     }
-    a.text = diff + refused_text + split + a.summary + "\n";
+    a.text = back + diff + refused_text + split + a.summary + "\n";
     if (dry_run && replaced != 0) {
         std::string write = "ulsp sg --root " + core::shell_word(s.root().string()) + " --lang " +
                             core::shell_word(params.lang) +

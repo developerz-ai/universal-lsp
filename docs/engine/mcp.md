@@ -975,9 +975,14 @@ doc comment, and what a plugin marks as `@doc.attribute` (Elixir's `@doc` and `@
 
 A file with CRLF line ends gets CRLF from every edit. The new file is on the disk before it takes
 the old one's name (fsync, then the swap, then the directory): a machine that stops has one or the
-other, never an empty one. No tool writes to a file on a disk that cannot swap two files in one step (NFS,
-exFAT, some mounts): a save made at that moment would be lost. The answer is an error that says so, and the
-preview shows what to write by hand. A file that a program has open for writing is not written either, where
+other, never an empty one. On a disk that cannot swap two files in one step (NFS, sshfs, a drive of Windows
+under WSL) the old one is taken out of its place first and the new one gets the name by a link, so that a save
+made at that moment stays. For a moment there is no file of the name. A call that is killed then leaves it in
+`.ulsp-tmp-w*` beside its place, and the next `edit_symbol` or `rename` with `apply:true` puts it back before
+anything else and is `refused`: settle, then make the same call. Where a call in another container has it,
+nothing is written till that is settled by hand. No tool writes to a file on a disk that gives no second names
+either (exFAT, some mounts). The answer is an error that says so, and the preview shows what to write by hand.
+A file that a program has open for writing is not written either, where
 the system tells it: on Linux and Windows, not on macOS, and not on every network disk. There what that
 program writes after the edit is lost.
 
@@ -986,7 +991,8 @@ stay after a `delete`, and neither parse check nor definition says so.
 
 New parse errors are counted in the scripts and styles inside a Vue, Svelte or HTML file too.
 
-`ulsp sg --rewrite` is not checked so: its pattern may well be meant to change many definitions.
+`ulsp sg --rewrite` is not checked so: its pattern may well be meant to change many definitions. It writes by
+the same steps, puts such a file back first too, says which (`put back: …`), and goes on with it.
 
 **One symbol, several definitions.** No edge joins the parts of a C# partial class, a Ruby
 class opened again, the blocks of a C++ namespace, or what TypeScript merges; a rename of one

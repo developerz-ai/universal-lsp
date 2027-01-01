@@ -29,12 +29,14 @@ void PrintTo(const QualifiedRename& c, std::ostream* out) {
 
 const std::vector<QualifiedRename>& qualified_renames() {
     static const std::vector<QualifiedRename> kCases{
+        // A package-private class can be renamed in place. Keep the uses fully
+        // qualified, but in the same package so they can still access the class.
         {"Java",
-         {{"shop/Till.java", "package shop;\npublic class Till {\n"
+         {{"shop/Till.java", "package shop;\nclass Till {\n"
                              "  public static int make() { return 1; }\n"
                              "  public static class Slip {}\n}\n"},
-          {"desk/Ext.java", "package desk;\nclass Ext extends shop.Till {}\n"},
-          {"desk/Use.java", "package desk;\nclass Use {\n  shop.Till field;\n"
+          {"shop/Ext.java", "package shop;\nclass Ext extends shop.Till {}\n"},
+          {"shop/Use.java", "package shop;\nclass Use {\n  shop.Till field;\n"
                             "  Object b() { return new shop.Till(); }\n"
                             "  int c() { return shop.Till.make(); }\n"
                             "  boolean d(Object o) { return o instanceof shop.Till; }\n"

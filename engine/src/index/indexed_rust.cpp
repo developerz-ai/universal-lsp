@@ -68,7 +68,7 @@ IndexedRust::IndexedRust(std::uint32_t own, const FileFacts& facts)
 IndexedRust::~IndexedRust() = default;
 
 template <class Question>
-RustTaken IndexedRust::ask(const IndexSnapshot& snap, const Question& question) {
+auto IndexedRust::ask(const IndexSnapshot& snap, const Question& question) {
     const std::scoped_lock lock(mutex_);
     files_->of(&snap);
     // Not put back by one that throws: it is in the middle of a walk.
@@ -94,6 +94,10 @@ RustTaken IndexedRust::bound(const IndexSnapshot& snap, std::uint32_t file, std:
 RustTaken IndexedRust::reached(const IndexSnapshot& snap, std::uint32_t file, std::uint32_t module,
                                std::uint32_t at, std::string_view path) {
     return ask(snap, [&](RustLinks& links) { return links.reached(file, module, at, path); });
+}
+
+std::uint16_t IndexedRust::edition(const IndexSnapshot& snap, std::uint32_t file) {
+    return ask(snap, [&](RustLinks& links) { return links.edition(file); });
 }
 
 } // namespace ulsp::indexer

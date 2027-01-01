@@ -72,6 +72,7 @@ public:
     /// What `path` means that code writes at byte `at` of `file`, in module `module` of it (a
     /// definition; kNone: the file's own): `till::open` of a call.
     RustTaken reached(FileId file, std::uint32_t module, std::uint32_t at, std::string_view path);
+    std::uint16_t edition(FileId file);
 
     /// How many answers it keeps.
     std::size_t kept() const noexcept;

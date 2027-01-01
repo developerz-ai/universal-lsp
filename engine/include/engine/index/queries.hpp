@@ -66,6 +66,10 @@ std::vector<std::string> arities(const IndexSnapshot& snap, std::span<const Row>
 /// about one symbol then names them all and answers for none; a walk may start from every one.
 /// Of a container these are the places the spec names: one for a handle or a path.
 std::vector<std::vector<Row>> named_symbols(const IndexSnapshot& snap, std::string_view spec);
+/// Delete lookup: an explicit symbolic qualifier must match in full after separator
+/// normalization, without suffix, module or directory fallback. File and handle selectors remain.
+std::vector<std::vector<Row>> exactly_qualified_symbols(const IndexSnapshot& snap,
+                                                        std::string_view spec);
 
 /// `symbol`, one of named_symbols, and behind it every other place of its container: what uses
 /// a class uses it wherever it is opened, so a question about that is about them all, whichever

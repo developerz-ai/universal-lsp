@@ -9,7 +9,6 @@
 #include <set>
 #include <span>
 #include <string>
-#include <tuple>
 #include <utility>
 
 namespace ulsp::analysis::resolve {
@@ -48,11 +47,10 @@ struct Items {
 };
 
 Items whole(const std::set<RustItem>& modules) {
-    Items out;
+    Items out{.defs = {}, .spaces = modules};
     for (const auto& module : modules) {
         out.defs.emplace(module, true);
     }
-    out.spaces = modules;
     return out;
 }
 
@@ -101,8 +99,10 @@ public:
 
     std::size_t kept() const noexcept { return known_.size(); }
 
-    /// By each `name` on the way, or, `bound`, by what is bound to it. `place`: by the one that
-    /// stands there in the tree.
+    std::uint16_t edition(FileId file) {
+        return files_.crates().edition(files_.path(file), tree_.roots(file));
+    }
+
     RustTaken taken(FileId file, std::uint32_t row, std::string_view name, bool bound,
                     std::optional<std::uint32_t> place = std::nullopt) {
         const auto* const facts = files_.facts(file);
@@ -195,9 +195,7 @@ private:
                  bool way = false) {
         auto at = start(from, path, depth, way);
         for (; !path.empty() && !at.defs.empty(); path = path.subspan(1)) {
-            Items next;
-            next.outside = at.outside;
-            next.untold = at.untold;
+            Items next{.defs = {}, .spaces = {}, .outside = at.outside, .untold = at.untold};
             for (const auto& space : at.spaces) {
                 next.add(item(space, path.front(), depth, way || path.size() > 1,
                               !tree_.inside(from.module, space)));
@@ -317,10 +315,8 @@ private:
         }
         const auto& facts = *files_.facts(from.module.first);
         if (of_a_function(from.module.first, from.at, name)) {
-            Items out;
-            out.builds = Builds::all;
-            out.untold = true; // from where in it, and which of two
-            return out;
+            // The name is local; which binding it means depends on where it is used.
+            return {.defs = {}, .spaces = {}, .untold = true, .builds = Builds::all};
         }
         const auto& blocks = tree_.blocks_of(from.module.first);
         Items out;
@@ -490,6 +486,10 @@ RustTaken RustLinks::bound(FileId file, std::uint32_t row, std::string_view name
 RustTaken RustLinks::reached(FileId file, std::uint32_t module, std::uint32_t at,
                              std::string_view path) {
     return walk_->reached({.module = {file, module}, .at = at, .use = false}, path);
+}
+
+std::uint16_t RustLinks::edition(FileId file) {
+    return walk_->edition(file);
 }
 
 std::size_t RustLinks::kept() const noexcept {

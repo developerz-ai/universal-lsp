@@ -235,8 +235,9 @@ bool asks_for_other_side(const ToolEnv& env, std::string_view spec,
 }
 
 std::optional<indexer::Row> one_to_write(const ToolEnv& env, std::string_view spec,
-                                         render::Frame& frame) {
-    const auto symbols = named(*env.snap, spec);
+                                         render::Frame& frame, bool qualified_exact) {
+    const auto symbols = qualified_exact ? indexer::exactly_qualified_symbols(*env.snap, bare(spec))
+                                         : named(*env.snap, spec);
     if (symbols.empty()) {
         frame = not_found(*env.snap, spec, env.call);
         return std::nullopt;

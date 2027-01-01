@@ -55,6 +55,8 @@ public:
     /// Whether the code of the file at `path`, of the crates `roots`, reads the path of a `use`
     /// from the root of its crate: the edition of 2015.
     bool paths_from_root(std::string_view path, std::span<const FileId> roots) const;
+    /// Zero when the build targets do not establish a single edition.
+    std::uint16_t edition(std::string_view path, std::span<const FileId> roots) const;
     /// What crate `name` is to that code.
     Named named(std::string_view path, std::span<const FileId> roots, std::string_view name) const;
 

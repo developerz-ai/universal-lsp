@@ -1,13 +1,3 @@
-// L3 rename: the definition plus every reference the resolver proved means
-// it, with open documents edited at their buffer positions. Anything only
-// guessed — a candidate edge, a heuristic receiver, a same-name fallback, a
-// use found lexically — or not explained at all (a use of the name no edge
-// covers) makes the rename refuse with the sites listed: an
-// editor rename has no `allow_heuristic`, and a wrong rename is silent
-// damage (the MCP `rename` tool shares the same reference sites). A type takes its
-// constructors and the like along, a symbol its other definitions in the same scope
-// (indexer::NameUses::along), and a method what it overrides and what overrides it
-// (indexer::NameFamily).
 #include "engine/core/hash.hpp"
 #include "engine/index/callers.hpp"
 #include "engine/index/name_family.hpp"
@@ -21,7 +11,6 @@
 #include "lsp/rename_sites.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <iterator>
 #include <map>
 #include <set>
@@ -31,16 +20,6 @@ namespace ulsp::lsp::detail {
 namespace {
 
 constexpr std::string_view seam = "lsp rename";
-
-bool identifier(std::string_view s) {
-    if (s.empty() || std::isdigit(static_cast<unsigned char>(s.front())) != 0) {
-        return false;
-    }
-    return std::all_of(s.begin(), s.end(), [](char c) {
-        const auto u = static_cast<unsigned char>(c);
-        return std::isalnum(u) != 0 || c == '_' || c == '$' || u >= 0x80U;
-    });
-}
 
 struct Target {
     Cursor cursor;
@@ -88,7 +67,6 @@ indexer::NameFamily family_of(Service& service, const Symbol& symbol, const std:
     return family;
 }
 
-/// Where the family is used: a place that one of them proves is proven.
 std::vector<Site> family_references(Service& service, Places& places, const FilesByUri& files,
                                     const Symbol& symbol, const std::optional<Local>& own,
                                     const indexer::NameFamily& family,
@@ -174,7 +152,6 @@ void add_along(Places& places, const Symbol& symbol, const indexer::NameUses& us
     unique_sites(sites);
 }
 
-/// The keys that hand a symbol out, by document and offset.
 struct Keys {
     std::set<std::pair<std::string, std::uint32_t>> along; // renamed with it
     std::set<std::pair<std::string, std::uint32_t>> stay;
@@ -248,7 +225,6 @@ void leave_supers(Service& service, Places& places, const Symbol& symbol,
     });
 }
 
-/// A constructor or a destructor that is called what its type is stands for the type.
 void name_types(Service& service, std::vector<Symbol>& symbols, Cursor& cursor,
                 const std::stop_token& stop) {
     std::vector<Symbol> out;
@@ -343,8 +319,7 @@ Target target(Service& service, rpc::RequestContext& context, const ViewPtr& vie
     return {*cursor, std::move(first)};
 }
 
-/// A `WorkspaceEdit`. Each document's edits are of one text of it: `documentChanges` says
-/// which, so that a client that has another by now applies none of them.
+/// Each document's edits are of one version. `documentChanges` lets the client verify it.
 rpc::MutVal workspace_edit(Service& service, rpc::MutDoc& out, const std::vector<Edit>& edits) {
     struct File {
         std::optional<std::int64_t> version;
@@ -405,17 +380,23 @@ rpc::MutVal prepare(Service& service, rpc::RequestContext& context, const ViewPt
 rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr& view) {
     const std::string new_name(context.params().require("newName").as_string());
     const Target t = target(service, context, view);
-    if (!identifier(new_name) || new_name == t.cursor.name) {
+    const auto* lang = t.symbol.view ? t.symbol.view->language() : view->language();
+    const auto id = t.symbol.snap && t.symbol.row != kNoRow
+                        ? t.symbol.snap->symbols().language(t.symbol.row)
+                        : (lang ? lang->id() : std::string_view{});
+    if (!indexer::rename_identifier(id, new_name) || new_name == t.cursor.name) {
         throw core::ProtocolError(std::string(seam),
                                   "newName \"" + new_name + "\" is not a new identifier",
                                   "send an identifier different from \"" + t.cursor.name + "\"");
     }
     Places places(service);
+    const auto identity = indexer::rename_identity(id, new_name);
     if (t.symbol.view && t.symbol.def != kNone && t.symbol.view->language()) {
         const auto& doc = *t.symbol.view;
+        const auto path = source_path(doc.uri());
         if (const auto reason = indexer::mutation_hook(
-                *doc.language(), {doc.facts(context.stop()), t.symbol.def, doc.uri(), doc.text()},
-                new_name, context.stop())) {
+                *doc.language(), {doc.facts(context.stop()), t.symbol.def, path, doc.text()},
+                identity, context.stop())) {
             refuse(reason->message(), "edit the declaration and its dependent code together");
         }
     }
@@ -424,17 +405,18 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
         local_only ? indexer::NameFamily{} : family_of(service, t.symbol, context.stop());
     if (t.symbol.snap && t.symbol.row != kNoRow) {
         if (const auto reason = indexer::mutation_blocker(
-                *t.symbol.snap, t.symbol.row, new_name,
+                *t.symbol.snap, t.symbol.row, identity,
                 name_scan(service, t.symbol, 0, context.stop()), family.nodes)) {
             refuse(reason->message(), "edit the declaration and its dependent code together");
         }
     }
+    const auto files = files_by_uri(service, t.symbol);
     if (local_only) {
-        return workspace_edit(service, context.out(),
-                              rename_local(service, places, t.symbol, new_name, context.stop()));
+        auto edits = rename_local(service, places, t.symbol, new_name, context.stop());
+        validate_rename_edits(service, t.symbol, files, edits, context.stop());
+        return workspace_edit(service, context.out(), edits);
     }
     const auto own = own_local(service, t.symbol, context.stop());
-    const auto files = files_by_uri(service, t.symbol);
     std::vector<Site> sites =
         family_references(service, places, files, t.symbol, own, family, context.stop());
     for (Site& site : sites) { // the name in `class_name: "Shop::Customer"`
@@ -465,6 +447,7 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
     if (own) {
         check_scopes(*own, places.doc(own->view), new_name, context.stop());
     }
+    validate_rename_edits(service, t.symbol, files, edits, context.stop());
     return workspace_edit(service, context.out(), edits);
 }
 

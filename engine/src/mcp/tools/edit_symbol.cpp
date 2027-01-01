@@ -179,7 +179,7 @@ render::Frame not_alone(const std::string& target, const std::string& path,
 render::Frame edit_symbol(const ToolEnv& env, const EditParams& p) {
     const auto& snap = *env.snap;
     render::Frame f;
-    const auto row = detail::one_to_write(env, p.spec, f);
+    const auto row = detail::one_to_write(env, p.spec, f, p.op == "delete");
     if (!row) {
         return f;
     }

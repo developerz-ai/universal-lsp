@@ -221,6 +221,9 @@ std::optional<MutationBlocker> mutation_hook(const analysis::parse::Language& la
         return MutationBlocker{"destination would declare a runtime hook", path,
                                range.start_line + 1};
     }
+    if (destination && f.language == "java" && defs.kind[def] == DefKind::class_) {
+        return java_rename_file(language, from, *destination, stop);
+    }
     return std::nullopt;
 }
 

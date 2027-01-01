@@ -161,5 +161,127 @@ TEST_F(MutationSafety, CppSpecialization) {
           false);
 }
 
+TEST_F(MutationSafety, WriteTargetTypescript) {
+    for (const auto* word :
+         {"await",    "break",   "case",       "catch",     "class",    "const",  "continue",
+          "debugger", "default", "delete",     "do",        "else",     "enum",   "export",
+          "extends",  "false",   "finally",    "for",       "function", "if",     "implements",
+          "import",   "in",      "instanceof", "interface", "let",      "new",    "null",
+          "package",  "private", "protected",  "public",    "return",   "static", "super",
+          "switch",   "this",    "throw",      "true",      "try",      "typeof", "var",
+          "void",     "while",   "with",       "yield"}) {
+        SCOPED_TRACE(word);
+        check({{"a.ts", "export function fetch() {}\n"}}, "fetch", "a.ts:1", "a.ts:1", word, {},
+              false);
+    }
+    check({{"a.ts", "export class Till { fetch() {} }\n"}}, "fetch", "a.ts:1", {}, "class",
+          {{"a.ts", "export class Till { class() {} }\n"}}, false);
+    check({{"a.ts", "function* fetch() {}\n"}}, "fetch", "a.ts:1", "a.ts:1", "yield", {}, false);
+}
+
+TEST_F(MutationSafety, WriteTargetRust) {
+    const std::string manifest = "[package]\nname = \"till\"\nversion = \"0.1.0\"\nedition = \"";
+    const auto files = [&](const char* edition, const char* name) -> Files {
+        return {{"Cargo.toml", manifest + edition + "\"\n"},
+                {"src/lib.rs", std::string("pub fn ") + name + "() {}\n"}};
+    };
+    for (const auto* word :
+         {"_",      "abstract", "as",    "async",  "await", "become", "box",     "break",
+          "const",  "continue", "crate", "do",     "dyn",   "else",   "enum",    "extern",
+          "false",  "final",    "fn",    "for",    "gen",   "if",     "impl",    "in",
+          "let",    "loop",     "macro", "match",  "mod",   "move",   "mut",     "override",
+          "priv",   "pub",      "ref",   "return", "self",  "Self",   "static",  "struct",
+          "super",  "trait",    "true",  "try",    "type",  "typeof", "unsafe",  "unsized",
+          "use",    "virtual",  "where", "while",  "yield", "r#_",    "r#crate", "r#self",
+          "r#Self", "r#super"}) {
+        SCOPED_TRACE(word);
+        check(files("2024", "fetch"), "fetch", "src/lib.rs:1", "src/lib.rs:1", word, {}, false);
+    }
+    for (const auto* word : {"union", "gen", "r#type"}) {
+        SCOPED_TRACE(word);
+        check(files("2021", "fetch"), "fetch", "src/lib.rs:1", {}, word, files("2021", word),
+              false);
+    }
+}
+
+TEST_F(MutationSafety, WriteTargetJava) {
+    for (const auto* word :
+         {"_",       "abstract",   "assert",   "boolean",    "break",   "byte",
+          "case",    "catch",      "char",     "class",      "const",   "continue",
+          "default", "do",         "double",   "else",       "enum",    "extends",
+          "false",   "final",      "finally",  "float",      "for",     "goto",
+          "if",      "implements", "import",   "instanceof", "int",     "interface",
+          "long",    "native",     "new",      "null",       "package", "permits",
+          "private", "protected",  "public",   "record",     "return",  "sealed",
+          "short",   "static",     "strictfp", "super",      "switch",  "synchronized",
+          "this",    "throw",      "throws",   "transient",  "true",    "try",
+          "var",     "void",       "volatile", "while",      "yield"}) {
+        SCOPED_TRACE(word);
+        check({{"Till.java", "class Till {}\n"}}, "Till", "Till.java:1", "Till.java:1", word, {},
+              false);
+    }
+    check({{"Till.java", "class Till { void fetch() {} void use() { fetch(); } }\n"}}, "fetch",
+          "Till.java:1", "unqualified", "yield", {}, false);
+    check({{"Till.java", "class Till { void fetch() {} }\n"}}, "fetch", "Till.java:1", {}, "yield",
+          {{"Till.java", "class Till { void yield() {} }\n"}}, false);
+}
+
+TEST_F(MutationSafety, WriteTargetJavaFilename) {
+    check({{"src/Till.java", "public class Till {}\n"}}, "Till", "src/Till.java:1",
+          "in 'src/Till.java' would require filename 'src/Counter.java'", "Counter", {}, false);
+    check({{"Till.java", "class Till {}\n"}}, "Till", "Till.java:1", {}, "Counter",
+          {{"Till.java", "class Counter {}\n"}}, false);
+    check({{"Till.java", "public class Till { public class Panel {} }\n"}}, "Panel", "Till.java:1",
+          {}, "Counter", {{"Till.java", "public class Till { public class Counter {} }\n"}}, false);
+}
+
+TEST_F(MutationSafety, WriteTargetCsharp) {
+    const Files input{{"Till.cs", "class Till { void Fetch() {} }\n"}};
+    for (const auto* word :
+         {"abstract", "as",         "base",    "bool",     "break",     "byte",     "case",
+          "catch",    "char",       "checked", "class",    "const",     "continue", "decimal",
+          "default",  "delegate",   "do",      "double",   "else",      "enum",     "event",
+          "explicit", "extern",     "false",   "finally",  "fixed",     "float",    "for",
+          "foreach",  "goto",       "if",      "implicit", "in",        "int",      "interface",
+          "internal", "is",         "lock",    "long",     "namespace", "new",      "null",
+          "object",   "operator",   "out",     "override", "params",    "private",  "protected",
+          "public",   "readonly",   "ref",     "return",   "sbyte",     "sealed",   "short",
+          "sizeof",   "stackalloc", "static",  "string",   "struct",    "switch",   "this",
+          "throw",    "true",       "try",     "typeof",   "uint",      "ulong",    "unchecked",
+          "unsafe",   "ushort",     "using",   "virtual",  "void",      "volatile", "while"}) {
+        SCOPED_TRACE(word);
+        check(input, "Fetch", "Till.cs:1", "Till.cs:1", word, {}, false);
+    }
+    for (const auto* word : {"from", "record", "@class"}) {
+        SCOPED_TRACE(word);
+        check(input, "Fetch", "Till.cs:1", {}, word,
+              {{"Till.cs", std::string("class Till { void ") + word + "() {} }\n"}}, false);
+    }
+}
+
+TEST_F(MutationSafety, WriteTargetQualifiedDelete) {
+    const std::string other = "class Shop:\n    class Till:\n        def open(self): pass\n";
+    ASSERT_NO_FATAL_FAILURE(
+        prepare({{"a.py", "class Till:\n    def open(self): pass\n    def leave(self): pass\n"},
+                 {"b.py", other}}));
+    const auto request = R"({"handle":"Till.open","op":"delete","apply":true})";
+    const auto first = call("edit_symbol", request);
+    ASSERT_TRUE(first.text.starts_with("status: applied\n")) << first.text;
+    const std::string remained = "class Till:\n    def leave(self): pass\n";
+    const Files expected{{"a.py", remained}, {"b.py", other}};
+    EXPECT_EQ(bytes(), expected);
+    const auto immediate = call("edit_symbol", request);
+    EXPECT_FALSE(immediate.text.starts_with("status: applied\n")) << immediate.text;
+    EXPECT_EQ(bytes(), expected);
+    events_->add(repo(), "a.py");
+    warm();
+    for (const auto* retry : {request, R"({"handle":"Till::open","op":"delete","apply":true})",
+                              R"({"handle":"b.py:Till.open","op":"delete","apply":true})"}) {
+        const auto second = call("edit_symbol", retry);
+        EXPECT_TRUE(second.text.starts_with("status: not_found\n")) << second.text;
+        EXPECT_EQ(bytes(), expected);
+    }
+}
+
 } // namespace
 } // namespace ulsp::test

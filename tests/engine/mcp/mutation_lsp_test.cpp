@@ -80,5 +80,96 @@ TEST_F(MutationLsp, RefusesPythonEntryPoint) {
     EXPECT_EQ(slurp(repo() / "pyproject.toml"), manifest);
 }
 
+TEST_F(MutationLsp, WriteTargetLiveBinding) {
+    const std::string saved = "export function value() {}\n";
+    spit(repo() / "a.ts", saved);
+    start();
+    settle_index();
+    open(uri("a.ts"), "// draft\n" + saved, "typescript");
+    const auto bad = rename("a.ts", 1, 17, "await");
+    EXPECT_FALSE(bad.result().present());
+    EXPECT_NE(bad.message().find("a.ts:2"), std::string::npos) << bad.message();
+    const auto good = rename("a.ts", 1, 17, "async");
+    ASSERT_EQ(good.error(), 0) << good.message();
+    const auto edits = good.result().require("changes").require(uri("a.ts")).elements();
+    ASSERT_EQ(edits.size(), 1U);
+    EXPECT_EQ(edits[0].require("newText").as_string(), "async");
+    const auto range = edits[0].require("range");
+    EXPECT_EQ(range.require("start").require("line").as_int(), 1);
+    EXPECT_EQ(range.require("start").require("character").as_int(), 16);
+    EXPECT_EQ(range.require("end").require("character").as_int(), 21);
+    EXPECT_EQ(slurp(repo() / "a.ts"), saved);
+}
+
+TEST_F(MutationLsp, WriteTargetLiveJavaFilename) {
+    const std::string saved = "class Till {}\n";
+    spit(repo() / "Till.java", saved);
+    start();
+    settle_index();
+    open(uri("Till.java"), "public " + saved, "java");
+    const auto bad = rename("Till.java", 0, 14, "Counter");
+    EXPECT_FALSE(bad.result().present());
+    EXPECT_NE(bad.message().find("Till.java"), std::string::npos) << bad.message();
+    EXPECT_NE(bad.message().find("Counter.java"), std::string::npos) << bad.message();
+    EXPECT_EQ(slurp(repo() / "Till.java"), saved);
+    EXPECT_FALSE(fs::exists(repo() / "Counter.java"));
+}
+
+TEST_F(MutationLsp, WriteTargetLocalRustEdition) {
+    const std::string saved = "pub fn demo() { let total = 1; println!(\"{total}\"); }\n";
+    spit(repo() / "Cargo.toml",
+         "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n");
+    spit(repo() / "src/lib.rs", saved);
+    start();
+    settle_index();
+    open(uri("src/lib.rs"), "// draft\n" + saved, "rust");
+    const auto bad = rename("src/lib.rs", 1, 21, "await");
+    EXPECT_NE(bad.error(), 0);
+    EXPECT_FALSE(bad.result().present());
+    const auto good = rename("src/lib.rs", 1, 21, "gen");
+    ASSERT_EQ(good.error(), 0) << good.message();
+    const auto edits = good.result().require("changes").require(uri("src/lib.rs")).elements();
+    ASSERT_EQ(edits.size(), 2U);
+    std::size_t offset = 0;
+    for (const auto& e : edits) {
+        offset = saved.find("total", offset);
+        ASSERT_NE(offset, std::string::npos);
+        EXPECT_EQ(e.require("newText").as_string(), "gen");
+        const auto start = e.require("range").require("start");
+        EXPECT_EQ(start.require("line").as_int(), 1);
+        const auto column = start.require("character").as_int();
+        EXPECT_EQ(column, static_cast<std::int64_t>(offset));
+        EXPECT_EQ(e.require("range").require("end").require("character").as_int(), column + 5);
+        offset += 5;
+    }
+    EXPECT_EQ(slurp(repo() / "src/lib.rs"), saved);
+}
+
+TEST_F(MutationLsp, WriteTargetLocalCsharpVerbatim) {
+    const std::string saved = "class C { int M() { int @class = 1; return @class; } }\n";
+    spit(repo() / "escape.cs", saved);
+    start();
+    settle_index();
+    open(uri("escape.cs"), "// draft\n" + saved, "csharp");
+    const auto reply = rename("escape.cs", 1, 26, "total");
+    ASSERT_EQ(reply.error(), 0) << reply.message();
+    const auto edits = reply.result().require("changes").require(uri("escape.cs")).elements();
+    ASSERT_EQ(edits.size(), 2U);
+    std::size_t offset = 0;
+    for (const auto& e : edits) {
+        offset = saved.find("@class", offset);
+        ASSERT_NE(offset, std::string::npos);
+        const auto range = e.require("range");
+        EXPECT_EQ(range.require("start").require("line").as_int(), 1);
+        EXPECT_EQ(range.require("start").require("character").as_int(),
+                  static_cast<std::int64_t>(offset));
+        offset += 6;
+        EXPECT_EQ(range.require("end").require("character").as_int(),
+                  static_cast<std::int64_t>(offset));
+        EXPECT_EQ(e.require("newText").as_string(), "total");
+    }
+    EXPECT_EQ(slurp(repo() / "escape.cs"), saved);
+}
+
 } // namespace
 } // namespace ulsp::test

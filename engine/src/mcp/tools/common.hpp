@@ -99,7 +99,7 @@ bool asks_for_other_side(const ToolEnv& env, std::string_view spec,
 /// The one definition a call that writes is about, its `handle`. It takes nothing for
 /// granted: a second symbol of the name, a test's too, or an overload has it ask.
 std::optional<indexer::Row> one_to_write(const ToolEnv& env, std::string_view spec,
-                                         render::Frame& frame);
+                                         render::Frame& frame, bool qualified_exact = false);
 
 /// `impact` of these handles.
 render::Call impact_of(const std::vector<std::string>& handles);

@@ -285,6 +285,10 @@ Wherever a tool takes a `handle` it also takes a name, best fit first
 | `store.New`, `app.Repo`, `crate::store::New` | the one in that module, or in a file of that package or directory       |
 | `app/repo.py:Repo`, `repo.py:Repo`           | any of these, in the file or files whose path ends so                   |
 
+For `edit_symbol` with `op: "delete"`, a qualified name must match in full. Use the full
+name or its handle; a file selector narrows the search, but does not allow a shorter name
+to match the end of a longer one.
+
 In Ruby the separator before the last name says whose method is meant, as its documentation does:
 `Publish.call` and `Publish::call` the class's own, `Publish#call` an instance's. Where a class has
 only the other one, that one is answered for, and the answer says so first: `"Publish#latest" names
@@ -583,6 +587,14 @@ LSP returns an error instead of a `WorkspaceEdit`. The diagnostic identifies a r
 resolved reference. The checks do not expand macros or run framework code, and the diagnosed
 patterns are not a completeness guarantee.
 See [the issue 562 regression matrix and evidence limits](mutation-baseline.md).
+
+Rename checks the identifier and its role at the planned edit sites in TypeScript, Rust, Java
+and C#. A contextual word can be legal at the declaration but not at a use. Rust raw identifiers
+and C# verbatim identifiers are checked as written. An invalid site blocks the entire rename
+before a diff or edit is returned. A Java public top-level class
+rename that needs a different filename names the current and required paths; it never moves
+the file. A qualified `edit_symbol` delete requires the full qualification: after deleting
+`Till.open`, repeating the request will not select `Shop.Till.open`. Read lookups are unchanged.
 
 **A use by another name.** Java reads Kotlin's `size` as `getSize()`, and Kotlin Java's `getName()`
 as `name`: proven uses, and none of them spells the symbol. `references` lists them with the rest. A

@@ -15,7 +15,7 @@ void ThroughBases::tell(std::uint32_t node, NameUses& out) {
     if (!related.complete) {
         out.complete = false;
         out.relationship_limited = true;
-    } else {
+    } else if (!related.targets.empty()) {
         std::set<std::uint32_t> known;
         for (const auto base : out.overridden) {
             known.insert(g.canonical(base));
@@ -31,8 +31,9 @@ void ThroughBases::tell(std::uint32_t node, NameUses& out) {
         const auto own = users.by_symbol.find(g.canonical(node));
         out.through = users.all - (own == users.by_symbol.end() ? 0 : own->second);
     }
+    const auto entity = g.entity(node);
     out.overrides_unseen =
-        out.overridden.empty() && std::ranges::any_of(g.entity(node), [&](std::uint32_t twin) {
+        out.overridden.empty() && std::ranges::any_of(entity, [&](std::uint32_t twin) {
             const auto& ref = g.ref(twin);
             const auto& facts = snap_.files()[ref.file]->extracted->surface();
             const auto def = snap_.row_def(ref.row);
@@ -41,7 +42,7 @@ void ThroughBases::tell(std::uint32_t node, NameUses& out) {
                    (facts.language == "rust" && !facts.receiver_of(def).empty());
         });
     out.implicit = std::ranges::any_of(
-        g.entity(node), [&](std::uint32_t twin) { return runs_unnamed(snap_, g.ref(twin).row); });
+        entity, [&](std::uint32_t twin) { return runs_unnamed(snap_, g.ref(twin).row); });
 }
 
 const ThroughBases::Users& ThroughBases::users_of(const std::vector<std::uint32_t>& bases) {

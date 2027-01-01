@@ -386,6 +386,7 @@ add_library(ulsp_index
     src/index/file_record.cpp
     src/index/file_judge.cpp
     src/index/file_refs.cpp
+    src/index/file_now.cpp
     src/index/file_tables.cpp
     src/index/files_ahead.cpp
     src/index/elixir_aliases.cpp

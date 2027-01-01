@@ -60,7 +60,8 @@ void refuse_left(Places& places, const Symbol& definition, const EditedPlaces& e
 void refuse_unproven(const std::string& name, const std::vector<Site>& sites);
 
 /// While one of `places` names two things by one word (indexer::SharedWords).
-void refuse_shared_words(const Symbol& symbol, const std::vector<indexer::SitePlace>& places);
+void refuse_shared_words(const Symbol& symbol, const std::vector<indexer::SitePlace>& places,
+                         const indexer::NameScan& scan);
 
 /// While the index cannot place a use of the name, or one of two definitions may be of one symbol.
 void refuse_unexplained(const Symbol& symbol, const indexer::NameUses& uses);

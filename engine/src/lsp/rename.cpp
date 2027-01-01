@@ -356,7 +356,8 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
     leave_proven_elsewhere(files, symbol, own, sites);
     auto edits = module_edits(service, places, symbol, new_name, sites, uses, stop);
     refuse_unproven(cursor.name, sites);
-    refuse_shared_words(symbol, indexed_places(files, symbol, sites).places);
+    refuse_shared_words(symbol, indexed_places(files, symbol, sites).places,
+                        name_scan(service, symbol, 0, stop));
     refuse_unexplained(symbol, uses);
     refuse_accessors(symbol, family, uses);
     refuse_module_file(symbol);

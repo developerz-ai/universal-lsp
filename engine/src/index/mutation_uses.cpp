@@ -4,8 +4,8 @@
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/parser_pool.hpp"
 #include "analysis/parse/query_runner.hpp"
-#include "engine/core/hash.hpp"
 #include "engine/core/path_encoding.hpp"
+#include "index/file_now.hpp"
 #include "index/file_text.hpp"
 #include "index/mutation_safety.hpp"
 #include "index/mutation_text.hpp"
@@ -273,16 +273,17 @@ std::optional<MutationBlocker> stopped(const NameScan& scan, const std::string& 
 
 /// What the stub `rec` of a Python module says of `subject`, or the module of a stub.
 std::optional<MutationBlocker> other_half(const Subject& subject, const FileRecord& rec,
-                                          std::string_view text) {
+                                          FactsNow& now, std::string_view text) {
     const auto& from = *subject.from;
     if (rec.path == from.path || rec.language() != "python" ||
         module_name(rec.path) != subject.module) {
         return std::nullopt;
     }
-    if (core::hash128(text) != rec.content) {
+    const auto* read = now.of(text);
+    if (read == nullptr) {
         return MutationBlocker{"matching Python stub or implementation changed", rec.path, 1};
     }
-    const auto& facts = rec.extracted->facts();
+    const auto& facts = *read;
     for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
         if (facts.str(facts.defs.qualified_name[d]) ==
             from.facts.str(from.facts.defs.qualified_name[from.def])) {
@@ -295,16 +296,17 @@ std::optional<MutationBlocker> other_half(const Subject& subject, const FileReco
 
 /// The method of a script that extends that of `subject` by its path: `extends "res://base.gd"`.
 std::optional<MutationBlocker> godot_override(const Subject& subject, const FileRecord& rec,
-                                              std::string_view text) {
+                                              FactsNow& now, std::string_view text) {
     const auto& from = *subject.from;
     if (rec.path == from.path ||
         text.find("extends \"res://" + std::string(from.path) + '"') == std::string_view::npos) {
         return std::nullopt;
     }
-    if (core::hash128(text) != rec.content) {
+    const auto* read = now.of(text);
+    if (read == nullptr) {
         return MutationBlocker{"potential GDScript override changed", rec.path, 1};
     }
-    const auto& facts = rec.extracted->facts();
+    const auto& facts = *read;
     for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
         if (callable(facts.defs.kind[d]) && facts.str(facts.defs.name[d]) == subject.name) {
             return MutationBlocker{"GDScript override may need a joint edit", rec.path,
@@ -317,7 +319,7 @@ std::optional<MutationBlocker> godot_override(const Subject& subject, const File
 /// The names that a property wrapper makes, `$isOpen` and `_isOpen`, and whether an extension
 /// makes `description` what prints the type.
 std::optional<MutationBlocker> swift_use(const Subject& subject, const FileRecord& rec,
-                                         std::string_view text,
+                                         FactsNow& now, std::string_view text,
                                          std::optional<std::string_view> destination) {
     const auto& defs = subject.from->facts.defs;
     const auto def = subject.from->def;
@@ -327,7 +329,7 @@ std::optional<MutationBlocker> swift_use(const Subject& subject, const FileRecor
                                rec.path, 1};
     }
     if (destination && holds_value(defs.kind[def]) && !subject.owner.empty()) {
-        if (auto twin = swift_twin(rec, text, subject.owner, *destination, subject.wrapped)) {
+        if (auto twin = swift_twin(rec, now, text, subject.owner, *destination, subject.wrapped)) {
             return twin;
         }
     }
@@ -336,10 +338,11 @@ std::optional<MutationBlocker> swift_use(const Subject& subject, const FileRecor
         (defs.modifiers[def] & modifier::static_) != 0) {
         return std::nullopt;
     }
-    if (core::hash128(text) != rec.content) {
+    const auto* read = now.of(text);
+    if (read == nullptr) {
         return MutationBlocker{"Swift runtime hook conformance could not be checked", rec.path, 1};
     }
-    const auto& facts = rec.extracted->facts();
+    const auto& facts = *read;
     for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
         if (facts.refs.context[r] != RefContext::inherit) {
             continue;
@@ -433,6 +436,7 @@ std::optional<MutationBlocker> mutation_uses(const IndexSnapshot& snap,
             return MutationBlocker{"mutation evidence could not be read", rec.path, 1};
         }
         const auto bytes = text.view();
+        FactsNow now(snap, scan, file);
         std::vector<const Subject*> candidates;
         for (const Subject& subject : subjects) {
             const auto& from = *subject.from;
@@ -443,11 +447,11 @@ std::optional<MutationBlocker> mutation_uses(const IndexSnapshot& snap,
             if (rec.path == "pyproject.toml") {
                 reason = script_entry(from, subject.name, rec.path, bytes);
             } else if (from.facts.language == "python") {
-                reason = other_half(subject, rec, bytes);
+                reason = other_half(subject, rec, now, bytes);
             } else if (from.facts.language == "gdscript") {
-                reason = godot_override(subject, rec, bytes);
+                reason = godot_override(subject, rec, now, bytes);
             } else if (from.facts.language == "swift") {
-                reason = swift_use(subject, rec, bytes, destination);
+                reason = swift_use(subject, rec, now, bytes, destination);
             } else if (from.facts.language == "elixir" && !subject.owner.empty() &&
                        bytes.find(subject.name) != std::string_view::npos) {
                 reason = elixir_use(from, rec.path, bytes, subject.aliases, scan);

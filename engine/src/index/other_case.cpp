@@ -5,8 +5,7 @@
 #include "analysis/extract/vocabulary.hpp"
 #include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
-#include "engine/core/hash.hpp"
-#include "index/file_text.hpp"
+#include "index/file_now.hpp"
 #include "index/name_subject.hpp"
 #include "index/syntax_text.hpp"
 #include "index/text_lines.hpp"
@@ -109,7 +108,8 @@ class PhpFile {
 public:
     /// `php`: the language that `text` is in.
     PhpFile(const IndexSnapshot& snap, const analysis::parse::Language& php, const FileFacts& facts,
-            std::string_view text, analysis::extract::ProseMap prose, std::stop_token stop)
+            std::string_view text, std::optional<analysis::extract::ProseMap> prose,
+            std::stop_token stop)
         : snap_(snap), php_(php), facts_(facts), text_(text), prose_(std::move(prose)),
           stop_(std::move(stop)) {}
 
@@ -140,7 +140,7 @@ private:
     /// Whether the word is `AREA` of `namespace\AREA()`, `below` before it: of the namespace around
     /// it, whatever the file imports. No reference tells of it, so its syntax does.
     bool in_own_space(const Asked& asked, Span word, std::string_view below) {
-        return !asked.method && !prose_.at(word.begin, word.end) &&
+        return !asked.method && !is_prose(word) &&
                is_called(word).value_or(!asked.type) != asked.type &&
                same_but_for_case(
                    space_around(analysis::extract::definition_at(facts_, word.begin)) +
@@ -148,14 +148,30 @@ private:
                    space_of(asked));
     }
 
-    /// Whether the name that ends in the word is what a call runs: not one of `new
-    /// namespace\TILL()`, or of `#[namespace\TILL(1)]`. Nothing where the text was not read.
-    std::optional<bool> is_called(Span word) {
+    bool is_prose(Span word) {
+        if (prose_) {
+            return prose_->at(word.begin, word.end).has_value();
+        }
+        const auto* tree = tree_at(word.begin);
+        return tree != nullptr &&
+               type_of(ts_node_descendant_for_byte_range(ts_tree_root_node(tree->tree.get()),
+                                                         word.begin, word.end)) != "name";
+    }
+
+    /// Null where the text was not read.
+    const SyntaxText::Tree* tree_at(std::uint32_t at) {
         if (!syntax_) {
             syntax_.emplace(php_, snap_.languages(), text_, stop_);
         }
-        const auto* tree = syntax_->covering(word.begin, stop_);
-        if (tree == nullptr || !tree->tree) {
+        const auto* tree = syntax_->covering(at, stop_);
+        return tree != nullptr && tree->tree ? tree : nullptr;
+    }
+
+    /// Whether the name that ends in the word is what a call runs: not one of `new
+    /// namespace\TILL()`, or of `#[namespace\TILL(1)]`. Nothing where the text was not read.
+    std::optional<bool> is_called(Span word) {
+        const auto* tree = tree_at(word.begin);
+        if (tree == nullptr) {
             return std::nullopt;
         }
         TSNode name = ts_node_descendant_for_byte_range(ts_tree_root_node(tree->tree.get()),
@@ -320,7 +336,7 @@ private:
     const analysis::parse::Language& php_;
     const FileFacts& facts_;
     std::string_view text_;
-    analysis::extract::ProseMap prose_;
+    std::optional<analysis::extract::ProseMap> prose_; // none of what an editor shows
     std::stop_token stop_;
     std::optional<SyntaxText> syntax_; // for the first name that needs it
 };
@@ -357,21 +373,28 @@ void uses_in_another_case(const IndexSnapshot& snap, std::span<const std::uint32
             ++unread;
             continue;
         }
-        const FileText text(scan, record.path);
-        const auto* php = snap.languages().find(record.language());
+        FileText text(scan, record.path);
+        std::vector<std::pair<const std::vector<Asked>*, std::vector<Span>>> spelled;
         for (const auto& [name, asked] : by_name) {
-            const auto words = spelled_in(text.view(), name);
-            if (words.empty()) {
-                continue;
+            if (auto words = spelled_in(text.view(), name); !words.empty()) {
+                spelled.emplace_back(&asked, std::move(words));
             }
-            if (php == nullptr || core::hash128(text.view()) != record.content) {
-                leave(asked, 1); // nothing is known of its places
-                continue;
+        }
+        if (spelled.empty()) {
+            continue;
+        }
+        FileNow now(snap, scan, file, std::move(text));
+        const auto* php = snap.languages().find(record.language());
+        if (php == nullptr || now.facts() == nullptr) {
+            for (const auto& [asked, words] : spelled) {
+                leave(*asked, 1); // nothing is known of its places
             }
-            const auto facts = record.extracted->full(); // of few files: none is kept
-            PhpFile in(snap, *php, *facts, text.view(), record.extracted->prose(), scan.stop);
-            Lines lines(text.view());
-            for (const Asked& each : asked) {
+            continue;
+        }
+        PhpFile in(snap, *php, *now.facts(), now.text(), now.prose(), scan.stop);
+        for (const auto& [asked, words] : spelled) {
+            Lines lines(now.text());
+            for (const Asked& each : *asked) {
                 NameUses& uses = out[each.at];
                 for (const Span word : words) {
                     if (!in.may_mean(each, word)) {
@@ -381,7 +404,7 @@ void uses_in_another_case(const IndexSnapshot& snap, std::span<const std::uint32
                         uses.more = true;
                         break;
                     }
-                    uses.unexplained.push_back(lines.use(file, word.begin, name.size()));
+                    uses.unexplained.push_back(lines.use(file, word.begin, each.name.size()));
                 }
             }
         }

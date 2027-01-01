@@ -1,11 +1,10 @@
 #include "index/delegates.hpp"
 
 #include "analysis/extract/file_facts.hpp"
-#include "engine/core/hash.hpp"
 #include "engine/index/queries.hpp"
 #include "index/asked_arity.hpp"
 #include "index/elixir_aliases.hpp"
-#include "index/file_text.hpp"
+#include "index/file_now.hpp"
 #include "index/name_subject.hpp"
 #include "index/name_syntax.hpp"
 
@@ -103,21 +102,23 @@ std::optional<std::string> Delegates::to(Row row) const {
     if (snap_.symbols().language(row) != "elixir") {
         return std::nullopt;
     }
-    const auto& facts = record.extracted->surface();
-    const auto& defs = facts.defs;
-    const auto range = defs.range[snap_.row_def(row)].bytes;
-    const auto name = defs.name_range[snap_.row_def(row)].bytes;
-    if (name.begin - range.begin <= keyword.size()) {
+    const auto& indexed = record.extracted->surface().defs;
+    const auto was = snap_.row_def(row);
+    if (indexed.name_range[was].bytes.begin - indexed.range[was].bytes.begin <= keyword.size()) {
         return std::nullopt; // `def open`: most are, and for those no file is read
     }
-    const FileText held(scan_, record.path);
-    if (!held.present() || core::hash128(held.view()) != record.content) {
+    const FileNow now(snap_, scan_, file);
+    const auto def = now.surface() == nullptr ? analysis::extract::kNone : now.def_of(row);
+    if (def == analysis::extract::kNone) {
         return std::nullopt;
     }
-    const auto [module, as] = delegated(held.view().substr(range.begin, range.end - range.begin));
+    const auto& defs = now.surface()->defs;
+    const auto range = defs.range[def].bytes;
+    const auto [module, as] = delegated(now.text().substr(range.begin, range.end - range.begin));
     return module.empty() || !as.empty()
                ? std::nullopt
-               : std::optional(ElixirAliases(facts, held.view()).whole(module, name.begin));
+               : std::optional(ElixirAliases(*now.surface(), now.text())
+                                   .whole(module, defs.name_range[def].bytes.begin));
 }
 
 std::vector<Delegates::Row> Delegates::taking(Row row, Row module) const {

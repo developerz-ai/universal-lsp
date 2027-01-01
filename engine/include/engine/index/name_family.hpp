@@ -73,8 +73,9 @@ std::vector<ReferenceSite> family_short_sites(const IndexSnapshot& snap, const N
 /// places: a file is gone through once for all of them.
 class SharedWords {
 public:
-    /// `snap` must outlive it.
-    explicit SharedWords(const IndexSnapshot& snap) : snap_(snap) {}
+    /// Both must outlive it. Places are of the text that `scan` has, an editor's where one shows
+    /// the file.
+    SharedWords(const IndexSnapshot& snap, const NameScan& scan) : snap_(snap), scan_(scan) {}
 
     /// Whether the word at `begin` of `file` names two things, so that a rename of either breaks
     /// who uses the other: `:total` of Ruby's `delegate :total, to: :cart` two methods, `:till` of
@@ -89,12 +90,13 @@ private:
     /// Of one file, by where they begin.
     struct Words {
         std::unordered_set<std::uint32_t> two;
-        std::set<std::pair<std::uint32_t, std::string_view>> run; // with the method's name
+        std::set<std::pair<std::uint32_t, std::string>> run; // with the method's name
     };
 
     const Words& of(std::uint32_t file);
 
     const IndexSnapshot& snap_;
+    const NameScan& scan_;
     std::unordered_map<std::uint32_t, Words> files_;
 };
 

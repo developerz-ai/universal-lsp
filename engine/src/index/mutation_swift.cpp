@@ -1,6 +1,6 @@
 // What a property wrapper of Swift declares beside the property that has it.
 #include "analysis/extract/vocabulary.hpp"
-#include "engine/core/hash.hpp"
+#include "index/file_now.hpp"
 #include "index/mutation_safety.hpp"
 #include "index/name_syntax.hpp"
 
@@ -18,19 +18,20 @@ bool swift_wrapped(const FileFacts& facts, std::uint32_t def, std::string_view t
            text.substr(begin, name - begin).find('@') != std::string_view::npos;
 }
 
-std::optional<MutationBlocker> swift_twin(const FileRecord& rec, std::string_view text,
-                                          std::string_view owner, std::string_view destination,
-                                          bool wrapped) {
+std::optional<MutationBlocker> swift_twin(const FileRecord& rec, FactsNow& now,
+                                          std::string_view text, std::string_view owner,
+                                          std::string_view destination, bool wrapped) {
     const auto made = "_" + std::string(destination);
     const auto from = destination.substr(destination.starts_with('_') ? 1 : destination.size());
     const bool may_have_made = wrapped && has_word(text, made);
     if (!may_have_made && (from.empty() || !has_word(text, from))) {
         return std::nullopt;
     }
-    if (core::hash128(text) != rec.content) {
+    const auto* read = now.of(text);
+    if (read == nullptr) {
         return MutationBlocker{"the names of a property wrapper could not be checked", rec.path, 1};
     }
-    const auto& facts = rec.extracted->surface();
+    const auto& facts = *read;
     const auto& defs = facts.defs;
     for (std::uint32_t d = 0; d < defs.size(); ++d) {
         if (defs.parent[d] == kNone || facts.str(defs.qualified_name[defs.parent[d]]) != owner) {

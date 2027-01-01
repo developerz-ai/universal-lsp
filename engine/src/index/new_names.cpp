@@ -3,11 +3,11 @@
 #include "analysis/extract/vocabulary.hpp"
 #include "analysis/parse/time_limit.hpp"
 #include "engine/core/count.hpp"
-#include "engine/core/hash.hpp"
 #include "engine/index/callers.hpp"
 #include "engine/index/fixed_names.hpp"
 #include "engine/index/reference_sites.hpp"
 #include "index/contracts.hpp"
+#include "index/file_now.hpp"
 #include "index/file_text.hpp"
 #include "index/name_subject.hpp"
 #include "index/name_syntax.hpp"
@@ -27,6 +27,7 @@ namespace ulsp::indexer {
 namespace {
 
 using analysis::extract::FileFacts;
+using analysis::extract::kNone;
 using analysis::extract::Visibility;
 using analysis::index::Row;
 using analysis::index::SymbolTable;
@@ -76,21 +77,20 @@ struct Renamed {
 };
 
 /// Of `row` once it is called `name` where it stands. Nothing where its file is no longer what was
-/// indexed, or takes too long, or where no definition is read there by that name: then the text
-/// does not parse, which who writes it tells (edit/definition_guard.hpp).
+/// indexed or what an editor shows, or takes too long, or where no definition is read there by that
+/// name: then the text does not parse, which who writes it tells (edit/definition_guard.hpp).
 std::optional<Renamed> renamed(const IndexSnapshot& snap, Row row, std::string_view name,
                                const NameScan& scan) {
     const auto& record = *snap.files()[snap.row_file(row)];
-    const FileText held(scan, record.path);
-    const auto text = held.view();
+    const FileNow held(snap, scan, snap.row_file(row));
     const auto* language = snap.languages().find(record.language());
-    if (language == nullptr || !record.extracted->failure.empty() ||
-        core::hash128(text) != record.content) {
+    const auto def = held.surface() == nullptr ? kNone : held.def_of(row);
+    if (language == nullptr || !record.extracted->failure.empty() || def == kNone) {
         return std::nullopt;
     }
+    const auto text = held.text();
     const auto old = snap.symbols().name(row);
-    const auto& defs = facts_of(snap, snap.row_file(row)).defs;
-    const auto at = identifier_in(text, defs.name_range[snap.row_def(row)].bytes, old);
+    const auto at = identifier_in(text, held.surface()->defs.name_range[def].bytes, old);
     if (text.substr(at.begin, at.end - at.begin) != old) {
         return std::nullopt;
     }
@@ -149,6 +149,24 @@ std::optional<NewName> shut_in(const IndexSnapshot& snap, Row row, const Renamed
                    .uses = std::move(uses)};
 }
 
+/// The name of the class that byte `at` of a file of Python is in, "" for none: of the name of one,
+/// that around it.
+std::string_view class_around(const FileFacts& facts, std::uint32_t at) {
+    const auto& defs = facts.defs;
+    auto inner = kNone;
+    for (std::uint32_t d = 0; d < defs.size() && defs.range[d].bytes.begin <= at; ++d) {
+        inner = at < defs.range[d].bytes.end ? d : inner; // in document order
+    }
+    for (; inner != kNone; inner = defs.parent[inner]) {
+        const auto& name = defs.name_range[inner].bytes;
+        if (analysis::extract::names_type(defs.kind[inner]) &&
+            (at < name.begin || name.end <= at)) {
+            return facts.str(defs.name[inner]);
+        }
+    }
+    return {};
+}
+
 /// Python: `__load` in a class is what no other one and no module calls so, and one uses it.
 std::optional<NewName> shut_in_a_class(const IndexSnapshot& snap, Row row, std::string_view name,
                                        std::span<const SitePlace> places, const NameScan& scan) {
@@ -157,12 +175,12 @@ std::optional<NewName> shut_in_a_class(const IndexSnapshot& snap, Row row, std::
         return std::nullopt;
     }
     const Row type = type_of_member(snap, row);
-    const TypeScopes scopes(snap);
     const auto own = mangled(type == SymbolTable::kNoRow ? "" : t.name(type), name);
+    std::map<std::uint32_t, FileNow> files;
     auto uses = uses_where(snap, places, t.name(row).size(), scan, [&](const SitePlace& place) {
-        const auto around = scopes.around(place.file, facts_of(snap, place.file), place.begin);
-        const auto in = std::ranges::find_if(around, &TypeScopes::Around::type);
-        return mangled(in == around.end() ? "" : t.name(in->row), name) != own;
+        const auto& now = files.try_emplace(place.file, snap, scan, place.file).first->second;
+        const auto* facts = now.surface();
+        return facts == nullptr || mangled(class_around(*facts, place.begin), name) != own;
     });
     if (uses.empty()) {
         return std::nullopt;

@@ -210,9 +210,11 @@ TEST_F(PlaceSteps, WhetherAWordNamesTwoThings) {
             places.push_back({file, static_cast<std::uint32_t>(at)});
         }
         EXPECT_EQ(places.size(), static_cast<std::size_t>(calls));
-        const auto taken = steps_of([&] { lsp::detail::refuse_shared_words(total, places); });
+        const auto taken =
+            steps_of([&] { lsp::detail::refuse_shared_words(total, places, {.root = repo()}); });
         places.push_back({file, static_cast<std::uint32_t>(text.find("total"))});
-        EXPECT_THROW(lsp::detail::refuse_shared_words(total, places), rpc::RpcError);
+        EXPECT_THROW(lsp::detail::refuse_shared_words(total, places, {.root = repo()}),
+                     rpc::RpcError);
         return taken;
     };
     EXPECT_LE(growth(cost, 100), linear);
@@ -235,7 +237,8 @@ TEST_F(PlaceSteps, WhetherAWordRunsWhatIsRenamed) {
         EXPECT_EQ(places.size(), static_cast<std::size_t>(calls) + 1);
         std::vector<std::uint32_t> another;
         const auto taken = steps_of([&] {
-            indexer::SharedWords shared(*snap_);
+            const indexer::NameScan scan{.root = repo()};
+            indexer::SharedWords shared(*snap_, scan);
             for (const auto place : places) {
                 if (mcp::detail::spells_another(*snap_, shared, file, place, "run")) {
                     another.push_back(place);

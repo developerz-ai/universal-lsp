@@ -9,6 +9,7 @@
 #include "index/code_halves.hpp"
 #include "index/contracts.hpp"
 #include "index/delegates.hpp"
+#include "index/file_now.hpp"
 #include "index/name_kin.hpp"
 #include "index/name_subject.hpp"
 #include "index/shape_kin.hpp"
@@ -435,26 +436,27 @@ bool says_otherwise(const IndexSnapshot& snap, const NameFamily& family, const R
 }
 
 const SharedWords::Words& SharedWords::of(std::uint32_t file) {
-    const auto [known, fresh] = files_.try_emplace(file);
-    if (!fresh) {
+    if (const auto known = files_.find(file); known != files_.end()) {
         return known->second;
     }
-    const auto& facts = snap_.files()[file]->extracted->facts();
-    const auto& refs = facts.refs;
-    for (std::uint32_t r = 0; r < refs.size(); ++r) {
+    Words& out = files_[file];
+    FileNow now(snap_, scan_, file);
+    const auto* facts = now.facts(); // null: no place of it is proven either
+    for (std::uint32_t r = 0; facts != nullptr && r < facts->refs.size(); ++r) {
+        const auto& refs = facts->refs;
         const auto at = refs.range[r].bytes.begin;
         const auto def = refs.enclosing[r];
         const bool names_its_class = refs.context[r] == RefContext::association &&
                                      def != analysis::extract::kNone &&
-                                     facts.defs.name_range[def].bytes.begin == at;
-        if (names_its_class || hands_on(facts, r)) {
-            known->second.two.insert(at);
+                                     facts->defs.name_range[def].bytes.begin == at;
+        if (names_its_class || hands_on(*facts, r)) {
+            out.two.insert(at);
         }
-        if (facts.str(refs.receiver[r]).starts_with(analysis::extract::kRun)) {
-            known->second.run.emplace(at, facts.str(refs.name[r]));
+        if (facts->str(refs.receiver[r]).starts_with(analysis::extract::kRun)) {
+            out.run.emplace(at, facts->str(refs.name[r]));
         }
     }
-    return known->second;
+    return out;
 }
 
 bool SharedWords::has(std::uint32_t file, std::uint32_t begin) {
@@ -463,7 +465,7 @@ bool SharedWords::has(std::uint32_t file, std::uint32_t begin) {
 }
 
 bool SharedWords::runs(std::uint32_t file, std::uint32_t begin, std::string_view name) {
-    return of(file).run.contains({begin, name});
+    return of(file).run.contains({begin, std::string(name)});
 }
 
 bool loaded_by_its_file(const IndexSnapshot& snap, Row row) {

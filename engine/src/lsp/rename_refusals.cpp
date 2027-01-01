@@ -191,13 +191,14 @@ void refuse_unproven(const std::string& name, const std::vector<Site>& sites) {
     }
 }
 
-void refuse_shared_words(const Symbol& symbol, const std::vector<indexer::SitePlace>& places) {
+void refuse_shared_words(const Symbol& symbol, const std::vector<indexer::SitePlace>& places,
+                         const indexer::NameScan& scan) {
     if (places.empty()) {
         return; // a symbol that is not indexed has no snapshot to ask
     }
     std::string list;
     std::size_t count = 0;
-    indexer::SharedWords shared(*symbol.snap);
+    indexer::SharedWords shared(*symbol.snap, scan);
     for (const auto& place : places) {
         if (!shared.has(place.file, place.begin)) {
             continue;

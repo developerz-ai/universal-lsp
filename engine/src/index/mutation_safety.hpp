@@ -28,6 +28,8 @@ struct MutationBlocker {
     std::string message() const;
 };
 
+class FactsNow;
+
 /// The exact definition; ranges in facts refer to text, including for a live editor buffer.
 struct MutationDefinition {
     const analysis::extract::FileFacts& facts;
@@ -44,9 +46,9 @@ bool swift_wrapped(const analysis::extract::FileFacts& facts, std::uint32_t def,
 /// The member of type `owner` in `rec` that a property called `destination` cannot stand beside,
 /// for the wrapper of one of the two declares the other's name: `_isShown` beside `@State var
 /// isShown`. `wrapped`: the property that is to be called so has one.
-std::optional<MutationBlocker> swift_twin(const FileRecord& rec, std::string_view text,
-                                          std::string_view owner, std::string_view destination,
-                                          bool wrapped);
+std::optional<MutationBlocker> swift_twin(const FileRecord& rec, FactsNow& now,
+                                          std::string_view text, std::string_view owner,
+                                          std::string_view destination, bool wrapped);
 
 std::string_view mutation_node_hazard(const MutationDefinition& from, const std::string& path,
                                       std::string_view text, std::string_view language,

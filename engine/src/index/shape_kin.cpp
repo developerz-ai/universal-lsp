@@ -1,6 +1,6 @@
 #include "index/shape_kin.hpp"
 
-#include "index/file_text.hpp"
+#include "index/file_now.hpp"
 #include "index/named_files.hpp"
 #include "index/shapes.hpp"
 #include "index/text_lines.hpp"
@@ -9,6 +9,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <vector>
 
 namespace ulsp::indexer {
 
@@ -60,20 +61,30 @@ void ask_by_shape(const IndexSnapshot& snap, std::span<const std::uint32_t> fami
             found.insert(node);
         }
     }
-    std::map<std::uint32_t, std::set<std::uint32_t>> places; // by file
+    std::map<std::uint32_t, std::vector<Row>> others; // by file
     for (const auto node : found) {
         if (!ours.contains(node)) {
-            const auto row = row_of(node);
-            const auto& defs = snap.files()[snap.row_file(row)]->extracted->surface().defs;
-            places[snap.row_file(row)].insert(defs.name_range[snap.row_def(row)].bytes.begin);
+            others[snap.row_file(row_of(node))].push_back(row_of(node));
         }
     }
-    for (const auto& [file, at] : places) {
-        const FileText text(scan, snap.files()[file]->path);
-        Lines lines(text.view());
-        for (const auto begin : at) {
+    for (const auto& [file, rows] : others) {
+        const FileNow now(snap, scan, file);
+        if (now.surface() == nullptr) { // nothing is known of its places
+            uses.complete = false;
+            uses.left = false;
+            ++uses.unread;
+            continue;
+        }
+        std::set<std::uint32_t> places;
+        for (const Row row : rows) {
+            if (const auto def = now.def_of(row); def != analysis::extract::kNone) {
+                places.insert(now.surface()->defs.name_range[def].bytes.begin);
+            }
+        }
+        Lines lines(now.text());
+        for (const auto begin : places) {
             const auto end = begin + name.size();
-            if (end <= text.view().size() && text.view().substr(begin, name.size()) == name) {
+            if (end <= now.text().size() && now.text().substr(begin, name.size()) == name) {
                 uses.unexplained.push_back(lines.use(file, begin, name.size()));
             }
         }

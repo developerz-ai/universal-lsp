@@ -266,7 +266,8 @@ private:
         if (!spell_modules(env_, p_, node_, uses_.complete, text_in, found, otherwise_, hidden_)) {
             return false;
         }
-        for (indexer::SharedWords shared(snap_); auto& [place, site] : found) {
+        const auto scan = name_scan(env_, rename_limit);
+        for (indexer::SharedWords shared(snap_, scan); auto& [place, site] : found) {
             const auto* text = text_of(site.file, f);
             if (text == nullptr) {
                 return false;

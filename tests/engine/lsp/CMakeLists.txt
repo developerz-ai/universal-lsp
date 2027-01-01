@@ -39,7 +39,7 @@ target_sources(engine_lsp_navigation_test PRIVATE
     lsp_type_definition_test.cpp lsp_typescript_navigation_test.cpp lsp_unsaved_test.cpp
     lsp_unopened_file_test.cpp lsp_unreadable_test.cpp lsp_unsaved_aliases_test.cpp
     lsp_unsaved_edges_test.cpp lsp_unsaved_kin_test.cpp lsp_unsaved_members_test.cpp
-    lsp_unsaved_matches_test.cpp
+    lsp_edited_shapes_test.cpp lsp_unsaved_matches_test.cpp
     lsp_unsaved_modules_test.cpp lsp_unsaved_objects_test.cpp
     lsp_unsaved_rename_test.cpp
     lsp_workspace_symbol_test.cpp)

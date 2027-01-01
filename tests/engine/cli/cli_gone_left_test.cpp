@@ -83,6 +83,18 @@ TEST_F(CliGone, AMethodThatWentWhileItsFileMovedIsGone) {
               Paths{"Till.open tests/test_t.py:5"});
 }
 
+// What it said in Python was read as the TypeScript that it is now, where it defines nothing.
+TEST_F(CliGone, WhatWentWhileItsFileCameToAnotherLanguageIsGone) {
+    index({{"app/__init__.py", ""},
+           {"app/till.ts", "export function alpha() {\n  return 1;\n}\n"},
+           {"tests/test_delta.py", kUsesDelta}});
+    EXPECT_EQ(still_written("diff --git a/app/till.py b/app/till.ts\nsimilarity index 50%\n"
+                            "rename from app/till.py\nrename to app/till.ts\n--- a/app/till.py\n"
+                            "+++ b/app/till.ts\n@@ -1,2 +1,3 @@\n-def delta(x):\n-    return x\n"
+                            "+export function alpha() {\n+  return 1;\n+}\n"),
+              (Paths{"delta tests/test_delta.py:1", "delta tests/test_delta.py:5"}));
+}
+
 const std::string kJava = "src/main/java/shop/P.java";
 const Files kOverloads{
     {kJava, "package shop;\nclass P {\n  static int parse(double d) { return 2; }\n}\n"},

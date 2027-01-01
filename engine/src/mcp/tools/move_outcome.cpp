@@ -62,13 +62,20 @@ void say_which_are_two(render::Frame& f, const fs::path& root, const edit::MoveO
         "one; what imports it is written for the new one\n";
 }
 
+/// Whether the new file is gone by now: also where a link to the old one took its place.
+bool is_missing(const edit::FileMove& move) {
+    std::error_code ignored;
+    return leads_nowhere(move.to) || (fs::is_symlink(fs::symlink_status(move.to, ignored)) &&
+                                      fs::equivalent(move.from, move.to, ignored));
+}
+
 /// An old file that stays, for its new one is gone by now. What imports it is written for the new
 /// place, so that is broken until it is there again.
 void say_which_is_missing(render::Frame& f, const fs::path& root, const edit::MoveOutcome& done,
                           std::span<const edit::FileMove> moves) {
     for (const auto& left : done.left) {
         const auto move = std::ranges::find(moves, left.path, &edit::FileMove::from);
-        if (move == moves.end() || !leads_nowhere(move->to)) {
+        if (move == moves.end() || !is_missing(*move)) {
             continue;
         }
         const auto old = core::path_beneath(root, move->from);
@@ -98,12 +105,14 @@ void say_who_else(render::Frame& f, const fs::path& root, const edit::MoveOutcom
     f.summary += "; somebody else moved or removed " + core::counted(done.gone.size(), "old file") +
                  " meanwhile";
     if (const auto it = std::ranges::find_if(done.gone, is_conflict); it != done.gone.end()) {
+        const auto to = name(moves[it->move].to);
         f.status = "error";
-        f.body +=
-            "cause: another process moved or removed " + name(moves[it->move].from) +
-            " while this call did\nfix: see which place is wanted, and remove the file at the "
-            "other one, or move it back; what imports it is written for " +
-            name(moves[it->move].to) + "\n";
+        f.body += "cause: another process moved or removed " + name(moves[it->move].from) +
+                  " while this call did\nfix: " +
+                  (it->now.empty() ? "find it, and put it back at " + to
+                                   : "see which place is wanted, and remove the file at the other "
+                                     "one, or move it back") +
+                  "; what imports it is written for " + to + "\n";
     }
     f.body +=
         listed("moved or removed by somebody else meanwhile", done.gone.size(), [&](std::size_t i) {

@@ -274,10 +274,8 @@ private:
         if (!asked_) {
             asked_ = true;
             const auto path = core::path_from_utf8(record_.path);
-            if (!workspace::over_index_limit(root_ / path)) { // else it is not what was indexed
-                const auto file = core::MappedFile::open_beneath(root_, path);
-                text_ = file ? std::string(file.value().view()) : std::string();
-            }
+            const auto file = workspace::open_within_limit(root_, path); // as what was indexed is
+            text_ = file ? std::string(file.value().view()) : std::string();
             if (core::hash128(text_) == record_.content && budget_.take(text_.size())) {
                 syntax_ = std::make_unique<NameSyntax>(
                     snap_.read_places(), record_.path, *language_, snap_.languages(), text_,

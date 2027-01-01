@@ -54,7 +54,10 @@ std::vector<Phrase> phrases_of(std::string_view query) {
         if (close == std::string_view::npos) {
             continue; // an apostrophe
         }
-        out.push_back({at, close + 1, query.substr(at + 1, close - at - 1)});
+        const auto text = query.substr(at + 1, close - at - 1);
+        if (text.find_first_of("/\\.") != std::string_view::npos) { // else it is between two
+            out.push_back({at, close + 1, text});
+        }
     }
     if (query.find_first_of(quotes) == std::string_view::npos) {
         const auto first = std::min(query.find_first_not_of(" \t\r\n"), query.size());
@@ -231,7 +234,10 @@ static std::string without_spaced(const IndexSnapshot& snap, const Asked& asked,
         }
         auto spelled = asked.spelled(path).value_or(std::string(path));
         const auto absent = [&] { return asked.absent(path, question); };
-        const bool sought = phrase.quoted && path.find(' ') != std::string_view::npos;
+        // `"app/(shop)/page.tsx"`, and not `"a.py,b.py"` or `"path=a.py"`.
+        const bool sought =
+            phrase.quoted && (path.find(' ') != std::string_view::npos ||
+                              path.find_first_of("\"'`<>,;|=*") == std::string_view::npos);
         if (auto here = asked.there(path) ? absent() : std::nullopt) {
             add_absent(out, std::move(*here)); // whatever else ends in it
         } else if (!files_called(snap, spelled).empty()) {

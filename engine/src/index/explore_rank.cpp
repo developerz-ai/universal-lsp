@@ -281,7 +281,7 @@ ExploreRanking rank_for_explore(const IndexSnapshot& snap, const std::filesystem
     const bool few = files.size() <= max_files_shown;
     if (!files.empty() && resolved_terms.empty() &&
         std::ranges::all_of(files, [&](auto file) { return snap.rows_of_file(file).empty(); })) {
-        if (((out.question && few) || !out.unmatched.empty()) && read_text(out.files)) {
+        if ((out.question || !out.unmatched.empty()) && read_text(out.files)) {
             say_where_written();
             for (const QueryTerm& term : out.terms) {
                 if (const auto at = text->said_at(term.text)) {

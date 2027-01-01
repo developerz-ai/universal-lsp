@@ -76,12 +76,9 @@ private:
             walk_.follow();
             hand_out(from);
             out.files = list();
-            if (!out.all && every_test_is_listed()) {
-                // No indexed test can be missing from that. One of a file that is too large to be
-                // indexed can, and those are asked who writes the names, to the end.
-                while (snap_.status().too_large != nullptr && walk_.read_names()) {
-                    walk_.follow();
-                }
+            // No indexed test can be missing from that. One of a file that is too large to be
+            // indexed can: it may write a name, or start the program and write none.
+            if (!out.all && snap_.status().too_large == nullptr && every_test_is_listed()) {
                 out.doubts.clear();
                 return;
             }

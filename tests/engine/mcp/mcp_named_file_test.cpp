@@ -226,6 +226,21 @@ TEST_F(EngineMcpNamedFile, AFileWithoutASymbolIsShownWhereItSaysWhatAQuestionAsk
     EXPECT_TRUE(has(explore("lib/notes.py"), "\nNot shown: lines 61-100\n"));
 }
 
+// Of more than eight files none was read, and what the last of them says nobody heard of.
+TEST_F(EngineMcpNamedFile, ADirectoryWithoutASymbolIsShownWhereItSaysWhatAQuestionAsks) {
+    for (const std::string name : {"a", "b", "c", "d", "e", "f", "g", "h", "i"}) {
+        spit(repo() / ("notes/" + name + ".py"),
+             name == "i" ? "# Deploys are rolled back by the desk\n" : "# row\n");
+    }
+    start();
+    const std::string query = "how does notes/ say that a deploy is rolled back";
+    const auto r = explore(query);
+    EXPECT_TRUE(has(r, "\n1\t# Deploys are rolled back by the desk\n")) << r.text;
+    const auto one = explore(query, R"(,"max_files":1)");
+    EXPECT_EQ(shown(one), std::vector<std::string>{"notes/i.py"}) << one.text;
+    EXPECT_TRUE(has(one, "\n+8 more files\n")) << one.text;
+}
+
 // Every file of a library opens its module, and none of its lines answers a question.
 TEST_F(EngineMcpNamedFile, AModuleOfManyFilesIsNoAnswerWhereCodeIs) {
     for (const std::string name : {"View", "Text", "Mail", "Cable"}) {

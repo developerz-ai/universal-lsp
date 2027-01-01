@@ -33,9 +33,9 @@ render::Frame absent_files(const indexer::IndexSnapshot& snap,
 
 /// The answer about ExploreRanking::files where none of them defines a symbol: how they begin and
 /// the lines around ExploreRanking::said, or why nobody knows. `head`: what every answer to the
-/// query opens with.
+/// query opens with. `max_files`: whose text is shown at most.
 render::Frame about_files(const ToolEnv& env, const indexer::ExploreRanking& ranking,
-                          std::string head, std::size_t budget);
+                          std::string head, std::size_t budget, std::size_t max_files);
 
 } // namespace ulsp::mcp::detail
 

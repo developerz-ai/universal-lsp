@@ -114,12 +114,20 @@ TEST_F(EngineMcpAbsentFile, APathWithASpaceIsOfNoOtherFile) {
     const auto asked = explore(R"(how does \"app/missing till.py\" open_till)");
     EXPECT_TRUE(has(asked, "`app/missing till.py` is not indexed: there is no such file.\n"))
         << asked.text;
+    // A bracket parts it no more. `/page.py` was "outside of the workspace".
+    const auto grouped = explore(R"(\"app/(shop)/page.py\")");
+    EXPECT_TRUE(has(grouped, "status: not_found\nsummary: `app/(shop)/page.py` is not indexed: "
+                             "there is no such file\n"))
+        << grouped.text;
     // Counter-examples: a message that ends in a path, and two files.
     for (const std::string text :
          {R"(\"cannot read app/till.py\")", R"(\"app/till.py app/till.py\")"}) {
         const auto r = explore(text);
         EXPECT_TRUE(has(r, "\n1\tdef open_till():\n")) << r.text;
         EXPECT_FALSE(has(r, "not indexed")) << r.text;
+    }
+    for (const std::string text : {R"(\"app/till.py,app/till.py\")", R"(\"path=app/till.py\")"}) {
+        EXPECT_FALSE(has(explore(text), "not indexed")) << text;
     }
 }
 

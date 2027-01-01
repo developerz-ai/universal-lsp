@@ -36,14 +36,18 @@ const FileFacts* indexed(const IndexSnapshot& snap, std::string_view path) {
                                                      : nullptr;
 }
 
-/// The language that the index reads the file in, whatever its name was before.
+/// The language that the index reads the file in: by the name it has since, unless it came to
+/// another language with that. `till.h` alone would say C of what is C++ here.
 const analysis::parse::Language* language_of(const IndexSnapshot& snap, const EarlierFile& file) {
-    for (const std::string& path : {file.path, file.now}) {
-        if (const auto* const facts = indexed(snap, path)) {
-            return snap.languages().find(facts->language);
-        }
+    if (const auto* const facts = indexed(snap, file.path)) {
+        return snap.languages().find(facts->language);
     }
-    return snap.languages().detect(file.path, file.text.text);
+    const auto* const before = snap.languages().detect(file.path, file.text.text);
+    const auto* const facts = indexed(snap, file.now);
+    return facts == nullptr ||
+                   (before != nullptr && speech(before->id()) != speech(facts->language))
+               ? before
+               : snap.languages().find(facts->language);
 }
 
 /// The definitions of an earlier text. nullopt: it took too long to read.

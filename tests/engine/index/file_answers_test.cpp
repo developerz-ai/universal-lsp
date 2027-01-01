@@ -1,6 +1,8 @@
 // What a query asks of a file that it names, and which definitions of the file have it.
 #include "core/meddle_with_read.hpp"
 #include "engine/render/source_block.hpp"
+#include "engine/workspace/defaults.hpp"
+#include "index/asked_files.hpp"
 #include "index/file_answers.hpp"
 #include "index_fixture.hpp"
 
@@ -82,6 +84,21 @@ protected:
     indexer::SnapshotPtr snap_;
 };
 
+// What stands between two paths in quotes was counted as one more, and the 17th was four words.
+TEST_F(FileAnswersTest, EachOfManyPathsInQuotesIsOne) {
+    std::string query;
+    Words paths;
+    for (int i = 0; i < 20; ++i) {
+        paths.push_back("app/my " + std::to_string(i) + ".py");
+        query += "\"" + paths.back() + "\" ";
+    }
+    Words absent;
+    for (const auto& file : indexer::asked_files(*snap_, repo(), query, false).absent) {
+        absent.push_back(file.path);
+    }
+    EXPECT_EQ(absent, paths);
+}
+
 // A comment is of the definition under it, and what the code says counts for more.
 TEST_F(FileAnswersTest, TheCodeThatWritesANameComesBeforeTheCommentThatDoes) {
     const auto text = answers("max_reached");
@@ -141,6 +158,18 @@ TEST_F(FileAnswersTest, OfTwoDefinitionsOnOneLineTheOneThatHasItAnswers) {
     for (const bool question : {false, true}) { // as it is typed, and by its stem
         const FileAnswers text(*snap_, repo(), files, asked_text("needle", kNoFile, question));
         EXPECT_EQ(names(text.best(5)), Words{"second"});
+    }
+    // Nor is it none where the line begins in no definition: its share was no number then.
+    for (const std::string alone : {"; int second() { return needle(); }\n",
+                                    "namespace { int second() { return needle(); } }\n"}) {
+        SCOPED_TRACE(alone);
+        spit(repo() / "server.cpp", alone);
+        index_ = open();
+        snap_ = index_->settle().snapshot;
+        const std::vector<std::uint32_t> its{*snap_->file_index("server.cpp")};
+        const FileAnswers text(*snap_, repo(), its, asked_text("needle", kNoFile, false));
+        ASSERT_EQ(text.best(5).size(), 1U);
+        EXPECT_EQ(text.best(5).front().share, 1.0);
     }
 }
 
@@ -222,6 +251,34 @@ TEST_F(FileAnswersTest, AFileThatOutgrewTheIndexIsNotRead) {
     EXPECT_EQ(chunks, 0);
     EXPECT_TRUE(text.best(5).empty());
     EXPECT_NE(source.state(), render::SourceFile::State::fresh);
+}
+
+fs::path growing;
+
+// The look at its size was before that. It is read again, for it was written meanwhile, and no
+// limit held then.
+TEST_F(FileAnswersTest, AFileThatOutgrowsTheIndexWhileItIsReadIsNotReadAgain) {
+    growing = repo() / "server.py";
+    const auto before = slurp(growing);
+    const auto grow = [] {
+        ++chunks;
+        fs::resize_file(growing, workspace::max_index_bytes + 1);
+    };
+    chunks = 0;
+    core::meddle_with_read = grow;
+    const auto& record = *snap_->files()[*snap_->file_index("server.py")];
+    const auto source = render::SourceFile::read(repo(), record);
+    EXPECT_EQ(chunks, 1);
+    EXPECT_EQ(source.state(), render::SourceFile::State::outgrown);
+    EXPECT_TRUE(source.text().empty());
+    core::meddle_with_read = nullptr;
+    spit(growing, before);
+    chunks = 0;
+    core::meddle_with_read = grow;
+    const auto text = answers("max_reached");
+    core::meddle_with_read = nullptr;
+    EXPECT_EQ(chunks, 1);
+    EXPECT_TRUE(text.best(5).empty());
 }
 
 } // namespace

@@ -14,12 +14,9 @@ namespace ulsp::render {
 SourceFile SourceFile::read(const std::filesystem::path& root, const indexer::FileRecord& record) {
     SourceFile out;
     const auto path = core::path_from_utf8(record.path);
-    if (workspace::over_index_limit(root / path)) {
-        out.state_ = State::outgrown;
-        return out;
-    }
-    auto file = core::MappedFile::open_beneath(root, path);
+    const auto file = workspace::open_within_limit(root, path);
     if (!file) {
+        out.state_ = workspace::over_index_limit(root / path) ? State::outgrown : State::missing;
         return out;
     }
     out.text_ = std::string(file.value().view());

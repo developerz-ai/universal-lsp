@@ -337,10 +337,17 @@ std::vector<ResolvedFrame> resolve_trace(const IndexSnapshot& snap,
             }
             // Ruby gives a method of its own (`each`) the place that calls it, the next frame's:
             // one of that name elsewhere in the file is another. In any other language two frames
-            // of one line are two functions of the file.
-            const bool runtime = i + 1 < frames.size() && frames[i + 1].path == frame.path &&
-                                 frames[i + 1].line == frame.line &&
-                                 speech(snap.files()[file]->language()) == speech("ruby");
+            // of one line are two functions of the file. Of a trace that is cut before that frame
+            // the line says it, which calls the method.
+            const auto called_at_its_line = [&] {
+                return i + 1 == frames.size()
+                           ? !root.empty() &&
+                                 source().state() == render::SourceFile::State::fresh &&
+                                 has_word(source().line(frame.line), frame.function)
+                           : frames[i + 1].path == frame.path && frames[i + 1].line == frame.line;
+            };
+            const bool runtime =
+                speech(snap.files()[file]->language()) == speech("ruby") && called_at_its_line();
             if (!frame.function.empty() && runtime) {
                 const auto own = called_there(snap, file, frame);
                 r.symbol = own ? own : r.symbol;

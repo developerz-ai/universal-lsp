@@ -53,11 +53,12 @@ inline std::optional<std::string> read_config_if_exists(const std::filesystem::p
     return text_of(core::MappedFile::open(path, std::pmr::new_delete_resource(), max_index_bytes));
 }
 
-/// The same of a file at `relative` to `root` that a repository holds, through no link. It is
-/// opened once, below the root, and what it is and how large is asked of what was opened: whatever
-/// takes its place between a look at the path and that is refused, and not read.
-inline core::Result<core::MappedFile> open_config_beneath(const std::filesystem::path& root,
-                                                          const std::filesystem::path& relative) {
+/// A file at `relative` to `root` that a repository holds, through no link, and no larger than one
+/// of the index. It is opened once, below the root, and what it is and how large is asked of what
+/// was opened: whatever takes its place between a look at the path and that is refused, and not
+/// read.
+inline core::Result<core::MappedFile> open_within_limit(const std::filesystem::path& root,
+                                                        const std::filesystem::path& relative) {
     return core::MappedFile::open_beneath(root, relative, std::pmr::new_delete_resource(),
                                           max_index_bytes);
 }
@@ -74,7 +75,7 @@ inline std::optional<std::string> read_git_rules(const std::filesystem::path& ro
     if (!has_rules()) {
         return std::nullopt; // most directories have none: no more than this look
     }
-    const auto file = open_config_beneath(root, relative);
+    const auto file = open_within_limit(root, relative);
     if (!file && (!has_rules() || !core::stays_beneath(root, relative))) {
         return std::nullopt;
     }
@@ -92,7 +93,7 @@ inline std::optional<std::string> read_own_config(const std::filesystem::path& r
     if (!std::filesystem::exists(status())) {
         return std::nullopt;
     }
-    const auto file = open_config_beneath(root, relative);
+    const auto file = open_within_limit(root, relative);
     if (!file && !std::filesystem::exists(status())) {
         return std::nullopt; // since
     }

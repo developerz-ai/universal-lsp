@@ -59,9 +59,6 @@ public:
         told_.clear();
         for (const auto symbol : open) {
             judge(names, symbol, name.text(), begin, proven.has_value(), use);
-            if (j_.scan_.as_one && is_told(&NameUses::unexplained)) {
-                break;
-            }
         }
     }
 

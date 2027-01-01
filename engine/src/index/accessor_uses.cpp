@@ -331,19 +331,26 @@ private:
             const NameUse use{file, at.begin, at.end, range.start_line,
                               line_at(text.view(), at.begin)};
             const bool attribute = facts.refs.context[i] == RefContext::decorate;
+            bool told = false; // for one of those that are renamed together
             for (const auto k : named->second) {
                 const NamedElsewhere& each = asked_[k];
                 if (record.language() == each.language ? attribute && name == each.brief
                                                        : speaks_of(each, record.language(), name)) {
-                    add(each, name, use);
+                    add(each, name, use, told);
+                    told = scan_.as_one;
                 }
             }
         }
     }
 
-    void add(const NamedElsewhere& each, std::string_view name, const NameUse& use) {
+    /// `told`: another has the place already.
+    void add(const NamedElsewhere& each, std::string_view name, const NameUse& use, bool told) {
         NameUses& uses = out_[each.at];
         const bool here = name == each.brief; // `[Audit]`, a use like any other in its language
+        uses.accessors = uses.accessors || (!here && !is_given(each, name));
+        if (told) {
+            return;
+        }
         if ((here ? uses.unexplained : uses.elsewhere).size() >= scan_.limit) {
             uses.more = true;
             return;
@@ -352,7 +359,6 @@ private:
             uses.unexplained.push_back(use);
             return;
         }
-        uses.accessors = uses.accessors || !is_given(each, name);
         uses.elsewhere.push_back(use);
     }
 

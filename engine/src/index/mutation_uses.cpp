@@ -5,6 +5,7 @@
 #include "analysis/parse/parser_pool.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "engine/core/path_encoding.hpp"
+#include "index/attribute_names.hpp"
 #include "index/file_now.hpp"
 #include "index/file_text.hpp"
 #include "index/mutation_safety.hpp"
@@ -230,10 +231,9 @@ bool may_hold_one(const Subject& subject, std::string_view path, std::string_vie
     }
     if (facts.language == "csharp") {
         const auto end = subject.name.size() - (subject.name.ends_with("Attribute") ? 9 : 0);
-        const std::string brief(subject.name.substr(0, end));
-        return has("[") &&
-               ((!subject.owner.empty() && has(std::string(subject.owner) + '.' + brief)) ||
-                (own && (has(brief + '<') || has(std::string(subject.name) + '<'))));
+        const auto brief = subject.name.substr(0, end);
+        return has("[") && ((!subject.owner.empty() && behind_a_dot(text, subject.owner, brief)) ||
+                            (own && takes_types(text, brief)));
     }
     return subject.global && has(kGlobal) && has(subject.name) &&
            (subject.parent == kNone || has(facts.str(defs.name[subject.parent])));

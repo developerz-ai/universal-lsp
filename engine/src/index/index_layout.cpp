@@ -69,27 +69,61 @@ void read_config(const FileRecord& record, PathWords& out) {
     }
 }
 
-/// Adds what a framework calls a file of scripts where nothing in the code imports it: `tillBox`
-/// and `TillBox` for till-box.ts, and `Till` for the component till.vue.
-void add_handed_names(std::string_view stem, bool component, PathWords& out) {
+/// `tillBox` of `till-box`.
+std::string camel(std::string_view written) {
     std::string name;
     bool begins = false;
-    bool parted = false;
-    for (const char c : stem) {
-        if (!in_a_word(c)) {
+    for (const char c : written) {
+        if (in_a_word(c)) {
+            name += begins ? upper(c) : c;
+            begins = false;
+        } else {
             begins = !name.empty();
-            parted = parted || begins;
-            continue;
         }
-        name += begins ? upper(c) : c;
-        begins = false;
     }
-    if (name.empty() || (!parted && !component)) {
+    return name;
+}
+
+/// `TillBox` of `till-box`.
+std::string pascal(std::string_view written) {
+    std::string name = camel(written);
+    if (!name.empty()) {
+        name.front() = upper(name.front());
+    }
+    return name;
+}
+
+/// Adds what a framework calls a file of scripts where nothing in the code imports it: `tillBox`
+/// and `TillBox` for till-box.ts.
+void add_handed_names(std::string_view stem, PathWords& out) {
+    if (!std::ranges::all_of(stem, in_a_word)) {
+        out.spelled.insert(PathWords::key(camel(stem)));
+        out.spelled.insert(PathWords::key(pascal(stem)));
+    }
+}
+
+/// The same of a component: `Till` for till.vue, and as Nuxt has it `StoreTill` and `TillBox` for
+/// components/store/till.vue and components/till-box/index.vue.
+void add_component_names(std::string_view path, PathWords& out) {
+    constexpr std::string_view root = "components/";
+    const auto last = path.rfind('/') + 1; // npos + 1 is 0
+    const auto stem = path.substr(last, path.substr(last).find('.'));
+    std::string name = pascal(stem);
+    out.spelled.insert(PathWords::key(name));
+    const auto at = path.starts_with(root) ? 0 : path.find("/components/") + 1;
+    if (last == 0 || (at == 0 && !path.starts_with(root))) {
         return;
     }
-    out.spelled.insert(PathWords::key(name));
-    name.front() = upper(name.front());
-    out.spelled.insert(PathWords::key(name));
+    name = stem == "index" ? std::string{} : name;
+    auto folders = path.substr(at + root.size(), last - at - root.size());
+    while (!folders.empty()) { // each ends in its slash
+        folders.remove_suffix(1);
+        const auto begin = folders.rfind('/') + 1;
+        name.insert(0, pascal(folders.substr(begin)));
+        out.spelled.insert(PathWords::key(name));
+        out.declared.insert(PathWords::key(normalize(name))); // no file is called so
+        folders = folders.substr(0, begin);
+    }
 }
 
 /// IndexLayout::words().
@@ -116,9 +150,11 @@ PathWords words_of(std::span<const RecordPtr> files, std::string_view group) {
             std::string word = normalize(called);
             out.spelled.insert(PathWords::key(PathWords::letters(called)));
             if (last && group == "typescript") {
-                const auto language = record->language();
-                add_handed_names(
-                    called, language == "vue" || language == "svelte" || language == "astro", out);
+                add_handed_names(called, out);
+                if (const auto language = record->language();
+                    language == "vue" || language == "svelte" || language == "astro") {
+                    add_component_names(path, out);
+                }
             }
             if (!above.empty()) {
                 out.pairs.insert(PathWords::key(above.append("/").append(word)));

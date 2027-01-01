@@ -172,14 +172,13 @@ TEST_F(NameUses, OfWhatIsRenamedTogetherAPlaceIsKeptOnce) {
         }
         return out;
     };
-    indexer::NameScan scan{.root = repo(), .limit = 1000, .again = true};
+    indexer::ScanProgress progress; // what is kept of one question is no answer to the other
+    indexer::NameScan scan{.root = repo(), .limit = 1000, .again = true, .progress = &progress};
     const auto apart = indexer::unexplained_uses(*snap_, nodes, scan);
     const auto [for_each, all] = places(apart, {&indexer::NameUses::unexplained});
     EXPECT_EQ(for_each, types * users);
     EXPECT_EQ(all.size(), users);
-    indexer::ScanProgress progress;
     scan.as_one = true;
-    scan.progress = &progress;
     for (const auto* asked : {"first", "again, of what is kept"}) {
         SCOPED_TRACE(asked);
         const auto as_one = indexer::unexplained_uses(*snap_, nodes, scan);
@@ -188,6 +187,9 @@ TEST_F(NameUses, OfWhatIsRenamedTogetherAPlaceIsKeptOnce) {
         EXPECT_EQ(same, all);
         EXPECT_EQ(places(as_one, {&indexer::NameUses::quoted}).first, users);
     }
+    scan.as_one = false;
+    const auto apart_again = indexer::unexplained_uses(*snap_, nodes, scan);
+    EXPECT_EQ(places(apart_again, {&indexer::NameUses::unexplained}).first, types * users);
     EXPECT_GT(progress.files(), 0U);
 }
 

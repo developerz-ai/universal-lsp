@@ -268,15 +268,18 @@ TEST_F(WorkspaceWords, AFileThatANameMayStandForIsOfTheWorkspace) {
     load({{"utils/till.ts", "export default { open() {} };\n"},
           {"utils/till-box.ts", "export default { open() {} };\n"},
           {"components/desk.vue", "<template><p/></template>\n"},
+          {"app/components/store/till-row/index.vue", "<template><p/></template>\n"},
+          {"app/components/store/Sum.vue", "<template><p/></template>\n"},
           {"Cargo.toml", "[package]\nname = \"shop-kit\"\nversion = \"0.1.0\"\n"},
           {"src/lib.rs", "pub mod Mutex;\n"},
           {"src/Mutex.rs", "pub fn lock() {}\n"},
           {"lib/json.rb", "X = 1\n"}});
     indexer::WorkspaceWords scripts(*snap_, repo(), "typescript");
-    for (const auto* name : {"till", "tillBox", "TillBox", "Desk"}) {
+    for (const auto* name :
+         {"till", "tillBox", "TillBox", "Desk", "TillRow", "StoreTillRow", "StoreSum"}) {
         EXPECT_FALSE(scripts.outside_name(name, "typescript")) << name;
     }
-    for (const auto* name : {"Till", "TILL", "Promise"}) {
+    for (const auto* name : {"Till", "TILL", "Promise", "ComponentsDesk", "AppStoreSum"}) {
         EXPECT_TRUE(scripts.outside_name(name, "typescript")) << name;
     }
     indexer::WorkspaceWords rust(*snap_, repo(), "rust");

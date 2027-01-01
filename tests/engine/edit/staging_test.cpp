@@ -189,6 +189,33 @@ TEST(EngineStaging, TheEditsFileChangedWhileASaveIsPutBackIsNotRemoved) {
     }
 }
 
+#if defined(__linux__)
+// Or a program has opened it there, to write to it later: then it is no more ours to remove.
+TEST(EngineStaging, TheEditsFileThatAProgramOpenedWhileASaveIsPutBackIsKept) {
+    const TempDir dir;
+    const std::vector<ulsp::edit::Replacement> files{{dir.write("a.ts", "old"), "old", "new"}};
+    std::ofstream program(files[0].path, std::ios::app | std::ios::binary);
+    if (!ulsp::edit::detail::is_open_for_writing(files[0].path)) {
+        GTEST_SKIP() << "this disk does not tell who has a file open";
+    }
+    program.close();
+    int calls = 0;
+    const auto out = ulsp::edit::replace_files(files, [&](const fs::path& path) {
+        if (++calls == 1) {
+            save_by_rename(path, "a save");
+        } else if (calls == 2) {
+            program.open(path, std::ios::app | std::ios::binary);
+        }
+    });
+    program << ", and more" << std::flush;
+    EXPECT_EQ(calls, 2);
+    EXPECT_EQ(slurp(files[0].path), "a save");
+    const auto* stopped = stopped_by(out);
+    ASSERT_NE(stopped, nullptr);
+    EXPECT_EQ(slurp(ulsp::test::kept_copy(stopped->problem)), "new, and more") << stopped->problem;
+}
+#endif
+
 TEST(EngineStaging, AProgramThatNeverStopsSavingLosesNothing) {
     const TempDir dir;
     const std::vector<ulsp::edit::Replacement> files{{dir.write("a.ts", "old"), "old", "new"}};

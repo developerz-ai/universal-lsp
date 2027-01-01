@@ -81,6 +81,9 @@ bool is_done_with(const fs::path& staging, const StagingRecord& of,
     // of the one that is held here, and has not seen it go.
     const auto is_of_it = [&](std::string_view each) { return of.becomes(each) || of.was(each); };
     const auto is_known = [&](const fs::path& file) {
+        if (is_open_for_writing(file)) {
+            return false; // before it is read, as where it was taken out
+        }
         const auto text = is_held_name(of, file) ? known_text(file) : std::nullopt;
         if (!text) {
             return false; // somebody else's too

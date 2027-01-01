@@ -90,7 +90,7 @@ using ReplaceFault = std::function<void(const std::filesystem::path&)>;
 /// cannot be replaced, those before it are put back if that can be done: a disk
 /// that is full, or a save of the new text, may keep one from it. So nothing was
 /// written only where `written` is 0; otherwise `failed` is set, `left` names each
-/// file that holds its new text, or one that may be made from it, and every other
+/// file that holds its new text, one that may be made from it, or none, and every other
 /// one is as it was. On a disk that cannot swap two files in one step nothing has the name for a
 /// moment, and a call that is killed then leaves the old file to put_back_stopped()
 /// (move_files.hpp); one that gives no second names either is not written to. A process that is

@@ -84,24 +84,49 @@ describe('install-smoke.ts', () => {
     expect(parseUserPath(printed(`${others}\r\n    PATH    REG_SZ    C:\\a`))?.value).toBe('C:\\a');
   });
 
-  it('writes no PATH when it cannot read the one there is: it has to put that back', async () => {
+  /** installOnPath() of nothing, which fails, on a `reg` that is these lines of sh: what it was asked. */
+  async function onPath(reg: string, why: string) {
     using scratch = scratchDir('ulsp-install-smoke-test-');
     const calls = join(scratch.dir, 'calls');
-    const reg = join(scratch.dir, 'reg');
     await Bun.write(
-      reg,
-      `#!/bin/sh\necho "$1" >> '${calls}'\necho 'Access is denied.' >&2\nexit 1\n`,
+      join(scratch.dir, 'reg'),
+      `#!/bin/sh\nhere='${scratch.dir}'\necho "$1" >> '${calls}'\n${reg}\n`,
     );
-    chmodSync(reg, 0o755);
+    chmodSync(join(scratch.dir, 'reg'), 0o755);
     const path = process.env.PATH;
     process.env.PATH = `${scratch.dir}:${path}`;
     try {
       const done = installOnPath(scratch.dir, join(scratch.dir, 'prefix'), '1.2.3');
-      await expect(done).rejects.toThrow('Access is denied.');
+      await expect(done).rejects.toThrow(why);
     } finally {
       process.env.PATH = path;
     }
-    expect(await Bun.file(calls).text()).toBe('query\n');
+    return (await Bun.file(calls).text()).trim().split('\n');
+  }
+
+  it('writes no PATH when it cannot read or keep the one there is: it has to put that back', async () => {
+    const denied = "{ echo 'Access is denied.' >&2; exit 1; }";
+    expect(await onPath(denied, 'Access is denied.')).toEqual(['query']);
+    const unkept = `[ "$1" != export ] || ${denied}`;
+    expect(await onPath(unkept, 'Access is denied.')).toEqual(['query', 'export']);
+  });
+
+  it('puts the PATH back as the registry had it, and not as `reg query` prints it', async () => {
+    // `import` takes nothing but what `export` wrote.
+    const registry = (printed: string) => `case "$1" in
+  query) printf '%s\\r\\n' '${printed}' ;;
+  export) echo 'as it is' > "$3" ;;
+  import) [ "$(cat "$2")" = 'as it is' ] || echo other >> "$here/calls" ;;
+esac`;
+    const calls = (printed: string) => onPath(registry(printed), 'exited');
+    const there = await calls('    Path    REG_SZ     C:\\a');
+    expect(there).toEqual(['query', 'export', 'add', 'import']);
+    expect(await calls('    TEMP    REG_SZ    C:\\t')).toEqual([
+      'query',
+      'export',
+      'add',
+      'delete',
+    ]);
   });
 
   it('installs packages in images pinned by digest', () => {

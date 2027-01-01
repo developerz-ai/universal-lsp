@@ -32,7 +32,8 @@ In the daemon each workspace has two pools of its own while it is loaded:
 
 A pool starts a thread for a task that no idle worker is left for, up to its size, and each stays
 until the workspace is unloaded: after an hour without a request, or ten minutes without a session
-([daemon.md](daemon.md#idle-offload)).
+([daemon.md](daemon.md#idle-offload)). Where the system gives no more threads, those there are do the
+work: a worker that waits for a task of its own pool runs it itself when no other has taken it.
 
 **None ends sooner.** What a worker makes outlives its task: the facts of the files it read are in
 its heap, two thirds and more of all that a server holds. mimalloc fills the holes that saves leave there only

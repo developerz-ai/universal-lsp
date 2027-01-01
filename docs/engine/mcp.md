@@ -1440,7 +1440,7 @@ elsewhere comes before them. The summary says where such a name stands: `no symb
 no symbol has, and for nothing else, and
 two names that the file defines need no reading of it. Of several files 2 MiB are read, and none that
 changed since it was indexed: the others are named (`text not searched: app/log.py`), for what is asked
-may stand there. A path with a space in it is one in quotes (`"app/my tools.py"`), or as the whole query.
+may stand there. A path with a space or a bracket in it is one in quotes (`"app/my tools.py"`), or as the whole query.
 A path alone is answered by what is in the file,
 not by the namespace around it; a file that defines nothing (`export * from './a'`) by its first 60
 lines, those around what else is asked and where it writes the names that were asked for, and one that

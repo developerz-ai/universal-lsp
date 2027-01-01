@@ -170,8 +170,12 @@ CompileDb ProjectConfig::read_compile_db(std::string_view dir, yyjson_val* root)
             const auto said = from_there(path);
             auto here = workspace_dir(directory, said);
             if (!here) {
-                const auto whole =
-                    said.starts_with('/') ? said : root_ + "/" + directory + "/" + said;
+                std::string whole;
+                if (!said.starts_with('/')) {
+                    whole = root_;
+                    whole.append("/").append(directory).append("/");
+                }
+                whole += said;
                 here = "/" + paths::join("", whole).value_or("");
             }
             given.push_back({.flag = static_cast<std::size_t>(flag - kIncludeFlags.begin()),

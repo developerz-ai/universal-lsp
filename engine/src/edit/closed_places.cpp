@@ -46,7 +46,7 @@ bool has_head(const fs::path& dir) {
     if (kind != fs::file_type::regular) {
         return false;
     }
-    const auto file = workspace::open_config_beneath(dir, "HEAD");
+    const auto file = workspace::open_within_limit(dir, "HEAD");
     if (!file) {
         return true;
     }

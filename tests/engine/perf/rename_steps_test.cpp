@@ -101,8 +101,10 @@ TEST_F(LspRenameSteps, TheNamesThatOneFileAfterAnotherGivesAFunction) {
     begin({few, 8 * few});
     const auto cost = [&](int n) {
         const auto ctx = context(n);
+        lsp::detail::Function function;
+        function.called = {"dock0"};
         const auto names = [&] {
-            return lsp::detail::names_anywhere(*service_, ctx, "python", {"dock0"}, {});
+            return lsp::detail::names_anywhere(*service_, ctx, "python", function, {});
         };
         (void)names(); // what is decoded once is no part of it
         std::size_t found = 0;

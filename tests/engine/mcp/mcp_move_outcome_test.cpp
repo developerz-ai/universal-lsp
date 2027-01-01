@@ -60,6 +60,10 @@ TEST_F(EngineMcpMoveOutcome, NorIsOneThatIsNotWhereItWasToGo) {
     const auto f = said(done);
     EXPECT_EQ(f.status, "error");
     EXPECT_NE(f.body.find("- src/b.ts  not at lib/b.ts\n"), std::string::npos) << f.body;
+    EXPECT_NE(f.body.find("\nfix: find it, and put it back at lib/b.ts; what imports it is written "
+                          "for lib/b.ts\n"),
+              std::string::npos)
+        << "there is no other place to remove it from: " << f.body;
 }
 
 // The imports are written for the new one, which somebody removed since: the old one is the only

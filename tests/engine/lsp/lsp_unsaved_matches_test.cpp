@@ -249,6 +249,8 @@ TEST_F(LspCommentAtTheEnd, AConstructorIsUsedByTheOneThatCallsItByAnotherWord) {
 /// The same of what is called in another way than `open()`.
 class LspCommentBelowACall : public LspBuffers {
 protected:
+    void SetUp() override {} // each shows its own files
+
     /// What is called in `caller` is there before the edit and after it, and is `callee`.
     void calls(const Loc& caller, const Loc& callee, const std::string& mark) {
         const auto& [path, line, character] = caller;

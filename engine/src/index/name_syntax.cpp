@@ -1,5 +1,6 @@
 #include "index/name_syntax.hpp"
 
+#include "analysis/parse/children.hpp"
 #include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "index/code_before.hpp"
@@ -96,11 +97,9 @@ bool runs_name(TSNode string, std::string_view text, std::uint32_t at, std::size
 
 /// Whether the `struct{ Spec int }` of Go that `type` is names a field so itself.
 bool names_field(std::string_view text, TSNode type, std::string_view name) {
-    const TSNode fields = ts_node_named_child(type, 0);
-    for (std::uint32_t i = 0; i < ts_node_named_child_count(fields); ++i) {
-        const TSNode field = ts_node_named_child(fields, i);
-        for (std::uint32_t k = 0; k < ts_node_named_child_count(field); ++k) {
-            const TSNode part = ts_node_named_child(field, k);
+    using analysis::parse::named_children;
+    for (const TSNode field : named_children(ts_node_named_child(type, 0))) {
+        for (const TSNode part : named_children(field)) {
             if (analysis::parse::type_of(part) == "field_identifier" &&
                 node_text(part, text) == name) {
                 return true;

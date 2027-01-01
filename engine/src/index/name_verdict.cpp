@@ -360,25 +360,26 @@ NameVerdict FileNames::by_syntax(const NameSubject& subject, std::uint32_t begin
                : verdict;
 }
 
-std::string FileNames::renamed(const NameSubject& subject, std::uint32_t begin,
-                               const std::string& new_name) {
+RenamedSpelling FileNames::renamed(const NameSubject& subject, std::uint32_t begin,
+                                   const std::string& new_name) {
     const auto place = syntax().at(begin, begin + static_cast<std::uint32_t>(subject.name.size()));
     if (place.projected) {
-        return subject.name + " = " + new_name;
+        return *place.projected == begin ? RenamedSpelling{subject.name + " = " + new_name}
+                                         : RenamedSpelling{new_name, place.projected};
     }
     if (!place.shorthand) {
-        return new_name;
+        return {new_name};
     }
     // The object keeps its key: `{ run }`, and a pattern that fills a variable of this file,
     // `const { run } = all`, `({ run } = all)`.
     if (!subject.member && (!place.pattern || subject.in_file(file_))) {
-        return subject.name + ": " + new_name;
+        return {subject.name + ": " + new_name};
     }
     const bool import = std::ranges::any_of(facts_->imports.range, [&](const auto& range) {
         return range.bytes.begin <= begin && begin < range.bytes.end;
     });
     // An import's binding is renamed wherever it is used; any other variable keeps its name.
-    return !subject.member && import ? new_name : new_name + ": " + subject.name;
+    return {!subject.member && import ? new_name : new_name + ": " + subject.name};
 }
 
 } // namespace ulsp::indexer

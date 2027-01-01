@@ -157,10 +157,10 @@ std::vector<SiteMeaning> site_meanings(const IndexSnapshot& snap, std::uint32_t 
     return std::move(site_meanings(snap, std::array{SymbolPlaces{node, places}}, scan).front());
 }
 
-std::vector<std::string> renamed_spellings(const IndexSnapshot& snap, std::uint32_t node,
-                                           std::span<const SitePlace> places,
-                                           const std::string& new_name, const NameScan& scan) {
-    std::vector<std::string> out(places.size(), new_name);
+std::vector<RenamedSpelling> renamed_spellings(const IndexSnapshot& snap, std::uint32_t node,
+                                               std::span<const SitePlace> places,
+                                               const std::string& new_name, const NameScan& scan) {
+    std::vector<RenamedSpelling> out(places.size(), RenamedSpelling{new_name});
     // What is not known is not written: the wrong one of the two changes the program.
     const auto unread = [&](std::size_t i) {
         throw core::BudgetExceeded("indexer::renamed_spellings",
@@ -173,13 +173,16 @@ std::vector<std::string> renamed_spellings(const IndexSnapshot& snap, std::uint3
     each_file(
         snap, std::array{SymbolPlaces{node, places}}, scan,
         [&](const NameSubject& subject, Names& names, auto /*a*/, auto i) {
-            if (!may_be_shorthand(names.text(), places[i].begin, subject.name.size())) {
+            const auto length = subject.name.size();
+            if (!may_be_shorthand(names.text(), places[i].begin, length) &&
+                !(subject.language == "csharp" &&
+                  may_be_projected(names.text(), places[i].begin, length))) {
                 return;
             }
             auto& file = names.file();
-            out[i] = file.in_time(std::string{},
+            out[i] = file.in_time(RenamedSpelling{},
                                   [&] { return file.renamed(subject, places[i].begin, new_name); });
-            if (out[i].empty()) {
+            if (out[i].text.empty()) {
                 unread(i);
             }
         },

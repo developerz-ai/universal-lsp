@@ -116,8 +116,8 @@ public:
     std::optional<bool> by_module_path(const NameSubject& subject, std::uint32_t begin);
 
     /// What a rename writes for the name at `begin`.
-    std::string renamed(const NameSubject& subject, std::uint32_t begin,
-                        const std::string& new_name);
+    RenamedSpelling renamed(const NameSubject& subject, std::uint32_t begin,
+                            const std::string& new_name);
 
     /// The names this file hands the subject, which it declares, out by, its own left out
     /// (NameSyntax::exported_as).

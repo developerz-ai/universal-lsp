@@ -394,13 +394,13 @@ private:
         const auto spelled = indexer::renamed_spellings(snap_, node_, places, p_.new_name, scan);
         for (std::size_t i = 0; i < renamed.size(); ++i) {
             const Site& s = *renamed[i];
-            const auto& path = snap_.files()[s.file]->path;
-            out[s.file].push_back(
-                s.as.empty()
-                    ? name_edit(path, texts_.at(s.file), s.begin, old_name_,
-                                keys_.along.contains({s.file, s.begin}) ? p_.new_name : spelled[i])
-                    : name_edit(path, texts_.at(s.file), s.begin, s.as,
-                                std::string(indexer::shortened(snap_, row_, p_.new_name))));
+            const bool along = keys_.along.contains({s.file, s.begin});
+            const std::string now = s.as.empty()
+                                        ? (along ? p_.new_name : spelled[i].text)
+                                        : std::string(indexer::shortened(snap_, row_, p_.new_name));
+            keep_projected(out[s.file], spelled[i], old_name_);
+            out[s.file].push_back(name_edit(snap_.files()[s.file]->path, texts_.at(s.file), s.begin,
+                                            s.as.empty() ? old_name_ : s.as, now));
         }
         return out;
     }

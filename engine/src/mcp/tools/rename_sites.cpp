@@ -213,4 +213,11 @@ edit::TextEdit name_edit(std::string_view path, std::string_view before, std::ui
     return {begin, begin + static_cast<std::uint32_t>(name.size()), std::move(text)};
 }
 
+void keep_projected(std::vector<edit::TextEdit>& edits, const indexer::RenamedSpelling& spelled,
+                    std::string_view name) {
+    if (const auto at = spelled.kept) {
+        edits.insert(edits.begin(), edit::TextEdit{*at, *at, std::string(name) + " = "});
+    }
+}
+
 } // namespace ulsp::mcp::detail

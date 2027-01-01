@@ -260,5 +260,44 @@ TEST_F(LspShortAttribute, StopsTheRenameInATextThatWasEdited) {
     EXPECT_NE(reply.error(), 0) << dump(reply);
 }
 
+class LspProjection : public LspNavigation {
+protected:
+    void SetUp() override {
+        spit(repo() / "Till.cs", kTill);
+        LspNavigation::SetUp();
+    }
+
+    /// Renames the field where the editor shows `before` above the file.
+    void is_renamed_below(const std::string& before, std::uint32_t lines) {
+        open(uri("Till.cs"), before + kTill, "csharp");
+        std::string params = at(uri("Till.cs"), lines + 1, 6);
+        params.pop_back();
+        const auto reply = request("textDocument/rename", params + R"(,"newName":"fee"})");
+        ASSERT_EQ(reply.error(), 0) << reply.message();
+        EXPECT_EQ(edited_places(reply), (std::vector<Loc>{{"Till.cs", lines + 1, 6},
+                                                          {"Till.cs", lines + 2, 28},
+                                                          {"Till.cs", lines + 2, 33}}))
+            << dump(reply);
+        std::multiset<std::string> written;
+        for (const auto& edit :
+             reply.result().require("changes").require(uri("Till.cs")).elements()) {
+            written.emplace(edit.require("newText").as_string());
+        }
+        EXPECT_EQ(written, (std::multiset<std::string>{"fee", "fee", "level = "}));
+    }
+
+    const std::string kTill =
+        "class Till {\n  int level = 1;\n  object A() { return new { this.level }; }\n}\n";
+};
+
+// C#'s `new { this.level }` calls a member by what it reads: who reads that one finds it still.
+TEST_F(LspProjection, KeepsTheNameOfTheMember) {
+    is_renamed_below("", 0);
+}
+
+TEST_F(LspProjection, KeepsTheNameOfTheMemberInATextThatWasEdited) {
+    is_renamed_below("// said\n", 1);
+}
+
 } // namespace
 } // namespace ulsp::test

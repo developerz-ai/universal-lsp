@@ -283,12 +283,20 @@ std::vector<std::vector<ReferenceSite>>
 settled_sites(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes, const NameScan& scan,
               bool guesses = true, std::span<const std::span<const std::uint32_t>> together = {});
 
+/// What a rename writes in place of a name.
+struct RenamedSpelling {
+    std::string text;
+    /// Where the old name goes as well, `run = `: in front of what C#'s `new { till.run }` reads,
+    /// whose member is called by that.
+    std::optional<std::uint32_t> kept{};
+};
+
 /// What renaming the symbol to `new_name` writes at each place: the name, or a pair where
 /// one word is a key and a value. `{ run }` keeps its key, `{ run: start }`; a member's
 /// becomes `{ start: run }`.
-std::vector<std::string> renamed_spellings(const IndexSnapshot& snap, std::uint32_t node,
-                                           std::span<const SitePlace> places,
-                                           const std::string& new_name, const NameScan& scan);
+std::vector<RenamedSpelling> renamed_spellings(const IndexSnapshot& snap, std::uint32_t node,
+                                               std::span<const SitePlace> places,
+                                               const std::string& new_name, const NameScan& scan);
 
 /// Which of `sites`, places of the symbol, write another name of it that is spelled like its own:
 /// `open()` behind a module that says `export { inner as open }`. Each is a use, and stays as it is

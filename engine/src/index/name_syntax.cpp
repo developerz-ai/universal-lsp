@@ -135,7 +135,7 @@ NamePlace NameSyntax::read_place(std::uint32_t begin, std::uint32_t end) {
         const TSNode node =
             ts_node_descendant_for_byte_range(ts_tree_root_node(tree->tree.get()), begin, end);
         const auto spoken = tree->language->id();
-        place.projected = spoken == "csharp" && projected(node);
+        place.projected = spoken == "csharp" ? projected(node) : std::nullopt;
         const bool bare = place.kind == NamePlace::Kind::plain && place.receiver.empty();
         if (const auto called = bare ? given_bare(text_, node, spoken) : std::nullopt) {
             place.given = true;

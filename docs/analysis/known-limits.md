@@ -957,8 +957,9 @@ Each of these breaks the program, and nothing in the answer says so.
   `area(:w => 1)` and `area(w:)` each is written or asked about.
 - **Python: a class that a call makes**, `type("Small", (Shape,), {"area": area})`. Its `area` is the
   text of a key.
-- **C#: `new { till.Level }`** makes a member called `Level`. A rename writes `new { till.Drawer }`,
-  and who reads the member finds none. `new { Level }` keeps its own, as `new { Level = Drawer }`.
+- **C#: `var pair = (till.Level, 1)`** calls the first of the two `Level`. A rename writes
+  `(till.Drawer, 1)`, and `pair.Level` finds none. `new { till.Level }` keeps its member, as
+  `new { Level = till.Drawer }`.
 - **GDScript: a function that a script gives anew** below `extends Till`, by the name of a class. Below
   `extends "res://till.gd"` the rename is refused.
 - **What a doc comment says of the name**: `@param {import('./a').Till}`, `{@link Till#open()}`, `>>> area(3)`

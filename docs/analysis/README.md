@@ -782,7 +782,8 @@ count as changed.
   class behind all that are built on it, one that writes the member (no `modifier::abstract_`) before a
   trait that only asks for it. Dart asks the mixins of `with`, the last one first, then the class; PHP
   the traits that a class uses before the one it extends, which is all that `parent::` means. What a
-  trait or a mixin only asks for is no answer while another base has it. A base that is not in the
+  trait or a mixin only asks for is no answer while another base has it, and a guess while one of PHP or
+  Dart that is not in the index may. A base that is not in the
   index hides what those behind it have, and the call is a guess at that; not where the language makes
   the class write its own when two have one: an interface of Java, a protocol of a Swift struct or
   behind the first name of a class, a trait of Scala. There one that is not here still goes before a

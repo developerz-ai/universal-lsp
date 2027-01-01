@@ -157,6 +157,10 @@ INSTANTIATE_TEST_SUITE_P(
              "mixin Ask { void shut(); }\n"
              "class Till extends Low with Ask { void go() { shut(); } }",
              "Low"),
+        dart("or of one that is not here",
+             "mixin Ask { void shut(); }\n"
+             "class Till extends Gone with Ask { void go() { shut(); } }",
+             "Ask", "candidate"),
         dart("super's", "class Till extends Low with Mix { void go() { super.shut(); } }", "Mix"),
         dart("what a mixin is `on` is no base of it, which would go before the class",
              "mixin On on Low {}\nclass Mid extends Low { void shut() {} }\n"
@@ -191,6 +195,8 @@ INSTANTIATE_TEST_SUITE_P(
                       php("parent is the class", "parent::shut();", "Low"),
                       php("what a trait asks for is the class's above", "$this->turn();", "Low",
                           "certain", "turn"),
+                      php("or of one that is not here", "$this->turn();", "Mix", "candidate",
+                          "turn", {}, "Gone"),
                       php("a class above has it from its trait", "parent::shut();", "Mix",
                           "certain", "shut", "class Low2 extends Low { use Mix; }\n", "Low2")));
 

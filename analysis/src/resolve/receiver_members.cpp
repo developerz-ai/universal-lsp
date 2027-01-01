@@ -382,6 +382,10 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
             return with_extended(overloads.above(refused, std::move(*inherited)));
         }
     }
+    if (!asked_for.empty() && gone) { // one that is not here may write it
+        ws_.behind = std::move(asked_for);
+        return std::nullopt;
+    }
     if (!asked_for.empty()) {
         return with_extended(std::move(asked_for));
     }

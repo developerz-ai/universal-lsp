@@ -98,14 +98,15 @@ bool js_binding(TSNode node) {
             (kind == "for_in_statement" && ts_node_eq(parse::field(parent, "left"), node))) {
             return true;
         }
-        if ((kind == "assignment_pattern" && !ts_node_eq(parse::field(parent, "left"), node)) ||
+        if (((kind == "assignment_pattern" || kind == "object_assignment_pattern") &&
+             !ts_node_eq(parse::field(parent, "left"), node)) ||
             ((kind == "required_parameter" || kind == "optional_parameter") &&
              !ts_node_eq(parse::field(parent, "pattern"), node)) ||
             (kind == "pair_pattern" && !ts_node_eq(parse::field(parent, "value"), node))) {
             return false;
         }
         if (word_in("object_pattern array_pattern pair_pattern rest_pattern assignment_pattern "
-                    "required_parameter optional_parameter",
+                    "object_assignment_pattern required_parameter optional_parameter",
                     kind)) {
             continue;
         }
@@ -113,7 +114,8 @@ bool js_binding(TSNode node) {
                 (js_function(kind) ||
                  word_in("class_declaration abstract_class_declaration class variable_declarator",
                          kind))) ||
-               kind == "catch_clause" || kind == "arrow_function" ||
+               kind == "catch_clause" ||
+               (kind == "arrow_function" && ts_node_eq(parse::field(parent, "parameter"), node)) ||
                word_in("import_clause namespace_import import_specifier", kind);
     }
     return false;

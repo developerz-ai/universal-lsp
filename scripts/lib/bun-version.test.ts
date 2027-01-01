@@ -14,7 +14,7 @@ async function repository(needed: string) {
   await Bun.write(`${root}/.bun-version`, `${needed}\n`);
   // Not the scripts themselves: what an older Bun makes of them is what nobody should see.
   await Bun.write(`${root}/scripts/lib/scratch-preload.ts`, '');
-  for (const script of ['check', 'dev', 'format', 'pr', 'setup', 'qa/main'])
+  for (const script of ['check', 'dev', 'format', 'pr', 'setup', 'qa/main', 'release/main'])
     await Bun.write(`${root}/scripts/${script}.ts`, "console.log('the script ran');");
   await Bun.write(
     `${root}/a.test.ts`,

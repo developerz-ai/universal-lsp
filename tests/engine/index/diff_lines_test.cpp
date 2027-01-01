@@ -182,6 +182,11 @@ TEST(UnifiedDiff, ReadsEveryPrefixAndQuotingGitWrites) {
     EXPECT_EQ(paths("diff --git a/b/new.py b/b/new.py\nnew file mode 100644\n"
                     "index 0000000..6178079\n--- /dev/null\n+++ b/b/new.py\n@@ -0,0 +1 @@\n+b\n"),
               Paths{"b/new.py"});
+    const std::string cafe = "\"b/caf\\303\\251.py\"";
+    EXPECT_EQ(paths("diff --git " + cafe + " " + cafe +
+                    "\nnew file mode 100644\nindex 0000000..6178079\n--- /dev/null\n+++ " + cafe +
+                    "\n@@ -0,0 +1 @@\n+b\n"),
+              Paths{"b/caf\303\251.py"});
     EXPECT_EQ(paths("--- \"a/na\\303\\257ve \\\"x\\\".py\"\n+++ \"b/na\\303\\257ve \\\"x\\\".py\"\n"
                     "@@ -1 +1 @@\n-a\n+b\n"),
               Paths{"na\303\257ve \"x\".py"});

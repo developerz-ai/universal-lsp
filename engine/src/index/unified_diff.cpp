@@ -165,15 +165,12 @@ private:
 
 /// The path of `diff --git a/P b/P`, when both sides are the same one.
 std::string same_path(std::string_view sides) {
-    if (sides.starts_with('"')) {
-        std::string before = read_path(sides);
-        std::string after(nowhere);
-        strip_prefixes(before, after);
-        return before;
-    }
-    const auto half = sides.size() / 2;
-    std::string before(sides.substr(0, half));
-    std::string after(sides.substr(std::min(half + 1, sides.size())));
+    const auto half = sides.size() / 2; // one in quotes too: it is written the same twice
+    const bool quoted = sides.starts_with('"');
+    const auto first = sides.substr(0, half);
+    const auto second = sides.substr(std::min(half + 1, sides.size()));
+    std::string before = quoted ? read_path(first) : std::string(first);
+    std::string after = quoted ? read_path(second) : std::string(second);
     strip_prefixes(before, after);
     return before == after ? after : std::string();
 }

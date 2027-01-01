@@ -33,10 +33,10 @@ TestsToRun tests_to_run(const ToolEnv& env, std::span<const std::uint32_t> seeds
 
     out.cut = cut;
     render::Frame& f = out.frame;
-    if (out.cut || !changes.cut.empty()) {
+    if (out.cut || !changes.cut.empty() || !tests.too_large.empty()) {
         f.status = "partial";
     }
-    if (out.cut) { // time does not bring back what the diff lacks
+    if (out.cut) { // time does not bring back what the diff lacks, or the index
         f.retry_after_s = 1;
     }
     f.summary = (tests.all ? "every test file (" + total + ")"

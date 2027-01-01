@@ -1317,7 +1317,8 @@ tests that run a function proven edges lead to under half ([evals.md](evals.md))
 passes makes it every test file too, with `status: partial` and no cursor: the next answer has
 another list, so the `next:` is the same call from its start. The dependents have no cursor either
 where the deadline cut the walk to them, or with `allow_heuristic` the search for what the diff takes
-away.
+away. Source over the size limit is in no index: where it may be one more test, or lead to one, the
+list is `partial` too and names it, without a `retry_after`.
 
 The search reads test files alone, for the names of the first 50 changed symbols, until the
 deadline. It parses 256 KiB of them, or 64 KiB where a test is proven; what it left is said:

@@ -55,9 +55,10 @@ std::optional<bool> holds_a_function(const IndexSnapshot& snap, std::string_view
     }
     const auto type = after_blanks(behind.substr(1));
     std::size_t end = 0;
+    int angles = 0;
     for (int depth = 0; end < type.size(); ++end) {
         const char c = type[end];
-        if (depth == 0 && type.substr(end).starts_with("->")) {
+        if (angles == 0 && type.substr(end).starts_with("->")) { // `(() -> Int)` is one too
             return true;
         }
         if (depth == 0 && std::string_view(",=){}\n").find(c) != std::string_view::npos) {
@@ -66,8 +67,11 @@ std::optional<bool> holds_a_function(const IndexSnapshot& snap, std::string_view
         const bool arrow = c == '>' && end != 0 && type[end - 1] == '-';
         depth += c == '(' || c == '<' ? 1 : 0;
         depth -= c == ')' || (c == '>' && !arrow) ? 1 : 0;
+        angles += c == '<' ? 1 : c == '>' && !arrow ? -1 : 0;
     }
-    const auto called = last_part(type.substr(0, std::min(end, type.find_first_of("<? \t\r\n"))));
+    const auto from = std::min(type.find_first_not_of("( \t\r\n"), end);
+    const auto to = std::min(type.find_first_of("<?) \t\r\n", from), end);
+    const auto called = last_part(type.substr(from, to - from));
     const auto& t = snap.symbols();
     const bool other_name = std::ranges::any_of(snap.exact(called), [&](auto row) {
         return t.name(row) == called && t.kind[row] == analysis::graph::NodeKind::type;

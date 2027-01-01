@@ -25,4 +25,24 @@ std::optional<render::Frame> refuse_unseen(const ToolEnv& env, const WriteReques
     return f;
 }
 
+std::optional<render::Frame> refuse_broken(const ToolEnv& env, WriteRequest& request) {
+    const auto& snap = *env.snap;
+    for (auto& plan : request.files) {
+        const auto& language = language_of(snap, plan.file);
+        const auto blocker = indexer::rename_targets(
+            language, snap.files()[plan.file]->path, plan.before, plan.edits,
+            indexer::rename_edition(&snap, language.id(), plan.file), env.deadline.stop());
+        if (!blocker) {
+            continue;
+        }
+        render::Frame f;
+        f.status = "refused";
+        f.summary = request.target + ": " + blocker->message() + "; nothing was written";
+        f.body = "fix: choose a name that is one in each of these places\n";
+        audit(env, request, "refused_broken at=" + blocker->path);
+        return f;
+    }
+    return std::nullopt;
+}
+
 } // namespace ulsp::mcp::detail

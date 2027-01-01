@@ -14,6 +14,7 @@
 #include "engine/index/name_uses.hpp"
 #include "engine/render/uses.hpp"
 #include "index/module_spellings.hpp"
+#include "index/mutation_safety.hpp"
 #include "lsp/asked.hpp"
 #include "lsp/compared.hpp"
 #include "lsp/ends.hpp"
@@ -35,7 +36,6 @@
 #include "lsp/workspace_edit.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <cstdint>
 #include <iterator>
 #include <map>
@@ -48,14 +48,13 @@ namespace {
 
 constexpr std::string_view seam = "lsp rename";
 
-bool identifier(std::string_view s) {
-    if (s.empty() || std::isdigit(static_cast<unsigned char>(s.front())) != 0) {
-        return false;
+/// The language that `symbol` is written in, which the document `view` names.
+std::string_view language_of(const Symbol& symbol, const DocView& view) {
+    if (symbol.snap && symbol.row != kNoRow) {
+        return symbol.snap->symbols().language(symbol.row);
     }
-    return std::all_of(s.begin(), s.end(), [](char c) {
-        const auto u = static_cast<unsigned char>(c);
-        return std::isalnum(u) != 0 || c == '_' || c == '$' || u >= 0x80U;
-    });
+    const auto* language = symbol.view ? symbol.view->language() : view.language();
+    return language != nullptr ? language->id() : std::string_view{};
 }
 
 /// What goes in place of each site's name.
@@ -321,7 +320,10 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
     const auto module = target.snap && target.row != kNoRow
                             ? indexer::module_may_be_called(*target.snap, target.row, new_name)
                             : std::nullopt; // `Shop.Desk.Till`, of Elixir
-    const bool word = identifier(indexer::less_its_mark(cursor.name, new_name));
+    const auto language = language_of(target, *view);
+    const bool word =
+        indexer::rename_identifier(language, indexer::less_its_mark(cursor.name, new_name));
+    const std::string bare(indexer::rename_identity(language, new_name)); // `class` of `@class`
     if (!module.value_or(word) || new_name == cursor.name) {
         throw core::ProtocolError(std::string(seam),
                                   "newName \"" + new_name + "\" is not a new identifier",
@@ -330,8 +332,9 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
     refuse_reserved(target, *view, new_name);
     Places places(service);
     if (target.local && !target.local->shared) {
-        return workspace_edit(service, context.out(),
-                              rename_local(service, places, target, new_name, stop), texts);
+        auto edits = rename_local(service, places, target, new_name, stop);
+        refuse_broken(service, target, files_by_uri(service, target), edits, stop);
+        return workspace_edit(service, context.out(), edits, texts);
     }
     const auto all = rename_family(service, target, stop);
     const Symbol& symbol = all.symbol;
@@ -365,15 +368,15 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
     refuse_unexplained(symbol, uses);
     refuse_accessors(symbol, family, uses);
     refuse_module_file(symbol);
-    const auto file = rename_own_file(service, places, symbol, new_name, stop);
+    const auto file = rename_own_file(service, places, symbol, bare, stop);
     if (!keys.stay.contains({view->uri(), cursor.begin}) &&
         !writes(edits, view->uri(), cursor.begin)) {
         refuse_another(cursor, symbol, view->uri(), sites);
     }
-    refuse_unseen(service, symbol, renamed, new_name, stop);
-    refuse_new_name(symbol, indexed_places(files, symbol, sites).places, new_name,
+    refuse_unseen(service, symbol, renamed, bare, stop);
+    refuse_new_name(symbol, indexed_places(files, symbol, sites).places, bare,
                     name_scan(service, symbol, 0, stop));
-    refuse_taken(service, places, renamed, family, new_name, stop);
+    refuse_taken(service, places, renamed, family, bare, stop);
     const auto names = new_texts(service, files, symbol, sites, new_name, stop);
     edits.reserve(edits.size() + sites.size());
     for (std::size_t i = 0; i < sites.size(); ++i) { // before one that begins there
@@ -401,8 +404,9 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
     }
     refuse_other_folders(service, renamed, stop);
     if (own) {
-        check_scopes(*own, places.doc(own->view), new_name, stop);
+        check_scopes(*own, places.doc(own->view), bare, stop);
     }
+    refuse_broken(service, symbol, files, edits, stop);
     // What was typed is told by the rows of one index, and asked of the folder more than once.
     if (!all.typed.empty() && !same_index(target.folder->snapshot(stop), snap)) {
         throw rpc::RpcError(rpc::ErrorCode::content_modified, std::string(seam),

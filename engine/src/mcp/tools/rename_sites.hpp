@@ -80,6 +80,11 @@ std::string presumed_lines(const indexer::IndexSnapshot& snap,
 edit::TextEdit name_edit(std::string_view path, std::string_view before, std::uint32_t begin,
                          std::string_view name, std::string text);
 
+/// What symbol `row` is called at byte `begin` of `text`: `class` where the escape of `@class`
+/// stands before that.
+std::string_view name_at(const indexer::IndexSnapshot& snap, analysis::index::Row row,
+                         std::string_view text, std::uint32_t begin);
+
 /// Adds to `edits` what keeps the old `name` beside one that is `spelled` so
 /// (indexer::RenamedSpelling::kept): before all others, for one may begin there.
 void keep_projected(std::vector<edit::TextEdit>& edits, const indexer::RenamedSpelling& spelled,

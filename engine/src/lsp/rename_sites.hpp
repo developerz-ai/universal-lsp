@@ -29,6 +29,16 @@ using FilesByUri = std::map<std::string, std::uint32_t, std::less<>>;
 
 FilesByUri files_by_uri(Service& service, const Symbol& symbol);
 
+struct Edit;
+
+/// Refuses where one of `edits` leaves no name in its place, or one that means something else to
+/// the language there: a reserved word (indexer::rename_targets). An escape that stands before a
+/// name,
+/// `@class`, is of the edit then. A local of Rust gets its edition from the index that the open
+/// document belongs to.
+void refuse_broken(Service& service, const Symbol& symbol, const FilesByUri& indexed,
+                   std::vector<Edit>& edits, const std::stop_token& stop);
+
 /// The sites in indexed files, as the index reads a place in them.
 struct IndexedPlaces {
     std::vector<indexer::SitePlace> places;

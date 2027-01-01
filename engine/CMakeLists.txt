@@ -450,6 +450,7 @@ add_library(ulsp_index
     src/index/name_runs.cpp
     src/index/mutation_safety.cpp
     src/index/mutation_hooks.cpp
+    src/index/mutation_targets.cpp
     src/index/mutation_evidence.cpp
     src/index/mutation_swift.cpp
     src/index/mutation_uses.cpp

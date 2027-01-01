@@ -42,12 +42,13 @@ public:
     analysis::resolve::RustTaken reached(const IndexSnapshot& snap, std::uint32_t file,
                                          std::uint32_t module, std::uint32_t at,
                                          std::string_view path);
+    std::uint16_t edition(const IndexSnapshot& snap, std::uint32_t file);
 
 private:
     class Files;
 
     template <class Question>
-    analysis::resolve::RustTaken ask(const IndexSnapshot& snap, const Question& question);
+    auto ask(const IndexSnapshot& snap, const Question& question);
 
     std::mutex mutex_;
     std::unique_ptr<Files> files_;

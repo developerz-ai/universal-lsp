@@ -5,6 +5,7 @@
 #ifndef ULSP_ENGINE_SRC_INDEX_MUTATION_SAFETY_HPP
 #define ULSP_ENGINE_SRC_INDEX_MUTATION_SAFETY_HPP
 
+#include "engine/edit/text_edit.hpp"
 #include "engine/index/index_snapshot.hpp"
 #include "engine/index/name_uses.hpp"
 
@@ -51,6 +52,21 @@ std::optional<MutationBlocker> swift_twin(const FileRecord& rec, FactsNow& now,
                                           std::string_view text, const MutationDefinition& from,
                                           std::string_view owner, std::string_view destination,
                                           bool wrapped);
+
+/// Compare the semantic name without its Rust or C# escape, but write the spelling requested.
+std::string_view rename_identity(std::string_view language, std::string_view spelling);
+bool rename_identifier(std::string_view language, std::string_view spelling);
+analysis::extract::Span rename_span(std::string_view language, std::string_view text,
+                                    analysis::extract::Span span);
+/// The edition of this snapshot's Rust file, zero when unknown.
+std::uint16_t rename_edition(const IndexSnapshot* snap, std::string_view language,
+                             std::optional<std::uint32_t> file);
+/// Validate half-open byte edits against this exact text. On success, edits are sorted,
+/// deduplicated and include any source escape prefix in the replaced range.
+std::optional<MutationBlocker> rename_targets(const analysis::parse::Language& language,
+                                              std::string_view path, std::string_view text,
+                                              std::vector<edit::TextEdit>& edits,
+                                              std::uint16_t edition, const std::stop_token& stop);
 
 std::string_view mutation_node_hazard(const MutationDefinition& from, const std::string& path,
                                       std::string_view text, std::string_view language,

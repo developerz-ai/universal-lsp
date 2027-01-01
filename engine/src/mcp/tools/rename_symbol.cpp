@@ -1,15 +1,12 @@
-// `rename` renames a symbol at its definition and at every reference
-// the resolver proved means it. What is not proven stops it: a reference the
-// index only guessed (a candidate edge, a heuristic receiver, a caller that
-// also uses another symbol of the name), and a use of the name no edge explains
-// (index/name_uses.hpp) — either one renamed wrongly or left behind breaks the
-// code. So does another definition that may be the symbol's too (index/symbol_parts.hpp):
-// a C# partial class is not renamed by halves. A method is renamed with what it overrides and
-// what overrides it (index/name_family.hpp), and a base that is not indexed and may declare it
-// stops it. The caller reads the listed lines and says which are which: `allow_heuristic` renames
-// them, `keep` leaves them. A use through an accessor of another language (`cart.getSize()` of
-// Kotlin's `size`) is proven and not the name: `keep` alone passes it. So it is with another thing
-// that has the new name and hides this one, or is hidden (rename_taken.hpp).
+// `rename` renames a symbol at its definition and at every reference the resolver proved means it.
+// What is not proven stops it, for renamed wrongly or left behind it breaks the code: a reference
+// the index only guessed, and a use of the name no edge explains (index/name_uses.hpp). So does
+// another definition that may be the symbol's too (index/symbol_parts.hpp). A method is renamed
+// with what it overrides and what overrides it (index/name_family.hpp), and a base that is not
+// indexed and may declare it stops it. The caller reads the listed lines and says which are which:
+// `allow_heuristic` renames them, `keep` leaves them. A use through an accessor of another language
+// (`cart.getSize()` of Kotlin's `size`) is proven and not the name: `keep` alone passes it. So it
+// is with another thing that has the new name and hides this one, or is hidden (rename_taken.hpp).
 #include "mcp/tools/rename_symbol.hpp"
 
 #include "engine/core/count.hpp"
@@ -80,12 +77,12 @@ public:
         request.again = again();
         request.keeps_edits = std::ranges::any_of(
             kept_, [](const auto& each) { return each.second.kind == Site::Kind::proven; });
-        if (auto refused = refuse_unseen(env_, request, family_.nodes, p_.new_name)) {
+        if (auto refused = refuse_unseen(env_, request, family_.nodes, p_.bare)) {
             return std::move(*refused);
         }
         std::string notes = renamed_all_the_same(snap_, definitions_, p_.keep);
         taken_ = taken_name(env_, p_, family_, written_places(open));
-        own_ = own_file_after(snap_, row_, p_.new_name, p_.keep);
+        own_ = own_file_after(snap_, row_, p_.bare, p_.keep);
         if (!unread) {
             ask_of_what_stays();
             if (auto refused = refuse_idle(env_, request, p_.keep)) {
@@ -134,6 +131,9 @@ public:
         request.fault = p_.fault;
         for (auto& [file, edits] : all) {
             request.files.push_back({file, texts_.at(file), std::move(edits)});
+        }
+        if (auto refused = refuse_broken(env_, request)) {
+            return std::move(*refused);
         }
         f = commit(env_, request);
         if (blocked && f.status == "preview") {
@@ -399,8 +399,9 @@ private:
                                         ? (along ? p_.new_name : spelled[i].text)
                                         : std::string(indexer::shortened(snap_, row_, p_.new_name));
             keep_projected(out[s.file], spelled[i], old_name_);
-            out[s.file].push_back(name_edit(snap_.files()[s.file]->path, texts_.at(s.file), s.begin,
-                                            s.as.empty() ? old_name_ : s.as, now));
+            out[s.file].push_back(name_edit(
+                snap_.files()[s.file]->path, texts_.at(s.file), s.begin,
+                s.as.empty() ? name_at(snap_, row_, texts_.at(s.file), s.begin) : s.as, now));
         }
         return out;
     }

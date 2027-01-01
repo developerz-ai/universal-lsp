@@ -329,7 +329,9 @@ Wherever a tool takes a `handle` it also takes a name, best fit first
 
 A call that writes takes `find` as it is spelled, or a handle. Another case or other separators name
 nothing there: the answer is `not_found` with what is near, and offers a preview of that. A delete of
-`load` that is sent twice would else go on to `Load`.
+`load` that is sent twice would else go on to `Load`. And for a delete a qualified name has
+to be the full one, or a handle: `Shop.load` does not go on to `App.Shop.load`. A file before it narrows the
+search and allows no shorter name.
 
 In Ruby the separator before the last name says whose method is meant, as its documentation does:
 `Publish.call` and `Publish::call` the class's own, `Publish#call` an instance's. Where a class has
@@ -915,6 +917,15 @@ line, where one of these is seen (`engine/src/index/mutation_safety.hpp`):
 Neither `keep` nor `allow_heuristic` passes these: edit such a one by hand, with what goes by its name.
 A file is parsed for them only where its text has the shape. No macro is expanded and no framework's
 code is run, so an answer without a refusal is no proof that there is none.
+
+Rename checks the identifier and its role at the planned edit sites in TypeScript, Rust, Java
+and C#. A contextual word can be legal at the declaration but not at a use. Rust raw identifiers
+and C# verbatim identifiers are checked as written. An invalid site blocks the entire rename
+before a diff or edit is returned. A Java public top-level type (class, interface, enum,
+record or annotation interface)
+rename that needs a different filename names the current and required paths; it never moves
+the file. A qualified `edit_symbol` delete requires the full qualification: after deleting
+`Till.open`, repeating the request will not select `Shop.Till.open`. Read lookups are unchanged.
 
 **A use by another name.** Java reads Kotlin's `size` as `getSize()`, and Kotlin Java's `getName()`
 as `name`: proven uses, and none of them spells the symbol. `references` lists them with the rest. A

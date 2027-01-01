@@ -123,7 +123,7 @@ TakenName made_by_name(const ToolEnv& env, const RenameParams& params, indexer::
                        std::span<const indexer::SitePlace> places, const indexer::NameScan& scan) {
     const auto& snap = *env.snap;
     TakenName out;
-    for (auto& made : indexer::new_name(snap, row, params.new_name, places, scan)) {
+    for (auto& made : indexer::new_name(snap, row, params.bare, places, scan)) {
         const bool itself = made.uses.empty();
         if (itself) {
             made.uses.push_back(as_use(snap, {.row = row}));
@@ -155,7 +155,7 @@ TakenName taken_name(const ToolEnv& env, const RenameParams& params,
                      std::span<const indexer::SitePlace> places) {
     const auto& snap = *env.snap;
     const auto nodes = heads_of(snap, family);
-    const auto& name = params.new_name;
+    const auto& name = params.bare;
     auto scan = name_scan(env, listed);
     scan.expired = half_the_time(env); // the edits are still to be made
     const auto row = snap.graph().ref(family.nodes.front()).row;

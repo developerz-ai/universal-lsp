@@ -108,7 +108,7 @@ bool asks_for_other_side(const ToolEnv& env, std::string_view spec,
 /// granted: a second symbol of the name, a test's too, or an overload has it ask, and a name
 /// in another spelling is none (indexer::Spelling).
 std::optional<indexer::Row> one_to_write(const ToolEnv& env, std::string_view spec,
-                                         render::Frame& frame);
+                                         render::Frame& frame, bool qualified_exact = false);
 
 /// `impact` of these handles.
 render::Call impact_of(const std::vector<std::string>& handles);

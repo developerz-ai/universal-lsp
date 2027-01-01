@@ -1,8 +1,12 @@
 #include "lsp/rename_sites.hpp"
 
 #include "engine/core/hash.hpp"
+#include "engine/core/path_encoding.hpp"
+#include "engine/lsp/uri.hpp"
+#include "index/mutation_safety.hpp"
 #include "index/proven_elsewhere.hpp"
 #include "index/trusted_sites.hpp"
+#include "lsp/rename_local.hpp"
 #include "lsp/rename_refusals.hpp"
 
 #include <algorithm>
@@ -11,6 +15,45 @@
 #include <vector>
 
 namespace ulsp::lsp::detail {
+
+void refuse_broken(Service& service, const Symbol& symbol, const FilesByUri& indexed,
+                   std::vector<Edit>& edits, const std::stop_token& stop) {
+    std::map<std::string_view, std::vector<Edit*>> planned;
+    for (auto& e : edits) {
+        planned[e.text.uri].push_back(&e);
+    }
+    for (const auto& [uri, sites] : planned) {
+        const auto doc = service.documents().find(uri);
+        const auto index = indexed.find(uri);
+        const auto* language = doc ? doc->language() : nullptr;
+        if (!language && index != indexed.end()) {
+            language =
+                symbol.snap->languages().find(symbol.snap->files()[index->second]->language());
+        }
+        if (!language) {
+            continue;
+        }
+        std::vector<edit::TextEdit> bytes;
+        for (auto* site : sites) {
+            site->span =
+                indexer::rename_span(language->id(), site->text.locator->text(), site->span);
+            bytes.push_back({site->span.begin, site->span.end, site->replacement});
+        }
+        auto edition = indexer::rename_edition(
+            symbol.snap.get(), language->id(),
+            index == indexed.end() ? std::nullopt : std::optional(index->second));
+        if (language->id() == "rust" && index == indexed.end() && doc) {
+            const auto owned = context_of(service, *doc, stop);
+            edition = indexer::rename_edition(owned.snap.get(), language->id(), owned.file);
+        }
+        const auto path = uri_to_path(uri);
+        const auto named = path ? core::path_to_utf8(*path) : std::string(uri);
+        if (const auto blocker = indexer::rename_targets(
+                *language, named, sites.front()->text.locator->text(), bytes, edition, stop)) {
+            refuse(blocker->message(), "choose a name valid at every edit site");
+        }
+    }
+}
 
 const analysis::parse::LocalNames::Use* own_use(const std::optional<Local>& own,
                                                 std::string_view uri, std::uint32_t begin) {

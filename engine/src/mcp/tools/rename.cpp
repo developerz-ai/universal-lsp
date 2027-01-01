@@ -4,6 +4,7 @@
 #include "engine/index/callers.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "index/module_spellings.hpp"
+#include "index/mutation_safety.hpp"
 #include "mcp/tools/common.hpp"
 #include "mcp/tools/rename_family.hpp"
 #include "mcp/tools/rename_otherwise.hpp"
@@ -13,7 +14,6 @@
 #include "mcp/tools/write_plan.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -23,16 +23,6 @@ namespace ulsp::mcp {
 namespace {
 
 constexpr std::size_t max_name = 256;
-
-bool identifier(std::string_view s) {
-    if (s.empty() || (std::isdigit(static_cast<unsigned char>(s.front())) != 0)) {
-        return false;
-    }
-    return std::all_of(s.begin(), s.end(), [](char c) {
-        const auto u = static_cast<unsigned char>(c);
-        return std::isalnum(u) != 0 || c == '_' || c == '$' || u >= 0x80U;
-    });
-}
 
 render::Frame rename(const ToolEnv& env, const detail::RenameParams& p) {
     if (p.apply) {
@@ -60,7 +50,9 @@ render::Frame rename(const ToolEnv& env, const detail::RenameParams& p) {
     const auto& t = snap.symbols();
     const std::string old_name(t.name(*row));
     // A module of Elixir is called `Shop.Desk.Till`.
-    const bool word = identifier(indexer::less_its_mark(old_name, p.new_name));
+    const auto language = t.language(*row);
+    const bool word =
+        indexer::rename_identifier(language, indexer::less_its_mark(old_name, p.new_name));
     if (!indexer::module_may_be_called(snap, *row, p.new_name).value_or(word) ||
         p.new_name == old_name) {
         throw BadArgument("rename", "new_name \"" + p.new_name + "\" is not a new identifier",
@@ -84,7 +76,9 @@ render::Frame rename(const ToolEnv& env, const detail::RenameParams& p) {
         f.body = "fix: edit the title where the test stands\n";
         return f;
     }
-    if (old_name.ends_with('=') && identifier(old_name.substr(0, old_name.size() - 1))) {
+    if (old_name.ends_with('=') &&
+        indexer::rename_identifier(language,
+                                   std::string_view(old_name).substr(0, old_name.size() - 1))) {
         f.status = "refused";
         f.summary = old_name + " is what an assignment calls (`x." +
                     old_name.substr(0, old_name.size() - 1) +
@@ -92,7 +86,9 @@ render::Frame rename(const ToolEnv& env, const detail::RenameParams& p) {
         f.body = "fix: edit the definition and what `relations` lists as its callers\n";
         return f;
     }
-    return detail::rename_symbol(env, p, *row);
+    auto asked = p;
+    asked.bare = indexer::rename_identity(language, p.new_name);
+    return detail::rename_symbol(env, asked, *row);
 }
 
 } // namespace

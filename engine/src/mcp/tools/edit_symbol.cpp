@@ -240,7 +240,7 @@ render::Frame edit_symbol(const ToolEnv& env, const EditParams& p) {
     const auto given_back = [&] {
         return p.apply ? detail::end_stopped_writes(env, "edit_symbol", p.spec) : std::nullopt;
     };
-    const auto row = detail::one_to_write(env, p.spec, f);
+    const auto row = detail::one_to_write(env, p.spec, f, p.op == "delete");
     if (!row) {
         auto ended = f.status == "not_found" ? given_back() : std::nullopt;
         return ended ? *std::move(ended) : f;

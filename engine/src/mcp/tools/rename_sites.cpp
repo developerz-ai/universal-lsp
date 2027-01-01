@@ -3,6 +3,7 @@
 #include "engine/core/error.hpp"
 #include "engine/core/one_line.hpp"
 #include "engine/core/utf8.hpp"
+#include "index/mutation_safety.hpp"
 #include "index/proven_elsewhere.hpp"
 
 #include <algorithm>
@@ -211,6 +212,14 @@ edit::TextEdit name_edit(std::string_view path, std::string_view before, std::ui
             "report it: a place to rename is one where the name stands");
     }
     return {begin, begin + static_cast<std::uint32_t>(name.size()), std::move(text)};
+}
+
+std::string_view name_at(const indexer::IndexSnapshot& snap, analysis::index::Row row,
+                         std::string_view text, std::uint32_t begin) {
+    const auto name = snap.symbols().name(row);
+    return text.substr(begin).starts_with(name)
+               ? name
+               : indexer::rename_identity(snap.symbols().language(row), name);
 }
 
 void keep_projected(std::vector<edit::TextEdit>& edits, const indexer::RenamedSpelling& spelled,

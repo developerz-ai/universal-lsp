@@ -73,7 +73,11 @@ std::span<const FileId> RustCrates::sources() const {
 }
 
 bool RustCrates::paths_from_root(std::string_view path, std::span<const FileId> roots) const {
-    return state_->cargo.edition(path, state_->own(roots)) == CargoManifest::kFirstEdition;
+    return edition(path, roots) == CargoManifest::kFirstEdition;
+}
+
+std::uint16_t RustCrates::edition(std::string_view path, std::span<const FileId> roots) const {
+    return state_->cargo.edition(path, state_->own(roots));
 }
 
 RustCrates::Named RustCrates::named(std::string_view path, std::span<const FileId> roots,

@@ -796,7 +796,7 @@ jobs:
     needs: [detect, guards, scripts]
     if: needs.detect.outputs.tidy_shards != '[]'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     permissions:
       contents: read
       actions: read
@@ -852,7 +852,10 @@ jobs:
         run: bun run scripts/ci/handover.ts fetch build/dev/tidy-cache 'objects-tidy-*'
       - name: Configure (for compile_commands.json)
         run: cmake --preset dev && cmake --build build/dev --target ulsp_generated
+      # Below the job's own limit: a job that is stopped hands nothing on, and the next push lints
+      # all of it again. Two did, one of them clean and 3 s short of its upload.
       - name: clang-tidy
+        timeout-minutes: 35
         env:
           TIDY_SCOPE: ${{ github.event_name == 'pull_request' && '--changed' || '--all' }}
           TIDY_STALE: ${{ needs.detect.outputs.tidy_stale }}

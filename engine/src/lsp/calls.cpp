@@ -292,14 +292,18 @@ std::vector<Call> live_callees(Asked& ask, Places& places, std::uint32_t def) {
             still_calls(snap, source, facts, def, otherwise(snap, source, node, ask.read()))) {
             add(end(), std::nullopt);
         }
-        std::optional<bool> named; // by a call of it, and what else has its name is none
+        bool asked = false;
+        bool named = false; // by a call of it, and what else has its name is none
         for (const auto& [site, name] : sites) {
             const auto those = held.find(site.begin);
             if (those == held.end()) {
                 continue;
             }
-            named = named ? named : known.contains(key_of(end()));
-            if (those->second.call || !*named) {
+            if (!asked) {
+                asked = true;
+                named = known.contains(key_of(end()));
+            }
+            if (those->second.call || !named) {
                 for (const Span& at : those->second.at) {
                     add(end(), at);
                 }

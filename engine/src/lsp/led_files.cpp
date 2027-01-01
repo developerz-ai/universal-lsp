@@ -156,7 +156,8 @@ bool says_it_in_another_order(const FileFacts& was, const FileFacts& now, std::s
     };
     const auto before = in_order(was);
     const auto since = in_order(now);
-    return before != since &&
+    // Neither says anything by a name that was given by hand: `def load` is `def read` by now.
+    return before != since && !before.empty() && !since.empty() &&
            (before.back() != since.back() || std::ranges::is_permutation(before, since));
 }
 

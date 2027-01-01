@@ -284,12 +284,12 @@ std::vector<Call> live_callees(Asked& ask, Places& places, std::uint32_t def) {
         if (snap.graph().ref(node).row == kNoRow) {
             continue;
         }
-        const auto sites =
-            written(snap, source, called(snap, node, ask.read()), proof, ask.read()).sites;
+        const Called its = called(snap, node, ask.read());
+        const auto sites = written(snap, source, its, proof, ask.read()).sites;
         const bool proven = proof == indexer::EdgeProof::proven;
         const auto end = [&, to = node] { return end_of(ask.service, own, to, proven, ask.stop); };
-        if (sites.empty() &&
-            still_calls(snap, source, facts, def, otherwise(snap, source, node, ask.read()))) {
+        if (sites.empty() && still_calls(snap, source, ask, def,
+                                         otherwise(snap, source, node, ask.read()), its.nodes)) {
             add(end(), std::nullopt);
         }
         bool asked = false;
@@ -436,7 +436,8 @@ std::vector<Call> callers(Service& service, Places& places, const Symbol& symbol
             Symbol end = end_of(service, symbol, user, true, stop);
             const bool there = end.module != kNone || end.def != kNone;
             if (there && !known.contains(key_of(end)) &&
-                still_calls(snap, user, ask.facts, end.def, otherwise(snap, user, node, read))) {
+                still_calls(snap, user, ask, end.def, otherwise(snap, user, node, read),
+                            ours.nodes)) {
                 out.push_back({std::move(end), places.doc(view), {}});
             }
         }

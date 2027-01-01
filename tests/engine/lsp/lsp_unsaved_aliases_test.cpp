@@ -128,6 +128,17 @@ TEST_F(LspUnsavedAliases, ASavedFileFollowsAnotherNameThroughATextThatIsNotSaved
     EXPECT_EQ(types("subtypes", spot("bay/quay.ts", "Quay")), Places{spot("bay/shop.ts", "Mine")});
 }
 
+// The same from below: what the file extends it does not say itself.
+TEST_F(LspUnsavedAliases, ASavedTypeIsBuiltOnWhatATextThatIsNotSavedHandsOn) {
+    show_again("bay/saved.ts");
+    const auto two = spot("bay/saved.ts", "Two");
+    EXPECT_EQ(types("supertypes", two), Places{spot("bay/quay.ts", "Quay")});
+    edit("bay/bridge.ts", "'./quay'", "'./pier'");
+    EXPECT_EQ(types("supertypes", two), Places{spot("bay/pier.ts", "Quay")});
+    EXPECT_EQ(types("supertypes", spot("bay/saved.ts", "Child")),
+              Places{spot("bay/base.ts", "Base")});
+}
+
 // Both are taken from where they were, each by the name that the other had.
 TEST_F(LspUnsavedAliases, ASavedFileFollowsTwoNamesThatChangedPlaces) {
     edit("cove/turn.py", "Quay as Old, Pier as New", "Quay as New, Pier as Old");
@@ -137,6 +148,14 @@ TEST_F(LspUnsavedAliases, ASavedFileFollowsTwoNamesThatChangedPlaces) {
     EXPECT_EQ(references(pier), (Places{use, pier}));
     const auto written = renamed(quay);
     EXPECT_TRUE(!written || *written == Places{quay});
+}
+
+// Python asks which of the statements of a name is the last, and the text has none of the old one.
+TEST_F(LspUnsavedAliases, AFunctionThatWasGivenAnotherNameByHandHasItsUses) {
+    edit("cove/a.py", "def tie", "def knot");
+    const auto knot = spot("cove/a.py", "knot");
+    const auto found = references(knot);
+    EXPECT_EQ(std::ranges::count(found, knot), 1);
 }
 
 // `./other` has no `Quay`: that the saved text had one of that name from elsewhere says nothing.

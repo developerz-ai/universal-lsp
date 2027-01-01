@@ -125,34 +125,53 @@ void add_live(Asked& ask, const Symbol& symbol, std::optional<std::uint32_t> fil
 
 std::vector<Symbol> bases_of(Service& service, const Symbol& symbol, const std::stop_token& stop) {
     Ends out;
-    bool changed = false; // since it was indexed
+    bool changed = false; // what it says, since it was indexed
+    const auto say = [&](Asked& ask, std::uint32_t def) {
+        for (std::uint32_t r = 0; r < ask.facts.refs.size(); ++r) {
+            if (ask.facts.refs.context[r] == RefContext::inherit &&
+                ask.facts.refs.enclosing[r] == def) {
+                for (Symbol& base : base_at(ask, r)) {
+                    out.add(std::move(base));
+                }
+            }
+        }
+        changed = true;
+    };
     if (symbol.view && symbol.def != kNone) {
         Asked ask =
             symbol.row == kNoRow
                 ? Asked(service, symbol.view, stop)
                 : asked_of(service, symbol, symbol.snap->row_file(symbol.row), symbol.view, stop);
         if (!ask.indexed) {
-            for (std::uint32_t r = 0; r < ask.facts.refs.size(); ++r) {
-                if (ask.facts.refs.context[r] == RefContext::inherit &&
-                    ask.facts.refs.enclosing[r] == symbol.def) {
-                    for (Symbol& base : base_at(ask, r)) {
-                        out.add(std::move(base));
-                    }
-                }
-            }
-            changed = true;
+            say(ask, symbol.def);
         }
     }
     if (symbol.row == kNoRow) {
         return out.take();
     }
-    const auto& graph = symbol.snap->graph();
-    SaidBases said(*symbol.snap);
-    for (const indexer::QueryEdge& e : graph.out(symbol.snap->row_node(symbol.row))) {
-        const Row row = graph.ref(e.node).row;
-        if (type_edge(e.kind) && row != kNoRow && !(changed && said.of(symbol.row, row))) {
-            out.add(symbol_for_row(service, symbol.folder, symbol.snap, row, !is_candidate(e.kind),
-                                   stop));
+    const auto& snap = symbol.snap;
+    const auto file = snap->row_file(symbol.row);
+    std::vector<std::pair<Row, Symbol>> indexed;
+    for (const indexer::QueryEdge& e : snap->graph().out(snap->row_node(symbol.row))) {
+        const Row row = snap->graph().ref(e.node).row;
+        if (type_edge(e.kind) && row != kNoRow) {
+            indexed.emplace_back(row, symbol_for_row(service, symbol.folder, snap, row,
+                                                     !is_candidate(e.kind), stop));
+        }
+    }
+    // The text of its file is as it was, and an unsaved one may lead it elsewhere (led_files.hpp).
+    if (!changed && std::ranges::any_of(indexed, [&](const auto& base) {
+            return led_files(service, base.second, snap, stop).contains(file);
+        })) {
+        for (const Unsaved& anew : as_new(service, symbol.folder, snap, {file})) {
+            Asked ask = asked_of(service, symbol.folder, snap, anew, stop);
+            say(ask, live_def(*snap, symbol.row, *anew.view, stop));
+        }
+    }
+    SaidBases said(*snap);
+    for (auto& [row, base] : indexed) {
+        if (!(changed && said.of(symbol.row, row))) {
+            out.add(std::move(base));
         }
     }
     return out.take();

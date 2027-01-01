@@ -54,10 +54,10 @@ private:
 /// `called`, and what this file imports one of them as: `from cart import total as sum`.
 Names names_here(const FileFacts& facts, const Names& called);
 
-/// The same of all files and documents: a package hands `total` on as `sum`, and who takes `sum`
-/// from it writes the other name nowhere.
-Names names_anywhere(Service& service, const Context& ctx, std::string_view language, Names called,
-                     const std::stop_token& stop);
+/// The same of what `function` is called, in all files and documents: a package hands `total` on as
+/// `sum`, and who takes `sum` from it writes the other name nowhere.
+Names names_anywhere(Service& service, const Context& ctx, std::string_view language,
+                     const Function& function, const std::stop_token& stop);
 
 /// The files that may call `function` and name `parameter`, by the words of their code: an
 /// edge to the function is only there where the index placed the call. And the documents that the

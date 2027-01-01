@@ -36,6 +36,12 @@ protected:
               {"cove/low.py", "from cove.mid import Mid\n\ntry:\n    from cove.fast import Till\n"
                               "except ImportError:\n    from cove.slow import Till\n\n\n"
                               "class Low(Till, Mid):\n    pass\n"},
+              {"port/go.mod", "module port\n"},
+              {"port/hauler.go", "package port\n\ntype Hauler interface {\n\tPull() int\n"
+                                 "\tShut() int\n}\n"},
+              {"port/store.go", "package port\n\ntype Store struct{}\n"},
+              {"port/shut.go", "package port\n\nfunc (s *Store) Shut() int { return 1 }\n"},
+              {"port/winch.go", "package port\n\ntype Winch struct{}\n"},
               {"dock/Ark.kt", "package dock\nopen class Ark(a: Int) {\n}\n"},
               {"dock/Sub.kt",
                "package dock\nclass Sub : Ark {\n  constructor() : super(1) {\n  }\n}\n"}});
@@ -94,6 +100,17 @@ TEST_F(LspUnsavedKin, AMethodOfAnImplIsOfTheTraitThatItsPathMeans) {
     EXPECT_EQ(renamed(own), (Places{b, own})) << refusal(own);
     EXPECT_EQ(implementations(a), Places{});
     EXPECT_EQ(implementations(b), Places{own});
+}
+
+// Go says nowhere that a type has all that an interface asks for, and a part of it may be in any
+// file of the package.
+TEST_F(LspUnsavedKin, AMethodIsOfAnInterfaceByAllThatItsPackageHas) {
+    const auto pull = spot("port/hauler.go", "Pull");
+    edit("port/winch.go", "struct{}\n", "struct{}\n\nfunc (w *Winch) Pull() int { return 1 }\n");
+    EXPECT_EQ(renamed(pull), Places{pull}) << refusal(pull); // what has no `Shut` is no hauler
+    edit("port/store.go", "struct{}\n", "struct{}\n\nfunc (s *Store) Pull() int { return 1 }\n");
+    EXPECT_EQ(renamed(pull), std::nullopt);
+    EXPECT_NE(refusal(pull).find("port/store.go:5"), std::string::npos) << refusal(pull);
 }
 
 TEST_F(LspUnsavedKin, AClassInAFileThatWasNeverSavedImplements) {

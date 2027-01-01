@@ -192,6 +192,18 @@ TEST_F(LspNeverSaved, AModuleHasNothingThatItDoesNotExport) {
     EXPECT_EQ(offered(spot("bay/new.js", "kit.t")), std::vector<std::string>{"trim"});
 }
 
+// One that exports nothing is a module for what it takes. `module.exports` beside an `import` is
+// what a compiler is given.
+TEST_F(LspNeverSaved, AModuleThatOnlyTakesHandsOutNothing) {
+    create("bay/kit.ts", "import { total } from './a';\nfunction heel() { return total(1); }\n");
+    create("bay/new.ts", "import * as kit from './kit';\nexport const go = () => kit.m;\n");
+    EXPECT_EQ(offered(spot("bay/new.ts", "kit.m")), std::vector<std::string>{});
+    create("bay/old.js", "import { total } from './a';\nfunction trim() { return total(1); }\n"
+                         "module.exports = { trim };\n");
+    create("bay/new.js", "import * as kit from './old';\nconst go = () => kit.t;\n");
+    EXPECT_EQ(offered(spot("bay/new.js", "kit.t")), std::vector<std::string>{"trim"});
+}
+
 // What `1` is nobody works out in a text that no index has.
 TEST_F(LspNeverSaved, OfTwoOverloadsThatTakeAsManyNoneIsProven) {
     create("quay/Crate.java", "package quay;\nclass Crate {\n  void put(int a) {}\n"

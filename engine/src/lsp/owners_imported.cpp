@@ -3,11 +3,13 @@
 #include "analysis/extract/block_scopes.hpp"
 #include "engine/index/queries.hpp"
 #include "index/name_subject.hpp"
+#include "index/name_syntax.hpp"
 #include "lsp/files_now.hpp"
 #include "lsp/import_names.hpp"
 #include "lsp/imported.hpp"
 #include "lsp/module_exports.hpp"
 #include "lsp/owners.hpp"
+#include "lsp/type_imports.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -47,6 +49,24 @@ bool says_exports(const FileFacts& facts) {
            std::ranges::any_of(facts.namespace_aliases->name, [&](const auto& name) {
                return facts.str(name) != analysis::extract::kExports;
            });
+}
+
+/// Whether the script `text`, which says `facts`, takes from others as ECMAScript has it: then it
+/// is a module, which hands out nothing where it exports nothing. Not beside `module.exports = {
+/// open }` or `export = open`, which a compiler makes of the one what the other has.
+bool takes_as_a_module(const FileFacts& facts, std::string_view text) {
+    if (indexer::has_word(text, "exports") || text.find("export =") != std::string_view::npos) {
+        return false;
+    }
+    const auto& imports = facts.imports;
+    for (std::uint32_t i = 0; i < imports.size(); ++i) {
+        const auto begin = imports.range[i].bytes.begin;
+        if ((imports.conditional[i] & analysis::extract::Imports::kCalled) == 0 &&
+            begin < text.size() && text.substr(begin).starts_with("import")) { // no `require()`
+            return true;
+        }
+    }
+    return false;
 }
 
 /// Whether `import * as shop` has `def` of such a one by its own name; `defaults`: what
@@ -210,9 +230,18 @@ std::vector<Declared> Owners::exported(std::string_view name, const Source& from
     if (modules.empty() || directories.size() > 1 || (modules.size() > 1 && !package)) {
         return out;
     }
+    const auto takes = [&](const Source& in) {
+        const auto there = written_in(in);
+        const auto view = in.view != nullptr ? in.view
+                          : there            ? source_view(service_, *there, there->relative)
+                                             : nullptr;
+        // All that is at the top of a `kit.d.ts` is exported.
+        return view && there && there->relative.find(".d.") == std::string::npos &&
+               takes_as_a_module(view->facts(stop_), view->text());
+    };
     for (const Source& in : modules) {
-        const bool said =
-            !bound->by_default && script(in.facts->language) && says_exports(*in.facts);
+        const bool said = !bound->by_default && script(in.facts->language) &&
+                          (says_exports(*in.facts) || takes(in));
         const auto defaults = said ? in.facts->declared_defaults() : std::vector<std::uint32_t>{};
         for (std::uint32_t d = 0; d < in.facts->defs.size(); ++d) {
             const auto kind = in.facts->defs.kind[d];

@@ -7,8 +7,11 @@
 #include "lsp/navigation.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <memory>
+#include <set>
 #include <stop_token>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -29,7 +32,15 @@ public:
     /// Perhaps: not by what is here, and it includes something that is not.
     Includes has(std::string_view path, const FileFacts& facts, std::string_view header);
 
+    using Paths = std::set<std::string, std::less<>>;
+
+    /// All that it includes, and that those do.
+    Paths all(std::string_view path, const FileFacts& facts);
+
 private:
+    /// has(), which adds to `seen` what it comes by.
+    Includes follow(std::string_view path, const FileFacts& facts, std::string_view header,
+                    Paths& seen);
     const analysis::resolve::ImportFiles& files();
     /// Of the document that shows it, or as it was indexed; null: it is neither.
     const FileFacts* facts_of(std::string_view path);

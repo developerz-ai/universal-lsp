@@ -279,8 +279,7 @@ void label_edits(Service& service, Places& places, const Symbol& symbol, std::st
     }
     const Context ctx = context_of(service, own, stop);
     ask_index(ctx, own, function, stop);
-    function.called =
-        names_anywhere(service, ctx, facts.language, std::move(function.called), stop);
+    function.called = names_anywhere(service, ctx, facts.language, function, stop);
 
     std::optional<Holders> holds;
     if (ctx.snap && facts.language == "python") {

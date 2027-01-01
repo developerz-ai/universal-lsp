@@ -7,10 +7,14 @@
 #include "lsp/navigation.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
+#include <optional>
+#include <set>
 #include <span>
 #include <stop_token>
+#include <string>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
@@ -35,6 +39,15 @@ public:
     /// What was read of the files of the snapshot. Not without one.
     indexer::FileRefs& read();
 
+    /// Whether `ref` calls what may be of a function that the file did not see when it was indexed:
+    /// an
+    /// `#include` that was typed since brings one of the name, and C++ takes the one that fits
+    /// best. Which that is nobody has asked.
+    bool overloaded_anew(std::uint32_t ref);
+
+    /// Whether such an `#include` brings `symbol`.
+    bool brings(const Symbol& symbol);
+
     /// What the cursor is on at reference `ref` of the document.
     Cursor cursor(std::uint32_t ref) const;
 
@@ -49,6 +62,11 @@ public:
     const bool indexed;
 
 private:
+    /// The files that the document includes and that the indexed text did not; of C++ alone.
+    const std::set<std::string, std::less<>>& included_anew();
+
+    std::optional<std::set<std::string, std::less<>>> included_; // once asked
+    std::map<std::string_view, bool> overloaded_;                // by name
     std::unique_ptr<indexer::FileRefs> read_;
     /// By source, then by the name of what is used.
     std::map<std::uint32_t, std::unordered_map<std::string_view, std::vector<indexer::QueryEdge>>>

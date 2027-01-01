@@ -153,7 +153,8 @@ void indexed_sites(Service& service, Places& places, const Symbol& symbol,
             Asked ask = asked_of(service, symbol, file, open, stop);
             for (const auto& use : live_uses(ask, symbol, here)) {
                 out.push_back({shown, refs.range[use.ref].bytes, use.certain,
-                               refs.context[use.ref] == RefContext::write, false, use.by_text});
+                               refs.context[use.ref] == RefContext::write, false, use.by_text,
+                               use.overloaded});
             }
             continue;
         }

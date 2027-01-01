@@ -212,6 +212,7 @@ struct Site {
     bool declaration = false;
     /// The text of a buffer proves it, by what the index has not (live_uses).
     bool by_text = false;
+    bool overloaded = false; // as LiveUse::overloaded
 };
 
 /// The scoped variable that `symbol` is in the file that declares it, open or on disk:

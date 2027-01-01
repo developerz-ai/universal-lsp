@@ -87,7 +87,8 @@ void settle_sites(Service& service, const FilesByUri& files, const std::vector<S
             if ((meanings[s][k] == indexer::SiteMeaning::other && !at.by_text) || renamed[k]) {
                 left[indexed[s].site[k]] = true;
             } else if (meanings[s][k] != indexer::SiteMeaning::listed) {
-                at.certain = at.by_text || meanings[s][k] == indexer::SiteMeaning::subject;
+                at.certain = !at.overloaded &&
+                             (at.by_text || meanings[s][k] == indexer::SiteMeaning::subject);
             }
         }
         leave(sites[s], left);

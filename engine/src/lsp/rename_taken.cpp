@@ -10,6 +10,7 @@
 #include "lsp/unsaved_documents.hpp"
 
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -74,7 +75,61 @@ bool of_one_type(const Def& a, const Def& b) {
     return !part(a).empty() && part(a) == part(b) && a.facts->package == b.facts->package;
 }
 
-/// Those that its type has in another file, where that or `symbol` is typed and not saved.
+/// The types that `next`, bases_of or built_on, leads to from `type` by what is proven.
+std::set<EndKey> led_to(Service& service, const Symbol& type, const auto& next,
+                        const std::stop_token& stop) {
+    std::set<EndKey> out;
+    std::vector<Symbol> open{type};
+    while (!open.empty()) {
+        const Symbol from = std::move(open.back());
+        open.pop_back();
+        for (Symbol& each : next(service, from, stop)) {
+            if (each.certain && out.insert(key_of(each)).second) {
+                open.push_back(std::move(each));
+            }
+        }
+    }
+    return out;
+}
+
+/// The types around the one of a member that is renamed, as the texts have them now: one of them
+/// may have been typed, or may have another base than was indexed.
+class Line {
+public:
+    Line(Service& service, Def renamed, const std::string& new_name, std::stop_token stop)
+        : service_(service), renamed_(std::move(renamed)), name_(new_name), stop_(std::move(stop)) {
+    }
+
+    const Def& renamed() const noexcept { return renamed_; }
+
+    /// Whether `other` is a member of one of them, where one of the two hides the other.
+    bool has(const Def& other) {
+        if (!renamed_.owner || !other.owner || private_to_its_type(renamed_)) {
+            return false;
+        }
+        if (!below_) {
+            below_ = led_to(service_, *renamed_.owner, built_on, stop_);
+            above_ = led_to(service_, *renamed_.owner, bases_of, stop_);
+        }
+        const auto type = key_of(*other.owner);
+        return below_->contains(type) || (above_.contains(type) && !private_to_its_type(other));
+    }
+
+private:
+    bool private_to_its_type(const Def& of) const {
+        return indexer::own_alone({of.facts, of.def}, name_);
+    }
+
+    Service& service_;
+    Def renamed_;
+    const std::string& name_;
+    std::stop_token stop_;
+    std::optional<std::set<EndKey>> below_; // both, once the first asks
+    std::set<EndKey> above_;
+};
+
+/// Those that its type has in another file, or one above or below that, where one of them or what
+/// ties the two types is typed and not saved.
 void add_typed_elsewhere(Service& service, Places& places, const Symbol& symbol,
                          const std::string& new_name, const std::stop_token& stop, Ends& out) {
     const auto snap = symbol.snap     ? symbol.snap
@@ -86,19 +141,25 @@ void add_typed_elsewhere(Service& service, Places& places, const Symbol& symbol,
     const std::string_view language = symbol.row != kNoRow
                                           ? snap->symbols().language(symbol.row)
                                           : std::string_view(symbol.view->facts(stop).language);
-    std::optional<Def> own; // read for the first that has the name: most often nothing has
+    std::optional<Line> line; // read for the first that has the name: most often nothing has
     const auto look = [&](Symbol other) {
-        if (other.view && other.view == symbol.view) {
-            return; // add_typed()
+        if (!line) {
+            auto own = def_of(service, places, snap, symbol, stop);
+            if (!own || !own->owner) {
+                return;
+            }
+            line.emplace(service, std::move(*own), new_name, stop);
         }
-        if (!own) {
-            own = def_of(service, places, snap, symbol, stop);
+        const Def& own = line->renamed();
+        const auto its = def_of(service, places, snap, other, stop);
+        if (!its || indexer::side_by_side({own.facts, own.def}, {its->facts, its->def}) !=
+                        indexer::SideBySide::hidden) {
+            return;
         }
-        const auto its =
-            own && own->owner ? def_of(service, places, snap, other, stop) : std::nullopt;
-        if (its && of_one_type(*own, *its) &&
-            indexer::side_by_side({own->facts, own->def}, {its->facts, its->def}) ==
-                indexer::SideBySide::hidden) {
+        // In its own text add_typed() has looked at its type, and the index at what it has of both.
+        const bool elsewhere = !other.view || other.view != symbol.view;
+        const bool fresh = symbol.row == kNoRow || other.row == kNoRow;
+        if ((elsewhere && fresh && of_one_type(own, *its)) || line->has(*its)) {
             out.add(std::move(other));
         }
     };
@@ -107,11 +168,8 @@ void add_typed_elsewhere(Service& service, Places& places, const Symbol& symbol,
             continue;
         }
         for (const auto def : document.view->declared(stop).called(new_name)) {
-            Symbol other =
-                asked_of(service, symbol.folder, snap, document, stop).symbol(def, true, new_name);
-            if (symbol.row == kNoRow || other.row == kNoRow) {
-                look(std::move(other));
-            }
+            look(
+                asked_of(service, symbol.folder, snap, document, stop).symbol(def, true, new_name));
         }
     }
     if (symbol.row == kNoRow) {

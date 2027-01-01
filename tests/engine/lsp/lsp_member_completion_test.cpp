@@ -332,6 +332,17 @@ TEST_F(LspCompletionPlaces, AnOperatorThatOnlyLooksLikeAMembersOffersNothing) {
               std::vector<std::string>{});
 }
 
+TEST_F(LspCompletionPlaces, TheSelfOfAStaticMethodHasNothingOfTheClass) {
+    const std::string bell = "class Bell:\n    def render(self):\n        return 1\n\n";
+    const auto own = labels_at("pkg/own.py", "python",
+                               bell + "    def show(self: T):\n        return self.ren|\n");
+    EXPECT_EQ(own, std::vector<std::string>{"render"});
+    const auto apart =
+        labels_at("pkg/apart.py", "python",
+                  bell + "    @staticmethod\n    def show(self: str):\n        return self.ren|\n");
+    EXPECT_EQ(std::ranges::count(apart, "render"), 0);
+}
+
 TEST_F(LspCompletionPlaces, ARelativeImportOffersTheWorkspacesFiles) {
     const auto labels = labels_at("src/k.ts", "typescript", "import { Shape } from \"./sh|\";\n");
     EXPECT_NE(std::ranges::find(labels, "./shapes"), labels.end());

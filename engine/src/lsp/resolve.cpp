@@ -2,18 +2,24 @@
 // what the index proved of that very place, what its text says since, and last whatever is called
 // so (navigation.hpp).
 #include "analysis/extract/block_scopes.hpp"
+#include "analysis/extract/vocabulary.hpp"
+#include "analysis/graph/vocabulary.hpp"
 #include "analysis/parse/node_parts.hpp"
 #include "engine/index/callers.hpp"
 #include "engine/index/reference_sites.hpp"
 #include "lsp/asked.hpp"
 #include "lsp/compared.hpp"
+#include "lsp/included_files.hpp"
 #include "lsp/patterns.hpp"
 #include "lsp/unsaved.hpp"
+#include "lsp/unsaved_documents.hpp"
 
 #include <algorithm>
 #include <cstddef>
+#include <functional>
 #include <optional>
 #include <set>
+#include <string>
 #include <string_view>
 #include <tuple>
 #include <utility>
@@ -132,6 +138,71 @@ indexer::FileRefs& Asked::read() {
     return *read_;
 }
 
+const std::set<std::string, std::less<>>& Asked::included_anew() {
+    if (included_) {
+        return *included_;
+    }
+    included_.emplace();
+    if (facts.language != "cpp" || record == nullptr || indexed) {
+        return *included_;
+    }
+    const auto specs = [](const FileFacts& of) {
+        std::set<std::string_view> out;
+        for (const auto spec : of.imports.spec) {
+            out.insert(of.str(spec));
+        }
+        return out;
+    };
+    const FileFacts& was = record->extracted->facts();
+    if (std::ranges::includes(specs(was), specs(facts))) {
+        return *included_;
+    }
+    IncludedFiles files(service, ctx.folder, ctx.snap, stop);
+    *included_ = files.all(ctx.relative, facts);
+    for (const auto& path : files.all(ctx.relative, was)) {
+        included_->erase(path);
+    }
+    return *included_;
+}
+
+bool Asked::brings(const Symbol& symbol) {
+    return symbol.row != kNoRow &&
+           included_anew().contains(symbol.snap->symbols().path(symbol.row));
+}
+
+bool Asked::overloaded_anew(std::uint32_t ref) {
+    const auto& refs = facts.refs;
+    // A member is of its class, which no other header opens.
+    const bool on_a_value = refs.receiver[ref].length != 0 && refs.receiver_is_path[ref] == 0;
+    if (refs.context[ref] != analysis::extract::RefContext::call || on_a_value) {
+        return false;
+    }
+    const auto& anew = included_anew();
+    if (anew.empty()) {
+        return false;
+    }
+    const auto [known, fresh] = overloaded_.try_emplace(facts.written(ref), false);
+    if (!fresh) {
+        return known->second;
+    }
+    bool& out = known->second;
+    const auto& t = ctx.snap->symbols();
+    for_same_name_rows(*ctx.snap, known->first, facts.language, [&](Row row) {
+        out = t.kind[row] == analysis::graph::NodeKind::function && anew.contains(t.path(row));
+        return !out;
+    });
+    for (const auto& document : unsaved_documents(service, ctx.folder, *ctx.snap, facts.language)) {
+        if (!out && anew.contains(document.relative)) {
+            const auto& kinds = document.view->facts(stop).defs.kind;
+            out = std::ranges::any_of(document.view->declared(stop).called(known->first),
+                                      [&](std::uint32_t def) {
+                                          return kinds[def] == analysis::extract::DefKind::function;
+                                      });
+        }
+    }
+    return out;
+}
+
 Cursor Asked::cursor(std::uint32_t ref) const {
     const auto name = facts.written(ref);
     const auto at = identifier_in(view->text(), facts.refs.range[ref].bytes, name);
@@ -199,6 +270,16 @@ std::vector<Symbol> resolve_past_locals(Asked& ask, const Cursor& cursor) {
         }
         return out;
     }
+    // What the file itself has of the name, where the place sees it.
+    const auto declared_here = [&] {
+        std::vector<Symbol> own;
+        for (const auto d : ask.view->declared(ask.stop).called(cursor.name)) {
+            if (visible_from(facts, d, cursor.enclosing) && seen_at(facts, d, cursor.begin)) {
+                own.push_back(ask.symbol(d, true, cursor.name));
+            }
+        }
+        return own;
+    };
     if (ctx.snap && ctx.file && cursor.kind == Cursor::Kind::reference) {
         const indexer::IndexSnapshot& snap = *ctx.snap;
         std::uint32_t source = snap.file_node(*ctx.file);
@@ -220,6 +301,27 @@ std::vector<Symbol> resolve_past_locals(Asked& ask, const Cursor& cursor) {
                 }
             }
             hold_to_text(ask, cursor, source, out);
+            if (ask.overloaded_anew(cursor.index)) {
+                for (Symbol& each : out) {
+                    each.certain = false;
+                }
+                add_namesakes(ask, cursor, seen, out);
+            }
+            // The text leaves out all that the index has for it: what was `pick(at: 1)` is
+            // `pick(to: 1)` by now. It is as new here as any other, and may be of its own type.
+            if (!out.empty() && facts.refs.receiver[cursor.index].length == 0 &&
+                ask.view->language()->rules().receivers.implicit_self &&
+                std::ranges::all_of(out, [&](const Symbol& each) {
+                    return each.namesake && !seen.contains(each.row);
+                })) {
+                auto own = declared_here();
+                if (!own.empty()) {
+                    hold_in_sight(ask, cursor, own);
+                }
+                if (std::ranges::count_if(own, &Symbol::certain) == 1) {
+                    out = std::move(own);
+                }
+            }
         }
     }
     if (out.empty()) {
@@ -228,11 +330,7 @@ std::vector<Symbol> resolve_past_locals(Asked& ask, const Cursor& cursor) {
         if (python_attribute_selector(cursor_node(tree, cursor))) {
             hold_to_value(ask, cursor, out);
         } else {
-            for (const auto d : ask.view->declared(ask.stop).called(cursor.name)) {
-                if (visible_from(facts, d, cursor.enclosing) && seen_at(facts, d, cursor.begin)) {
-                    out.push_back(ask.symbol(d, true, cursor.name));
-                }
-            }
+            out = declared_here();
             hold_in_sight(ask, cursor, out);
         }
     }

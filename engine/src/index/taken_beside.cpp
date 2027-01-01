@@ -5,7 +5,6 @@
 #include "analysis/graph/vocabulary.hpp"
 #include "index/name_subject.hpp"
 #include "index/seen_packages.hpp"
-#include "index/side_by_side.hpp"
 #include "index/type_scopes.hpp"
 #include "index/workspace_words.hpp"
 
@@ -255,22 +254,7 @@ private:
                    : std::nullopt;
     }
 
-    /// No type that is built on its own has it by the new name: a private one of Java, Python's
-    /// `__load`, but for that of a class called by underscores alone, which mangles none.
-    bool own_alone(Row row) const {
-        constexpr std::array<std::string_view, 4> also{"php", "cpp", "swift", "scala"};
-        const auto language = t_.language(row);
-        const auto of = defined(row);
-        const auto& defs = of.facts->defs;
-        const auto parent = defs.parent[of.def];
-        const bool mangles =
-            parent != analysis::extract::kNone &&
-            of.facts->str(defs.name[parent]).find_first_not_of('_') != std::string_view::npos;
-        return (language == "python" && mangles && name_.starts_with("__") &&
-                !name_.ends_with("__")) ||
-               (defs.visibility[of.def] == analysis::extract::Visibility::private_ &&
-                (enforces_private(language) || one_of(language, also)));
-    }
+    bool own_alone(Row row) const { return indexer::own_alone(defined(row), name_); }
 
     /// C++: what a class below has of its name and arguments overrides it, whoever may call either.
     bool is_virtual(Row row) const {
@@ -292,6 +276,19 @@ private:
 };
 
 } // namespace
+
+bool own_alone(const DefinedIn& of, std::string_view name) {
+    constexpr std::array<std::string_view, 4> also{"php", "cpp", "swift", "scala"};
+    const auto& language = of.facts->language;
+    const auto& defs = of.facts->defs;
+    const auto parent = defs.parent[of.def];
+    const bool mangles =
+        parent != analysis::extract::kNone &&
+        of.facts->str(defs.name[parent]).find_first_not_of('_') != std::string_view::npos;
+    return (language == "python" && mangles && name.starts_with("__") && !name.ends_with("__")) ||
+           (defs.visibility[of.def] == analysis::extract::Visibility::private_ &&
+            (enforces_private(language) || one_of(language, also)));
+}
 
 bool hidden_in_one_scope(const analysis::extract::FileFacts& facts, std::uint32_t a,
                          std::uint32_t b) {

@@ -144,8 +144,9 @@ Receiver Reader::receiver() {
         const auto spelled =
             seen.row ? facts_.str(facts_.bindings.type[*seen.row]) : std::string_view{};
         auto its = value(spelled, owners_.here(), enclosing);
-        // `self: T` is of the class for whatever that stands for. What an import brings is not.
-        const bool open = seen.row && its.types.empty() && enclosing &&
+        // `self: T` is of the class for whatever that stands for. What an import brings is not, and
+        // no object stands in front of a static method.
+        const bool open = seen.row && its.types.empty() && enclosing && !in_static() &&
                           !detail::binding(facts_, first_of(spelled));
         return open ? of(*enclosing, true) : its;
     }

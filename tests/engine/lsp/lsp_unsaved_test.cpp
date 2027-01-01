@@ -212,6 +212,17 @@ TEST_F(LspUnsaved, WhatNoPlaceCallsAnyMoreIsNoCall) {
     EXPECT_EQ(hierarchy_ends("outgoingCalls", "quay/alias.ts", 2, 17), tie);
 }
 
+// The import that gives the name is led to another module, which has such a function too.
+TEST_F(LspUnsaved, AnotherNameIsACallOfWhatItsImportTakesNow) {
+    const Loc run{"quay/alias.ts", 1, 16};
+    EXPECT_EQ(std::ranges::count(hierarchy_ends("incomingCalls", "quay/a.ts", 0, 17), run), 1);
+    edit("quay/alias.ts", "{ tie as bind } from './a'", "{ dock as bind } from '../moor/a'");
+    EXPECT_EQ(std::ranges::count(hierarchy_ends("incomingCalls", "quay/a.ts", 0, 17), run), 0);
+    EXPECT_EQ(std::ranges::count(hierarchy_ends("incomingCalls", "moor/a.ts", 0, 17), run), 1);
+    EXPECT_EQ(hierarchy_ends("outgoingCalls", "quay/alias.ts", 1, 17),
+              (Places{{"moor/a.ts", 0, 16}}));
+}
+
 // `const other = hitch;` reads the function, and calls nothing.
 TEST_F(LspUnsaved, WhatOnlyReadsAFunctionIsNoCallOfIt) {
     EXPECT_EQ(called_on("quay/hitch.ts", 0, 17), std::vector<std::uint32_t>{3});

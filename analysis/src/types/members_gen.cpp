@@ -81,7 +81,6 @@ void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
         return;
     }
     if (r == nullptr) {
-        // `limit: int = 10` sits in an expression statement (Python).
         bool bound = false;
         for (const auto c : named(m)) {
             if (const auto* cr = rule(c); cr != nullptr && cr->role == Role::binding) {
@@ -106,7 +105,6 @@ void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
     const auto name = r == nullptr ? TSNode{} : field(m, r->name);
     const auto spelled = member_name(text(name));
     if (r == nullptr || (r->role != Role::field && r->role != Role::function) || spelled.empty()) {
-        // An index signature, a static block, a computed name: a missing one is no diagnostic.
         checks_.open_classes.insert(klass);
         with_header(r != nullptr && r->role == Role::scope ? m : TSNode{},
                     [&] { visit(m, depth); });
@@ -127,7 +125,6 @@ void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
         const auto s = slot(solver_, klass, member, is_static);
         solver_.doubts().open_member(s, klass, member);
         solver_.doubts().below.erase(store_.term(s).name);
-        // TypeScript `title?: string`: an object may have none, read as undefined.
         member_value(s, field(m, r->annotation), field(m, r->value), depth, optional(m, *r),
                      documented(m, "type", depth));
         site(name, SiteKind::name, s);
@@ -453,38 +450,45 @@ void Generator::bases(TSNode n, const NodeRule& r, Sym sym, int depth) {
                     continue;
                 }
                 for (auto base : ts_node_is_null(value) ? named(c) : std::vector<TSNode>{value}) {
-                    if (rules_.style == Style::python &&
-                        std::string_view(ts_node_type(base)) == "keyword_argument") {
+                    TermId applied = kNoId;
+                    const bool csharp = rules_.style == Style::csharp;
+                    if (csharp) {
+                        const std::string_view kind = ts_node_type(base);
+                        if (ts_node_is_extra(base) || kind == "argument_list") {
+                            continue;
+                        }
+                        base = kind == "primary_constructor_base_type" ? field(base, "type") : base;
+                        applied = store_.shallow_const(annotation(base, depth + 1));
+                    } else if (rules_.style == Style::python &&
+                               std::string_view(ts_node_type(base)) == "keyword_argument") {
                         if (text(field(base, "name")) == "metaclass") {
                             solver_.klass(sym).metaclass = base_symbol(text(field(base, "value")));
                         }
                         continue; // metaclass and class options are not bases
-                    }
-                    // Kotlin `: Base(x)`, C# `: Base(x)`: the type is inside the call.
-                    for (int hops = 0; hops < 2 && annotation_rule(base) == nullptr &&
-                                       rule(base) == nullptr && !named(base).empty();
-                         ++hops) {
-                        base = named(base).front();
-                    }
-                    // `Holder<boolean>`: the base's name, and the base as
-                    // applied, so its members see the arguments.
-                    TermId applied = kNoId;
-                    if (const auto* gr = annotation_rule(base);
-                        gr != nullptr && gr->form == AnnotationForm::generic) {
-                        applied = annotation(base, 0);
-                        base = field(base, gr->name);
-                    }
-                    if (!ts_node_is_null(base)) {
+                    } else {
+                        for (int hops = 0; hops < 2 && annotation_rule(base) == nullptr &&
+                                           rule(base) == nullptr && !named(base).empty();
+                             ++hops) {
+                            base = named(base).front();
+                        }
+                        if (const auto* gr = annotation_rule(base);
+                            gr != nullptr && gr->form == AnnotationForm::generic) {
+                            applied = annotation(base, 0);
+                            base = field(base, gr->name);
+                        }
+                        if (ts_node_is_null(base)) {
+                            continue;
+                        }
                         if (applied == kNoId && rules_.style != Style::python) {
                             applied = named_type(text(base), 0);
                         }
-                        const auto nominal =
-                            applied != kNoId && store_.term(applied).kind == TermKind::nominal;
-                        auto& info = solver_.klass(sym);
-                        info.bases.push_back(nominal ? store_.term(applied).name
-                                                     : base_symbol(text(base)));
-                        info.base_types.push_back(nominal ? applied : kNoId);
                     }
+                    const auto nominal =
+                        applied != kNoId && store_.term(applied).kind == TermKind::nominal;
+                    auto& info = solver_.klass(sym);
+                    info.bases.push_back(nominal ? store_.term(applied).name
+                                                 : (csharp ? kNoId : base_symbol(text(base))));
+                    info.base_types.push_back(nominal ? applied : kNoId);
                 }
             }
         }

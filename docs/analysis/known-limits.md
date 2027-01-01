@@ -8,6 +8,11 @@ the behaviour changes, so that change updates it and this page.
 
 ## Answers that are right, with a definition too many
 
+- **C#: generic arity identifies a declaration, not a closed constructed type.**
+  `Till` and `Till<T>` are different types for name lookup. A nested base can
+  come from the containing type's inheritance, but an incomplete or ambiguous
+  base search does not prove which declaration is inherited.
+
 - **C#: a record parameter with a base class is a definition of the record
   even when a base has the property.** `record Item(int Id) : Base(Id)` has an
   `Id`: its own, or `Base`'s when `Base` (or a base of it) has an accessible

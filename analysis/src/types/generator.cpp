@@ -24,6 +24,8 @@ bool Generator::run(TSNode root) {
     if (!rules_.nested_types.empty()) {
         nesting_ = store_.intern("");
         place_ = store_.place(nesting_);
+    }
+    if (!rules_.nested_types.empty() || rules_.style == Style::csharp) {
         find_declared_types(root);
     }
     if (rules_.style == Style::kotlin) {

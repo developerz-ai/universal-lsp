@@ -1,6 +1,5 @@
-// The definition rows of a file: one per name, in document order, each with its
-// owner and qualified name.
 #include "analysis/extract/block_scopes.hpp"
+#include "analysis/extract/csharp_type_identity.hpp"
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
@@ -35,8 +34,7 @@
 namespace ulsp::analysis::extract::detail {
 
 /// A definition whose qualified name would be longer is not one: each level of
-/// nesting repeats every name above it, so 20 000 nested functions (280 KB of
-/// text) had 400 MB of names. No code is nested a kilobyte of names deep.
+/// nesting repeats every name above it. Bound that cost on deeply nested input.
 static constexpr std::size_t kLongestQualifiedName = 1024;
 
 /// Template arguments as part of a name: however they were wrapped, one text. A string or
@@ -386,6 +384,9 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                 return; // Ruby's `@radius = 2` after `@radius = 1`: the first declares it
             }
             defs.kind.push_back(kind);
+            if (f.language == "csharp") {
+                defs.csharp_identity.push_back(intern(csharp_declaration(d.node, source_)));
+            }
             rows.def_nodes.push_back(d.node);
             defs.name.push_back(name);
             defs.qualified_name.push_back(qualified);

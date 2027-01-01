@@ -1,5 +1,6 @@
 // Values made by naming their type: `new Store()`, `Store { .. }`, and `Arc::new(store)`, a
 // library type around another.
+#include "analysis/parse/node_parts.hpp"
 #include "generator.hpp"
 
 #include <algorithm>
@@ -20,6 +21,19 @@ TermId Generator::construct(TSNode n, const NodeRule& r, int depth) {
             ir != nullptr && ir->role == Role::record && !ts_node_eq(c, field(n, r.arguments))) {
             (void)expr(c, depth + 1);
         }
+    }
+    if (rules_.style == Style::csharp) {
+        const auto type = annotation(callee, depth + 1);
+        const auto term = store_.term(store_.shallow_const(type));
+        if (parse::type_of(callee) == "identifier" && term.kind == TermKind::nominal &&
+            solver_.is_class(term.name)) {
+            const auto statics = store_.statics(term.name);
+            site(callee, SiteKind::name, statics);
+            const auto out = store_.fresh_var(solver_.level());
+            solver_.add_call(statics, {}, out, why(n, "new"), ConstraintKind::construct);
+            return out;
+        }
+        return type;
     }
     const auto* cr = rule(callee);
     if (cr != nullptr && cr->role == Role::member) {

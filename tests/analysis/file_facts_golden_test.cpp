@@ -61,6 +61,48 @@ TEST_P(GoldenTest, MatchesFactsDump) {
     }
 }
 
+TEST(GoldenFixtures, CSharpRoutesKeepTheDefinitionIdentityColumnAligned) {
+    using ulsp::analysis::extract::DefKind;
+    const auto facts =
+        extract("csharp", "class App { void Start() { app.MapGet(\"/x\", () => 0); } }\n"
+                          "class Item<T> {}\n");
+    ASSERT_EQ(facts.defs.csharp_identity.size(), facts.defs.size());
+    bool saw_route = false;
+    bool saw_item = false;
+    for (std::size_t row = 0; row < facts.defs.size(); ++row) {
+        const auto key = facts.str(facts.defs.csharp_identity[row]);
+        if (facts.defs.kind[row] == DefKind::route) {
+            EXPECT_TRUE(key.empty());
+            saw_route = true;
+        } else if (facts.str(facts.defs.name[row]) == "Item") {
+            EXPECT_EQ(key, "Item`1");
+            saw_item = true;
+        }
+    }
+    EXPECT_TRUE(saw_route);
+    EXPECT_TRUE(saw_item);
+}
+
+TEST(GoldenFixtures, CSharpIdentityKeepsEveryDeclaringTypeSegment) {
+    using ulsp::analysis::extract::DefKind;
+    const auto facts = extract("csharp", "namespace Shop; class Till { class Row {} } "
+                                         "class Till<T> { class Row {} } class Till<T,U> {}");
+    ASSERT_EQ(facts.defs.csharp_identity.size(), facts.defs.size());
+    std::vector<std::string_view> keys;
+    for (std::size_t row = 0; row < facts.defs.size(); ++row) {
+        const auto identity = facts.str(facts.defs.csharp_identity[row]);
+        if (facts.defs.kind[row] == DefKind::module) {
+            EXPECT_TRUE(identity.empty());
+        } else if (facts.defs.kind[row] == DefKind::class_) {
+            keys.push_back(identity);
+        }
+    }
+    std::ranges::sort(keys);
+    EXPECT_EQ(keys,
+              (std::vector<std::string_view>{"Shop.Till`0", "Shop.Till`0.Row`0", "Shop.Till`1",
+                                             "Shop.Till`1.Row`0", "Shop.Till`2"}));
+}
+
 // The required set; a fixture directory not listed here fails below.
 const std::vector<std::string> kLanguages{
     "c",   "cpp", "csharp", "elixir", "go",   "java",  "javascript", "kotlin",

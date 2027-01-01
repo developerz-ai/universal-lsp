@@ -125,7 +125,7 @@ bool bound_by_import(Workspace& ws, FileId file, std::string_view path, std::uin
                      FlatSet<Sid>& consulted);
 /// `using Acme.Shapes;`: the files declaring in that namespace.
 ImportResolution resolve_csharp_namespace(Workspace& ws, const FileRecord& importer,
-                                          std::uint32_t row);
+                                          std::uint32_t row, FlatSet<Sid>* consulted = nullptr);
 /// `def`, this file's, is declared outside the namespace block holding
 /// `enclosing`: the block's namespace (in every file), its usings and aliases
 /// come first, so csharp_visible_type decides, not the lexical scope.

@@ -95,7 +95,7 @@ std::vector<SymRef> Constructors::declared(SymRef cls) {
         for (const auto& e : sid ? in_.ws_.names.by_qname(*sid) : std::span<const NameEntry>{}) {
             ++in_.ws_.candidates_examined;
             if (e.ref.file != cls.file && e.family == o.family && extract::callable(e.kind) &&
-                !in_.rec(e.ref.file).is_static(e.ref.def)) {
+                in_.csharp_same_owner(cls, e.ref) && !in_.rec(e.ref.file).is_static(e.ref.def)) {
                 out.push_back(e.ref);
             }
         }
@@ -162,9 +162,14 @@ Outcome Constructors::of_base(SymRef cls, std::optional<unsigned> passed) {
         }
         // Not proven: of each class it may be, the constructor may be the one.
         const auto written = o.base(row);
-        if (written.receiver.empty()) {
+        if (o.language == "csharp" || written.receiver.empty()) {
             there.at_ = written.begin;
-            for (const auto base : there.types_named(written.name, written.enclosing).targets) {
+            const auto types =
+                o.language == "csharp"
+                    ? there.csharp_type_lookup(written.csharp_identity,
+                                               extract::RefContext::inherit, written.enclosing)
+                    : there.types_named(written.name, written.enclosing);
+            for (const auto base : types.targets) {
                 if (!declared(base).empty()) { // no further up a guess
                     const auto found = made(base);
                     maybe.insert(maybe.end(), found.targets.begin(), found.targets.end());

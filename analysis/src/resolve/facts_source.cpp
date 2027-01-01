@@ -59,6 +59,9 @@ void reduce_to_surface(extract::FileFacts& f) {
     keep_rows(r.receiver_via, kept);
     keep_rows(r.guarded, kept);
     keep_rows(r.mixin, kept);
+    if (!r.csharp_identity.empty()) {
+        keep_rows(r.csharp_identity, kept);
+    }
     // Their rows index the references just dropped.
     r.keyword_labels = {};
     r.keyword_calls = {};

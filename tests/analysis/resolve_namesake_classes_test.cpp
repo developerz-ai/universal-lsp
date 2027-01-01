@@ -167,8 +167,7 @@ const std::string kSeesLib = "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup>"
                              "<ProjectReference Include=\"..\\Lib\\Lib.csproj\" />"
                              "</ItemGroup></Project>\n";
 
-// No fact says how many types a base is given, and so not which of two others `Desk` is.
-TEST(NamesakeBases, OfTwoOthersNoneIsNearer) {
+TEST(NamesakeBases, ABaseOfAnotherArityDoesNotCompete) {
     const std::string heir = "class Desk<T> : Desk {\n  int Go() { return this.Open(); }\n"
                              "  int Bare() { return Open(); }\n"
                              "  int Of(Desk<T> d) { return d.Open(); }\n}\n";
@@ -184,21 +183,20 @@ TEST(NamesakeBases, OfTwoOthersNoneIsNearer) {
     const std::string without = "class Desk<K, V> { }\n";
     const std::string with = "class Desk<K, V> " + kOpen;
     for (const bool projects : {false, true}) {
-        // Whichever of them the base is, one `Desk.Open` is there to be called.
         EXPECT_EQ(said(heir + without, projects, "Go", "Lib/Desk.cs"), "certain") << projects;
         EXPECT_EQ(said(without + heir, projects, "Go", "Lib/Desk.cs"), "certain") << projects;
         for (const std::string method : {"Go", "Bare", "Of"}) {
             for (const auto& own : {heir + with, with + heir}) {
                 SCOPED_TRACE(method + (projects ? " in projects\n" : "\n") + own);
-                EXPECT_NE(said(own, projects, method, "Lib/Desk.cs"), "certain");
-                EXPECT_NE(said(own, projects, method, "App/Heir.cs"), "certain");
+                EXPECT_EQ(said(own, projects, method, "Lib/Desk.cs"), "certain");
+                EXPECT_EQ(said(own, projects, method, "App/Heir.cs"), "none");
             }
         }
     }
 }
 
 // Nor is one of a nearer class, namespace or project: `Desk` is the plain one, further out.
-TEST(NamesakeBases, OfANearerScopeIsNoProof) {
+TEST(NamesakeBases, ATypeOfAnotherArityDoesNotHideTheBase) {
     const std::string heir = "class Desk<T> : Desk { }\n";
     const std::string third = "class Desk<K, V> { }\n";
     const std::string desk = "public class Desk { }\n";
@@ -217,7 +215,7 @@ TEST(NamesakeBases, OfANearerScopeIsNoProof) {
         test::load(g, each);
         const auto edges = test::reference_edges(g);
         EXPECT_NE(edges.find("extends"), std::string::npos) << edges;
-        EXPECT_EQ(edges.find("-extends["), std::string::npos) << edges;
+        EXPECT_NE(edges.find("-extends["), std::string::npos) << edges;
     }
     // Two classes `Shop`, no parts of one: what is in the other is not seen.
     EXPECT_EQ(test::edge({"",
@@ -269,6 +267,34 @@ TEST(NamesakeBases, OneOfItsOwnFileIsMeantWhereNoOtherCanBe) {
               "certain");
 }
 
+TEST(NamesakeBases, OnlyTheWrittenOwnerSuppliesStaticAndInstanceMembers) {
+    const Files files{
+        {"Plain.cs", "namespace Shop { class Till { public static int Read() => 0; "
+                     "public int Get() => 0; } }"},
+        {"Generic.cs", "namespace Shop { class Till<T> { public static int Read() => 1; "
+                       "public int Get() => 1; public static int Missing() => 2; "
+                       "public int Absent() => 2; } }"},
+        {"Use.cs", "class Use { int A() => Shop.Till.Read(); "
+                   "int B() => Shop.Till<int>.Read(); int C(Shop.Till t) => t.Get(); "
+                   "int D(Shop.Till<int> t) => t.Get(); int E() => Shop.Till.Missing(); "
+                   "int F(Shop.Till t) => t.Absent(); }"}};
+    graph::CodeGraph g{parse::LanguageRegistry::builtin()};
+    test::load(g, files);
+    const auto said = [&](const char* from, const char* to) {
+        return test::edge({"", {}, from, to, ""}, g);
+    };
+    EXPECT_EQ(said("Use.cs:Use.A", "Plain.cs:Shop.Till.Read"), "certain");
+    EXPECT_EQ(said("Use.cs:Use.A", "Generic.cs:Shop.Till.Read"), "none");
+    EXPECT_EQ(said("Use.cs:Use.B", "Generic.cs:Shop.Till.Read"), "certain");
+    EXPECT_EQ(said("Use.cs:Use.B", "Plain.cs:Shop.Till.Read"), "none");
+    EXPECT_EQ(said("Use.cs:Use.C", "Plain.cs:Shop.Till.Get"), "certain");
+    EXPECT_EQ(said("Use.cs:Use.C", "Generic.cs:Shop.Till.Get"), "none");
+    EXPECT_EQ(said("Use.cs:Use.D", "Generic.cs:Shop.Till.Get"), "certain");
+    EXPECT_EQ(said("Use.cs:Use.D", "Plain.cs:Shop.Till.Get"), "none");
+    EXPECT_EQ(said("Use.cs:Use.E", "Generic.cs:Shop.Till.Missing"), "none");
+    EXPECT_EQ(said("Use.cs:Use.F", "Generic.cs:Shop.Till.Absent"), "none");
+}
+
 // The parts of a class are of one assembly: one that references another has a `Till` of its own.
 TEST(NamesakeBases, NoPartOfAClassIsInAReferencedProject) {
     for (const std::string call : {"Open()", "this.Open()"}) {
@@ -307,21 +333,19 @@ TEST(NamesakeBases, AnAliasOfTheFirstNameMayBeNearer) {
     EXPECT_NE(said("", "Till : Shop.Desk", "Shop"), "certain");
 }
 
-// Known limit, and wrong: `Desk` in the body of `Desk<T>` is the other one, as it is behind its
-// `:`; so it is in another class beside it, and where the other one is of a referenced project.
-TEST(NamesakeBases, PinnedTheNameInTheBodyOfTheClassIsTakenForIt) {
+TEST(NamesakeBases, BareTypeInTheBodyDoesNotNameTheGenericClass) {
     const std::string of_t = "class Desk<T> : Desk { Desk Other() { return null; } }\n";
     const std::string use = "class Use { Desk Other() { return null; } }\n";
     EXPECT_EQ(test::edge({"",
                           {{"Desk.cs", kDesk}, {"DeskOfT.cs", of_t}},
                           "DeskOfT.cs:Desk.Other",
-                          "DeskOfT.cs:Desk",
+                          "Desk.cs:Desk",
                           ""}),
               "certain");
     EXPECT_EQ(test::edge({"",
                           {{"Desk.cs", kDesk}, {"DeskOfT.cs", of_t + use}},
                           "DeskOfT.cs:Use.Other",
-                          "DeskOfT.cs:Desk",
+                          "Desk.cs:Desk",
                           ""}),
               "certain");
     EXPECT_EQ(test::edge({"",
@@ -331,35 +355,38 @@ TEST(NamesakeBases, PinnedTheNameInTheBodyOfTheClassIsTakenForIt) {
                            {"Lib/Lib.csproj", kSdk},
                            {"Lib/Desk.cs", kDesk}},
                           "App/Use.cs:Use.Other",
-                          "App/DeskOfT.cs:Desk",
+                          "Lib/Desk.cs:Desk",
                           ""}),
               "certain");
 }
 
-// `Open` is one of the library, or of `Till`, which the base that is meant inherits: what the plain
-// `Desk` declares is a guess then.
-TEST(NamesakeBases, WhatTheThirdOneInheritsMayBeMeant) {
-    const auto open = [](const std::string& third) {
-        return test::edge({"",
-                           {{"Heir.cs", "class Desk<T> : Desk<T, int> " + kGo + third},
-                            {"Till.cs", "class Till " + kOpen + "class Lamp { }\n"},
-                            {"Desk.cs", kDesk}},
-                           "Heir.cs:Desk.Go",
-                           "Desk.cs:Desk.Open",
-                           ""});
-    };
-    EXPECT_EQ(open("class Desk<K, V> : Lib.Base { }\n"), "candidate");
-    EXPECT_EQ(open("class Desk<K, V> : Till { }\n"), "candidate");
-    EXPECT_EQ(open("class Desk<K, V> : Lamp { }\n"), "certain");
-    EXPECT_EQ(open("class Desk<K, V> : Desk { }\n"), "certain");
+TEST(NamesakeBases, OnlyTheWrittenBaseCanSupplyTheMember) {
+    for (const std::string receiver : {"this", "base"}) {
+        SCOPED_TRACE(receiver);
+        const auto open = [&](const std::string& base, const std::string& target) {
+            return test::edge(
+                {"",
+                 {{"Heir.cs", "class Desk<T> : Desk<T, int> { int Go() { return " + receiver +
+                                  ".Open(); } }\nclass Desk<K, V> : " + base + " { }\n"},
+                  {"Till.cs", "class Till " + kOpen + "class Lamp { }\n"},
+                  {"Desk.cs", kDesk}},
+                 "Heir.cs:Desk.Go",
+                 target,
+                 ""});
+        };
+        EXPECT_EQ(open("Lib.Base", "Desk.cs:Desk.Open"), "none");
+        EXPECT_EQ(open("Till", "Desk.cs:Desk.Open"), "none");
+        EXPECT_EQ(open("Lamp", "Desk.cs:Desk.Open"), "none");
+        EXPECT_EQ(open("Lamp", "Till.cs:Till.Open"), "none");
+        EXPECT_EQ(open("Till", "Till.cs:Till.Open"), "certain");
+        EXPECT_EQ(open("Desk", "Desk.cs:Desk.Open"), "certain");
+    }
 }
 
-/// Heir.cs calls `Open` of the plain `Desk` for certain, as long as what Third.cs has, which its
-/// base may be, inherits none. It has two of the name itself, so none of them is the nearest.
 const std::string kHeirOfThird =
     "class Desk<T> : Desk<T, int> " + kGo + "class Desk<A, B, C> { }\n";
 const std::string kThird = "class Desk<K, V> { }\n";
-const std::string kThirdOfLib = "class Desk<K, V> : Lib.Base { }\n";
+const std::string kThirdOfDesk = "class Desk<K, V> : Desk { }\n";
 
 class NamesakeSaves : public ::testing::TestWithParam<test::Save> {};
 
@@ -376,13 +403,13 @@ INSTANTIATE_TEST_SUITE_P(
                    {{"DeskOfT.cs", kDeskOf}, {"Far.cs", "class Far { }\n"}},
                    {{"Desk.cs", kDesk}}},
         test::Save{"a third comes, with a method of the name",
-                   {{"Desk.cs", kDesk}, {"DeskOfT.cs", kDeskOf}},
+                   {{"Desk.cs", kDesk}, {"Heir.cs", kHeirOfThird}},
                    {{"DeskOfTwo.cs", "public class Desk<K, V> " + kOpen}}},
-        test::Save{"a third is built on a library's",
+        test::Save{"the matching base inherits a member",
                    {{"Desk.cs", kDesk}, {"Third.cs", kThird}, {"Heir.cs", kHeirOfThird}},
-                   {{"Third.cs", kThirdOfLib}}},
+                   {{"Third.cs", kThirdOfDesk}}},
         test::Save{"and is not any more",
-                   {{"Desk.cs", kDesk}, {"Third.cs", kThirdOfLib}, {"Heir.cs", kHeirOfThird}},
+                   {{"Desk.cs", kDesk}, {"Third.cs", kThirdOfDesk}, {"Heir.cs", kHeirOfThird}},
                    {{"Third.cs", kThird}}},
         test::Save{"what a third is built on has the method",
                    {{"Desk.cs", kDesk},
@@ -392,7 +419,7 @@ INSTANTIATE_TEST_SUITE_P(
                    {{"Till.cs", "class Till " + kOpen}}},
         test::Save{"a third goes",
                    {{"Desk.cs", kDesk},
-                    {"DeskOfT.cs", kDeskOf},
+                    {"Heir.cs", kHeirOfThird},
                     {"DeskOfTwo.cs", "public class Desk<K, V> " + kOpen}},
                    {{"DeskOfTwo.cs", ""}}},
         test::Save{"it is a part of the class now",

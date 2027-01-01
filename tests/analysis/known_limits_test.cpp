@@ -222,14 +222,15 @@ TEST(KnownLimits, APythonAttributeBesideAnUnseenBaseIsOfItsClass) {
     expect(found, "shop.py:Repo.run -calls[resolved]-> shop.py:Store.put");
 }
 
-// Known to be wrong (docs/analysis/known-limits.md): the value is not the type of its name. Their
-// facts do not say that a receiver may be a local, as Go's, Java's and Scala's do.
-TEST(KnownLimits, PinnedAnUntypedLocalIsTakenForTheTypeOfItsName) {
+TEST(KnownLimits, ALocalOfDynamicTypeDoesNotProveAStaticCallInCSharp) {
     const auto csharp = edges(
         {{"a.cs", "static class tools { public static int Pick(int n) { return n; } }\n"
                   "class Use { int Held(dynamic d) { var tools = d; return tools.Pick(1); } }\n"}});
-    EXPECT_NE(csharp.find("Use.Held -calls[resolved]-> a.cs:tools.Pick"), std::string::npos)
-        << csharp;
+    EXPECT_EQ(csharp, "a.cs:Use.Held -calls_candidate[heuristic of 1]-> a.cs:tools.Pick\n");
+}
+
+// Known to be wrong (docs/analysis/known-limits.md): the value is not the type of its name.
+TEST(KnownLimits, PinnedAnUntypedLocalIsTakenForTheTypeOfItsName) {
     const auto swift = edges(
         {{"a.swift",
           "enum tools { static func pick(_ n: Int) -> Int { return n } }\n"

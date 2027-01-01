@@ -378,10 +378,11 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
         checks_.open_classes.insert(sym); // other files can augment an interface
     }
     (void)solver_.klass(sym);
+    const bool bare = rules_.style != Style::csharp || store_.name(sym).ends_with("`0");
     if (const auto rebind = scopes_.back().rebinds.find(text(name));
-        rebind != scopes_.back().rebinds.end() && rebind->second == ts_node_start_byte(n)) {
+        bare && rebind != scopes_.back().rebinds.end() && rebind->second == ts_node_start_byte(n)) {
         scopes_.back().names.at(std::string(text(name))).type = store_.statics(sym);
-    } else if (rules_.style != Style::c && !type_alone(n) &&
+    } else if (bare && rules_.style != Style::c && !type_alone(n) &&
                !scopes_.back().names.contains(text(name))) {
         // A C struct's tag is no value: `stat()` is not `struct stat`.
         declare(text(name), {.type = store_.statics(sym),

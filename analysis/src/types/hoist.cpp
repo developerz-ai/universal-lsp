@@ -1,5 +1,6 @@
 // The names a block declares, known before any of it is read: its functions
 // and types, and whether each is still that where it is read.
+#include "analysis/extract/csharp_type_identity.hpp"
 #include "analysis/extract/type_hints.hpp"
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
@@ -49,6 +50,11 @@ TSNode Generator::class_name(TSNode n, const NodeRule& r) const {
 
 Sym Generator::declare_class(TSNode n, const NodeRule& r) {
     const auto name = class_name(n, r);
+    if (rules_.style == Style::csharp) {
+        const auto key = extract::csharp_declaration(n, source_);
+        return key.empty() ? store_.scoped_name(text(name), ts_node_start_byte(name))
+                           : store_.intern(key);
+    }
     // `struct node { ... }`, a type by that spelling; not the `T` of `typedef enum { ... } T;`.
     const bool tag = rules_.style == Style::c && annotation_rule(n) != nullptr;
     return declare_nominal(tag ? tag_name(name) : std::string(text(name)), ts_node_start_byte(name),
@@ -267,7 +273,11 @@ void Generator::hoist(TSNode block, int depth, Assigned* assigned) {
                 continue;
             }
             const bool function = known && !existing->second.constant;
-            const auto type = store_.statics(declare_class(c, *r));
+            const auto klass = declare_class(c, *r);
+            if (rules_.style == Style::csharp && !store_.name(klass).ends_with("`0")) {
+                continue; // a generic declaration does not introduce a bare value name
+            }
+            const auto type = store_.statics(klass);
             // `import other as Store` then `class Store`: the class from its
             // statement on, when nothing binds the name after it and it runs
             // whenever the block does.
@@ -302,7 +312,11 @@ void Generator::hoist_types(std::span<const TSNode> members, int depth) {
         if (r->role != Role::class_ || alias(m, *r) || scopes_.back().names.contains(text(name))) {
             continue;
         }
-        const auto type = store_.statics(declare_class(m, *r));
+        const auto klass = declare_class(m, *r);
+        if (rules_.style == Style::csharp && !store_.name(klass).ends_with("`0")) {
+            continue;
+        }
+        const auto type = store_.statics(klass);
         declare(text(name), {.type = type,
                              .annotated = true,
                              .scheme = std::nullopt,

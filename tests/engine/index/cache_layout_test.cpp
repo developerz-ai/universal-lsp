@@ -14,6 +14,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -148,6 +149,21 @@ cache::CheckpointState sample_state() {
     config->path = "tsconfig.json";
     config->content = {16, 17};
     config->config = "{}";
+    auto csharp = std::make_shared<indexer::FileRecord>();
+    csharp->path = "src/Till.cs";
+    csharp->content = {41, 42};
+    auto nominal = sample_facts();
+    nominal.language = "csharp";
+    const StrRef identity{static_cast<std::uint32_t>(nominal.strings.size()), 6};
+    nominal.strings += "Till`0";
+    nominal.defs.csharp_identity = {{}, identity};
+    nominal.refs.csharp_identity = {identity, {}};
+    nominal.bindings.at.clear();
+    csharp->extracted = std::make_shared<const indexer::Extracted>(
+        FactsKey{csharp->content, 43}, std::move(nominal),
+        std::vector<indexer::DefDigest>{{44, 44, 0}, {45, 45, 0}});
+    csharp->file_node = 4;
+    csharp->def_nodes = {5, 6};
 
     indexer::ReadModelChange change;
     change.upserts = {{record,
@@ -155,7 +171,8 @@ cache::CheckpointState sample_state() {
                         {2, 1, analysis::graph::kLastEdgeKind},
                         {2, 2, analysis::graph::EdgeKind::calls_candidate,
                          analysis::graph::Provenance::heuristic, 3}}},
-                      {config, {}}};
+                      {config, {}},
+                      {csharp, {}}};
     change.pagerank = [](std::uint64_t id) { return static_cast<float>(id) * 0.25F; };
     auto model = std::make_shared<indexer::ReadModel>();
     model->apply(change);
@@ -176,11 +193,14 @@ cache::CheckpointState sample_state() {
     resolution.external = 6;
     cache::ResolutionEncoder encoder;
     encoder.add(resolution);
+    encoder.add({});
+    encoder.add({});
 
     cache::CheckpointState state;
     state.meta = {"0.0.0", "/root", 7, 8, 3, true, ""};
-    state.languages = {{"cpp", 13}};
-    state.files = {{"src/run.cpp", {18, 19, 20, 22}, content, 21, "cpp"}};
+    state.languages = {{"cpp", 13}, {"csharp", 43}};
+    state.files = {{"src/run.cpp", {18, 19, 20, 22}, content, 21, "cpp"},
+                   {"src/Till.cs", {46, 47, 48, 49}, csharp->content, 50, "csharp"}};
     state.resolutions = encoder.finish();
     state.search = cache::encode_cold_block(analysis::search::SymbolSearch::save(model->table));
     state.model = std::move(model);
@@ -226,21 +246,37 @@ TEST(CacheLayout, ChangesOnlyWithItsFormatNumber) {
         {38, 4784659760585068818ULL},
         {39, 17630407702190788487ULL},
         {40, 14237458504292015135ULL},
+        {41, 16676012284591749551ULL},
     };
     const TempDir dir;
     cache::write_checkpoint(dir.path(), sample_state(), {});
 
     const auto loaded = cache::load_checkpoint(dir.path(), {});
-    ASSERT_EQ(loaded.state.records.size(), 2U);
-    EXPECT_NO_THROW((void)loaded.state.records[0]->extracted->facts()) << "the sample is valid";
+    const auto& records = loaded.state.records;
+    ASSERT_EQ(records.size(), 3U);
+    const auto source = [&](std::string_view path) {
+        return std::ranges::find_if(records,
+                                    [&](const auto& record) { return record->path == path; });
+    };
+    const auto cpp = source("src/run.cpp");
+    ASSERT_NE(cpp, records.end());
+    ASSERT_TRUE((*cpp)->extracted);
+    EXPECT_NO_THROW((void)(*cpp)->extracted->facts()) << "the sample is valid";
+    const auto csharp = source("src/Till.cs");
+    ASSERT_NE(csharp, records.end());
+    ASSERT_TRUE((*csharp)->extracted);
+    const auto& nominal = (*csharp)->extracted->facts();
+    ASSERT_EQ(nominal.defs.csharp_identity.size(), 2U);
+    EXPECT_EQ(nominal.str(nominal.defs.csharp_identity.back()), "Till`0");
 
-    ASSERT_EQ(pinned.rbegin()->first, cache::ulix_format) << "pin the new format's bytes here";
-    EXPECT_EQ(layout_hash(dir.path()), pinned.rbegin()->second)
+    const auto hash = layout_hash(dir.path());
+    ASSERT_EQ(pinned.rbegin()->first, cache::ulix_format) << "pin the new format's bytes: " << hash;
+    EXPECT_EQ(hash, pinned.rbegin()->second)
         << "what a checkpoint stores changed: raise `ulix_format` (engine/cache/ulix.hpp), "
            "then add its line here";
 }
 
-TEST(CacheLayout, RejectsChecksummedFormat38Checkpoint) {
+TEST(CacheLayout, RejectsChecksummedFormat40Checkpoint) {
     const TempDir dir;
     cache::write_checkpoint(dir.path(), sample_state(), {});
     const auto path = dir.path() / "index.ulix";
@@ -252,7 +288,7 @@ TEST(CacheLayout, RejectsChecksummedFormat38Checkpoint) {
     constexpr std::size_t checksum_offset = 32;
     ASSERT_GE(bytes.size(), 64U);
     cache::ByteWriter format;
-    format.u32(38);
+    format.u32(40);
     bytes.replace(format_offset, sizeof(std::uint32_t), format.take());
     cache::ByteWriter checksum;
     checksum.u64(core::hash64(std::string_view(bytes).substr(0, checksum_offset)));
@@ -261,9 +297,9 @@ TEST(CacheLayout, RejectsChecksummedFormat38Checkpoint) {
 
     try {
         (void)cache::load_checkpoint(dir.path(), {});
-        FAIL() << "format 38 was accepted";
+        FAIL() << "format 40 was accepted";
     } catch (const cache::CacheRejected& e) {
-        const auto reason = "format 38, this binary reads " + std::to_string(cache::ulix_format);
+        const auto reason = "format 40, this binary reads " + std::to_string(cache::ulix_format);
         EXPECT_TRUE(e.problem().ends_with(reason)) << e.problem();
     }
 }

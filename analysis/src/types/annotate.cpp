@@ -76,6 +76,9 @@ public:
     /// type of the name, and a file that has none, kUndecided: another file's, or this one.
     /// A name written in another place than `in`, the definition around `at`, says which (Places).
     std::string seen_from(std::uint32_t at, std::uint32_t in, std::string hint) const {
+        if (facts_.language == "csharp" && hint.find('`') != std::string::npos) {
+            return places_ ? places_->seen_from(in, std::move(hint)) : hint;
+        }
         const auto whole = std::string_view(hint).substr(0, hint.find(' '));
         const auto name = extract::wrapped(whole).type;
         // `Option<Row>`: what is around the argument is lost where `Row` is one of these.

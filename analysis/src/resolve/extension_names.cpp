@@ -1,5 +1,6 @@
 // The table of extensions (Extensions): what is in it of a file, and of a saved one, whose
 // extensions are there under their names before anybody has read what they are written on.
+#include "analysis/extract/csharp_type_identity.hpp"
 #include "file_records.hpp"
 #include "qualified_names.hpp"
 
@@ -7,6 +8,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -33,7 +35,7 @@ public:
     explicit ExtensionReceivers(const extract::FileFacts& facts) : facts_(&facts) {}
 
     /// The last name; empty when no one name spells the class (Defs::receiver).
-    std::string_view of(std::uint32_t def) {
+    std::string of(std::uint32_t def) {
         const auto spelled = facts_->receiver_of(def);
         if (spelled.empty()) {
             return {};
@@ -45,14 +47,22 @@ public:
                 return it->second;
             }
             if (row == extract::kNone) {
-                return spelled.substr(spelled.rfind('.') + 1); // `Outer.Tok`; npos + 1 is 0
+                return leaf(spelled, facts_->language);
             }
         }
     }
 
 private:
+    static std::string leaf(std::string_view written, std::string_view language) {
+        if (language == "csharp") {
+            const auto key = extract::csharp_unqualified(extract::csharp_written(written));
+            return std::string(extract::csharp_leaf(key));
+        }
+        return std::string(written.substr(written.find_last_of(".:") + 1));
+    }
+
     /// (bound name, namespace it is bound in) -> the last name of what it is bound to.
-    using Called = std::map<std::pair<std::string_view, std::uint32_t>, std::string_view>;
+    using Called = std::map<std::pair<std::string_view, std::uint32_t>, std::string>;
 
     const Called& called() {
         if (!called_) {
@@ -67,7 +77,7 @@ private:
         const auto& im = facts.imports;
         for (std::uint32_t i = 0; i < im.spec.size(); ++i) {
             const auto spec = facts.str(im.spec[i]);
-            const auto last = spec.substr(spec.find_last_of(".:") + 1);
+            const auto last = leaf(spec, facts.language);
             for (auto k = im.first_bound[i]; k < im.first_bound[i] + im.bound_count[i]; ++k) {
                 // Of two in one namespace the last is meant, of two in none the first.
                 const auto [at, first] =
@@ -100,7 +110,7 @@ void QualifiedNames::add_extensions(FileId file, const FileRecord& record) {
 void QualifiedNames::erase_extensions(FileId file, const FileRecord& record) {
     ExtensionReceivers receivers(record.surface());
     const auto of_file = [file](SymRef r) { return r.file == file; };
-    std::set<std::pair<Sid, std::string_view>> erased;
+    std::set<std::pair<Sid, std::string>> erased;
     for (std::uint32_t d = 0; d < record.def_name.size(); ++d) {
         if (!is_extension(record, d)) {
             continue;

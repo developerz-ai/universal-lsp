@@ -298,6 +298,7 @@ private:
     bool adds_ancestor(TSNode body);
     std::string type_path(std::string_view name, std::string_view owner) const;
     void find_declared_types(TSNode root);
+    TermId csharp_annotation(TSNode n, int depth);
     /// The name of the class `n` makes (`Point = Struct.new(:x)`), or null.
     TSNode factory_class(TSNode n) const;
 
@@ -479,8 +480,7 @@ private:
     std::vector<Body> bodies_;
     std::vector<Slot> slots_;
     FlatMap<TermId, std::size_t> slot_index_;
-    /// Part of the file was too deep to read.
-    bool incomplete_ = false;
+    bool incomplete_ = false; // Part of the file was too deep to read.
     std::vector<Scope> scopes_;
     std::size_t annotation_cutoffs_ = 0;
     std::vector<Fn> fns_;

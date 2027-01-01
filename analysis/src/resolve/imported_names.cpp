@@ -177,13 +177,16 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
             if (imp.declaring_only && self_.language == "csharp") {
                 auto matches =
                     detail::csharp_alias_declarations(ws_, self_, i, consult(imp.original));
+                const bool certain =
+                    matches.size() == 1 && detail::csharp_nearest(ws_, file_, matches);
                 std::erase_if(matches, [&](SymRef ref) {
                     return !accepts(context, rec(ref.file).surface().defs.kind[ref.def]);
                 });
-                if (!matches.empty()) {
-                    return Outcome::of(std::move(matches), graph::Provenance::resolved);
+                auto result = Outcome::of(std::move(matches), graph::Provenance::resolved);
+                if (!certain) {
+                    result.demote();
                 }
-                continue;
+                return result.found() ? result : Outcome::park();
             }
             if (imp.declaring_only) {
                 const auto declared = consult(imp.original);

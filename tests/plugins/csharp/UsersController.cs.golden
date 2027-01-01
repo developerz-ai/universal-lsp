@@ -16,13 +16,13 @@ L51 Identity
 language csharp
 def module Shop.Web @5:1-53:1 name@5:11-5:19 sig="namespace Shop.Web;"
   def class Shop.Web.UserRepo @7:1-10:2 name@7:14-7:22 vis=public sig="public class UserRepo"
-    def method Shop.Web.UserRepo.Find @9:5-9:46 name@9:17-9:21 vis=public type=in:1/6:User sig="public User Find(int id)"
+    def method Shop.Web.UserRepo.Find @9:5-9:46 name@9:17-9:21 vis=public type=in:0:Shop.Web.User`0 sig="public User Find(int id)"
   def class Shop.Web.User @12:1-12:28 name@12:15-12:19 vis=public sig="public record User(int Id);"
     def field Shop.Web.User.Id @12:20-12:26 name@12:24-12:26 vis=public sig="int Id"
   def class Shop.Web.UsersController @14:1-40:2 name@16:14-16:29 vis=public sig="[ApiController] [Route(\"api/users\")] public class UsersCon..."
-    def field Shop.Web.UsersController._repo @18:5-18:37 name@18:31-18:36 vis=private mods=readonly type=in:1/6:UserRepo sig="private readonly UserRepo _repo;"
+    def field Shop.Web.UsersController._repo @18:5-18:37 name@18:31-18:36 vis=private mods=readonly type=in:0:Shop.Web.UserRepo`0 sig="private readonly UserRepo _repo;"
     def method Shop.Web.UsersController.UsersController @20:5-23:6 name@20:12-20:27 vis=public sig="public UsersController(UserRepo repo)"
-    def method Shop.Web.UsersController.Show @25:5-31:6 name@26:17-26:21 vis=public type=in:1/6:User sig="[HttpGet(\"{id}\")] public User Show(int id)"
+    def method Shop.Web.UsersController.Show @25:5-31:6 name@26:17-26:21 vis=public type=in:0:Shop.Web.User`0 sig="[HttpGet(\"{id}\")] public User Show(int id)"
     def route GET /api/users/{id} @25:6-25:21 name@25:14-25:20 sig="[HttpGet(\"{id}\")]"
     def method Shop.Web.UsersController.Audit @33:5-39:6 name@34:17-34:22 vis=public sig="[HttpPost] public void Audit(User user)"
     def route POST /api/users @33:6-33:14 name@33:6-33:14 sig="[HttpPost]"
@@ -43,18 +43,18 @@ ref write _repo @22:9-22:14 in=Shop.Web.UsersController.UsersController
 ref decorate HttpGet @25:6-25:13 in=GET /api/users/{id}
 ref type User @26:12-26:16 in=Shop.Web.UsersController.Show
 ref instantiate UserRepo @28:25-28:33 in=Shop.Web.UsersController.Show
-ref call Find @29:15-29:19 in=Shop.Web.UsersController.Show recv=fresh rtype=in:1/6:UserRepo
+ref call Find @29:15-29:19 in=Shop.Web.UsersController.Show recv=fresh rtype=in:0:Shop.Web.UserRepo`0
 ref read _repo @30:16-30:21 in=Shop.Web.UsersController.Show
-ref call Find @30:22-30:26 in=Shop.Web.UsersController.Show recv=_repo rtype=in:1/6:UserRepo
+ref call Find @30:22-30:26 in=Shop.Web.UsersController.Show recv=_repo rtype=in:0:Shop.Web.UserRepo`0
 ref decorate HttpPost @33:6-33:14 in=POST /api/users
 ref type User @34:23-34:27 in=Shop.Web.UsersController.Audit
 ref call Show @38:9-38:13 in=Shop.Web.UsersController.Audit
-ref read Id @38:19-38:21 in=Shop.Web.UsersController.Audit recv=user rtype=in:1/6:User
+ref read Id @38:19-38:21 in=Shop.Web.UsersController.Audit recv=user rtype=in:0:Shop.Web.User`0
 ref type WebApplication @44:28-44:42 in=Shop.Web.Endpoints.Map
 ref call MapGet @46:13-46:19 in=Shop.Web.Endpoints.Map recv=app rtype=WebApplication
 ref call MapPost @47:13-47:20 in=Shop.Web.Endpoints.Map recv=app rtype=WebApplication
 ref type UserRepo @47:32-47:40 in=POST /users
-ref call Find @47:55-47:59 in=POST /users recv=repo rtype=in:1/6:UserRepo
+ref call Find @47:55-47:59 in=POST /users recv=repo rtype=in:0:Shop.Web.UserRepo`0
 ref call Identity @48:9-48:17 in=Shop.Web.Endpoints.Map
 bind _repo: UserRepo in=Shop.Web.UsersController
 bind repo: UserRepo in=Shop.Web.UsersController.UsersController

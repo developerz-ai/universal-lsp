@@ -7,7 +7,7 @@
 (using_directive . [(identifier) (qualified_name) (alias_qualified_name)] @import.source .) @import
 (using_directive
   name: (identifier) @import.name
-  "=" [(identifier) (qualified_name) (alias_qualified_name)] @import.source) @import
+  "=" [(identifier) (generic_name) (qualified_name) (alias_qualified_name)] @import.source) @import
 ; `global using Shop;` holds in every file of the project.
 (using_directive "global") @import.project
 
@@ -87,8 +87,10 @@
 
 ; `new Shop.Order()`.
 (object_creation_expression
-  type: (qualified_name
-    name: [(identifier) @name (generic_name . (identifier) @name)])) @reference.instantiate
+  type: [
+    (qualified_name name: [(identifier) @name (generic_name . (identifier) @name)])
+    (alias_qualified_name name: [(identifier) @name (generic_name . (identifier) @name)])
+  ]) @reference.instantiate
 
 ; `: base(1)`, `: this(1)`: a constructor of the base, or of the class itself. In a
 ; class's head, `class Child(int x) : Base(x)`, the arguments say it.
@@ -102,12 +104,29 @@
     (member_binding_expression
       name: [(identifier) @name (generic_name . (identifier) @name)]) .)) @reference.call
 
+; `{ using Acme.Shapes; }` recovers as a using declaration with no variable.
+; Keep navigation to the namespace, but do not import it from the block.
+((global_statement
+  (block
+    (local_declaration_statement
+      . "using"
+      . (variable_declaration
+        type: (qualified_name name: (identifier) @name) @qualifier
+        . (variable_declarator) @_empty .)
+      . ";" .) @reference.type))
+  (#eq? @_empty "")
+  (#not-match? @qualifier "[<>:]")
+  (#set! reference.receiver "?csharp-namespace"))
+
 ; A type in any position the grammar names `type`: User?, User[], (User)x,
 ; typeof(User), `is User u`, foreach, catch, locals, tuples.
 (_ type: [
   (identifier) @name
+  (generic_name . (identifier) @name)
   (qualified_name name: [(identifier) @name (generic_name . (identifier) @name)])
+  (alias_qualified_name name: [(identifier) @name (generic_name . (identifier) @name)])
 ]) @reference.type
+(type_argument_list (identifier) @name) @reference.type
 (method_declaration
   returns: (qualified_name
     name: [(identifier) @name (generic_name . (identifier) @name)])) @reference.type

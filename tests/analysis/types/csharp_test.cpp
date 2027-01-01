@@ -44,6 +44,19 @@ std::string stored(std::string_view text, std::string_view name) {
     return "<no definition>";
 }
 
+TEST(TypesCSharp, StoresArityForEveryDeclaringTypeSegment) {
+    const auto facts =
+        test::extract("csharp", "namespace Shop { class Outer<T> { class Till<U,V> {} } }");
+    ASSERT_EQ(facts.defs.size(), facts.defs.csharp_identity.size());
+    for (std::size_t d = 0; d < facts.defs.size(); ++d) {
+        if (facts.str(facts.defs.name[d]) == "Till") {
+            EXPECT_EQ(facts.str(facts.defs.csharp_identity[d]), "Shop.Outer`1.Till`2");
+            return;
+        }
+    }
+    FAIL() << "nested Till not extracted";
+}
+
 TEST(TypesCSharp, ALocalHasItsDeclaredOrItsValuesType) {
     EXPECT_EQ(in_method("var x = given;", "x ="), "Store");
     EXPECT_EQ(in_method("Store x = null;", "x ="), "Store");
@@ -56,6 +69,20 @@ TEST(TypesCSharp, ALocalHasItsDeclaredOrItsValuesType) {
     EXPECT_EQ(in_method("var x = given.Next()?.Next();", "x ="), "Store?") << "C# types `?.` so";
     EXPECT_EQ(in_method("var x = given.Next()!.Next();", "x ="), "Store");
     EXPECT_EQ(in_method("var x = Store.Open();", "x ="), "Store");
+}
+
+TEST(TypesCSharp, QualifiedConstructionUsesTheWrittenOwnerAndArity) {
+    const std::string text = "namespace Shop { class Till { public string Read() => \"\"; }\n"
+                             "class Till<T> { public int Read() => 1; } class Only<T> {} }\n"
+                             "class Use { void Run() {\n"
+                             "  var plain = new Shop.Till().Read();\n"
+                             "  var generic = new global::Shop.Till<int>().Read();\n"
+                             "  var missing = new Shop.Only().Read();\n"
+                             "} }\n";
+    const auto in = test::infer_text("csharp", text);
+    EXPECT_EQ(test::type_at(in, text, "plain ="), "string");
+    EXPECT_EQ(test::type_at(in, text, "generic ="), "int");
+    EXPECT_EQ(test::type_at(in, text, "missing ="), "<none>");
 }
 
 TEST(TypesCSharp, AMemberIsReadWithAndWithoutThis) {

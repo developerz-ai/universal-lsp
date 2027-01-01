@@ -154,6 +154,45 @@ TEST_P(WrapperTables, EveryEntryIsUsed) {
     }
 }
 
+TEST(WrapperIdentity, CSharpLibraryRulesRequireTheExpectedArity) {
+    const auto* index = types::builtin_rule_index("csharp");
+    ASSERT_NE(index, nullptr);
+    const auto& rules = index->rules();
+    ASSERT_NE(rules.wrapper("Dictionary"), nullptr);
+    ASSERT_NE(rules.wrapper("List"), nullptr);
+    EXPECT_EQ(rules.wrapper("Dictionary`2"), rules.wrapper("Dictionary"));
+    EXPECT_EQ(rules.wrapper("List`1"), rules.wrapper("List"));
+    for (const auto name : {"Dictionary`0", "Dictionary`1", "Dictionary`3", "Dictionary`", "List`2",
+                            "Shop.Dictionary`2"}) {
+        EXPECT_EQ(rules.wrapper(name), nullptr) << name;
+    }
+}
+
+TEST(WrapperIdentity, CSharpDictionaryUsesTheValueRatherThanTheKey) {
+    const std::string reader = R"cs(
+using System.Collections.Generic;
+
+class Reader {
+    void Read(Dictionary<Key, Row> rows, Key key) { rows[key].Grade(); }
+}
+)cs";
+    const std::string rows = R"cs(
+class Key { public int Grade() => 0; }
+class Row { public int Grade() => 1; }
+)cs";
+    graph::CodeGraph g{parse::LanguageRegistry::builtin()};
+    test::load(g, {{"Reader.cs", reader}, {"Rows.cs", rows}});
+    std::vector<std::string> calls;
+    for (const auto& edge : g.dump_edges()) {
+        if (edge.starts_with("Reader.cs:Reader.Read -calls")) {
+            calls.push_back(edge);
+        }
+    }
+    const std::vector<std::string> expected{
+        "Reader.cs:Reader.Read -calls[resolved]-> Rows.cs:Row.Grade"};
+    EXPECT_EQ(calls, expected);
+}
+
 INSTANTIATE_TEST_SUITE_P(Languages, WrapperTables,
                          ::testing::Values("csharp", "java", "kotlin", "python", "rust", "swift"),
                          [](const auto& tested) { return tested.param; });

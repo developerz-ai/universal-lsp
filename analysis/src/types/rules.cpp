@@ -68,10 +68,24 @@ bool TypeRules::wraps(std::string_view method) const {
 }
 
 const WrapperRule* TypeRules::wrapper(std::string_view name) const {
+    // C# library rules wrap a single value or a key and value. A qualified
+    // nominal identity is not evidence of one of these library types.
+    std::uint32_t arity = 0;
+    if (style == Style::csharp && name.find('`') != std::string_view::npos) {
+        if (name.find_first_of(":.\\") != std::string_view::npos) {
+            return nullptr;
+        }
+        arity = name.ends_with("`1") ? 1U : name.ends_with("`2") ? 2U : 0U;
+        if (arity == 0 || name.find('`') != name.size() - 2) {
+            return nullptr;
+        }
+        name.remove_suffix(2);
+    }
     const auto path = name.find_last_of(":.\\");
     name = path == std::string_view::npos ? name : name.substr(path + 1);
     const auto row = std::ranges::find_if(wrappers, [&](const WrapperRule& w) {
-        return std::ranges::find(w.types, name) != w.types.end();
+        return (arity == 0 || w.argument == arity) &&
+               std::ranges::find(w.types, name) != w.types.end();
     });
     return row == wrappers.end() ? nullptr : &*row;
 }

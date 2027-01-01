@@ -34,8 +34,8 @@ def module Shop.Orders @5:1-62:2 name@5:11-5:22 sig="namespace Shop.Orders"
   def struct Shop.Orders.Money @16:5-19:6 name@16:19-16:24 vis=public sig="public struct Money"
     def field Shop.Orders.Money.Amount @18:9-18:31 name@18:24-18:30 vis=public sig="public decimal Amount;"
   def class Shop.Orders.Order @21:5-43:6 name@21:18-21:23 vis=public sig="public class Order"
-    def field Shop.Orders.Order._lines @23:9-23:63 name@23:37-23:43 vis=private mods=readonly type=List<Line> sig="private readonly List<Line> _lines = new List<Line>();"
-    def field Shop.Orders.Order.Status @25:9-25:51 name@25:23-25:29 vis=public type=Status sig="public Status Status { get; private set; }"
+    def field Shop.Orders.Order._lines @23:9-23:63 name@23:37-23:43 vis=private mods=readonly type=List`1<in:0:Shop.Orders.Line`0> sig="private readonly List<Line> _lines = new List<Line>();"
+    def field Shop.Orders.Order.Status @25:9-25:51 name@25:23-25:29 vis=public type=in:0:Shop.Orders.Status`0 sig="public Status Status { get; private set; }"
     def method Shop.Orders.Order.Order @27:9-30:10 name@27:16-27:21 vis=public sig="public Order(string customer)"
     def field Shop.Orders.Order.Customer @32:9-32:40 name@32:23-32:31 vis=public sig="public string Customer { get; }"
     def method Shop.Orders.Order.Add @34:9-37:10 name@34:21-34:24 vis=public sig="public void Add(Line line)"
@@ -53,7 +53,7 @@ ref type Status @25:16-25:22 in=Shop.Orders.Order.Status
 ref write Customer @29:13-29:21 in=Shop.Orders.Order.Order
 ref type Line @34:25-34:29 in=Shop.Orders.Order.Add
 ref read _lines @36:13-36:19 in=Shop.Orders.Order.Add
-ref call Add @36:20-36:23 in=Shop.Orders.Order.Add recv=_lines rtype=List<Line>
+ref call Add @36:20-36:23 in=Shop.Orders.Order.Add recv=_lines rtype=List`1<in:0:Shop.Orders.Line`0>
 ref read Environment @41:20-41:31 in=Shop.Orders.Order.Region
 ref call GetEnvironmentVariable @41:32-41:54 in=Shop.Orders.Order.Region recv=Environment
 ref inherit IPricer @45:31-45:38 in=Shop.Orders.FlatPricer
@@ -62,7 +62,7 @@ ref read Order @49:20-49:25 in=Shop.Orders.FlatPricer.Price
 ref call Region @49:26-49:32 in=Shop.Orders.FlatPricer.Price recv=Order
 ref decorate Fact @55:10-55:14 in=Shop.Orders.OrderTests.AddsALine
 ref instantiate Order @58:29-58:34 in=Shop.Orders.OrderTests.AddsALine
-ref call Add @59:19-59:22 in=Shop.Orders.OrderTests.AddsALine recv=order rtype=in:1/19:Order
+ref call Add @59:19-59:22 in=Shop.Orders.OrderTests.AddsALine recv=order rtype=in:0:Shop.Orders.Order`0
 ref instantiate Line @59:27-59:31 in=Shop.Orders.OrderTests.AddsALine
 bind order: Order in=Shop.Orders.IPricer.Price
 bind _lines: List in=Shop.Orders.Order

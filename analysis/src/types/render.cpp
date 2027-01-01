@@ -1,5 +1,6 @@
 // Types spelled for people, the way each language's own tools spell them (LuaLS for Lua, RBS for
 // Ruby). Unknown is spelled `unknown` in all; past a nesting depth, `…`.
+#include "analysis/extract/csharp_type_identity.hpp"
 #include "analysis/extract/type_hints.hpp"
 #include "analysis/types/infer.hpp"
 
@@ -72,8 +73,8 @@ class Renderer {
 public:
     Renderer(const TypeStore& store, const Solver& solver, const TypeRules& rules)
         : store_(store), solver_(solver), ts_(rules.style == Style::typescript),
-          ruby_(rules.style == Style::ruby), how_(spelling(rules.style)), array_(rules.array_type),
-          nullish_(rules.nullish) {}
+          ruby_(rules.style == Style::ruby), csharp_(rules.style == Style::csharp),
+          how_(spelling(rules.style)), array_(rules.array_type), nullish_(rules.nullish) {}
 
     std::string render(TermId type) {
         auto out = spell(type, 0);
@@ -113,6 +114,16 @@ private:
         return extract::untagged(store_.display_name(solver_.real(name)));
     }
 
+    std::string label(Sym name) const {
+        const auto spelled = shown(name);
+        if (!csharp_ || spelled.find('`') == std::string_view::npos) {
+            return std::string(spelled);
+        }
+        return solver_.is_class(solver_.real(name))
+                   ? extract::csharp_unqualified(extract::csharp_leaf(spelled))
+                   : extract::csharp_unqualified(spelled);
+    }
+
     bool consume(std::size_t bytes) {
         if (exhausted_ || bytes > remaining_) {
             exhausted_ = true;
@@ -146,7 +157,7 @@ private:
         case TermKind::prim:
             return std::string(store_.name(term.name));
         case TermKind::statics:
-            return std::string(how_.statics_open) + std::string(shown(term.name)) +
+            return std::string(how_.statics_open) + label(term.name) +
                    std::string(how_.statics_close);
         case TermKind::nominal:
             return nominal(t, depth);
@@ -227,7 +238,7 @@ private:
     std::string nominal(TermId t, int depth) {
         const Term& term = store_.term(t);
         const auto args = store_.args(t);
-        std::string name(shown(term.name));
+        auto name = label(term.name);
         if (name.starts_with(extract::kInPlace)) { // a type written in place: what it says
             std::vector<std::pair<std::string_view, TermId>> members;
             for (const auto& [member, type] : solver_.find_class(term.name)->members) {
@@ -274,6 +285,7 @@ private:
     const Solver& solver_;
     bool ts_;
     bool ruby_;
+    bool csharp_;
     Spelling how_;
     const std::string& array_;
     const std::vector<std::string>& nullish_;

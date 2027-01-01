@@ -25,7 +25,6 @@ using extract::DefKind;
 using extract::RefContext;
 using graph::Provenance;
 
-/// `find` of `const api = { find() {} }`: the one object's own, and of no class.
 static bool of_object(const FileRecord& r, std::uint32_t def) {
     const auto& defs = r.surface().defs;
     const auto parent = defs.parent[def];
@@ -84,17 +83,25 @@ Outcome Lookup::member_of_type(const TypeIn& in, std::string_view name, RefConte
         if (p == Provenance::resolved) {
             ClosedSets(*this).of_members(o, *cls);
         }
+        if (self_.language == "csharp") {
+            if (p != Provenance::resolved) {
+                o.demote();
+            }
+            return o.found() ? o : Outcome::park();
+        }
         if (p == Provenance::resolved && o.found()) {
             return o;
         }
         auto of_all = GlobalTypes(*this).member(in, name, context);
         return of_all.found() ? of_all : o;
     }
+    if (self_.language == "csharp") {
+        return csharp_candidate_members(in, name, context);
+    }
     if (auto o = GlobalTypes(*this).member(in, name, context); o.found()) {
         return o;
     }
-    // Rust shows a type a file can spell: one not found comes from a crate. So does the first name
-    // of a path: `Map.Entry` is none that another package has.
+    // Rust and qualified paths are not resolved by guessing another package.
     if (self_.language == "rust" || is_type_path(self_.language, type)) {
         return {};
     }
@@ -105,8 +112,7 @@ Outcome Lookup::member_of_type(const TypeIn& in, std::string_view name, RefConte
             Outcome::Kind::external) {
         return {};
     }
-    // `store.New()`, `conf.LIMIT`: no type, a module this file imports. `x: store` is no program,
-    // and says of `x` nothing for certain.
+    // `store.New()` may name a module this file imports.
     if (sees_by_import()) {
         // Of a function with several signatures each is meant by some call (Signatures).
         const bool script = self_.unseen_names == extract::UnseenNames::es_module;
@@ -132,9 +138,6 @@ Outcome Lookup::member_of_type(const TypeIn& in, std::string_view name, RefConte
         const bool extension =
             self_.language == "kotlin" && to.def != extract::kNone &&
             (rec(to.file).surface().defs.modifiers[to.def] & extract::modifier::receiver) != 0;
-        if (self_.language == "csharp" && namesake_inherits(to, name, context)) {
-            o.demote();
-        }
         return extension ? Outcome{} : o; // KotlinLookup::on_value asks more
     }
     return {};
@@ -416,14 +419,10 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
 
 Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext context,
                       std::uint32_t enclosing) {
-    // Kotlin: an extension the value may take (of `T?`, of a base) is meant as
-    // much as the member: never certain then, both candidates.
-    // `deps.load()`: where the type has no such method, the call goes through the field that
-    // holds the function, and that field is what is proven to be used.
     const bool fields = self_.callable_fields && context == RefContext::call;
     const auto or_extensions = [&](Lookup& at, const TypeIn& type) {
         auto o = at.member_of_type(type, name, context);
-        if (fields && !o.found()) {
+        if (fields && !o.found() && self_.language != "csharp") {
             o = at.member_of_type(type, name, RefContext::read);
             std::erase_if(o.targets, [&](SymRef t) {
                 return t.def == extract::kNone ||
@@ -478,7 +477,7 @@ Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext co
         return {};
     }
     const auto at = on(*of);
-    if (!at) { // `load().then()`: the library's own, whatever is called so here
+    if (!at) { // `load().then()`: the library's own
         Lookup there(ws_, of->file, rec(of->file).surface(), consulted_, stems_);
         there.at_ = of->at;
         Outcome o;

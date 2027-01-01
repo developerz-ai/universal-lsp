@@ -141,6 +141,17 @@ describe('selectTargets', () => {
     expect(pick('smoke')).toMatchObject({ kind: 'all' });
   });
 
+  it('scopes the C# lifecycle alias only when its suite is present', () => {
+    const cache = suite('engine_cache_test', 'TEST_F(CSharpArity, Reopen) {}');
+    const alias = 'ulsp_18_csharp_arity';
+    expect(pick(`^${alias}$`, [...all, cache], [alias])).toEqual(targets(cache));
+    expect(pick(`^${alias}$`, all, [alias])).toMatchObject({ kind: 'all' });
+    expect(pick(`^${alias}$|missing`, [...all, cache], [alias])).toEqual({
+      kind: 'none',
+      regex: 'missing',
+    });
+  });
+
   it('says so when nothing matches, rather than building the tree for a typo', () => {
     expect(pick('privte_dir')).toEqual({ kind: 'none', regex: 'privte_dir' });
   });

@@ -29,6 +29,7 @@
 
 namespace ulsp::cache {
 
+/// 41: C# nominal type identity columns in extracted facts.
 /// 40: index.ulix has TRUSTED_REFS: which certain uses of a member rest on no unknown object being
 ///     written so, which a rename asks about. Refs::mixin tells how many types a call of C# or
 ///     Kotlin writes, whether a base of TypeScript is a value and what a read is checked against;
@@ -102,7 +103,7 @@ namespace ulsp::cache {
 /// 18: the C++ scope columns of FACTS entries, plus the namespace alias columns
 /// that #223 added without a bump. A format 16 or 17 cache may therefore hold
 /// either layout; nothing but this number tells them apart.
-inline constexpr std::uint32_t ulix_format = 40;
+inline constexpr std::uint32_t ulix_format = 41;
 
 /// Called before each step of an atomic write with the step's name; a test
 /// throws from it to simulate a crash at that point.

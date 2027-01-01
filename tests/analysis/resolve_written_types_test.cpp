@@ -6,6 +6,7 @@
 
 #include <map>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -137,14 +138,15 @@ INSTANTIATE_TEST_SUITE_P(
                         "namespace B { using A; class Use {\n"
                         "  int Run(Low l) { return l.Make().Size(); } } }\n"}},
             "Use.cs:B.Use.Run -calls[resolved]-> A.cs:A.Kit.Size"},
-        // `Make` gives the `Kit` of A, and in B the name is B's: which it is, nothing says.
+        // `Make` gives A's `Kit`, not the one visible at the call in B. The bounded
+        // scope summary still prevents a certainty claim when too many places use the name.
         Use{"C#: many namespaces of one file",
             two_namespaces(
                 and_many("namespace A { class Low { public Kit Make() { return null; } } }\n"
                          "namespace B { using A; class Use { Kit own;\n"
                          "  int Run(Low l) { return l.Make().Size(); } } }\n",
                          "namespace N# { using A; class Use# { Kit kit; } }\n")),
-            "Use.cs:B.Use.Run -calls[heuristic]-> B.cs:B.Kit.Size"},
+            "Use.cs:B.Use.Run -calls_candidate[heuristic of 1]-> A.cs:A.Kit.Size"},
         Use{"C#: many classes of one namespace",
             two_namespaces(and_many("namespace A {\n  class Use : Port {\n"
                                     "    int Run(Kit k) { return k.Size(); } }\n",
@@ -299,6 +301,28 @@ TEST(TypesOfOtherPackages, AreNotTheClassOfTheirLastName) {
                             ? "Use.kt:near -calls[resolved]-> Use.kt:Store.size\n"
                             : "Use.java:Use.near -calls[resolved]-> Use.java:Store.size\n");
     }
+}
+
+TEST(TypesWhereWrittenCSharp, ScopedParameterAndDictionaryValueKeepTheirExactOwner) {
+    graph::CodeGraph g(parse::LanguageRegistry::builtin(), test::kFixtureRoot);
+    test::load(g, {{"Plain.cs", "namespace Shop { class Row { public int Size() => 0; } }"},
+                   {"Generic.cs", "namespace Shop { class Row<T> { public int Size() => 1; } }"},
+                   {"Decoy.cs", "class Row<T> { public int Size() => 2; }"},
+                   {"Use.cs", "using System.Collections.Generic;\n"
+                              "class Use { int Plain(Shop.Row r) => r.Size();\n"
+                              "int Wrapped(Dictionary<Row<int>, Shop.Row<int>> rows, Row<int> key) "
+                              "=> rows[key].Size(); }"}});
+    std::vector<std::string> calls;
+    for (const auto& edge : g.dump_edges()) {
+        if (edge.starts_with("Use.cs:Use.Plain -calls") ||
+            edge.starts_with("Use.cs:Use.Wrapped -calls")) {
+            calls.push_back(edge);
+        }
+    }
+    const std::vector<std::string> expected{
+        "Use.cs:Use.Plain -calls[resolved]-> Plain.cs:Shop.Row.Size",
+        "Use.cs:Use.Wrapped -calls[resolved]-> Generic.cs:Shop.Row.Size"};
+    EXPECT_EQ(calls, expected);
 }
 
 } // namespace

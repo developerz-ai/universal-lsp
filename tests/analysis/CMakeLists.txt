@@ -109,7 +109,7 @@ ulsp_add_test(analysis_resolve_golden_test
 # Random edits, the updated graph against a fresh one: guards invalidation.
 ulsp_add_test(analysis_random_saves_test
     LISTED_CASES
-    SOURCES random_saves_test.cpp
+    SOURCES random_saves_test.cpp save_equivalence_test.cpp
     LINK    ulsp::analysis)
 target_compile_definitions(analysis_random_saves_test PRIVATE
     ULSP_ANALYSIS_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")

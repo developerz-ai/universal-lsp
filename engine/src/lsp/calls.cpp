@@ -226,16 +226,17 @@ std::vector<Call> live_callees(Asked& ask, Places& places, std::uint32_t def) {
         }
         const auto cursor = ask.cursor(r);
         for (Symbol& each : meant(ask, r)) {
-            if (each.def == kNone && each.row == kNoRow) {
-                continue; // a parameter, a module
-            }
-            if (each.row == kNoRow && each.view == ask.view) {
-                if (each.local && !may_be_called(each)) {
-                    if (const auto* were = compared ? compared->as(r) : nullptr) {
-                        held[were].push_back({cursor.begin, cursor.end});
-                    }
-                    continue;
+            const bool here = each.row == kNoRow && each.view == ask.view;
+            if (here && each.local && (each.def == kNone || !may_be_called(each))) {
+                if (const auto* were = compared ? compared->as(r) : nullptr) {
+                    held[were].push_back({cursor.begin, cursor.end});
                 }
+                continue;
+            }
+            if (each.def == kNone && each.row == kNoRow) {
+                continue; // a module
+            }
+            if (here) {
                 each = ask.symbol(each.def, each.certain, each.name);
             }
             add(std::move(each), Span{cursor.begin, cursor.end});

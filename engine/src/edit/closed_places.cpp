@@ -3,6 +3,7 @@
 #include "engine/core/path_encoding.hpp"
 #include "engine/workspace/defaults.hpp"
 #include "engine/workspace/gitignore.hpp"
+#include "workspace/read_text.hpp"
 
 #include <algorithm>
 #include <array>
@@ -34,11 +35,38 @@ std::string_view first_in(std::string_view path, const Is& is) {
     return {};
 }
 
+/// Whether the `HEAD` of `dir` is one of git's: a link into `refs/`, or a file that says where the
+/// branch is, or which commit. One that is there and cannot be read may be.
+bool has_head(const fs::path& dir) {
+    std::error_code ignored; // what cannot be looked at, nobody moves a file into
+    const auto kind = fs::symlink_status(dir / "HEAD", ignored).type();
+    if (kind == fs::file_type::symlink) {
+        return core::path_to_utf8(fs::read_symlink(dir / "HEAD", ignored)).starts_with("refs/");
+    }
+    if (kind != fs::file_type::regular) {
+        return false;
+    }
+    const auto file = workspace::open_config_beneath(dir, "HEAD");
+    if (!file) {
+        return true;
+    }
+    auto text = file.value().view();
+    constexpr std::string_view branch = "ref:";
+    if (text.starts_with(branch)) {
+        text.remove_prefix(branch.size());
+        text.remove_prefix(std::min(text.find_first_not_of(" \t\r\n"), text.size()));
+        return text.starts_with("refs/");
+    }
+    constexpr std::size_t shortest_id = 40; // of SHA-1
+    return text.size() >= shortest_id &&
+           text.find_first_not_of("0123456789abcdefABCDEF") >= shortest_id;
+}
+
 /// As git finds out itself whether a directory is a repository.
 bool is_repository(const fs::path& dir) {
-    std::error_code ignored; // what cannot be looked at, nobody moves a file into
-    return fs::exists(fs::symlink_status(dir / "HEAD", ignored)) &&
-           fs::is_directory(dir / "objects", ignored) && fs::is_directory(dir / "refs", ignored);
+    std::error_code ignored; // as above
+    return has_head(dir) && fs::is_directory(dir / "objects", ignored) &&
+           fs::is_directory(dir / "refs", ignored);
 }
 
 /// The way to the repository by any name that `path` is in, `.` for the root itself. A checkout in

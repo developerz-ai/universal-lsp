@@ -244,6 +244,13 @@ TEST(UnifiedDiff, TwoLinesThatReadLikeAHeadAreOfTheHunkThatTheNextOneGoesOnFrom)
         }
         EXPECT_EQ(file.hunks.back().lines.back().text, "d");
     }
+    // Of git the next file begins with its `diff --git`, whatever stands around the two.
+    const auto by_git = parse_unified_diff(
+        "diff --git a/q.sql b/q.sql\nindex 587be6b..975fbec 100644\n--- a/q.sql\n+++ b/q.sql\n"
+        "@@ -1,2 +1,2 @@\n a\n--- a/x\n+++ b/x\n@@ -9 +9 @@\n-c\n+d\n");
+    ASSERT_EQ(by_git.size(), 1U);
+    ASSERT_EQ(by_git.at("q.sql").hunks.size(), 2U);
+    EXPECT_EQ(by_git.at("q.sql").hunks.front().lines.size(), 3U);
     // One too many of each side, counted by hand, whatever the numbers of the next file are.
     const std::string counted = "--- a/a.py\n+++ b/a.py\n@@ -4,2 +4,2 @@\n-a\n+b\n"
                                 "--- a/c.py\n+++ b/c.py\n@@ -9 +9 @@\n-c\n+d\n";

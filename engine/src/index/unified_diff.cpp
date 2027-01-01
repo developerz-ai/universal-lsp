@@ -293,9 +293,11 @@ UnifiedDiff parse_unified_diff(std::string_view diff) {
     UnifiedDiff out;
     std::string before;
     std::string current;
-    std::string headless; // named by `diff --git`, no `+++` line yet
-    std::string from;     // of `rename from`
-    std::string unnamed;  // by `diff --git`, whose sides are not the same
+    std::string headless;      // named by `diff --git`, no `+++` line yet
+    std::string from;          // of `rename from`
+    std::string unnamed;       // by `diff --git`, whose sides are not the same
+    bool named_by_git = false; // the next `+++` is of a file that `diff --git` began
+    bool of_git = false;       // so is the one whose hunks are read, and the one after it will be
     std::string_view last;
     const bool line_ended = diff.ends_with('\n');
     FileHead head;
@@ -327,7 +329,7 @@ UnifiedDiff parse_unified_diff(std::string_view diff) {
         // Inside a hunk `--- x` is a removed line that reads `-- x`. One written by hand may count
         // more lines than it has, and the next file begins there: that hunk is cut short.
         const auto its_hunk =
-            hunk && raw.starts_with("--- ") ? hunk_of_head(diff) : std::string_view{};
+            hunk && !of_git && raw.starts_with("--- ") ? hunk_of_head(diff) : std::string_view{};
         const bool next_file =
             hunk && !its_hunk.empty() &&
             (!hunk->ends_with_two() || (names_one_file(raw, diff) && !hunk->goes_on_in(its_hunk)));
@@ -341,6 +343,7 @@ UnifiedDiff parse_unified_diff(std::string_view diff) {
             end_file();
             headless = same_path(line.substr(11));
             unnamed = headless.empty() ? first_path(line.substr(11)) : "";
+            named_by_git = true;
         } else if (line.starts_with("rename to ") || line.starts_with("copy to ")) {
             headless = read_path(line.substr(line.find(" to ") + 4));
         } else if (line.starts_with("rename from ")) {
@@ -351,6 +354,7 @@ UnifiedDiff parse_unified_diff(std::string_view diff) {
         } else if (line.starts_with("+++ ")) {
             end_hunk();
             const std::string of_both = std::exchange(headless, {});
+            of_git = std::exchange(named_by_git, false);
             current = read_path(line.substr(4));
             strip_prefixes(before, current);
             const bool deleted = current == nowhere;

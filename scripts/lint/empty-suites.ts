@@ -31,7 +31,8 @@ function testOnWindows(text: string): boolean | undefined {
   /** Of each `#if` that is open: whether Windows passes over what it is at, and over its `#else`. */
   const over: Array<{ here: boolean; behind: boolean }> = [];
   let any = false;
-  for (const line of text.split('\n')) {
+  // A condition goes on behind a backslash at the end of its line.
+  for (const line of text.replace(/\\\r?\n/g, '').split('\n')) {
     const [, word, rest = ''] = DIRECTIVE.exec(line) ?? [];
     if (word === 'endif') over.pop();
     else if (word !== undefined) {

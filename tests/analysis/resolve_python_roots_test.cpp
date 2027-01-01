@@ -358,11 +358,18 @@ EdgeCase below_shop(const char* what, const std::vector<std::string>& besides,
 }
 
 // Python takes shop.py before a folder that says of itself no package, and `shop.till` is an error.
-INSTANTIATE_TEST_SUITE_P(AFileAndAFolderOfOneName, PythonRoots,
-                         ::testing::Values(below_shop("the folder alone", {}, "certain"),
-                                           below_shop("the file comes first", {"shop.py"}, "none"),
-                                           below_shop("but not before a package",
-                                                      {"shop.py", "shop/__init__.py"}, "certain")));
+INSTANTIATE_TEST_SUITE_P(
+    AFileAndAFolderOfOneName, PythonRoots,
+    ::testing::Values(
+        below_shop("the folder alone", {}, "certain"),
+        below_shop("the file comes first", {"shop.py"}, "none"),
+        below_shop("but not before a package", {"shop.py", "shop/__init__.py"}, "certain"),
+        // With src on the path its package is the one.
+        below_shop("a package of src may come before the folder",
+                   {"src/shop/__init__.py", "src/shop/till.py"}, "candidate"),
+        below_shop("a folder of src does not", {"src/shop/till.py"}, "certain"),
+        below_shop("nor does one before the root's package",
+                   {"shop/__init__.py", "src/shop/__init__.py", "src/shop/till.py"}, "certain")));
 
 /// `get()` that `importer` takes from src/shop/till.py, where `beside` stands too.
 EdgeCase below_src(const char* what, const std::string& importer, const std::string& beside,

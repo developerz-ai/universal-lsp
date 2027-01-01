@@ -117,7 +117,8 @@ public:
     bool may_mean(const Asked& asked, Span word) {
         if (const auto import = import_at(word)) {
             const auto spec = facts_.str(facts_.imports.spec[*import]);
-            return !asked.method && names_all_of(spec, asked) && // and no name that it gives
+            return !asked.method && is_kind(spec, asked) &&
+                   names_all_of(spec, asked) && // and no name that it gives
                    spec.ends_with(text_.substr(word.begin, word.end - word.begin));
         }
         const auto before = qualifier(text_, word.begin);
@@ -199,6 +200,12 @@ private:
                                   : std::optional(static_cast<std::uint32_t>(at - ranges.begin()));
     }
 
+    /// Whether import `spec` takes such a thing: PHP has `use function` and `use const` too.
+    static bool is_kind(std::string_view spec, const Asked& asked) {
+        return asked.type ? spec.find(' ') == std::string_view::npos
+                          : spec.starts_with("function ");
+    }
+
     /// `function Shop\area` of an import, `Shop\Till`.
     static bool names_all_of(std::string_view spec, const Asked& asked) {
         return same_but_for_case(spec.substr(spec.find_last_of(' ') + 1), asked.whole);
@@ -274,15 +281,23 @@ private:
             const auto spec = facts_.str(imports.spec[i]);
             for (std::uint32_t k = 0; k < imports.bound_count[i]; ++k) {
                 const auto bound = facts_.str(imports.bound_names[imports.first_bound[i] + k]);
-                if (same_but_for_case(bound, asked.name) &&
-                    spec.starts_with("function ") == !asked.type) {
+                if (same_but_for_case(bound, asked.name) && is_kind(spec, asked)) {
                     return spec.ends_with(bound) && names_all_of(spec, asked);
                 }
             }
         }
         // Of its own namespace; and a function that this has not is the global one.
-        return (space.empty() && !asked.type) ||
-               same_but_for_case(space_around(facts_.refs.enclosing[ref]), space);
+        const auto around = space_around(facts_.refs.enclosing[ref]);
+        return same_but_for_case(around, space) ||
+               (space.empty() && !asked.type && !has_function(around + std::string(asked.name)));
+    }
+
+    bool has_function(std::string_view whole) const {
+        const auto& t = snap_.symbols();
+        return std::ranges::any_of(snap_.exact(last_part(whole)), [&](Row row) {
+            return t.kind[row] == NodeKind::function && t.language(row) == "php" &&
+                   same_but_for_case(t.qualified_name(row), whole);
+        });
     }
 
     /// The definition of the namespace around what stands in definition `def`, kNone for none.

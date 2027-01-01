@@ -6,6 +6,7 @@
 #include "lsp_navigation_fixture.hpp"
 
 #include <atomic>
+#include <mutex>
 #include <string>
 #include <utility>
 
@@ -46,15 +47,18 @@ TEST_F(LspUnopenedFile, OverTheLimitOfTheIndexIsRefused) {
     EXPECT_NE(r.message().find("over the limit"), std::string::npos) << r.message();
 }
 
-/// Has the file of a test grow over the limit once the first of it was read.
+/// Has the file of a test grow over the limit once the first of it was read. Other threads read
+/// files too: whoever reads goes on only when it has grown.
 class Grower {
 public:
     explicit Grower(fs::path file) {
         file_ = std::move(file);
         grown_ = false;
         core::meddle_with_read = [] {
-            if (!grown_.exchange(true)) {
+            const std::scoped_lock lock(mutex_);
+            if (!grown_) {
                 spit(file_, over_the_limit());
+                grown_ = true;
             }
         };
     }
@@ -69,6 +73,7 @@ public:
     static bool grown() { return grown_; }
 
 private:
+    static inline std::mutex mutex_;
     static inline fs::path file_;
     static inline std::atomic<bool> grown_{false};
 };

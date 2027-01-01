@@ -170,8 +170,9 @@ std::vector<Row> unreferenced(const IndexSnapshot& snap,
             })) {
             continue;
         }
-        if (!overridden_beside(snap, node).empty()) {
-            continue; // a mixin's, that runs where the other is called
+        const auto beside = overridden_beside(snap, node);
+        if (!beside.complete || !beside.targets.empty()) {
+            continue; // the method may run via a mixin, or we could not rule that out
         }
         if (entrypoints.covers(t.language(r), path, t.name(r))) {
             continue;

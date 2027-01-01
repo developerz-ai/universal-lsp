@@ -260,6 +260,53 @@ if(NOT BUILD_SHARED_LIBS)
     add_test(NAME analysis_one_definition COMMAND analysis_one_definition_test)
 endif()
 
+# Release rehearsal. Keep the cases discovered individually for the normal test gate.
+# A bare CTest command belongs to shard 1. Give it a default build output whose
+# dependencies keep every launched binary in that shard's build, even on --platform.
+add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/save_equivalence.ready"
+    COMMAND ${CMAKE_COMMAND} -E touch "${CMAKE_CURRENT_BINARY_DIR}/save_equivalence.ready"
+    DEPENDS analysis_random_saves_test analysis_resolve_test
+            engine_one_change_test engine_symbol_spec_test)
+add_custom_target(save_equivalence_binaries ALL
+    DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/save_equivalence.ready")
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/save_equivalence.cmake" [=[
+set(RANDOM_cases VersionedHeadSeeds LegacySeed)
+set(RESOLVE_cases KotlinExpectOrderAndSave CppTypedMemberWriters PhpTraitUsersCrossTheCap MinimalReplay)
+set(SAVE_cases CrossFileDefinitionHead)
+set(USES_cases PhpTraitQueryDoesNotCountAPrefix)
+foreach(component RANDOM RESOLVE SAVE USES)
+  list(TRANSFORM ${component}_cases PREPEND "SaveEquivalence." OUTPUT_VARIABLE cases)
+  list(JOIN cases ":" filter)
+  execute_process(COMMAND "${${component}}" --gtest_color=no "--gtest_filter=${filter}"
+                  RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE errors)
+  message("${output}${errors}")
+  if(NOT result STREQUAL "0")
+    message(FATAL_ERROR "Save equivalence binary ${component} exited with ${result}")
+  endif()
+  foreach(case IN LISTS ${component}_cases)
+    set(full_case "SaveEquivalence\\.${case}")
+    if(output MATCHES "(^|\n)\\[ +SKIPPED +\\] ${full_case} [(]")
+      message(FATAL_ERROR "Save equivalence case ${component}/${case} was skipped")
+    elseif(NOT output MATCHES "(^|\n)\\[ +RUN +\\] ${full_case}(\r?\n|$)")
+      message(FATAL_ERROR "Save equivalence case ${component}/${case} did not run")
+    elseif(NOT output MATCHES "(^|\n)\\[ +OK +\\] ${full_case} [(]")
+      message(FATAL_ERROR "Save equivalence case ${component}/${case} did not pass")
+    endif()
+  endforeach()
+  list(LENGTH cases count)
+  if(NOT output MATCHES "(^|\n)\\[ +PASSED +\\] ${count} tests?\\.(\r?\n|$)")
+    message(FATAL_ERROR "Save equivalence binary ${component} did not pass ${count} cases")
+  endif()
+endforeach()
+]=])
+add_test(NAME ulsp_18_save_equivalence
+    COMMAND ${CMAKE_COMMAND}
+        -DRANDOM=$<TARGET_FILE:analysis_random_saves_test>
+        -DRESOLVE=$<TARGET_FILE:analysis_resolve_test>
+        -DSAVE=$<TARGET_FILE:engine_one_change_test>
+        -DUSES=$<TARGET_FILE:engine_symbol_spec_test>
+        -P "${CMAKE_CURRENT_BINARY_DIR}/save_equivalence.cmake")
+
 ulsp_add_test(analysis_declaration_order_test
     LISTED_CASES
     SOURCES declaration_order_test.cpp

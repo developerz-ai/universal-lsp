@@ -67,14 +67,20 @@ std::vector<QueryEdge> attribute_below(const IndexSnapshot& snap, std::uint32_t 
 /// it (`scheme: str`): the assignment is a use of that one and `node` has none. Else kNoIndex.
 std::uint32_t declared_above(const IndexSnapshot& snap, std::uint32_t node);
 
-/// The methods `node` overrides or implements, and what those override, the nearest first; of an
-/// attribute attribute_above(). Empty: none that the index has.
+/// The related methods `node` overrides or implements, including guesses, and what those
+/// override, the nearest first; of an attribute attribute_above(). Empty: none in the index.
 std::vector<std::uint32_t> overridden_by(const IndexSnapshot& snap, std::uint32_t node);
 
 /// The methods that `node`, one of a class other classes are built on, may run instead of without
 /// overriding them: `save` of a mixin, and of the model beside it in `class Page(Mixin, Model)`.
 /// Page alone ties the two, and may be in any file: no edge says it.
-std::vector<std::uint32_t> overridden_beside(const IndexSnapshot& snap, std::uint32_t node);
+struct BesideOverrides {
+    std::vector<std::uint32_t> targets;
+    /// A bounded or ambiguous walk returns no targets, not a prefix or proof there are none.
+    bool complete = true;
+};
+
+BesideOverrides overridden_beside(const IndexSnapshot& snap, std::uint32_t node);
 
 /// What overrides or implements `node`, and what overrides that, the nearest first; of an attribute
 /// attribute_below(). A change of the method is one of them all. Of a method that only runs the

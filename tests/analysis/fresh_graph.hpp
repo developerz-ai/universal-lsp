@@ -25,6 +25,16 @@ struct Place {
     std::string_view name{}; // qualified; empty for the file
     std::uint32_t line = 0;
     std::uint32_t byte = 0;
+    std::uint32_t name_end = 0;
+    std::uint32_t name_line = 0;
+    std::uint32_t name_end_line = 0;
+    std::uint32_t name_col = 0;
+    std::uint32_t name_end_col = 0;
+    std::uint32_t end_line = 0;
+    std::uint32_t extent_begin = 0;
+    std::uint32_t extent_end = 0;
+    std::uint32_t start_col = 0;
+    std::uint32_t end_col = 0;
 
     friend auto operator<=>(const Place&, const Place&) = default;
 };
@@ -41,8 +51,14 @@ struct Edge {
 };
 
 inline std::string line_of(const Place& at) {
-    return std::string(at.path) + ":" + std::string(at.name) + "@" + std::to_string(at.line) + "+" +
-           std::to_string(at.byte);
+    const auto pos = [](unsigned line, unsigned col) {
+        return std::to_string(line) + ":" + std::to_string(col);
+    };
+    return std::string(at.path) + ":" + std::string(at.name) + " at " +
+           pos(at.name_line, at.name_col) + ".." + pos(at.name_end_line, at.name_end_col) + " [" +
+           std::to_string(at.byte) + ".." + std::to_string(at.name_end) + "] extent " +
+           pos(at.line, at.start_col) + ".." + pos(at.end_line, at.end_col) + " [" +
+           std::to_string(at.extent_begin) + ".." + std::to_string(at.extent_end) + "]";
 }
 
 inline std::string line_of(const Edge& e) {
@@ -54,12 +70,39 @@ inline std::string line_of(const std::string& line) {
     return line;
 }
 
-/// What a graph answers, sorted. Compared some hundred thousand times a run, and written out
-/// only where two differ: the edges stay in columns, and borrow from their graph.
+/// Sorted answers, including isolated definitions. The places and edges borrow from the graph
+/// (and label paths from the input project), so compare them before either owner changes.
 struct Answers {
+    std::vector<Place> definitions;
     std::vector<Edge> edges;
     std::vector<std::string> lines; // one an edge as the graph's sink has it, and one a file
 };
+
+inline Place place_of(const resolve::Resolver& resolver, resolve::SymRef at) {
+    if (at.file == resolve::kNoFile) {
+        return Place{.path = "nothing"};
+    }
+    Place out{.path = resolver.path(at.file)};
+    if (at.def != extract::kNone) {
+        const auto& facts = resolver.surface(at.file);
+        out.name = facts.str(facts.defs.qualified_name[at.def]);
+        const auto range = facts.defs.range[at.def];
+        const auto name = facts.defs.name_range[at.def];
+        out.line = range.start_line;
+        out.byte = name.bytes.begin;
+        out.name_end = name.bytes.end;
+        out.name_line = name.start_line;
+        out.name_end_line = name.end_line;
+        out.name_col = name.start_col;
+        out.name_end_col = name.end_col;
+        out.end_line = range.end_line;
+        out.extent_begin = range.bytes.begin;
+        out.extent_end = range.bytes.end;
+        out.start_col = range.start_col;
+        out.end_col = range.end_col;
+    }
+    return out;
+}
 
 /// What only resolving a file tells of it (indexer::ResolvedTables): the parameters that its
 /// keyword labels name, what it keeps of single references, and those it takes on trust. By node,
@@ -116,21 +159,16 @@ inline Kept kept_of(const graph::CodeGraph& g, const Project& files, const Kept&
 /// What `g` answers, and the engine by what is `kept`.
 inline Answers answers(const graph::CodeGraph& g, const Project& files, const Kept& kept) {
     const auto& resolver = g.resolver();
-    const auto place = [&](resolve::SymRef at) {
-        Place out{.path = resolver.path(at.file)};
-        if (at.def != extract::kNone) {
-            const auto& facts = resolver.surface(at.file);
-            out.name = facts.str(facts.defs.qualified_name[at.def]);
-            out.line = facts.defs.range[at.def].start_line;
-            out.byte = facts.defs.name_range[at.def].bytes.begin;
-        }
-        return out;
-    };
-    Answers out{.edges = {}, .lines = g.dump_edges()};
+    const auto place = [&](resolve::SymRef at) { return place_of(resolver, at); };
+    Answers out{.definitions = {}, .edges = {}, .lines = g.dump_edges()};
     for (const auto& [path, text] : files) {
         const auto file = resolver.find(path);
         if (!file) {
             continue; // a build file
+        }
+        const auto& defs = resolver.surface(*file).defs;
+        for (std::uint32_t d = 0; d < defs.size(); ++d) {
+            out.definitions.push_back(place({*file, d}));
         }
         for (const auto& e : resolver.edges(*file)) {
             out.edges.push_back({.from = place({*file, e.from_def}),
@@ -179,6 +217,7 @@ inline Answers answers(const graph::CodeGraph& g, const Project& files, const Ke
         }
         out.lines.push_back(std::move(line));
     }
+    std::ranges::sort(out.definitions);
     std::ranges::sort(out.edges);
     std::ranges::sort(out.lines);
     return out;
@@ -192,7 +231,7 @@ std::string only_in(const std::vector<Entry>& left, const std::vector<Entry>& ri
     std::ranges::set_difference(left, right, std::back_inserter(only));
     std::string out;
     for (std::size_t i = 0; i < std::min<std::size_t>(only.size(), 3); ++i) {
-        out += said + line_of(only[i]).substr(0, 300) + "\n";
+        out += said + line_of(only[i]) + "\n";
     }
     return out;
 }
@@ -235,7 +274,9 @@ inline std::string differs(const graph::CodeGraph& updated, const Project& files
     }
     const auto mine = answers(updated, files, kept);
     const auto theirs = answers(fresh, files, {});
-    return only_in(mine.edges, theirs.edges, "  stale   ") +
+    return only_in(mine.definitions, theirs.definitions, "  stale   definition ") +
+           only_in(theirs.definitions, mine.definitions, "  missing definition ") +
+           only_in(mine.edges, theirs.edges, "  stale   ") +
            only_in(mine.lines, theirs.lines, "  stale   ") +
            only_in(theirs.edges, mine.edges, "  missing ") +
            only_in(theirs.lines, mine.lines, "  missing ") +

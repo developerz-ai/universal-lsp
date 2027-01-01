@@ -113,7 +113,7 @@ public:
           const std::function<std::size_t(std::size_t symbol)>& so_far);
 
     /// The file entered last adds `use`.
-    void found(FoundUse use);
+    void found(const FoundUse& use);
 
     /// Nothing more is looked for of `symbol`, which reached the limit.
     void done_with(std::size_t symbol);

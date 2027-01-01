@@ -25,6 +25,27 @@ protected:
     }
 };
 
+TEST_F(LspImpact, OverLimitTestIsNamed) {
+    const std::string path = "tests/test_over_limit.py";
+    spit(repo() / path, std::string((4U << 20) + 1U, '\n'));
+    const std::string possible_path = "tests/test_prefix.py";
+    spit(repo() / possible_path,
+         "def test_prefix():\n    assert _spare()\n" + std::string(4U << 20, '\n'));
+    settle_index();
+    const Reply r = request("ulsp/impact", R"({"symbol":"_spare"})");
+    ASSERT_EQ(r.error(), 0) << r.message();
+    const auto gaps = r.result().require("testFilesOverLimit").elements();
+    ASSERT_EQ(gaps.size(), 1U) << dump(r);
+    EXPECT_EQ(gaps.front().as_string(), path);
+    const auto possible = r.result().require("possibleTests").elements();
+    ASSERT_EQ(possible.size(), 1U) << dump(r);
+    EXPECT_EQ(possible.front().require("path").as_string(), possible_path);
+    EXPECT_EQ(possible.front().require("why").as_string(), "bounded_prefix");
+    EXPECT_TRUE(possible.front().require("lines").elements().empty());
+    EXPECT_TRUE(r.result().require("tests").elements().empty());
+    EXPECT_FALSE(r.result().require("testWalkCut").as_bool());
+}
+
 // Lines are 0-based, as those of `items` are.
 TEST_F(LspImpact, PossibleTestsAreToldApart) {
     const Reply r = request("ulsp/impact", R"({"symbol":"Lone._aid"})");

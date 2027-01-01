@@ -90,6 +90,7 @@ void set_fields(Session& s, const IndexSnapshot& snap, const indexer::AffectedTe
     d.set(s.data(), "not_indexed", strings(d, unknown));
     d.set(s.data(), "tests_not_indexed", strings(d, unseen));
     d.set(s.data(), "too_large", strings(d, tests.too_large));
+    d.set(s.data(), "test_files_over_limit", strings(d, tests.over_limit));
     d.set(s.data(), "unlisted", strings(d, tests.unlisted));
     d.set(s.data(), "documents", strings(d, read));
     const auto doubts = d.array();
@@ -131,6 +132,7 @@ Answer verb_affected(Session& s) {
     }
     ask.unknown = !unknown.empty() || !changed.cut.empty();
     ask.gone = changed.gone;
+    ask.changed_unindexed = unknown;
     ask.threads = core::default_thread_count();
     ask.outside = indexer::outside_tests(*snap, workspace::Config::load(s.root(), ""));
     const bool sure = args.has("--sure");
@@ -189,9 +191,20 @@ Answer verb_affected(Session& s) {
         a.exit = Exit::verdict_false;
     };
     std::vector<std::string> unseen;
+    const indexer::TestFiles test_paths(*snap);
     std::ranges::copy_if(unknown, std::back_inserter(unseen), [&](const std::string& path) {
-        return indexer::TestFiles(*snap).may_be_unseen(s.root(), path);
+        const auto& skipped = snap->status().over_limit;
+        return (!skipped || !std::ranges::binary_search(*skipped, path, std::ranges::less{},
+                                                        &indexer::OverLimitFile::path)) &&
+               test_paths.may_be_unseen(s.root(), path);
     });
+    if (!tests.over_limit.empty()) {
+        a.summary += "; incomplete test coverage: " + std::to_string(tests.over_limit.size()) +
+                     " candidates over the 4 MiB index limit";
+        for (const auto& path : tests.over_limit) {
+            misses("incomplete test coverage: over the 4 MiB index limit: " + path);
+        }
+    }
     for (const auto& path : unseen) {
         misses("not listed, for the index does not have it: " + path +
                " was changed and may be a test");

@@ -1,10 +1,12 @@
 #include "index/test_files.hpp"
 
 #include "analysis/extract/code_words.hpp"
+#include "analysis/extract/file_facts.hpp"
 #include "analysis/index/symbol_table.hpp"
 #include "engine/core/beneath.hpp"
 #include "engine/core/mapped_file.hpp"
 #include "engine/core/path_encoding.hpp"
+#include "engine/index/extract_job.hpp"
 #include "engine/workspace/defaults.hpp"
 #include "index/name_pages.hpp"
 #include "index/workspace_words.hpp"
@@ -16,6 +18,9 @@
 
 namespace ulsp::indexer {
 namespace {
+
+constexpr std::size_t prefix_bytes = 8192;
+constexpr std::size_t prefix_opens = 64;
 
 /// Whether the facts query has the capture `@test`, outside its comments.
 bool marks_tests(std::string_view query) {
@@ -38,10 +43,18 @@ bool marks_tests(std::string_view query) {
 
 std::optional<bool> TestFiles::declared(std::uint32_t file) const {
     const auto& record = *snap_.files()[file];
-    auto rules = declared_.find(record.language());
+    auto result = declared(record.path, record.language());
+    if (result && record.is_config()) {
+        return false;
+    }
+    return result;
+}
+
+std::optional<bool> TestFiles::declared(std::string_view path, std::string_view language) const {
+    auto rules = declared_.find(language);
     if (rules == declared_.end()) {
         std::optional<workspace::IgnoreRules> compiled;
-        const auto* plugin = snap_.languages().find_by_name(record.language());
+        const auto* plugin = snap_.languages().find_by_name(language);
         if (const auto* lines = plugin == nullptr ? nullptr : &plugin->spec().tests.files;
             lines != nullptr && *lines) {
             workspace::IgnoreRules& rule = compiled.emplace();
@@ -51,13 +64,13 @@ std::optional<bool> TestFiles::declared(std::uint32_t file) const {
                 }
             }
         }
-        rules = declared_.emplace(std::string(record.language()), std::move(compiled)).first;
+        rules = declared_.emplace(language, std::move(compiled)).first;
     }
     const auto& matching = rules->second;
     if (!matching) {
         return std::nullopt;
     }
-    return !record.is_config() && matching->match(record.path, false).value_or(false);
+    return matching->match(path, false).value_or(false);
 }
 
 bool TestFiles::by_path(std::uint32_t file) const {
@@ -89,8 +102,11 @@ TestFiles::Rule TestFiles::rule(std::string_view language) const {
 
 bool TestFiles::built_with(std::uint32_t file) const {
     const auto& record = *snap_.files()[file];
-    const auto* plugin = snap_.languages().find_by_name(record.language());
-    const std::string_view path = record.path;
+    return built_with(record.path, record.language());
+}
+
+bool TestFiles::built_with(std::string_view path, std::string_view language) const {
+    const auto* plugin = snap_.languages().find_by_name(language);
     return plugin != nullptr &&
            std::ranges::any_of(plugin->spec().file_names, [&](const std::string& name) {
                return name == path.substr(path.rfind('/') + 1);
@@ -190,14 +206,93 @@ bool TestFiles::may_be_unseen(const std::filesystem::path& root, const std::stri
         (entry != file_type::regular && entry != file_type::symlink)) {
         return false;
     }
-    // Not of a link: what it leads to may be no file of the repository, and its name is known.
-    const auto file = core::MappedFile::open_beneath(root, relative);
-    const std::string_view text = file ? file.value().view() : std::string_view{};
-    if (workspace::looks_binary(text)) {
+    const auto text = core::MappedFile::prefix_beneath(root, relative, prefix_bytes);
+    if (text && workspace::looks_binary(text.value())) {
         return false; // a picture
     }
-    const auto* language = snap_.languages().detect(path, text);
+    const auto* language =
+        snap_.languages().detect(path, text ? std::string_view(text.value()) : "");
     return language == nullptr || rule(language->id()) != Rule::no_code;
+}
+
+bool TestFiles::plausible_test(std::string_view path, std::string_view language) const {
+    return language.empty() ||
+           (rule(language) != Rule::no_code && !built_with(path, language) &&
+            (rule(language) == Rule::has ||
+             declared(path, language).value_or(analysis::index::test_path(path))));
+}
+
+std::vector<TestFiles::Candidate> TestFiles::over_limit(const std::filesystem::path& root,
+                                                        const std::function<bool()>& expired,
+                                                        std::stop_token stop) const {
+    std::vector<Candidate> out;
+    if (!snap_.status().over_limit) {
+        return out;
+    }
+    std::size_t opens = 0;
+    const auto can_read = [&] { return !stop.stop_requested() && (!expired || !expired()); };
+    for (const auto& file : *snap_.status().over_limit) {
+        const auto detect = [&](std::string_view text) {
+            return detect_language(snap_.languages(), file.path, file.language_override, text);
+        };
+        const auto* plugin = detect({});
+        if (!plausible_test(file.path, plugin ? plugin->id() : std::string_view{})) {
+            continue;
+        }
+        Candidate candidate{file.path, {}};
+        if (!root.empty() && opens < prefix_opens && can_read()) {
+            ++opens;
+            auto read = core::MappedFile::prefix_beneath(root, core::path_from_utf8(file.path),
+                                                         prefix_bytes);
+            if (read) {
+                candidate.prefix = std::move(read.value());
+                if (workspace::looks_binary(candidate.prefix)) {
+                    out.push_back({file.path, {}, false, true});
+                    continue;
+                }
+                plugin = detect(candidate.prefix);
+            }
+        }
+        if (plugin != nullptr) {
+            const auto language = plugin->id();
+            if (!plausible_test(file.path, language)) {
+                continue;
+            }
+            candidate.runnable =
+                declared(file.path, language).value_or(analysis::index::test_path(file.path));
+            if (!candidate.runnable && rule(language) == Rule::has && !candidate.prefix.empty() &&
+                can_read()) {
+                analysis::extract::ExtractContext context{};
+                context.registry = &snap_.languages();
+                context.stop = stop;
+                const auto facts =
+                    analysis::extract::extract_file_facts(*plugin, candidate.prefix, context);
+                candidate.runnable =
+                    facts && can_read() &&
+                    std::ranges::any_of(facts.value().tests.kind, analysis::extract::runs);
+            }
+        }
+        out.push_back(std::move(candidate));
+    }
+    return out;
+}
+
+bool TestFiles::Candidate::mentions(std::span<const std::string_view> names) const {
+    const std::string_view text = prefix;
+    return runnable && std::ranges::any_of(names, [&](std::string_view name) {
+               if (name.empty()) {
+                   return false;
+               }
+               using analysis::extract::name_byte;
+               for (auto at = text.find(name); at != text.npos; at = text.find(name, at + 1)) {
+                   const auto end = at + name.size();
+                   if ((at == 0 || !name_byte(text[at - 1])) && end < text.size() &&
+                       !name_byte(text[end])) {
+                       return true;
+                   }
+               }
+               return false;
+           });
 }
 
 } // namespace ulsp::indexer

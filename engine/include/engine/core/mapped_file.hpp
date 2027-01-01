@@ -47,6 +47,13 @@ public:
                  std::pmr::memory_resource* small_buffer = std::pmr::new_delete_resource(),
                  std::uint64_t most = max_size);
 
+    /// Read at most `limit` bytes, or less for a short file. No mapping or whole-file allocation.
+    /// Like open_beneath, checks confinement and regular file type, even with a zero limit.
+    /// A file changed during the read is an I/O error.
+    static Result<std::string> prefix_beneath(const std::filesystem::path& root,
+                                              const std::filesystem::path& relative,
+                                              std::size_t limit);
+
     /// A file that is written once and only ever removed: from 64 KiB on an mmap, for the pages
     /// that are asked for and no others. A page that the disk does not give back, or that is past
     /// the end of a file cut short since, ends the process that reads it: ask `readable` first.

@@ -180,10 +180,20 @@ void CliJson::question_commands() {
                              "diff --git a/src/gone.ts b/src/gone.ts\n"
                              "--- a/src/gone.ts\n+++ b/src/gone.ts\n@@ -1,1 +1,1 @@\n-x\n+y\n";
     // src/gone.ts is not indexed, so what depends on it is not in the answer.
+    spit(repo() / "tests/test_over_limit.py", std::string((4U << 20) + 1U, '\n'));
     answers("impact", {"impact", "--diff", "-"}, Exit::verdict_false, diff);
     // `tests_not_indexed`, and Bash, whose plugin does not say what a test is.
     answers("affected", {"affected", "tests/run.unheard", "--diff", "-"}, Exit::verdict_false,
             diff);
+    for (const std::string command : {"impact", "affected"}) {
+        const auto over = run({command, "--diff", "-", "--json"}, diff);
+        EXPECT_EQ(over.exit, Exit::verdict_false) << over.out;
+        const auto json = over.json();
+        const auto paths = json.root().require("data").require("test_files_over_limit").elements();
+        ASSERT_EQ(paths.size(), 1U) << over.out;
+        EXPECT_EQ(paths.front().as_string(), "tests/test_over_limit.py");
+    }
+    fs::remove(repo() / "tests/test_over_limit.py");
     // `gone`: the diff renames what another file still calls.
     spit(repo() / "pkg/coin.py", "def flip():\n    return 1\n");
     spit(repo() / "pkg/purse.py", "from pkg.coin import toss\n\n\ndef pay():\n    toss()\n");
@@ -195,11 +205,26 @@ void CliJson::question_commands() {
     const std::string cut = renames.substr(0, renames.find("     return")); // `cut`
     answers("impact", {"impact", "--diff", "-"}, Exit::verdict_false, cut);
     answers("affected", {"affected", "--diff", "-"}, Exit::verdict_false, cut);
-    // `too_large`: what no index has, with the name of what changed in it.
-    spit(repo() / "tests/test_large.py", "flip()\n" + std::string(std::size_t{5} << 20, '\n'));
+    const std::string padding(std::size_t{5} << 20, '\n');
+    // A test that only writes the relevant name beyond the prefix remains unresolved.
+    spit(repo() / "tests/test_large.py", padding + "flip()\n");
     ASSERT_EQ(run({"sync"}).exit, Exit::ok);
     answers("affected", {"affected", "pkg/coin.py"}, Exit::verdict_false);
     fs::remove(repo() / "tests/test_large.py");
+    // A skipped caller outside a test path still belongs to the broader `too_large` field.
+    spit(repo() / "native/target.c", "int native_target(void) { return 1; }\n");
+    spit(repo() / "native/caller.c", "int caller(void) { return native_target(); }\n" + padding);
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto oversized_use = run({"affected", "native/target.c", "--json"});
+    EXPECT_EQ(oversized_use.exit, Exit::verdict_false) << oversized_use.out << oversized_use.err;
+    const auto oversized_json = oversized_use.json();
+    const auto oversized = oversized_json.root().require("data");
+    hold("affected", oversized);
+    const auto sources = oversized.require("too_large").elements();
+    ASSERT_EQ(sources.size(), 1U) << oversized_use.out;
+    EXPECT_EQ(sources.front().as_string(), "native/caller.c");
+    EXPECT_TRUE(oversized.require("test_files_over_limit").elements().empty());
+    fs::remove(repo() / "native/caller.c");
     answers("path", {"path", "src/main.ts:main", "defaults"});
     answers("path", {"path", "src/main.ts:main", "defaults", "--k", "3"});
     answers("path", {"path", "defaults", "src/main.ts:main"}, Exit::verdict_false);

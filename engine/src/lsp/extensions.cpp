@@ -196,7 +196,7 @@ rpc::MutVal impact(Service& service, rpc::RequestContext& context) {
     rpc::MutVal possible = out.array();
     for (const indexer::PossibleTest& test : tests.possible) {
         rpc::MutVal entry = out.object();
-        out.set(entry, "path", out.string(snap->files()[test.file]->path));
+        out.set(entry, "path", out.string(test.path(*snap)));
         rpc::MutVal lines = out.array();
         for (const std::uint32_t line : test.lines) { // 0-based, as `items` has them
             out.push(lines, out.integer(line));
@@ -232,6 +232,7 @@ rpc::MutVal impact(Service& service, rpc::RequestContext& context) {
     out.set(answer, "testsKnown", out.string(indexer::to_string(tests.known())));
     out.set(answer, "possibleTests", possible);
     out.set(answer, "testFilesUnread", out.integer(static_cast<std::int64_t>(tests.unread)));
+    out.set(answer, "testFilesOverLimit", strings(tests.over_limit));
     out.set(answer, "testWalkCut", out.boolean(tests.cut || tests.bounded));
     out.set(answer, "testNamesNotChecked",
             out.integer(static_cast<std::int64_t>(tests.names_left)));

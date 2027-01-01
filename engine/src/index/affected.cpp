@@ -28,9 +28,9 @@ class AffectedList {
 public:
     AffectedList(const IndexSnapshot& snap, const std::filesystem::path& root,
                  const AffectedAsk& ask)
-        : snap_(snap), g_(snap.graph()), t_(snap.symbols()), ask_(ask), starts_(snap), tests_(snap),
-          given_(snap, tests_), named_(snap, root, tests_), walk_(snap, root, tests_, starts_, ask),
-          handed_(snap.files().size(), false) {}
+        : snap_(snap), g_(snap.graph()), t_(snap.symbols()), ask_(ask), root_(root), starts_(snap),
+          tests_(snap), given_(snap, tests_), named_(snap, root, tests_),
+          walk_(snap, root, tests_, starts_, ask), handed_(snap.files().size(), false) {}
 
     AffectedTests run(std::span<const std::uint32_t> changed) {
         for (const auto node : changed) {
@@ -67,10 +67,46 @@ public:
             return (out.all || walk_.touched(file)) && starts_.at_file(file) &&
                    given(file).empty(); // a framework loads it for the tests
         });
+        account_over_limit(out);
         return out;
     }
 
 private:
+    void account_over_limit(AffectedTests& out) const {
+        const auto candidates = tests_.over_limit(root_, ask_.expired, ask_.stop);
+        if (candidates.empty()) {
+            return;
+        }
+        std::vector<std::string_view> names;
+        for (const auto node : walk_.reached()) {
+            const auto row = g_.ref(node).row;
+            if (row != kNoIndex) {
+                names.push_back(t_.name(row));
+            }
+        }
+        for (const auto& gone : ask_.gone.definitions) {
+            const std::string_view name = gone.name;
+            names.push_back(name.substr(name.find_last_of(".:#") + 1));
+        }
+        std::ranges::sort(names);
+        names.erase(std::unique(names.begin(), names.end()), names.end());
+        for (const auto& file : candidates) {
+            std::erase(out.too_large, file.path);
+            if (file.excluded) {
+                continue;
+            }
+            const bool changed = std::ranges::find(ask_.changed_unindexed, file.path) !=
+                                 ask_.changed_unindexed.end();
+            if ((changed && file.runnable && !file.prefix.empty()) || file.mentions(names)) {
+                out.files.emplace_back(file.path);
+            } else {
+                out.over_limit.emplace_back(file.path);
+            }
+        }
+        std::ranges::sort(out.files);
+        out.files.erase(std::unique(out.files.begin(), out.files.end()), out.files.end());
+    }
+
     void walk(AffectedTests& out) {
         for (std::size_t from = 0;;) {
             walk_.follow();
@@ -365,6 +401,7 @@ private:
     const QueryGraph& g_;
     const SymbolTable& t_;
     const AffectedAsk& ask_;
+    const std::filesystem::path& root_;
     ProgramStarts starts_;
     TestFiles tests_;
     GivenTests given_;

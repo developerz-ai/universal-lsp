@@ -28,6 +28,7 @@ struct SymbolState {
     std::uint64_t body = 0;
     std::uint32_t line = 0;  // 1-based
     std::uint64_t shape = 0; // DefDigest::shape
+    bool exported = false;   // explicit source export modifier, independent of the hashes
 
     friend bool operator==(const SymbolState&, const SymbolState&) = default;
 };

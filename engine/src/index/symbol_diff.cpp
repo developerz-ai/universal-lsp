@@ -1,11 +1,14 @@
 #include "engine/index/symbol_diff.hpp"
 
+#include "analysis/extract/block_scopes.hpp"
 #include "index/name_subject.hpp"
+#include "index/named_files.hpp"
 
 #include <algorithm>
 #include <map>
 #include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace ulsp::indexer {
 namespace {
@@ -35,12 +38,40 @@ std::map<std::string, Row> rows_by_key(const IndexSnapshot& snap, std::uint32_t 
     return out;
 }
 
+using LocalExports = std::unordered_set<std::string_view>;
+
+LocalExports local_exports(const IndexSnapshot& snap, std::optional<std::uint32_t> file) {
+    LocalExports out;
+    if (file && is_script(snap.files()[*file]->language())) {
+        const auto& facts = snap.files()[*file]->extracted->surface();
+        const auto& aliases = *facts.namespace_aliases;
+        // A source-less export clause records its local binding as the alias target.
+        for (std::size_t i = 0; i < aliases.target.size(); ++i) {
+            if (aliases.scope_kind[i] == analysis::extract::CppScope::file &&
+                facts.quoted_at(aliases.statement[i].begin) == analysis::extract::kNone) {
+                out.insert(facts.str(aliases.target[i]));
+            }
+        }
+    }
+    return out;
+}
+
 // The hashes are the file's digests: the cache holds them once, with its
 // facts, and only the files a diff compares are decoded for them.
-SymbolState state(const IndexSnapshot& snap, Row r) {
-    const DefDigest& digest =
-        snap.files()[snap.row_file(r)]->extracted->digests().at(snap.row_def(r));
-    return {digest.signature, digest.body, snap.symbols().start_line[r] + 1, digest.shape};
+SymbolState state(const IndexSnapshot& snap, Row r, const LocalExports& exports) {
+    const auto& extracted = *snap.files()[snap.row_file(r)]->extracted;
+    const auto def = snap.row_def(r);
+    const DefDigest& digest = extracted.digests().at(def);
+    const auto& facts = extracted.surface();
+    const auto& defs = facts.defs;
+    using namespace analysis::extract;
+    const bool local_export = !exports.empty() && exports.contains(facts.str(defs.name[def])) &&
+                              defs.parent[def] == kNone && !of_a_block(facts, def) &&
+                              given_alone(facts, def).empty() &&
+                              facts.quoted_at(defs.name_range[def].bytes.begin) == kNone;
+    const bool exported = (defs.modifiers[def] & modifier::exported) != 0 || local_export;
+    return {digest.signature, digest.body, snap.symbols().start_line[r] + 1, digest.shape,
+            exported};
 }
 
 SymbolDelta describe(const IndexSnapshot& snap, Row r, const std::string& key) {
@@ -59,13 +90,15 @@ void diff_file(const IndexSnapshot& before, std::optional<std::uint32_t> old_fil
                std::vector<SymbolDelta>& out) {
     const auto old_rows = old_file ? rows_by_key(before, *old_file) : std::map<std::string, Row>{};
     const auto new_rows = new_file ? rows_by_key(after, *new_file) : std::map<std::string, Row>{};
+    const auto old_exports = local_exports(before, old_file);
+    const auto new_exports = local_exports(after, new_file);
     for (const auto& [key, row] : old_rows) {
         const auto it = new_rows.find(key);
         SymbolDelta d = describe(it == new_rows.end() ? before : after,
                                  it == new_rows.end() ? row : it->second, key);
-        d.before = state(before, row);
+        d.before = state(before, row, old_exports);
         if (it != new_rows.end()) {
-            d.after = state(after, it->second);
+            d.after = state(after, it->second, new_exports);
         }
         const bool moved = d.after && d.before->line != d.after->line;
         if (d.change() || (moves == Moves::keep && moved)) {
@@ -75,7 +108,7 @@ void diff_file(const IndexSnapshot& before, std::optional<std::uint32_t> old_fil
     for (const auto& [key, row] : new_rows) {
         if (!old_rows.contains(key)) {
             SymbolDelta d = describe(after, row, key);
-            d.after = state(after, row);
+            d.after = state(after, row, new_exports);
             out.push_back(std::move(d));
         }
     }
@@ -107,7 +140,7 @@ std::optional<SymbolChangeKind> SymbolDelta::change() const {
     if (!after) {
         return SymbolChangeKind::removed;
     }
-    if (before->signature != after->signature) {
+    if (before->signature != after->signature || before->exported != after->exported) {
         return SymbolChangeKind::signature;
     }
     if (before->body != after->body) {

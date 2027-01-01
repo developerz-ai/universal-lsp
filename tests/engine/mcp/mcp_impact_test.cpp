@@ -378,7 +378,12 @@ TEST_F(EngineMcpImpactRoom, ThePagesOfAnUnboundedDiffAreAskedByTheDiff) {
     const auto r = call("impact", R"({"list":"tests","diff":")" + diff + "\"}");
     EXPECT_TRUE(has(r, "every test file (503) to run")) << r.text;
     EXPECT_TRUE(has(r, " more (the same call with cursor \"p")) << r.text;
-    EXPECT_TRUE(r.next().empty()) << r.text;
+    const auto next = r.next();
+    ASSERT_EQ(next.size(), 1U) << r.text;
+    EXPECT_EQ(next.front().tool, "impact");
+    EXPECT_NE(next.front().arguments.find(diff), std::string::npos) << r.text;
+    const auto page = call("impact", next.front().arguments);
+    EXPECT_TRUE(has(page, "every test file (503) to run")) << page.text;
 }
 
 // The same list as `ulsp affected`: a lockfile bounds nothing, though it is no symbol.

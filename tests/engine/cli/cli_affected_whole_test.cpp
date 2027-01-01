@@ -390,23 +390,23 @@ TEST_F(CliAffectedWhole, AnIndexBehindTheDiskVouchesForNothing) {
     EXPECT_NE(r.err.find("1 file changed on disk since the last sync"), std::string::npos) << r.err;
 }
 
-// It is in no index, so it is on no list. That its text has the name was known, and the answer was
-// one test, with exit 0.
+// A bounded clue can select a test, but an empty prefix cannot rule a test out.
 TEST_F(CliAffectedWhole, ATestThatIsTooLargeToBeIndexedIsNamed) {
     auto files = python("tests/test_leaf.py", "def test_leaf():\n    assert leaf()\n");
     std::string large = "from pkg.leaf import leaf\n\n\ndef test_large():\n    assert leaf()\n";
     large += std::string(std::size_t{5} << 20, '\n');
     files.emplace_back("tests/test_large.py", large);
     const auto r = affected(files, "pkg/leaf.py");
-    EXPECT_EQ(r.out, "tests/test_leaf.py\n");
-    EXPECT_EQ(r.exit, Exit::verdict_false);
-    EXPECT_NE(r.err.find("tests/test_large.py is over the size limit of the index and writes the "
-                         "name of something the change reaches"),
-              std::string::npos)
-        << r.err;
-    // One without the name says nothing of the change.
+    EXPECT_EQ(r.out, "tests/test_leaf.py\ntests/test_large.py\n");
+    EXPECT_EQ(r.exit, Exit::ok) << r.err;
     files.back().second = std::string(std::size_t{5} << 20, '\n');
-    expect_whole(affected(files, "pkg/leaf.py"), "tests/test_leaf.py\n");
+    const auto gap = affected(files, "pkg/leaf.py");
+    EXPECT_EQ(gap.out, "tests/test_leaf.py\n");
+    EXPECT_EQ(gap.exit, Exit::verdict_false);
+    EXPECT_NE(
+        gap.err.find("incomplete test coverage: over the 4 MiB index limit: tests/test_large.py"),
+        std::string::npos)
+        << gap.err;
 }
 
 // With each indexed test on the list the walk was at its end, before it had asked who writes the
@@ -417,12 +417,10 @@ TEST_F(CliAffectedWhole, ATestThatIsTooLargeIsNamedBesideAListOfAllTheOthers) {
                     "from pkg.leaf import leaf\n\n\ndef test_large():\n    assert leaf()\n" +
                         std::string(std::size_t{5} << 20, '\n')};
     const auto r = affected(files, "pkg/leaf.py");
-    EXPECT_EQ(r.out, "tests/test_leaf.py\n");
-    EXPECT_EQ(r.exit, Exit::verdict_false);
-    EXPECT_NE(r.err.find("tests/test_large.py is over the size limit of the index and writes the "
-                         "name of something the change reaches"),
-              std::string::npos)
-        << r.err;
+    EXPECT_EQ(r.out, "tests/test_leaf.py\ntests/test_large.py\n");
+    EXPECT_EQ(r.exit, Exit::ok) << r.err;
+    const auto sure = run({"affected", "pkg/leaf.py", "--sure"});
+    EXPECT_EQ(sure.out, "tests/test_leaf.py\n");
 }
 
 // The change reaches the program's `main`, so every test may break: that one too, which starts the
@@ -434,8 +432,8 @@ TEST_F(CliAffectedWhole, EveryTestFileIsNotOneThatIsTooLargeToBeIndexed) {
     const auto r = affected(files, "pkg/leaf.py");
     EXPECT_EQ(r.out, "tests/test_other.py\n");
     EXPECT_EQ(r.exit, Exit::verdict_false);
-    const std::string said = "tests/test_large.py is over the size limit of the index: a test that "
-                             "is there is not listed";
+    const std::string said =
+        "incomplete test coverage: over the 4 MiB index limit: tests/test_large.py";
     EXPECT_NE(r.err.find(said), std::string::npos) << r.err;
     // That each test of the index is on the list by its own call of `main` says nothing of it.
     files[2] = {"tests/test_cli.py",

@@ -42,6 +42,11 @@ class IndexedRust;
 class IndexLayout;
 class ReadPlaces;
 
+struct OverLimitFile {
+    std::string path;
+    std::string language_override;
+};
+
 /// Carried by every answer: how far the snapshot is from the disk.
 struct UnreadFile;
 
@@ -75,6 +80,8 @@ struct IndexStatus {
     /// The settings it was published under: which files rank below the rest. No row holds that,
     /// so an edited `ulsp.toml` needs no parse. Null before the disk was walked.
     std::shared_ptr<const workspace::Config> config = nullptr;
+    /// Sorted workspace-relative paths, computed during reconciliation and never persisted.
+    std::shared_ptr<const std::vector<OverLimitFile>> over_limit = nullptr;
 
     /// It has every file that can be read as it is on disk. Only then may an answer say that
     /// something is not there, or that a list has everything (render::qualify; the LSP's

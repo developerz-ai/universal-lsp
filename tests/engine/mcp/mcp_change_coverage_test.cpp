@@ -1,0 +1,138 @@
+#include "engine/workspace/defaults.hpp"
+#include "mcp_fixture.hpp"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+
+namespace ulsp::test {
+namespace {
+
+class ChangeCoverage : public McpFixture {
+protected:
+    bool settled() { return !call("settle", R"({"timeout_ms":8000})").is_error; }
+
+    std::uint64_t epoch() { return session_->workspace("").latest()->status().epoch; }
+
+    ToolCall changes(std::uint64_t from) {
+        return call("changes_since", R"({"epoch":)" + std::to_string(from) + "}");
+    }
+};
+
+TEST_F(ChangeCoverage, OversizedTestsAreSelectedOrNamed) {
+    spit(repo() / "pkg/coverage.py", "def coverage_target():\n    return 1\n");
+    const std::string padding(workspace::max_index_bytes, '\n');
+    const std::string test = "from pkg.coverage import coverage_target\n"
+                             "def test_coverage():\n    assert coverage_target()\n";
+    const std::string early = "tests/test_coverage_early.py";
+    const std::string late = "tests/test_coverage_late.py";
+    spit(repo() / early, test + padding);
+    const std::string inline_test = "src/lib.rs";
+    spit(repo() / inline_test, "#[test]\nfn checks_coverage() { coverage_target(); }\n" + padding);
+    spit(repo() / ".gitignore", "/tests/test_coverage_ignored.py\n");
+    spit(repo() / "tests/test_coverage_ignored.py", test + padding);
+    spit(repo() / "tests/test_coverage_binary.py", std::string(1, '\0') + test + padding);
+    start();
+    const auto before = epoch();
+    write_file(late, padding + test);
+    ASSERT_TRUE(settled());
+    EXPECT_EQ(epoch(), before);
+    const auto result = run({"affected", "pkg/coverage.py", "--json"});
+    EXPECT_EQ(result.exit, cli::Exit::verdict_false) << result.out << result.err;
+    const auto data = result.json();
+    const auto fields = data.root().require("data");
+    const auto paths = fields.require("paths").elements();
+    EXPECT_TRUE(std::ranges::any_of(paths, [&](const auto& path) {
+        return path.as_string() == early;
+    })) << result.out;
+    EXPECT_TRUE(std::ranges::any_of(paths, [&](const auto& path) {
+        return path.as_string() == inline_test;
+    })) << result.out;
+    EXPECT_FALSE(std::ranges::any_of(paths, [](const auto& path) {
+        return path.as_string().ends_with("coverage_ignored.py") ||
+               path.as_string().ends_with("coverage_binary.py");
+    })) << result.out;
+    EXPECT_TRUE(fields.require("sure").elements().empty()) << result.out;
+    const auto gaps = fields.require("test_files_over_limit").elements();
+    ASSERT_EQ(gaps.size(), 1U) << result.out;
+    EXPECT_EQ(gaps.front().as_string(), late);
+    const auto mcp = call("impact", R"({"handles":["coverage_target"],"list":"tests"})");
+    EXPECT_FALSE(mcp.is_error) << mcp.text;
+    EXPECT_NE(mcp.text.find(early), std::string::npos) << mcp.text;
+    EXPECT_NE(mcp.text.find(late), std::string::npos) << mcp.text;
+    std::string request = R"({"handles":["coverage_target"],"list":"tests","limit":1})";
+    // The all-tests fallback selects the two indexed fixture tests too, before the named gap.
+    const std::array rows{"- " + inline_test, std::string("- test/config.test.ts"), "- " + early,
+                          std::string("- tests/test_service.py"),
+                          "not fully searched: " + late + " (over 4 MiB)"};
+    for (std::size_t page = 0; page < rows.size(); ++page) {
+        const auto reply = call("impact", request);
+        ASSERT_FALSE(reply.is_error) << reply.text;
+        EXPECT_TRUE(reply.text.starts_with("status: partial\n")) << reply.text;
+        EXPECT_EQ(reply.text.find("retry_after"), std::string::npos) << reply.text;
+        for (const auto& row : rows) {
+            EXPECT_EQ(reply.text.find("\n" + row + "\n") != std::string::npos, row == rows[page])
+                << reply.text;
+        }
+        const auto next = reply.next();
+        if (page + 1 == rows.size()) {
+            EXPECT_TRUE(next.empty()) << reply.text;
+        } else {
+            ASSERT_EQ(next.size(), 1U) << reply.text;
+            EXPECT_EQ(next.front().tool, "impact");
+            request = next.front().arguments;
+        }
+    }
+    fs::remove(repo() / late);
+    events_->add(repo(), late);
+    ASSERT_TRUE(settled());
+    EXPECT_EQ(epoch(), before);
+    EXPECT_EQ(call("impact", R"({"handles":["coverage_target"],"list":"tests"})").text.find(late),
+              std::string::npos);
+}
+
+TEST_F(ChangeCoverage, ExportTransitionsAreSignatureChanges) {
+    const std::string path = "src/coverage.ts";
+    const std::string local = "function coverageToggle() { return 1; }\n";
+    spit(repo() / path, local);
+    start();
+    for (const bool reopen : {false, true}) {
+        if (reopen) {
+            auto& host = session_->workspace("");
+            host.evict().get();
+            std::atomic<int> extracted{0};
+            on_extract_ = [&] { ++extracted; };
+            const bool opened = settled();
+            on_extract_ = {};
+            ASSERT_TRUE(opened);
+            EXPECT_EQ(extracted.load(), 0) << "the baseline must come from the checkpoint";
+        }
+        for (const auto& text : {"export " + local, local}) {
+            const auto before = epoch();
+            write_file(path, text);
+            ASSERT_TRUE(settled());
+            const auto answer = changes(before);
+            EXPECT_FALSE(answer.is_error) << answer.text;
+            EXPECT_NE(answer.text.find(": 0 added, 0 removed, 1 signature, 0 body"),
+                      std::string::npos)
+                << answer.text;
+            EXPECT_NE(answer.text.find("signature  function coverageToggle (src/coverage.ts:1)"),
+                      std::string::npos)
+                << answer.text;
+        }
+    }
+    const auto before = epoch();
+    write_file(path, local);
+    ASSERT_TRUE(settled());
+    EXPECT_NE(changes(before).text.find("0 definitions changed"), std::string::npos);
+    write_file(path, "function coverageToggle() { return 2; }\n");
+    ASSERT_TRUE(settled());
+    const auto body = changes(before);
+    EXPECT_NE(body.text.find(": 0 added, 0 removed, 0 signature, 1 body"), std::string::npos)
+        << body.text;
+}
+
+} // namespace
+} // namespace ulsp::test

@@ -1341,6 +1341,12 @@ affected` does``. `--json` has it as `test_walk_cut`, `ulsp/impact` as `testWalk
 is never counted as proven, `allow_heuristic` or not, and the risk stays that of a change without a
 test until one is proven.
 
+For test candidates above the 4 MiB index limit, a name in the bounded prefix is possible evidence
+only. A prefix miss cannot rule a test out. The answer names unresolved over-limit candidates as
+incomplete coverage, including in `list: "tests"` and when no tests are indexed. A size exclusion
+does not require a retry. The `list: tests` cursor continues through selected paths first,
+then through the named coverage gaps; each counts toward `limit`.
+
 The proven ones are listed the nearest first, as many as have room beside the dependents, and the
 answer says how many more there are. `list: "tests"` has them all, a page at a time: the list
 `ulsp affected` prints ([cli.md](cli.md#test-selection-in-ci)), those that proven edges tie to the
@@ -1662,6 +1668,10 @@ match (`EngineStructuralPrefilter.NeverDropsATrueMatch`). A pattern of metavaria
 only (`$A == $B`) has no literal and parses every file.
 
 ### `changes_since`: moved and renamed definitions
+
+Adding or removing a source declaration's export marker is a signature change even if its
+declaration text otherwise stays the same. After reopening a checkpoint, use an epoch from the
+newly opened host: the checkpoint is a baseline, not a saved log of prior MCP epochs.
 
 A definition cut from one file or scope and pasted into another unchanged is one
 line, at its new place, with the new key's handle:

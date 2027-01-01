@@ -136,6 +136,28 @@ std::int64_t read_at(Native file, char* into, std::size_t most, std::uint64_t of
 
 #endif
 
+Result<std::string> prefix(Native file, const std::filesystem::path& path, std::size_t limit) {
+    const auto before = stamp_of(file, path);
+    if (!before) {
+        return fail(before.error());
+    }
+    std::string text(static_cast<std::size_t>(std::min<std::uint64_t>(limit, before.value().size)),
+                     '\0');
+    for (std::size_t offset = 0; offset < text.size();) {
+        const auto got =
+            read_at(file, text.data() + offset, std::min(chunk, text.size() - offset), offset);
+        if (got <= 0) {
+            return io_failure(path, "read prefix", got == 0 ? "file shrank" : last_error());
+        }
+        offset += static_cast<std::size_t>(got);
+    }
+    const auto after = stamp_of(file, path);
+    if (!after || after.value() != before.value()) {
+        return io_failure(path, "read prefix", "file changed during the read");
+    }
+    return text;
+}
+
 } // namespace
 
 std::atomic<void (*)()> meddle_with_read{nullptr};
@@ -223,6 +245,22 @@ Result<MappedFile> MappedFile::open_beneath(const std::filesystem::path& root,
     return copy(file.get(), path, small_buffer, most);
 }
 
+Result<std::string> MappedFile::prefix_beneath(const std::filesystem::path& root,
+                                               const std::filesystem::path& relative,
+                                               std::size_t limit) {
+    const auto path = root / relative;
+    std::error_code ec;
+    if (!stays_beneath(root, relative) ||
+        std::filesystem::symlink_status(path, ec).type() != std::filesystem::file_type::regular) {
+        return io_failure(path, "read prefix", "not a regular file beneath the root");
+    }
+    const auto file = open_file(path);
+    if (!file || !opened_beneath(root, file.get())) {
+        return io_failure(path, "read prefix", "file could not be opened beneath the root");
+    }
+    return prefix(file.get(), path, limit);
+}
+
 Result<MappedFile> MappedFile::map(const std::filesystem::path& path) {
     const WinHandle file = open_file(path);
     if (!file) {
@@ -292,6 +330,18 @@ Result<MappedFile> MappedFile::open_beneath(const std::filesystem::path& root,
         return io_failure(root / relative, "open", last_error());
     }
     return copy(fd.get(), root / relative, small_buffer, most);
+}
+
+Result<std::string> MappedFile::prefix_beneath(const std::filesystem::path& root,
+                                               const std::filesystem::path& relative,
+                                               std::size_t limit) {
+    const UniqueFd dir(::open(root.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+    const UniqueFd fd =
+        dir.valid() ? core::open_beneath(dir.get(), relative, O_RDONLY | O_NONBLOCK) : UniqueFd();
+    if (!fd.valid()) {
+        return io_failure(root / relative, "open", last_error());
+    }
+    return prefix(fd.get(), root / relative, limit);
 }
 
 Result<MappedFile> MappedFile::map(const std::filesystem::path& path) {

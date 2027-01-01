@@ -278,8 +278,10 @@ Exit 1: no such symbol, or `not_indexed` or `cut` is not empty. The rest of the 
 | `possible_tests[].path`    | string                      | a path                                                                                                                 |
 | `possible_tests[].lines`   | array                       | where it writes the name, 1-based; empty for a guess over several hops, and for one of very many                       |
 | `possible_tests[].lines[]` | integer                     | a line                                                                                                                 |
-| `possible_tests[].why`     | string                      | `unexplained_use`, `guessed_edge`, `instance` or `string`                                                              |
+| `possible_tests[].why`     | string                      | `unexplained_use`, `guessed_edge`, `instance`, `string` or `bounded_prefix`                                            |
 | `test_files_unread`        | integer                     | test files that may write a changed name and were not read: with some, `possible_tests` may be short                   |
+| `test_files_over_limit`    | array                       | unresolved test candidates over the 4 MiB index limit                                                                  |
+| `test_files_over_limit[]`  | string                      | a workspace-relative path                                                                                              |
 | `test_walk_cut`            | boolean                     | the deadline, or how many edges the walk to the tests looks at, ended it: `tests` may be short                         |
 | `test_names_not_checked`   | integer                     | changed symbols whose names were not looked for in tests: those past the first 50                                      |
 | `total`                    | integer                     | how many dependents there are                                                                                          |
@@ -318,54 +320,56 @@ Exit 1: no such symbol, or `not_indexed` or `cut` is not empty. The rest of the 
 ## `affected`
 
 Exit 1: a test may be missing from `paths` ([cli.md](cli.md#test-selection-in-ci)). `truncated` is
-true, `deeper` is and `all` is not, `tests_not_indexed`, `too_large` or `cut` is not empty,
+true, `deeper` is and `all` is not, `tests_not_indexed`, `test_files_over_limit`, `too_large` or `cut` is not empty,
 `index.pending_files` is not 0, or `all` is true and `total` 0.
 
-| Field                 | Type              | Meaning                                                                                                          |
-| --------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `paths`               | array             | the test files to run: `sure`, then the others by path; with `--sure` those alone; at most `--limit`             |
-| `paths[]`             | string            | a path                                                                                                           |
-| `total`               | integer           | how many there are of them                                                                                       |
-| `truncated`           | boolean           | `--limit` cut `paths`                                                                                            |
-| `all`                 | boolean           | nothing bounds the change (`not_indexed`, `cut`, `doubts`): `paths` is, without `--sure`, every test file        |
-| `sure`                | array             | of the test files, those that proven edges alone tie to the change, the nearest first, whatever `all`            |
-| `sure[]`              | string            | a path                                                                                                           |
-| `by_association`      | array             | classes with an association to what changed: a test that only names one is not in `sure` for that                |
-| `by_association[]`    | [symbol](#symbol) | -                                                                                                                |
-| `deeper`              | boolean           | more depends on the change beyond `--depth`: a test there is in `paths` only when `all` is true                  |
-| `not_indexed`         | array             | files given that the index does not have                                                                         |
-| `not_indexed[]`       | string            | a path                                                                                                           |
-| `taken_whole`         | array             | files of the diff that do not have its lines, as they were indexed: every definition of them is taken as changed |
-| `taken_whole[]`       | string            | a path                                                                                                           |
-| `cut`                 | array             | files at which the diff is cut short: it has fewer lines than its header counts                                  |
-| `cut[]`               | string            | a path                                                                                                           |
-| `gone`                | array             | definitions that the diff takes away, with who still writes their names: as of [`impact`](#impact)               |
-| `gone[].name`         | string            | its qualified name                                                                                               |
-| `gone[].kind`         | string            | `function`, `method`, ...                                                                                        |
-| `gone[].path`         | string            | the file that had it                                                                                             |
-| `gone[].line`         | integer           | where it stood before the diff, 1-based; 0 where the diff does not say                                           |
-| `gone[].certain`      | boolean           | false: one of that name is still there, and may be it: the diff shows too little, or they are overloads          |
-| `gone[].uses`         | array             | where code still writes its name, and nothing proves that it means something else                                |
-| `gone[].uses[].path`  | string            | a path                                                                                                           |
-| `gone[].uses[].line`  | integer           | a line                                                                                                           |
-| `gone_unread`         | integer           | files of the diff that took too long to read for that: with one `all` is true                                    |
-| `gone_cut`            | boolean           | the time ended before every file was asked who still writes those names: `all` is true then                      |
-| `tests_not_indexed`   | array             | those of them that are on disk and may be a test: none of them is in `paths`                                     |
-| `tests_not_indexed[]` | string            | a path                                                                                                           |
-| `too_large`           | array             | source over the size limit with a name that the change reaches or, with `all`, a test's path: not in `paths`     |
-| `too_large[]`         | string            | a path                                                                                                           |
-| `unlisted`            | array             | programs beside the tests that no runner is given (a `run.sh`), and that are not in `paths`                      |
-| `unlisted[]`          | string            | a path                                                                                                           |
-| `documents`           | array             | changed Markdown files: a test that reads one is in `paths` only when `all` is true                              |
-| `documents[]`         | string            | a path                                                                                                           |
-| `doubts`              | array             | what the change reaches, and no code here shows all that leads to: those found before `all` was sure             |
-| `doubts[]`            | [symbol](#symbol) | -                                                                                                                |
-| `doubts[].why`        | string            | `entry_point`, `test_support`, `unused_file` or `unread_uses`                                                    |
-| `doubts[].proven`     | boolean           | certain edges alone lead from the change to it, or to the one function it names, if it is a route                |
-| `doubts[].guessed`    | string?           | with `proven` false: the first symbol, or file, on the way there of which a guess says who uses it               |
-| `no_test_rule`        | array             | languages with files here whose plugin does not say what a test is: theirs are known by their path               |
-| `no_test_rule[]`      | string            | a language's id                                                                                                  |
-| `index`               | [index](#index)   | the index the answer is from                                                                                     |
+| Field                     | Type              | Meaning                                                                                                          |
+| ------------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `paths`                   | array             | the test files to run: `sure`, then the others by path; with `--sure` those alone; at most `--limit`             |
+| `paths[]`                 | string            | a path                                                                                                           |
+| `total`                   | integer           | how many there are of them                                                                                       |
+| `truncated`               | boolean           | `--limit` cut `paths`                                                                                            |
+| `all`                     | boolean           | nothing bounds the change (`not_indexed`, `cut`, `doubts`): `paths` is, without `--sure`, every test file        |
+| `sure`                    | array             | of the test files, those that proven edges alone tie to the change, the nearest first, whatever `all`            |
+| `sure[]`                  | string            | a path                                                                                                           |
+| `by_association`          | array             | classes with an association to what changed: a test that only names one is not in `sure` for that                |
+| `by_association[]`        | [symbol](#symbol) | -                                                                                                                |
+| `deeper`                  | boolean           | more depends on the change beyond `--depth`: a test there is in `paths` only when `all` is true                  |
+| `not_indexed`             | array             | files given that the index does not have                                                                         |
+| `not_indexed[]`           | string            | a path                                                                                                           |
+| `taken_whole`             | array             | files of the diff that do not have its lines, as they were indexed: every definition of them is taken as changed |
+| `taken_whole[]`           | string            | a path                                                                                                           |
+| `cut`                     | array             | files at which the diff is cut short: it has fewer lines than its header counts                                  |
+| `cut[]`                   | string            | a path                                                                                                           |
+| `gone`                    | array             | definitions that the diff takes away, with who still writes their names: as of [`impact`](#impact)               |
+| `gone[].name`             | string            | its qualified name                                                                                               |
+| `gone[].kind`             | string            | `function`, `method`, ...                                                                                        |
+| `gone[].path`             | string            | the file that had it                                                                                             |
+| `gone[].line`             | integer           | where it stood before the diff, 1-based; 0 where the diff does not say                                           |
+| `gone[].certain`          | boolean           | false: one of that name is still there, and may be it: the diff shows too little, or they are overloads          |
+| `gone[].uses`             | array             | where code still writes its name, and nothing proves that it means something else                                |
+| `gone[].uses[].path`      | string            | a path                                                                                                           |
+| `gone[].uses[].line`      | integer           | a line                                                                                                           |
+| `gone_unread`             | integer           | files of the diff that took too long to read for that: with one `all` is true                                    |
+| `gone_cut`                | boolean           | the time ended before every file was asked who still writes those names: `all` is true then                      |
+| `tests_not_indexed`       | array             | those of them that are on disk and may be a test: none of them is in `paths`                                     |
+| `tests_not_indexed[]`     | string            | a path                                                                                                           |
+| `too_large`               | array             | source over the size limit with a name that the change reaches or, with `all`, a test's path: not in `paths`     |
+| `too_large[]`             | string            | a path                                                                                                           |
+| `test_files_over_limit`   | array             | unresolved test candidates over the 4 MiB index limit, not in `paths`                                            |
+| `test_files_over_limit[]` | string            | a workspace-relative path                                                                                        |
+| `unlisted`                | array             | programs beside the tests that no runner is given (a `run.sh`), and that are not in `paths`                      |
+| `unlisted[]`              | string            | a path                                                                                                           |
+| `documents`               | array             | changed Markdown files: a test that reads one is in `paths` only when `all` is true                              |
+| `documents[]`             | string            | a path                                                                                                           |
+| `doubts`                  | array             | what the change reaches, and no code here shows all that leads to: those found before `all` was sure             |
+| `doubts[]`                | [symbol](#symbol) | -                                                                                                                |
+| `doubts[].why`            | string            | `entry_point`, `test_support`, `unused_file` or `unread_uses`                                                    |
+| `doubts[].proven`         | boolean           | certain edges alone lead from the change to it, or to the one function it names, if it is a route                |
+| `doubts[].guessed`        | string?           | with `proven` false: the first symbol, or file, on the way there of which a guess says who uses it               |
+| `no_test_rule`            | array             | languages with files here whose plugin does not say what a test is: theirs are known by their path               |
+| `no_test_rule[]`          | string            | a language's id                                                                                                  |
+| `index`                   | [index](#index)   | the index the answer is from                                                                                     |
 
 ## `path`
 

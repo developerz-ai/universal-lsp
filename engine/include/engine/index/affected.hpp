@@ -38,6 +38,7 @@
 #include <functional>
 #include <optional>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -85,6 +86,7 @@ struct AffectedAsk {
     /// break, one hop away. Of a search for that which did not end (Gone::whole) nobody knows who:
     /// the list is every test file.
     Gone gone{};
+    std::span<const std::string> changed_unindexed{};
     /// The test files that start the program from outside (outside_tests()): those are added where
     /// a Doubt is `from_outside`, and it bounds the list then. nullopt: nobody said which.
     std::optional<std::vector<std::uint32_t>> outside{};
@@ -93,6 +95,7 @@ struct AffectedAsk {
     /// Polled where files are read; true ends the walk, with every test file for its answer. Null:
     /// to the end, however long it takes.
     std::function<bool()> expired{};
+    std::stop_token stop{};
 };
 
 struct AffectedTests {
@@ -106,6 +109,8 @@ struct AffectedTests {
     /// Those of them that proven edges alone tie to the change, the nearest first. A test may
     /// break that is not among them.
     std::vector<std::string> sure;
+    /// Test candidates not searched past the indexing limit and not selected on other evidence.
+    std::vector<std::string> over_limit;
     /// Dense nodes, ascending: the classes that have what `sure` is tied to by an association alone
     /// (Rails' `has_many :lines`). A test that names one may use it through that: it is in `files`,
     /// and not in `sure` for it.

@@ -18,8 +18,10 @@ TestsToRun tests_to_run(const ToolEnv& env, std::span<const std::uint32_t> seeds
     indexer::AffectedAsk ask;
     ask.unknown = !unknown.empty() || !changes.cut.empty();
     ask.gone = changes.gone;
+    ask.changed_unindexed = unknown;
     ask.outside = indexer::outside_tests(snap, workspace::Config::load(env.root, ""));
     ask.threads = env.threads_to_use();
+    ask.stop = env.deadline.stop();
     std::atomic<bool> cut{changes.gone.cut}; // it was told to stop, not that it ended late
     ask.expired = [&] {
         const bool over = env.deadline.passed();
@@ -33,7 +35,7 @@ TestsToRun tests_to_run(const ToolEnv& env, std::span<const std::uint32_t> seeds
 
     out.cut = cut;
     render::Frame& f = out.frame;
-    if (out.cut || !changes.cut.empty() || !tests.too_large.empty()) {
+    if (out.cut || !changes.cut.empty() || !tests.too_large.empty() || !tests.over_limit.empty()) {
         f.status = "partial";
     }
     if (out.cut) { // time does not bring back what the diff lacks, or the index
@@ -53,18 +55,27 @@ TestsToRun tests_to_run(const ToolEnv& env, std::span<const std::uint32_t> seeds
         f.summary += "; " + core::counted(tests.too_large.size(), "file") +
                      " over the size limit may have, or lead to, more";
     }
+    if (!tests.over_limit.empty()) {
+        f.summary += "; incomplete test coverage: " + std::to_string(tests.over_limit.size()) +
+                     " candidates over the 4 MiB index limit";
+    }
     f.body = told + "tests (" + total + "; the first " + std::to_string(tests.sure.size()) +
              " are proven, the nearest first):\n";
-    auto page = detail::page(tests.files.size(), offset, limit);
+    const auto count = tests.files.size() + tests.over_limit.size();
+    auto page = detail::page(count, offset, limit);
     for (std::size_t i = page.begin; i < page.end; ++i) {
-        const std::string line = "- " + tests.files[i] + "\n";
+        const std::string line =
+            i < tests.files.size()
+                ? "- " + tests.files[i] + "\n"
+                : "not fully searched: " + tests.over_limit[i - tests.files.size()] +
+                      " (over 4 MiB)\n";
         if (!page.takes(i, f, line)) {
             break;
         }
         f.body += line;
     }
     if (page.next_cursor) {
-        f.body += "- ... " + std::to_string(tests.files.size() - page.end) +
+        f.body += "- ... " + std::to_string(count - page.end) +
                   (out.cut ? " more (the deadline cut the search: ask again, without a cursor)\n"
                            : " more (the same call with cursor " +
                                  render::quote(*page.next_cursor) + ")\n");

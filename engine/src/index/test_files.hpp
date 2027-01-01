@@ -13,6 +13,8 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <span>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -132,7 +134,23 @@ public:
     /// followed: its name says whether it may.
     bool may_be_unseen(const std::filesystem::path& root, const std::string& path) const;
 
+    struct Candidate {
+        std::string_view path;
+        std::string prefix;
+        bool runnable = false;
+        bool excluded = false;
+
+        bool mentions(std::span<const std::string_view> names) const;
+    };
+
+    /// An unread plausible path is still a candidate. Exclusions are retained so callers can
+    /// reconcile other reports about the same path without reading it again.
+    std::vector<Candidate> over_limit(const std::filesystem::path& root,
+                                      const std::function<bool()>& expired = {},
+                                      std::stop_token stop = {}) const;
+
 private:
+    bool plausible_test(std::string_view path, std::string_view language) const;
     /// What a plugin says of tests: a rule, none, or nothing that could be one (YAML, CSS).
     enum class Rule : std::uint8_t { has, none, no_code };
 
@@ -140,6 +158,8 @@ private:
 
     /// Whether `tests.files` of the plugin covers it; nullopt where that is absent.
     std::optional<bool> declared(std::uint32_t file) const;
+    std::optional<bool> declared(std::string_view path, std::string_view language) const;
+    bool built_with(std::string_view path, std::string_view language) const;
 
     const IndexSnapshot& snap_;
     enum class Known : std::uint8_t { unasked, no, yes };

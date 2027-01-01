@@ -190,6 +190,27 @@ void add_uses(const NameUses& uses, Found& found, TestEvidence& out) {
     out.more = out.more || uses.more;
 }
 
+void add_over_limit(const IndexSnapshot& snap, std::span<const TestFiles::Candidate> candidates,
+                    std::span<const std::uint32_t> nodes, TestEvidence& out) {
+    std::vector<std::string_view> names;
+    for (const auto node : nodes) {
+        if (const auto row = snap.graph().ref(node).row; row != kNoIndex) {
+            names.push_back(snap.symbols().name(row));
+        }
+    }
+    for (const auto& candidate : candidates) {
+        if (candidate.excluded) {
+            continue;
+        }
+        if (candidate.mentions(names)) {
+            out.possible.push_back(
+                {kNoIndex, {}, TestClue::bounded_prefix, std::string(candidate.path)});
+        } else {
+            out.over_limit.emplace_back(candidate.path);
+        }
+    }
+}
+
 } // namespace
 
 std::string_view to_string(TestClue clue) noexcept {
@@ -202,6 +223,8 @@ std::string_view to_string(TestClue clue) noexcept {
         return "instance";
     case TestClue::string:
         return "string";
+    case TestClue::bounded_prefix:
+        return "bounded_prefix";
     }
     return "";
 }
@@ -221,10 +244,10 @@ std::string_view to_string(TestsKnown known) noexcept {
 }
 
 TestsKnown TestEvidence::known() const noexcept {
-    return !proven.empty()     ? TestsKnown::proven
-           : !possible.empty() ? TestsKnown::possible
-           : any_indexed       ? TestsKnown::unknown
-                               : TestsKnown::none_indexed;
+    return !proven.empty()                      ? TestsKnown::proven
+           : !possible.empty()                  ? TestsKnown::possible
+           : any_indexed || !over_limit.empty() ? TestsKnown::unknown
+                                                : TestsKnown::none_indexed;
 }
 
 std::string TestEvidence::describe() const {
@@ -250,7 +273,9 @@ TestEvidence test_evidence(const IndexSnapshot& snap, const Impact& impact, cons
     out.proven = impact.proven_tests;
     out.cut = impact.cut;
     out.any_indexed = tests.any_runs();
+    const auto candidates = tests.over_limit(scan.root, scan.expired, scan.stop);
     if (!out.any_indexed) {
+        add_over_limit(snap, candidates, impact.seeds, out);
         return out;
     }
     const auto far = tests_to_the_end(snap, tests, impact.seeds, far_steps, scan.expired);
@@ -294,6 +319,7 @@ TestEvidence test_evidence(const IndexSnapshot& snap, const Impact& impact, cons
     }
     found.add_files(far.by_instance, TestClue::instance);
     out.possible = found.take();
+    add_over_limit(snap, candidates, named, out);
     return out;
 }
 
@@ -303,9 +329,11 @@ std::vector<TestEvidence> test_evidence(const IndexSnapshot& snap,
     const TestFiles tests(snap);
     const bool any = tests.any_runs();
     std::vector<TestEvidence> out(nodes.size());
+    const auto candidates = tests.over_limit(scan.root, scan.expired, scan.stop);
     if (!any) {
-        for (auto& each : out) {
-            each.any_indexed = false;
+        for (std::size_t i = 0; i < nodes.size(); ++i) {
+            out[i].any_indexed = false;
+            add_over_limit(snap, candidates, nodes.subspan(i, 1), out[i]);
         }
         return out;
     }
@@ -338,6 +366,7 @@ std::vector<TestEvidence> test_evidence(const IndexSnapshot& snap,
         }
         found.add_files(far[i].by_instance, TestClue::instance);
         out[i].possible = found.take();
+        add_over_limit(snap, candidates, nodes.subspan(i, 1), out[i]);
     }
     return out;
 }

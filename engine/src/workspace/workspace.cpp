@@ -285,13 +285,17 @@ void Workspace::commit(const watch::Batch& batch) {
     for (const auto& [path, stat] : scan.candidates) {
         scan.gone.erase(path);
         const auto id = table_.find(path);
-        if (stat.size > max_index_bytes) {
-            skip(path, SkippedFile{stat, SkipKind::too_large, verified}, scan);
-            continue;
-        }
         // A direct watcher event can carry a same-size edit within one timestamp tick.
         const bool watched_path = std::ranges::binary_search(batch.interactive, path) ||
                                   std::ranges::binary_search(batch.background, path);
+        if (stat.size > max_index_bytes) {
+            const auto old = skipped_.find(path);
+            if (watched_path || old == skipped_.end() || old->second.kind != SkipKind::too_large ||
+                old->second.stat != stat) {
+                skip(path, SkippedFile{stat, SkipKind::too_large, verified}, scan);
+            }
+            continue;
+        }
         // The binary it was is not read again on every rescan — under git's
         // racy-clean rule, as for an indexed file: a record made within moments
         // of the last write cannot tell a same-size rewrite apart.
@@ -443,8 +447,7 @@ void Workspace::walk_into(std::vector<WalkStart> starts, Scan& scan) {
         scan.candidates.insert_or_assign(std::move(file.path), file.stat);
     }
     for (const auto& [dir, layer, tracked_only] : spec.starts) {
-        // `dir` is a directory now: a skip record at its own path is of a file
-        // that was replaced, and one below it stays only if the walk listed it.
+        // Drop the directory's stale file record and any skipped descendants not listed.
         const std::string_view path =
             dir.empty() ? std::string_view() : std::string_view(dir).substr(0, dir.size() - 1);
         forget_skipped(path, &scan);
@@ -463,6 +466,7 @@ void Workspace::skip(const std::string& path, SkippedFile file, Scan& scan) {
         drop_skip(it);
     }
     ++(file.kind == SkipKind::binary ? status_.skipped_binary : status_.skipped_too_large);
+    over_limit_version_ += file.kind == SkipKind::too_large ? 1U : 0U;
     skipped_.emplace(path, file);
     if (table_.find(path)) {
         scan.gone.insert(path); // it was indexed before it grew, or turned binary
@@ -470,6 +474,7 @@ void Workspace::skip(const std::string& path, SkippedFile file, Scan& scan) {
 }
 
 Workspace::SkipMap::iterator Workspace::drop_skip(SkipMap::iterator it) {
+    over_limit_version_ += it->second.kind == SkipKind::too_large ? 1U : 0U;
     --(it->second.kind == SkipKind::binary ? status_.skipped_binary : status_.skipped_too_large);
     return skipped_.erase(it);
 }
@@ -478,12 +483,10 @@ void Workspace::forget_skipped(std::string_view path, const Scan* seen) {
     if (const auto it = skipped_.find(path); it != skipped_.end()) {
         drop_skip(it); // gone, ignored, or a directory now
     }
-    // "" is the workspace: every record is below it.
     const std::string below = path.empty() ? std::string() : std::string(path) + "/";
     for (auto it = skipped_.lower_bound(below);
          it != skipped_.end() && it->first.starts_with(below);) {
-        it =
-            seen != nullptr && seen->candidates.contains(it->first) ? std::next(it) : drop_skip(it);
+        it = seen && seen->candidates.contains(it->first) ? std::next(it) : drop_skip(it);
     }
 }
 

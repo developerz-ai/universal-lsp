@@ -177,6 +177,8 @@ public:
 
     std::uint64_t left_out_version() const noexcept { return left_out_version_; }
 
+    std::uint64_t over_limit_version() const noexcept { return over_limit_version_; }
+
     Epoch epoch() const noexcept { return log_.current(); }
 
     core::FileGenerations& generations() noexcept { return generations_; }
@@ -256,6 +258,7 @@ private:
     /// Workspace-relative, a directory with its '/'.
     std::set<std::string, std::less<>> left_out_;
     std::uint64_t left_out_version_ = 0;
+    std::uint64_t over_limit_version_ = 0;
     FileTable table_;
     watch::Debouncer debouncer_;
     EpochLog log_;

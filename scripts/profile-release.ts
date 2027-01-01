@@ -9,7 +9,7 @@
  * is: nothing is written over that. What goes is public for good, as with
  * `bin/dev remote` (scripts/lib/on-runner.ts). When to run it: docs/engine/releasing.md#the-profile.
  */
-import { copyFileSync, existsSync, mkdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { cli } from './lib/cli.ts';
@@ -17,6 +17,7 @@ import { run } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { fail, ok, step } from './lib/log.ts';
 import { onRunner } from './lib/on-runner.ts';
+import { replaceFile } from './lib/replace-file.ts';
 import { scratchDir } from './lib/scratch.ts';
 import { profiledSystems } from './release/native-build.ts';
 
@@ -64,7 +65,6 @@ using scratch = scratchDir('ulsp-profiles-');
 // Each artifact in a directory of its name. One that is missing is told below, with its system.
 const download = ['gh', 'run', 'download', String(id), '-p', 'profile-*', '-D', scratch.dir];
 const got = await run(download, REPO_ROOT);
-mkdirSync(join(REPO_ROOT, DIR), { recursive: true });
 const missing: string[] = [];
 const kept: string[] = [];
 // Asked again: half an hour has gone by.
@@ -79,8 +79,9 @@ for (const system of systems) {
     kept.push(system);
     continue;
   }
-  copyFileSync(made, join(REPO_ROOT, fileOf(system)));
-  step(`${fileOf(system)}: ${Math.round(statSync(made).size / 1024)} KiB`);
+  const profile = readFileSync(made);
+  replaceFile(join(REPO_ROOT, fileOf(system)), profile);
+  step(`${fileOf(system)}: ${Math.round(profile.length / 1024)} KiB`);
 }
 for (const system of kept) {
   fail(`${fileOf(system)} was changed here while the runners worked, so it is as it was`);

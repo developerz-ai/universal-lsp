@@ -162,11 +162,15 @@ export function commandsOf(text: string, offWindows = false): Command[] {
 export function filesRead(tree: SourceTree): Map<string, Command[]> {
   const there = new Set(tree.files('**/CMakeLists.txt'));
   const read = new Map<string, Command[]>();
+  /** Of each file that was read: whether Windows comes to it by none of the ways followed so far. */
+  const reached = new Map<string, boolean>();
   const open = [{ file: FIRST, off: false }];
   for (let next = open.pop(); next !== undefined; next = open.pop()) {
     const { file, off } = next;
-    if (read.has(file) || !there.has(file)) continue;
+    // Read again, and all that it adds, where the first way was one that Windows does not go.
+    if (!there.has(file) || reached.get(file) === false || reached.get(file) === off) continue;
     const commands = commandsOf(tree.text(file), off);
+    reached.set(file, off);
     read.set(file, commands);
     for (const { name, args, called, offWindows } of commands)
       if (name === 'add_subdirectory' && !called)

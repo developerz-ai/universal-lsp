@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, setDefaultTimeout } from 'bun:test';
-import { chmodSync, cpSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
+import {
+  chmodSync,
+  cpSync,
+  lstatSync,
+  mkdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+} from 'node:fs';
 
 import { run } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
@@ -101,6 +109,19 @@ describe('bin/dev profile-release', () => {
     await git(root, 'add', 'cmake/profiles');
     expect((await release(['linux', 'darwin', 'windows'])).code).toBe(0);
     expect(await profile('darwin')).toBe('new darwin\n');
+  });
+
+  it('takes the place of a link, and leaves the file that it leads to', async () => {
+    const link = `${root}/cmake/profiles/darwin.tar.zst`;
+    await Bun.write(`${root}/draft`, 'mine');
+    rmSync(link);
+    symlinkSync('../../draft', link);
+    // Git has the link then, and knows nothing of the draft.
+    await git(root, 'add', 'cmake/profiles');
+    expect((await release(['linux', 'darwin', 'windows'])).code).toBe(0);
+    expect(await Bun.file(`${root}/draft`).text()).toBe('mine');
+    expect(await profile('darwin')).toBe('new darwin\n');
+    expect(lstatSync(link).isFile()).toBe(true);
   });
 
   it('nor over one that was changed as the runners worked, and brings the others', async () => {

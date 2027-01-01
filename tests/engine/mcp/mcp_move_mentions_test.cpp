@@ -140,9 +140,12 @@ const Mentions kCases[] = {
      .to = "locales/english.js",
      .files = {{"locales/en.js", kScript},
                {"main.js", "const a = import(`./locales/${pick({ name: key })}.js`);\n"
-                           "const b = import(`./locales/${pick({ name: key })}.json`);\n"}},
-     .told = {"- main.js:1  const a"},
-     .untold = {"- main.js:2"}},
+                           "const b = import(`./locales/${pick({ name: key })}.json`);\n"
+                           "const c = import(`./locales/${pick(\"}\")}.js`);\n"
+                           "const d = import(`./locales/${pick(\"}\")}.json`);\n"
+                           "const e = import(`./locales/${pick('{\\'')}.js`);\n"}},
+     .told = {"- main.js:1  const a", "- main.js:3  const c", "- main.js:5  const e"},
+     .untold = {"- main.js:2", "- main.js:4"}},
     // Below its directory it is said without a word of that.
     {.test = "TheEntryOfADirectoryByItsOwnName",
      .from = "src/shop/index.ts",
@@ -200,6 +203,27 @@ const Mentions kCases[] = {
                {"main.c", "#if __has_include(\"src/till.h\")\n#include \"src/till.h\"\n#endif\n"}},
      .told = {"1 file moved, 2 edits in 1 file"},
      .untold = {"- main.c"}},
+    // No include says what it asks for, in quotes or in brackets.
+    {.test = "AHeaderThatIsOnlyAskedFor",
+     .from = "src/till.h",
+     .to = "src/desk.h",
+     .files = {{"compile_commands.json", R"([{"file":"app/a.c","command":"cc -Isrc -c app/a.c"},)"
+                                         R"({"file":"app/b.c","command":"cc -Isrc -c app/b.c"}])"},
+               {"src/till.h", "int till_open(void);\n"},
+               {"app/till.hpp", "int other(void);\n"},
+               {"app/a.c", "#if __has_include(\"till.h\")\n#define HAS_TILL 1\n#endif\n"
+                           "#if __has_include(\"till.hpp\")\n#endif\n"},
+               {"app/b.c", "#if __has_include(<till.h>)\n#define HAS_TILL 1\n#endif\n"}},
+     .told = {"- app/a.c:1  #if __has_include(\"till.h\")\n",
+              "- app/b.c:1  #if __has_include(<till.h>)\n"},
+     .untold = {"- app/a.c:4"}},
+    {.test = "AModuleOfADirectoryThatIsMockedByAnAlias",
+     .from = "src/shop",
+     .to = "src/desk",
+     .files = {{"tsconfig.json", R"({"compilerOptions":{"paths":{"@/*":["./src/*"]}}})"},
+               {"src/shop/open.ts", kScript},
+               {"tests/a.ts", "vi.mock('@/shop/open');\n"}},
+     .told = {"- tests/a.ts:1  vi.mock('@/shop/open');\n"}},
 };
 
 INSTANTIATE_TEST_SUITE_P(Cases, EngineMcpMoveMentions, ::testing::ValuesIn(kCases),

@@ -35,6 +35,17 @@ bool opens(std::string_view rest, std::string_view language) {
     return rest.starts_with("${");
 }
 
+/// The quote that ends the string which begins at `at`; `at`: none does, as of an apostrophe.
+std::size_t end_of_string(std::string_view text, std::size_t at) {
+    for (auto i = at + 1; i < text.size(); ++i) {
+        if (text[i] == text[at]) {
+            return i;
+        }
+        i += text[i] == '\\' ? 1U : 0U;
+    }
+    return at;
+}
+
 /// Where what is put in at the start of `rest` ends.
 std::size_t closes(std::string_view rest) {
     if (rest.starts_with('*')) {
@@ -54,9 +65,14 @@ std::size_t closes(std::string_view rest) {
         const auto end = rest.find(")s");
         return end == std::string_view::npos ? end : end + 2;
     }
+    constexpr std::string_view signs = "{}\"'`";
     std::size_t open = 0; // `${pick({name: key})}`
-    for (auto at = rest.find_first_of("{}"); at != std::string_view::npos;
-         at = rest.find_first_of("{}", at + 1)) {
+    for (auto at = rest.find_first_of(signs); at != std::string_view::npos;
+         at = rest.find_first_of(signs, at + 1)) {
+        if (is_quote(rest[at])) { // `${pick("}")}`
+            at = end_of_string(rest, at);
+            continue;
+        }
         open = rest[at] == '{' ? open + 1 : open - 1;
         if (open == 0) {
             return at + 1;

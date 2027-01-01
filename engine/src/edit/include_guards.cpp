@@ -27,13 +27,24 @@ std::string_view from_token(std::string_view text) {
 
 namespace {
 
-/// Whether byte `at` is on a line that begins with a `#`, or on one that such a line goes on in.
-bool is_in_directive(std::string_view text, std::size_t at) {
+/// Whether byte `at` of `text`, which `root` is of, is on a line that begins with a `#`, or on one
+/// that such a line goes on in. A comment is a blank there, one of several lines too.
+bool is_in_directive(TSNode root, std::string_view text, std::size_t at) {
     auto begin = text.rfind('\n', at) + 1; // npos + 1 is 0
-    while (text.substr(0, begin).ends_with("\\\n") || text.substr(0, begin).ends_with("\\\r\n")) {
-        begin = text.rfind('\n', begin - 2) + 1;
+    while (begin != 0) {
+        const auto first = static_cast<std::uint32_t>(begin);
+        const auto node = ts_node_descendant_for_byte_range(root, first, first + 1);
+        const auto before = text.substr(0, begin);
+        if (!ts_node_is_null(node) && ts_node_start_byte(node) < first &&
+            std::string_view(ts_node_type(node)) == "comment") {
+            begin = text.rfind('\n', ts_node_start_byte(node)) + 1;
+        } else if (before.ends_with("\\\n") || before.ends_with("\\\r\n")) {
+            begin = text.rfind('\n', begin - 2) + 1;
+        } else {
+            break;
+        }
     }
-    return text[text.find_first_not_of(" \t", begin)] == '#';
+    return from_token(text.substr(begin)).starts_with('#');
 }
 
 /// Whether byte `at` of what `root` is of is code: a line of a raw string may begin with a `#`.
@@ -60,8 +71,7 @@ void IncludeGuards::read() {
         }
         auto rest = from_token(text_.substr(at + word.size()));
         rest = from_token(rest.substr(rest.starts_with('(') ? 1 : 0));
-        if (rest.empty() || (rest.front() != '"' && rest.front() != '<') ||
-            !is_in_directive(text_, at)) {
+        if (rest.empty() || (rest.front() != '"' && rest.front() != '<')) {
             continue; // `__has_include_next(<till.h>)`, or what a macro says
         }
         const bool angled = rest.front() == '<';
@@ -79,7 +89,8 @@ void IncludeGuards::read() {
     }
     const auto tree = analysis::parse::parse({language->ts_language(), text_, nullptr, {}}, {});
     for (const auto& [at, guard] : asked) {
-        if (!tree || !is_code(ts_tree_root_node(tree.value().get()), at)) {
+        const auto root = tree ? ts_tree_root_node(tree.value().get()) : TSNode{};
+        if (!tree || !is_code(root, at) || !is_in_directive(root, text_, at)) {
             continue;
         }
         const auto lead = Leads::lead(layouts_.before,

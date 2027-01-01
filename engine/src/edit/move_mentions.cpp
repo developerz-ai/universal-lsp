@@ -205,7 +205,7 @@ private:
         }
         return says(token, of.path, subject, in_quotes, text.substr(end)) ||
                (facts != nullptr && subject.only_below.empty() &&
-                imports(token, of.path, *facts, subject));
+                imports(token, begin == 0 ? '\0' : text[begin - 1], of.path, *facts, subject));
     }
 
     /// Whether `token` of the file at `path` is a way to say `subject`; `behind` is the text that
@@ -338,10 +338,14 @@ private:
                    : name == dotted(module_below(dir, lua)) || name == dotted(dir);
     }
 
-    /// `vi.mock("@app/till")`: what an import of it would lead to.
-    bool imports(std::string_view token, std::string_view path,
+    /// `vi.mock("@app/till")`, and `__has_include(<till.h>)` in a file that does not include it:
+    /// what an import of it would lead to. `before`: the sign that `token` stands behind.
+    bool imports(std::string_view token, char before, std::string_view path,
                  const analysis::extract::FileFacts& facts, const Subject& subject) const {
-        if (import_style(facts.language) != ImportStyle::script) {
+        const auto style = import_style(facts.language);
+        const bool angled = style == ImportStyle::include && before == '<';
+        if (style != ImportStyle::script &&
+            (style != ImportStyle::include || (!angled && before != '"'))) {
             return false;
         }
         const auto files = layouts_.before
@@ -349,9 +353,10 @@ private:
                                        .importer = path,
                                        .spec = token,
                                        .taken = {},
+                                       .angled = angled,
                                        .facts = &facts})
                                .files;
-        return std::ranges::find(files, subject.path) != files.end();
+        return std::ranges::any_of(files, [&](const auto& file) { return is_at(file, subject); });
     }
 
     void tell(std::string_view path, const LineAt& line, std::string_view text) {

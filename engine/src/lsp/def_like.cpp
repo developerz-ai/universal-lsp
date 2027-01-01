@@ -88,7 +88,7 @@ struct Alike {
 
 /// The definition of `in` that has the full name, the kind and the parameters of `def`, which is
 /// told from others of its name by those; kNone for none, `but` among them. Not one that is what
-/// another of `from` was: of two `def f(a, b)` each stays where it is.
+/// another of `from` was: of two `void f(int, int)` each stays where it is.
 std::uint32_t called_as(const FileFacts& from, std::uint32_t def, const FileFacts& in,
                         std::uint32_t but = kNone) {
     const Alike alike(from, def);

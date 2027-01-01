@@ -19,14 +19,15 @@ protected:
               {"moor/till.ts", "export class Till { moor() { return 1; } }\n"},
               {"moor/typed.ts", "import { Till } from './till';\n"
                                 "export function typed(it: Till) {\n  it.moor();\n}\n"},
-              {"moor/heave.py", "def heave(a):\n    return a\n\n\nheave(1)\n\n\n"
-                                "def heave(a, b):\n    return b\n\n\nheave(1, 2)\n"},
               {"berth.py", "class Till:\n    pass\n"},
               {"crane.py", "class Till:\n    pass\n"},
-              {"user.py", "import berth\nimport crane\n\n\ndef go(one, two):\n    return one\n"},
+              {"user.py", "from berth import Till\nimport crane\n\n\n"
+                          "def go(one: Till, two):\n    return one\n"},
               {"dock/trimmer.cpp", "int trimmer(int);\nint trimmer(int x) { return x; }\n"},
               {"quay/Hoist.java", "package quay;\nclass Hoist {\n  void lift(int a) {}\n"
-                                  "  void lift(int a, int b) {}\n}\n"}});
+                                  "  void lift(int a, int b) {}\n}\n"},
+              {"quay/Crew.java", "package quay;\nclass Crew {\n  void go(Hoist h) { h.lift(1); }\n"
+                                 "  void stop(Hoist h) { h.lift(1, 2); }\n}\n"}});
     }
 
     /// What is offered behind the first `before` of the file.
@@ -69,12 +70,15 @@ TEST_F(LspUnsavedMatches, ADeclarationAndABodyBelowAnOverloadThatWasTyped) {
     EXPECT_EQ(symbols("trimmer"), were);
 }
 
-// With the parameters of the second the first is not the second.
-TEST_F(LspUnsavedMatches, TheFirstOfTwoOfPythonIsThatOneByWhateverParameters) {
-    const Places both{spot("moor/heave.py", "heave"), spot("moor/heave.py", "heave", 2)};
-    ASSERT_EQ(symbols("heave"), both);
-    edit("moor/heave.py", "heave(a):", "heave(a, b):");
-    EXPECT_EQ(symbols("heave"), both);
+// With the parameters of the second, until that is changed too, the first is not the second.
+TEST_F(LspUnsavedMatches, TheFirstOfTwoHasItsCallersWithTheParametersOfTheSecond) {
+    edit("quay/Hoist.java", "lift(int a) ", "lift(int a, int b) ");
+    const auto callers = [&](int nth) {
+        const auto [path, line, character] = spot("quay/Hoist.java", "lift", nth);
+        return hierarchy_ends("incomingCalls", path, line, character);
+    };
+    EXPECT_EQ(callers(0), Places{spot("quay/Crew.java", "go")});
+    EXPECT_EQ(callers(1), Places{spot("quay/Crew.java", "stop")});
 }
 
 // The item says which it was. One less is there, and nobody tells that it is another.
@@ -101,13 +105,22 @@ TEST_F(LspUnsavedMatches, ATypeWhoseImportWasDeletedHasNoMembers) {
     EXPECT_EQ(offered("moor/typed.ts", "it."), std::vector<std::string>{});
 }
 
-// `berth.Till` and `crane.Till` got one answer, that of the first `Till`.
+// What `Till` alone means in the file is not what `crane.Till` in a string does.
 TEST_F(LspUnsavedMatches, TwoTypesOfOneNameInStringsAreTwo) {
-    edit("user.py", "go(one, two)", "go(one: \"berth.Till\", two: \"crane.Till\")");
+    edit("user.py", "two)", "two: \"crane.Till\")");
     const auto till = spot("berth.py", "Till");
-    EXPECT_EQ(renamed(till), (Places{till, spot("user.py", "Till")})) << refusal(till);
+    EXPECT_EQ(renamed(till), (Places{till, spot("user.py", "Till"), spot("user.py", "Till", 1)}))
+        << refusal(till);
     const auto other = spot("crane.py", "Till");
-    EXPECT_EQ(renamed(other), (Places{other, spot("user.py", "Till", 1)})) << refusal(other);
+    EXPECT_EQ(renamed(other), (Places{other, spot("user.py", "Till", 2)})) << refusal(other);
+    create("new.py", "from berth import Till\nimport crane\n\n\n"
+                     "def go(one: \"Till\", two: \"crane.Till\"):\n    return one\n");
+    const auto jump = [&](int nth) {
+        const auto [path, line, character] = spot("new.py", "Till", nth);
+        return definition(path, line, character);
+    };
+    EXPECT_EQ(jump(1), Places{till});
+    EXPECT_EQ(jump(2), Places{other});
 }
 
 // The editor shows bytes that are no source: nothing in them stands where the index had it.

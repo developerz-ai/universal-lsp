@@ -55,6 +55,7 @@ ${cases.join('\n')}`,
       ...process.env,
       OS: 'Windows_NT',
       ULSP_SMOKE: '/smoke/ulsp',
+      ULSP_TOOLS: `/tools;${bin}`,
       NO_COLOR: '1',
       POWERSHELL_TELEMETRY_OPTOUT: '1',
     });
@@ -71,6 +72,8 @@ ${cases.join('\n')}`,
       // Nothing expands it there, so whoever types `ulsp` finds none.
       ['String', named, `String ${named};${bin}`],
       ['String', `/a;${bin}`, undefined],
+      // One name may hold several directories.
+      ['ExpandString', '/a;%ULSP_TOOLS%', undefined],
       ['ExpandString', '%ULSP_SMOKE%/a;', `ExpandString %ULSP_SMOKE%/a;${bin}`],
       ['String', '', `String ${bin}`],
     ] as const;

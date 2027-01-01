@@ -4,6 +4,7 @@ import {
   cpSync,
   lstatSync,
   mkdirSync,
+  readlinkSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -122,6 +123,16 @@ describe('bin/dev profile-release', () => {
     expect(await Bun.file(`${root}/draft`).text()).toBe('mine');
     expect(await profile('darwin')).toBe('new darwin\n');
     expect(lstatSync(link).isFile()).toBe(true);
+  });
+
+  it('nor over a link that git does not have, though what it names is not there', async () => {
+    const link = `${root}/cmake/profiles/darwin.tar.zst`;
+    rmSync(link);
+    symlinkSync('not-there', link);
+    const refused = await release(['linux', 'darwin', 'windows']);
+    expect(refused.code).toBe(1);
+    expect(refused.stderr).toContain('darwin.tar.zst: changed here and not in git');
+    expect(readlinkSync(link)).toBe('not-there');
   });
 
   it('nor over one that was changed as the runners worked, and brings the others', async () => {

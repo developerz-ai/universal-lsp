@@ -169,15 +169,17 @@ export async function installOnPath(
   prefix: string,
   version: string,
 ): Promise<string> {
-  // Read first, and nothing is written when that fails: it is what the end puts back.
+  // Read first, and nothing is written when that fails: it is what the end puts back. From a file
+  // that `reg` wrote: what `reg query` prints is padded, and in the code page of the console.
   const before = await userPath();
-  const write = ({ kind, value }: UserPath) =>
-    must(['reg', 'add', ...PATH_VALUE, '/t', kind, '/d', value, '/f']);
+  using scratch = scratchDir('ulsp-user-path-');
+  const saved = join(scratch.dir, 'environment.reg');
+  await must(['reg', 'export', ENVIRONMENT, saved, '/y']);
   process.env[PREFIX_VARIABLE] = prefix;
   try {
     let binary = '';
     for (const { kind, value, adds } of PATHS) {
-      await write({ kind, value });
+      await must(['reg', 'add', ...PATH_VALUE, '/t', kind, '/d', value, '/f']);
       binary = await installFrom(dist, prefix, version, ['-AddToPath']);
       const now = await userPath();
       const right = adds ? `${value};${join(prefix, 'bin')}` : value;
@@ -186,7 +188,7 @@ export async function installOnPath(
     }
     return binary;
   } finally {
-    await (before ? write(before) : must(['reg', 'delete', ...PATH_VALUE, '/f']));
+    await must(before ? ['reg', 'import', saved] : ['reg', 'delete', ...PATH_VALUE, '/f']);
   }
 }
 

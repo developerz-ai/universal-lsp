@@ -18,7 +18,7 @@ export const describe = 'no two files define the same function of a namespace';
 const PLATFORM = /(?:_(?:posix|unix|linux|mac|win)|\/(?:inotify|fsevents|rdcw))\.[ch]pp$/;
 /** A namespace that opens or ends at the start of a line, as clang-format writes it, or a function. */
 const PART =
-  /^namespace ([\w:]*) ?\{$|^\} \/\/ namespace.*$|^(?!\s|static\b|template\b|friend\b|return\b)(?:[^\n;{}()=#/]*[\s&*>])?([A-Za-z_]\w*)\(((?:[^(){};]|\([^()]*\))*)\)\s*(?:noexcept\s*)?\{/gm;
+  /^namespace ([\w:]*) ?\{$|^\} \/\/ namespace.*$|^(?!\s|template\b|friend\b|return\b)([^\n;{}()=#/]*[\s&*>])?([A-Za-z_]\w*)\(((?:[^(){};]|\([^()]*\))*)\)\s*(?:noexcept\s*)?\{/gm;
 
 /** What ends a type: no name of a parameter. */
 const OF_A_TYPE =
@@ -61,10 +61,11 @@ export function definitions(text: string): Map<string, number> {
   const within: string[] = [];
   const code = text.replace(/\/\*.*?\*\//gs, (comment) => comment.replace(/[^\n]/g, ' '));
   for (const part of code.matchAll(PART)) {
-    const [whole, namespace, called, parameters = ''] = part;
+    const [whole, namespace, before = '', called, parameters = ''] = part;
     if (namespace !== undefined) within.push(namespace);
     else if (called === undefined) within.pop();
-    else if (within.length > 0 && !within.includes('')) {
+    // A file's own, wherever the word stands: behind an attribute, or behind `inline`.
+    else if (within.length > 0 && !within.includes('') && !/\bstatic\b/.test(before)) {
       const line = text.slice(0, part.index + whole.indexOf(`${called}(`)).split('\n').length;
       found.set(`${within.join('::')}::${called}(${types(parameters)})`, line);
     }

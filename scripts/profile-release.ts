@@ -9,7 +9,7 @@
  * is: nothing is written over that. What goes is public for good, as with
  * `bin/dev remote` (scripts/lib/on-runner.ts). When to run it: docs/engine/releasing.md#the-profile.
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { cli } from './lib/cli.ts';
@@ -34,16 +34,19 @@ cli({
 const systems = await profiledSystems();
 const fileOf = (system: string) => `${DIR}/${system}.tar.zst`;
 
-/** The systems whose file is there with changes that are not in git: written over, they would be gone. */
+/**
+ * The systems whose file is there with changes that are not in git: written over, they would be gone.
+ * A link is there though what it names is not.
+ */
 async function unsaved(): Promise<string[]> {
   const files = systems.map(fileOf);
   const asked = ['git', 'ls-files', '-z', '--modified', '--others', '--', ...files];
   const { code, stdout, stderr } = await run(asked, REPO_ROOT);
   if (code !== 0) throw new Error(`${asked.join(' ')} exited ${code}: ${stderr.trim()}`);
   const changed = stdout.split('\0');
-  return systems.filter(
-    (system) => changed.includes(fileOf(system)) && existsSync(join(REPO_ROOT, fileOf(system))),
-  );
+  const isThere = (file: string) =>
+    lstatSync(join(REPO_ROOT, file), { throwIfNoEntry: false }) !== undefined;
+  return systems.filter((system) => changed.includes(fileOf(system)) && isThere(fileOf(system)));
 }
 
 const mine = await unsaved();

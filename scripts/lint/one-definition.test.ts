@@ -62,6 +62,24 @@ describe('one-definition', () => {
     ]);
   });
 
+  it('leaves a static function to its file, wherever the word stands', async () => {
+    for (const own of [
+      'static int helper() {',
+      '[[maybe_unused]] static int helper() {',
+      '[[maybe_unused]]\nstatic int helper() {',
+      'inline static int helper() {',
+      'static int\nhelper() {',
+    ]) {
+      const text = inside(`${own}\n    return 0;\n}\n`);
+      const found = await flagged({ 'engine/a.cpp': text, 'engine/b.cpp': text });
+      expect({ own, found }).toEqual({ own, found: [] });
+    }
+    const shared = inside('[[nodiscard]] int helper() {\n    return 0;\n}\n');
+    expect(await flagged({ 'engine/a.cpp': shared, 'engine/b.cpp': shared })).toEqual([
+      'engine/b.cpp:3',
+    ]);
+  });
+
   it('reads no declaration, no method and nothing after the namespace', () => {
     const text = `${inside('int size(int n);\nstatic int own(int n) {\n}\nstruct Row {\n    int size() {\n    }\n};\nvoid Row::go(int n) {\n}\n')}int main(int argc) {\n}\n`;
     expect([...definitions(text).keys()]).toEqual([]);

@@ -213,6 +213,8 @@ TEST_F(LspCommentAtTheEnd, AFieldHasNoUseInTheCallOfAMethodOfItsName) {
     ASSERT_EQ(references(field), uses);
     comment("quay/Snap.java", "//");
     EXPECT_EQ(references(field), uses);
+    const auto& [path, line, character] = field;
+    EXPECT_EQ(hierarchy_ends("incomingCalls", path, line, character), Places{});
 }
 
 // `berth` is a variable, and the index guesses what it holds by its name.

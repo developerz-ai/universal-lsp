@@ -39,6 +39,14 @@ describe('the names that tests begin with', () => {
       'a_test',
       'b_test',
     ]);
+    // The name is an argument of a function of somebody's own: nobody can tell, so nothing is refused.
+    const helper = await fixture({
+      'CMakeLists.txt':
+        'ulsp_add_test(a_test SOURCES a.cpp)\nfunction(register name)\n' +
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: CMake's variable
+        '  add_test(NAME ${name} COMMAND runner)\nendfunction()\nregister(smoke)\n',
+    });
+    expect(noSuite('^smoke$', suiteNames(sourceTree(helper.root)))).toBeUndefined();
     expect(names).toEqual([
       { name: 'engine_mcp_tools_test', goesOn: 'tests' },
       { name: 'engine_mcp_write_test', goesOn: 'tests' },

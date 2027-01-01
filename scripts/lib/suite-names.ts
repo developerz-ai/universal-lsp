@@ -17,17 +17,23 @@ export interface SuiteName {
   goesOn: 'tests' | 'no' | 'unknown';
 }
 
+const ADDS = ['ulsp_add_test', 'gtest_discover_tests', 'add_test'];
+
 /** Of `ulsp_add_test(a ..)`, `gtest_discover_tests(a ..)`, `add_test(NAME a ..)` and `add_test(a ..)`. */
 export function suiteNames(tree: SourceTree): SuiteName[] {
+  const functions: string[] = []; // that are open, the innermost last
   return [...filesRead(tree).values()].flat().flatMap(({ name: command, args }): SuiteName[] => {
+    if (/^(?:function|macro)$/i.test(command)) functions.push(args[0]?.[0] ?? '');
+    else if (/^end(?:function|macro)$/i.test(command)) functions.pop();
+    if (!ADDS.includes(command)) return [];
     const plain = command === 'add_test';
-    if (!plain && command !== 'ulsp_add_test' && command !== 'gtest_discover_tests') return [];
     // A keyword where it comes first alone: behind the name it is an argument of the command.
     const written = args[plain && args[0]?.[0] === 'NAME' ? 1 : 0] ?? [];
     return written.flatMap((all): SuiteName[] => {
       const [name = ''] = all.split('$');
-      // All of the name is an argument, as in ulsp_add_test itself: its calls say it.
-      if (name === '') return [];
+      // All of the name is an argument. Of ulsp_add_test itself its calls say it, of any other function
+      // nobody does before the configure, and then no name is known to be none.
+      if (name === '' && ADDS.includes(functions.at(-1) ?? '')) return [];
       if (name !== all) return [{ name, goesOn: 'unknown' }];
       return [{ name, goesOn: plain ? 'no' : 'tests' }];
     });

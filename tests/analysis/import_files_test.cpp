@@ -278,6 +278,17 @@ TEST_F(ImportFilesTest, OfAQuoteDirectoryAreForNoAngledInclude) {
     EXPECT_EQ(included(project_, "app/a.h", "lamp.h", true), Paths{"src/lamp.h"});
 }
 
+// Tried with GCC 16 and clang 22: both say "ignoring duplicate directory" of the `-I`.
+TEST_F(ImportFilesTest, OfADirectoryThatIsTheSystemsTooAreLast) {
+    ASSERT_TRUE(project_.set(
+        "compile_commands.json",
+        R"([{"directory":"/w","file":"app/a.c","command":"cc -Isrc -Iinc -isystem src app/a.c"}])"));
+    for (const bool angled : {true, false}) {
+        EXPECT_EQ(included(project_, "app/a.c", "till.h", angled), Paths{"inc/till.h"});
+        EXPECT_EQ(included(project_, "app/a.c", "lamp.h", angled), Paths{"src/lamp.h"});
+    }
+}
+
 // The directories of a compile command are of the file, wherever it goes.
 TEST_F(ImportFilesTest, OfAMovedSourceFollowItsCompileCommand) {
     ASSERT_TRUE(

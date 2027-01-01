@@ -98,9 +98,19 @@ private:
     Dirs angled_;
 };
 
-/// Those of one command, `given` as they are written in it.
+/// Those of one command, `given` as they are written in it. GCC and clang pass over an `-I` of a
+/// directory that is an `-isystem` too, so it is looked in with those.
 IncludeDirs of_command(std::vector<IncludeDir> given) {
     IncludeDirs out;
+    std::unordered_set<std::string> systems;
+    for (const auto& each : given) {
+        if (kIncludeFlags.at(each.flag) == "-isystem") {
+            systems.insert(each.path);
+        }
+    }
+    std::erase_if(given, [&](const IncludeDir& each) {
+        return kIncludeFlags.at(each.flag) == "-I" && systems.contains(each.path);
+    });
     std::ranges::stable_sort(given, {}, &IncludeDir::flag);
     const auto quoted = std::ranges::count(given, std::size_t{0}, &IncludeDir::flag);
     std::ranges::transform(given, std::back_inserter(out.all),

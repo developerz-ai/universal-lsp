@@ -74,10 +74,14 @@ std::vector<std::string> find_directories(const std::filesystem::path& root,
         }
         for (;;) {
             const auto next = reader.value().next();
-            if (!next || !next.value()) {
+            if (!next) {
                 break;
             }
-            const auto& entry = *next.value();
+            const std::optional<detail::DirEntry>& listed = next.value();
+            if (!listed) {
+                break;
+            }
+            const auto& entry = *listed;
             if (entry.kind != detail::EntryKind::directory) {
                 continue;
             }

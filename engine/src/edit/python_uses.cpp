@@ -178,7 +178,7 @@ std::string PythonUses::rename(std::uint32_t module, std::string_view spec, std:
             return others.contains(v);
         });
     };
-    const auto taken =
+    std::string taken =
         "`" + std::string(now) + "` means something else where `" + std::string(spec) + "` is used";
     if (is_taken(module)) { // the import itself would bind it anew
         return taken;

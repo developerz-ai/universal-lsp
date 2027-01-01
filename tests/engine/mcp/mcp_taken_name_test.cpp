@@ -434,6 +434,7 @@ TEST_F(EngineMcpTakenLate, IsToldHoweverLittleTimeTheSearchLeft) {
     start(true, std::chrono::minutes{10});
     const std::string ask = R"({"handle":"a.py:load","new_name":"fetch"})";
     int told = 0;
+    int refused = 0;
     for (std::int64_t step = 100;; step += step / 10) {
         stepping_.step = step;
         const auto answer = call("rename", ask).text;
@@ -447,8 +448,21 @@ TEST_F(EngineMcpTakenLate, IsToldHoweverLittleTimeTheSearchLeft) {
             << step << '\n'
             << answer;
         EXPECT_NE(answer.find("so apply is refused"), std::string::npos) << answer;
+        stepping_.step = step;
+        const auto done =
+            call("rename", R"({"handle":"a.py:load","new_name":"fetch","apply":true})").text;
+        stepping_.step = 1;
+        ASSERT_TRUE(done.starts_with("status: refused\n")) << step << '\n' << done;
+        // Or the search before this was cut, and it says that.
+        const bool collides = done.find("\n- main.py:307  def go(fetch):\n") != std::string::npos;
+        const bool cut = done.find("took all the time of this answer") != std::string::npos;
+        ASSERT_TRUE(collides || cut) << step << '\n' << done;
+        refused += collides ? 1 : 0;
+        ASSERT_EQ(slurp(repo() / "main.py"), use);
+        ASSERT_EQ(slurp(repo() / "a.py"), kPython);
     }
     EXPECT_GT(told, 10);
+    EXPECT_GT(refused, 10);
 }
 
 } // namespace

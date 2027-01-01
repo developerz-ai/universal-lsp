@@ -35,11 +35,15 @@ struct FoundUse {
 /// would begin the first again.
 class ScanProgress {
 public:
-    /// How many readings are kept. Past that those go whose question was asked longest ago, and
-    /// never those of the one that is judged. Some 20 MB, where each file has a use.
-    static constexpr std::size_t most = std::size_t{1} << 17U;
+    /// How many readings are kept, some 10 MB, before those go whose question was asked longest
+    /// ago.
+    static constexpr std::size_t most = std::size_t{1} << 16U;
+    /// How many questions stay, whatever they come to: with fewer than an answer asks, the first of
+    /// them is forgotten each time, and in a repository that is large enough none gets to its end.
+    static constexpr std::size_t least = 4;
 
-    explicit ScanProgress(std::size_t kept = most) : most_(kept) {}
+    explicit ScanProgress(std::size_t readings = most, std::size_t questions = least)
+        : most_(readings), least_(questions) {}
 
     struct Question {
         std::filesystem::path root;
@@ -99,6 +103,7 @@ private:
 
     mutable std::mutex mutex_;
     std::size_t most_;
+    std::size_t least_;
     std::size_t kept_ = 0;
     std::vector<Asked> asked_; // the one asked last is the last
 };

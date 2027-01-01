@@ -43,7 +43,7 @@ TEST_F(NameUses, TwoQuestionsOfOneAnswerBothGoOn) {
 }
 
 TEST(ScanProgress, KeepsNoMoreThanItMayAndNothingOfAnOlderIndex) {
-    indexer::ScanProgress progress(3);
+    indexer::ScanProgress progress(3, 1);
     using Question = indexer::ScanProgress::Question;
     const auto asked = [](std::uint64_t epoch, std::size_t limit) {
         Question out;
@@ -82,6 +82,22 @@ TEST(ScanProgress, KeepsNoMoreThanItMayAndNothingOfAnOlderIndex) {
     add(second, 4); // the question that is judged loses nothing
     EXPECT_TRUE(has(second, 1) && has(second, 4));
     EXPECT_EQ(progress.files(), 4U);
+}
+
+TEST(ScanProgress, TheLastQuestionsStayHoweverManyFilesTheyHave) {
+    indexer::ScanProgress progress(3);
+    std::vector<indexer::ScanProgress::Question> all(indexer::ScanProgress::least + 1);
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        all[i].limit = i;
+        progress.ask(all[i]);
+        for (std::uint32_t file = 0; file < 10; ++file) {
+            progress.add(all[i], {.file = file, .group = 0}, {});
+        }
+    }
+    EXPECT_FALSE(progress.of(all.front(), {}, {}));
+    for (std::size_t i = 1; i < all.size(); ++i) {
+        EXPECT_TRUE(progress.of(all[i], {}, {})) << i;
+    }
 }
 
 } // namespace

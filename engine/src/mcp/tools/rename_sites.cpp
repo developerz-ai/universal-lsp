@@ -225,7 +225,9 @@ std::string_view name_at(const indexer::IndexSnapshot& snap, analysis::index::Ro
 void keep_projected(std::vector<edit::TextEdit>& edits, const indexer::RenamedSpelling& spelled,
                     std::string_view name) {
     if (const auto at = spelled.kept) {
-        edits.insert(edits.begin(), edit::TextEdit{*at, *at, std::string(name) + " = "});
+        // No insert() at the front: GCC 13 warns of a null pointer inside of it.
+        edits.push_back({*at, *at, std::string(name) + " = "});
+        std::ranges::rotate(edits, edits.end() - 1);
     }
 }
 

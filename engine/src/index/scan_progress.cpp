@@ -44,7 +44,7 @@ void ScanProgress::add(const Question& question, const Reading& reading, Kept ju
         return; // dropped meanwhile, by a scan of a newer index
     }
     kept_ += known->files.insert_or_assign(reading, std::move(judged)).second ? 1U : 0U;
-    while (kept_ > most_ && asked_.size() > 1) {
+    while (kept_ > most_ && asked_.size() > least_) {
         const auto oldest = std::ranges::find_if(
             asked_, [&](const Asked& each) { return !(each.question == question); });
         kept_ -= oldest->files.size();

@@ -185,6 +185,9 @@ INSTANTIATE_TEST_SUITE_P(
                "plain", "candidate", kTake, "Kit.plain()"),
         ending("one that it is given later", "Kit.plain = plain\nreturn Kit\n", "plain", "certain",
                kTake, "Kit.plain()"),
+        ending("nor beside the name that another is given",
+               "Kit.go, Row.plain = plain, nil\nreturn Kit\n", "plain", "candidate", kTake,
+               "Kit.plain()"),
         ending("one that a table is given under another name", "Kit.go = plain\nreturn Kit\n",
                "plain", "candidate", kTake, "Kit.plain()"),
         ending("and one that no table has", "return Kit\n", "plain", "candidate", kTake,
@@ -215,6 +218,10 @@ INSTANTIATE_TEST_SUITE_P(
                       lua("one that stands above that",
                           {{"kit.lua", "local kit = {}\nfunction far() end\n_ENV = kit\nreturn "
                                        "kit\n"}},
+                          kTake, "Kit.far()", "kit.lua:far", "candidate"),
+                      lua("one that stands below the next",
+                          {{"kit.lua", "local kit = {}\n_ENV = kit\n_ENV = {}\nfunction far() end\n"
+                                       "return kit\n"}},
                           kTake, "Kit.far()", "kit.lua:far", "candidate"),
                       lua("one whose globals are a table that it keeps",
                           {{"kit.lua", "local kit = {}\n_ENV = {}\nfunction far() end\nreturn "

@@ -161,15 +161,19 @@ public:
         }
         const TSNode to = beside(node, around, ts_node_named_child(statement, 0));
         return parse::type_of(to) == "dot_index_expression" &&
+               parse::node_text(parse::field(to, "field"), source_) ==
+                   parse::node_text(node, source_) &&
                named(parse::field(to, "table"), statement);
     }
 
-    /// Where a statement of the file's own makes that table its environment: `_ENV = kit`,
-    /// `local _ENV = {}`. One in a function or a `do` is for what stands in there. kNone: nowhere.
-    std::uint32_t environment() const {
+    /// From where a statement of the file's own makes that table its environment, `_ENV = kit`,
+    /// `local _ENV = {}`, to where one makes another. One in a function or a `do` is for what
+    /// stands in there. From kNone: nowhere.
+    Span environment() const {
         constexpr std::string_view kEnvironment = "_ENV";
+        Span out{kNone, kNone};
         if (name_.empty() || source_.find(kEnvironment) == std::string_view::npos) {
-            return kNone;
+            return out;
         }
         for (const TSNode statement : parse::named_children(root_)) {
             const TSNode sets = parse::type_of(statement) == "variable_declaration"
@@ -180,15 +184,21 @@ public:
             }
             const TSNode names = ts_node_named_child(sets, 0);
             for (const TSNode to : parse::named_children(names)) {
+                if (parse::node_text(to, source_) != kEnvironment) {
+                    continue;
+                }
                 const TSNode from = beside(to, names, parse::last_named_child(sets));
-                if (parse::node_text(to, source_) == kEnvironment &&
-                    (name_ == kEnvironment ||
-                     parse::node_text(table_in(from, source_), source_) == name_)) {
-                    return ts_node_start_byte(statement);
+                const bool its = name_ == kEnvironment ||
+                                 parse::node_text(table_in(from, source_), source_) == name_;
+                if (its && out.begin == kNone) {
+                    out.begin = ts_node_start_byte(statement);
+                } else if (!its && out.begin != kNone) {
+                    out.end = ts_node_start_byte(statement);
+                    return out;
                 }
             }
         }
-        return kNone;
+        return out;
     }
 
     /// Whether what Lua 5.1's `module(...)` makes is what `require` gives: a file that returns
@@ -244,7 +254,7 @@ void mark_handed(FileFacts& f, TSNode root, std::string_view source) {
                         source);
     std::vector<std::uint32_t> given;      // names, each of which `strings` holds once
     const bool sets = f.language == "lua"; // Luau has no such words
-    auto environment = sets ? handed.environment() : kNone; // what stands above is in another
+    auto environment = sets ? handed.environment() : Span{kNone, kNone};
     const auto& refs = f.refs;
     for (std::size_t r = 0; r < refs.size(); ++r) {
         if (refs.receiver[r].length != 0) {
@@ -253,7 +263,7 @@ void mark_handed(FileFacts& f, TSNode root, std::string_view source) {
         const auto at = refs.range[r].bytes;
         if (refs.context[r] == RefContext::call) {
             if (sets && f.str(refs.name[r]) == "module" && handed.is_module()) {
-                environment = std::min(environment, at.begin);
+                environment.begin = std::min(environment.begin, at.begin);
             }
         } else if (refs.context[r] == RefContext::read && keeps_its_name(source, at) &&
                    handed.has(at)) {
@@ -266,8 +276,9 @@ void mark_handed(FileFacts& f, TSNode root, std::string_view source) {
         const bool bare = defs.parent[d] == kNone &&
                           defs.qualified_name[d].length == defs.name[d].length &&
                           (callable(defs.kind[d]) || holds_value(defs.kind[d]));
+        const auto stands = defs.range[d].bytes.begin;
         const bool global = defs.visibility[d] == Visibility::unspecified &&
-                            defs.range[d].bytes.begin >= environment;
+                            stands >= environment.begin && stands < environment.end;
         if (bare && (global || std::ranges::binary_search(given, defs.name[d].offset))) {
             defs.modifiers[d] |= modifier::handed;
         }

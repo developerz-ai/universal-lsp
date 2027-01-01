@@ -69,6 +69,16 @@ const std::vector<UnsavedProgram>& programs() {
          {{"berth.py", "from crane import tonnage\nfrom port import tonnage\n"}},
          {"port.py", "def |tonnage"},
          {"user.py:1", "user.py:2"}},
+        // The last one is gone, and says what the first one does.
+        {"PythonByTheLastOfThreeImports",
+         {{"port.py", kDef},
+          {"crane.py", kDef},
+          {"berth.py", "from port import tonnage\nfrom crane import tonnage\n"
+                       "from port import tonnage\n"},
+          {"user.py", "from berth import tonnage\nprint(tonnage())\n"}},
+         {{"berth.py", "from port import tonnage\nfrom crane import tonnage\n"}},
+         kHere,
+         {"user.py:1", "user.py:2"}},
         {"PythonAndNobodyImportsItThereYet",
          kPython,
          {{"berth.py", "def twice(): return 2\n"}, {"crane.py", kDef}},

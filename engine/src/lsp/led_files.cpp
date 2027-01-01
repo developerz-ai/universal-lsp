@@ -141,8 +141,8 @@ std::vector<std::pair<std::uint32_t, Handed>> handed_at(const FileFacts& facts,
     return out;
 }
 
-/// Whether what `was` and `now` say of `name` is the same in another order: in a module of Python
-/// the last one counts, `from a import run` above `from b import run`.
+/// Whether what `was` and `now` say of `name`, the same of both, is in another order: in a module
+/// of Python the last one counts, `from a import run` above `from b import run`.
 bool says_it_in_another_order(const FileFacts& was, const FileFacts& now, std::string_view name) {
     const auto in_order = [&](const FileFacts& facts) {
         auto parts = handed_at(facts, name, true);
@@ -156,7 +156,8 @@ bool says_it_in_another_order(const FileFacts& was, const FileFacts& now, std::s
     };
     const auto before = in_order(was);
     const auto since = in_order(now);
-    return before != since && std::ranges::is_permutation(before, since);
+    return before != since &&
+           (before.back() != since.back() || std::ranges::is_permutation(before, since));
 }
 
 } // namespace

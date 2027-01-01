@@ -200,6 +200,15 @@ void Collector::part_imports() {
     }
 }
 
+/// `app.till` of Python's `import app . till`, whose line may end at a dot too.
+static std::string without_blanks(std::string_view dotted) {
+    std::string out(dotted);
+    std::erase_if(out, [](char c) {
+        return std::string_view(" \t\\\r\n").find(c) != std::string_view::npos;
+    });
+    return out;
+}
+
 void Collector::add_imports(FileFacts& f, Interner& intern) {
     PythonDeclarations python(source_);
     ScalaImports scala(f, source_);
@@ -232,17 +241,16 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
             }
             if (!ts_node_is_null(p.name) && seen.insert(span_key(p.name)).second) {
                 beside = beside || ts_node_start_byte(p.name) < ts_node_start_byte(p.part);
+                const auto bound = parse::node_text(p.name, source_, p.name_cut);
                 f.imports.bound_names.push_back(
-                    intern(parse::node_text(p.name, source_, p.name_cut)));
+                    f.language == "python" ? intern(without_blanks(bound)) : intern(bound));
                 f.imports.exported_names.push_back(
                     intern(p.exported.empty() ? exported_name(p.name, source_) : p.exported));
             }
         }
         const auto statement = imports_[i - 1].statement;
-        if (f.language == "python") { // `import app . till`
-            std::erase_if(spec, [](char c) {
-                return std::string_view(" \t\\\r\n").find(c) != std::string_view::npos;
-            });
+        if (f.language == "python") {
+            spec = without_blanks(spec);
         }
         if (f.language == "scala") {
             const auto visible = visible_span(statement, f.language, python, {});

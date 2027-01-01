@@ -1452,7 +1452,7 @@ definitions that write the most of what is asked come first, a name as typed cou
 the question and what is on one line together counting twice. No word of the question that is a name
 elsewhere comes before them. The summary says where such a name stands: `no symbol is called
 "incomingCalls" (written at src/lsp/hierarchy.cpp:356)`. More than eight files are read for a name that
-no symbol has, and for nothing else, and
+no symbol has, or for a question where none of them defines a symbol, and for nothing else, and
 two names that the file defines need no reading of it. Of several files 2 MiB are read, and none that
 changed since it was indexed: the others are named (`text not searched: app/log.py`), for what is asked
 may stand there. A path with a space or a bracket in it is one in quotes (`"app/my tools.py"`), or as the whole query.

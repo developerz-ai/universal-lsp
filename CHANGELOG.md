@@ -10,6 +10,17 @@ commit subjects merged since the previous release; do not edit one by hand
 ([releasing.md](docs/engine/releasing.md)).
 Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.1](https://github.com/developerz-ai/universal-lsp/compare/v1.6.0...v1.6.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* Keep incremental facts equal to rebuilds ([#569](https://github.com/developerz-ai/universal-lsp/issues/569)) ([d2af171](https://github.com/developerz-ai/universal-lsp/commit/d2af1713b0fc378c3bba61d2a1c90fd4af863c6e))
+* Prevent silent rename and delete damage ([#568](https://github.com/developerz-ai/universal-lsp/issues/568)) ([3de04ea](https://github.com/developerz-ai/universal-lsp/commit/3de04ea90ce778e61498e81ccdaf3e313f8109fd))
+* Restore the repository gate on fleet boxes ([#561](https://github.com/developerz-ai/universal-lsp/issues/561)) ([995471a](https://github.com/developerz-ai/universal-lsp/commit/995471a59a01ff06b947660d546eccaaa4acf351))
+* **rust:** keep child modules below deep plain mounts ([#567](https://github.com/developerz-ai/universal-lsp/issues/567)) ([1abeb8b](https://github.com/developerz-ai/universal-lsp/commit/1abeb8b09bc23ea8ce842942542ba51e720bd087))
+* Validate targets before symbol writes ([#570](https://github.com/developerz-ai/universal-lsp/issues/570)) ([098c54c](https://github.com/developerz-ai/universal-lsp/commit/098c54c76a35aba9e5ba5105b73004be71fd2e9f))
+
 ## [1.6.0](https://github.com/developerz-ai/universal-lsp/compare/v1.5.2...v1.6.0) (2026-12-30)
 
 

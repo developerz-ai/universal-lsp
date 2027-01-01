@@ -37,15 +37,18 @@ bool each_bit(std::uint64_t hash, std::uint64_t bits, Fn&& fn) {
 /// Calls `fn(begin, end)` for every run of name bytes; stops when it returns false.
 template <class Fn>
 bool each_word(std::string_view text, Fn&& fn) {
-    for (std::size_t i = 0; i < text.size();) {
-        if (!name_byte(text[i])) {
+    const auto size = text.size();
+    const auto* bytes = text.data();
+    const auto* name_bytes = kNameBytes.data();
+    for (std::size_t i = 0; i < size;) {
+        if (!name_bytes[static_cast<unsigned char>(bytes[i])]) {
             ++i;
             continue;
         }
         const std::size_t begin = i;
-        while (i < text.size() && name_byte(text[i])) {
+        do {
             ++i;
-        }
+        } while (i < size && name_bytes[static_cast<unsigned char>(bytes[i])]);
         if (!fn(begin, i)) {
             return false;
         }

@@ -151,7 +151,10 @@ private:
     void of_mixins();
     bool of_a_mixin(std::uint32_t def) const;
     /// PHP: the methods `name` that classes with `use` of `trait` have from their bases.
-    std::vector<SymRef> beside_trait(SymRef trait, std::string_view name, std::set<Key>& asked);
+    /// A vector is a complete answer, possibly empty. On budget overflow, return nullopt
+    /// without any targets; keep the dependencies the walk consulted.
+    std::optional<std::vector<SymRef>> beside_trait(SymRef trait, std::string_view name,
+                                                    std::set<Key>& asked);
 
     // go_interfaces.cpp
     struct GoType {

@@ -86,9 +86,9 @@ ResumedScan::enter(std::optional<ScanProgress::Kept> kept,
     return std::move(found);
 }
 
-void ResumedScan::found(FoundUse use) {
+void ResumedScan::found(const FoundUse& use) {
     if (progress_ != nullptr) {
-        judged_.found.push_back(std::move(use));
+        judged_.found.push_back(use);
     }
 }
 

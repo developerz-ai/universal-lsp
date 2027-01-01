@@ -43,6 +43,10 @@ public:
         // be held against all of its thousand symbols, where none of them is proven.
         std::vector<std::size_t>& open = few ? *few : open_of(name);
         std::erase_if(open, [&](std::size_t symbol) { return done_with(symbol); });
+        if (out_.found.capacity() - out_.found.size() < open.size()) {
+            out_.found.reserve(
+                std::max(out_.found.size() + open.size(), out_.found.capacity() * 2));
+        }
         std::optional<NameUse> use; // the same for each of them
         for (const auto symbol : open) {
             judge(names, symbol, name.text(), begin, proven.has_value(), use);
@@ -102,7 +106,9 @@ private:
             return;
         }
         if (const auto list = list_of(symbol, *told); list != nullptr) {
-            use = use ? use : lines_.use(out_.file, begin, name.size());
+            if (!use) {
+                use = lines_.use(out_.file, begin, name.size());
+            }
             out_.found.push_back({symbol, list, *use});
             if (list == &NameUses::unexplained ||
                 (j_.scan_.strings_count && list == &NameUses::quoted)) {

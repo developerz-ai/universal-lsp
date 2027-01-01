@@ -307,11 +307,12 @@ NameUses family_uses(const IndexSnapshot& snap, const NameFamily& family, const 
             std::ranges::move(each[i].*list, std::back_inserter(out.*list));
         }
         out.more = out.more || each[i].more;
-        if (!each[i].complete) { // one that is says nothing of why another is not
-            out.left = each[i].left && (out.complete || out.left);
-            out.complete = false;
+        if (each[i].unread != 0) {
+            out.left = each[i].left && (out.unread == 0 || out.left);
         }
+        out.complete = out.complete && each[i].complete;
         out.unread = std::max(out.unread, each[i].unread);
+        out.relationship_limited = out.relationship_limited || each[i].relationship_limited;
         out.accessors = out.accessors || each[i].accessors;
     }
     leave_renamed(snap, family, scan, out.taken, [](const NameUse&) { return true; });

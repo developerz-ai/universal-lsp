@@ -16,6 +16,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <compare>
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <span>
@@ -65,8 +67,15 @@ void each_mention(const extract::FileFacts& facts, F&& f) {
     }
 }
 
-/// What an import says, and the namespace or class it says it in.
-using OpenImport = std::pair<std::string_view, std::string_view>;
+/// What an import says, and the namespace or class it says it in: its name, and which of those of
+/// that name. C# opens a namespace as often as it wants, and `using X;` holds in its own block.
+struct OpenImport {
+    std::string_view spec;
+    std::string_view scope;
+    std::uint32_t block = 0;
+
+    auto operator<=>(const OpenImport&) const = default;
+};
 
 /// The imports that name nothing they bring, each with its first row: C#'s `using X;`,
 /// `import x.*`, `require 'x'`, a package's path in Go.
@@ -76,6 +85,16 @@ OpenImports open_imports(const extract::FileFacts& facts) {
     OpenImports out;
     const auto& imports = facts.imports;
     const auto& defs = facts.defs;
+    std::vector<std::uint32_t> blocks; // of each definition, how many in front of it are called so
+    const auto block_of = [&](std::uint32_t def) {
+        if (blocks.empty()) {
+            FlatMap<std::string_view, std::uint32_t> seen;
+            for (std::uint32_t d = 0; d < defs.size(); ++d) {
+                blocks.push_back(seen[facts.str(defs.qualified_name[d])]++);
+            }
+        }
+        return blocks[def];
+    };
     for (std::uint32_t i = 0; i < imports.size(); ++i) {
         const auto count = imports.bound_count[i];
         const auto bound = count == 0 ? std::string_view{}
@@ -84,9 +103,12 @@ OpenImports open_imports(const extract::FileFacts& facts) {
             continue;
         }
         const auto around = extract::definition_at(facts, imports.range[i].bytes.begin);
-        const auto scope =
-            around == extract::kNone ? std::string_view{} : facts.str(defs.qualified_name[around]);
-        out.emplace(OpenImport{facts.str(imports.spec[i]), scope}, i);
+        OpenImport import{.spec = facts.str(imports.spec[i]), .scope = {}};
+        if (around != extract::kNone) {
+            import.scope = facts.str(defs.qualified_name[around]);
+            import.block = block_of(around);
+        }
+        out.emplace(import, i);
     }
     return out;
 }

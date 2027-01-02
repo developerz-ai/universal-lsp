@@ -95,6 +95,18 @@ INSTANTIATE_TEST_SUITE_P(
         use("which is no other's", "shop.cpp",
             "namespace shop { int open(); }\nint open();\nint all() { return shop::open(); }\n",
             ":all", "open", "none"),
+        use("in Rust, of an escaped name", "src/lib.rs",
+            "mod r#in { pub fn open() {} }\nfn all() { r#in::open(); }\n", ":all", "r#in::open"),
+        use("from the top of the crate", "src/lib.rs",
+            "mod r#in { pub fn open() {} }\nfn all() { crate::r#in::open(); }\n", ":all",
+            "r#in::open"),
+        use("of a type", "src/lib.rs",
+            "struct r#type;\nimpl r#type { fn open() {} }\nfn all() { r#type::open(); }\n", ":all",
+            "r#type::open"),
+        use("which a variable is not", "src/lib.rs",
+            "struct Till;\nimpl Till { fn open(&self) {} }\n"
+            "fn all(r#type: Till) { r#type.open(); }\n",
+            ":all", "Till::open"),
         use("in Ruby", "shop.rb",
             "module Shop\n  class Till\n  end\nend\ndef all\n  Shop::Till.new\nend\n", ":all",
             "Shop::Till")));

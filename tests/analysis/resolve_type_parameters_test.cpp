@@ -288,4 +288,49 @@ TEST(ValuesOfATypeParameter, AreWhatTheFieldSaysBesideANull) {
     EXPECT_EQ(test::edge(c), c.expected);
 }
 
+/// A class `T` that has a `go`, and `text` in the same file.
+std::string made(const std::string& file, const std::string& cls, const std::string& text) {
+    return edges({{file, cls + text}});
+}
+
+/// Neither the class nor what it has is for certain of what the function or type `f` of `found`
+/// makes.
+void expect_none_made(const std::string& found, const std::string& f) {
+    for (const std::string kind : {"calls", "instantiates"}) {
+        EXPECT_EQ(found.find(f + " -" + kind + "[resolved]"), std::string::npos) << found;
+    }
+}
+
+TEST(TypeParameters, WhatOneMakesIsOfNoClassOfItsName) {
+    const auto go =
+        made("t.go", "package m\n\ntype T struct{}\n\nfunc (t T) Go() {}\n\n",
+             "func F[T any](y int) { x := T(y); x.Go() }\n\nfunc G[T any]() { x := T{}; x.Go() }"
+             "\n\nfunc H() { x := T{}; x.Go() }\n");
+    expect_none_made(go, "t.go:F");
+    expect_none_made(go, "t.go:G");
+    expect(go, "t.go:H -instantiates[resolved]-> t.go:T");
+    const auto swift =
+        made("t.swift", "class T { init() {}\n  func go() {} }\n",
+             "func f<T>() { let x = T(); x.go() }\nclass Box<T> { func f() { T().go() } }\n"
+             "func h() { let x = T(); x.go() }\n");
+    expect_none_made(swift, "t.swift:f");
+    expect_none_made(swift, "t.swift:Box.f");
+    expect(swift, "t.swift:h -calls[resolved]-> t.swift:T.go");
+    const auto csharp = made(
+        "t.cs", "class T { public void Go() {} }\n",
+        "class Box<T> where T : new() { void F() { var x = new T(); x.Go(); new T().Go(); } }\n"
+        "class Col { void H() { var x = new T(); x.Go(); } }\n");
+    expect_none_made(csharp, "t.cs:Box.F");
+    expect(csharp, "t.cs:Col.H -instantiates[resolved]-> t.cs:T");
+}
+
+// There a class is a value, and a type parameter is none.
+TEST(TypeParameters, WhatIsMadeIsTheClassWhereValuesHaveTheirOwnNames) {
+    const auto script =
+        made("t.ts", "class T { go() {} }\n", "function f<T>() { return new T(); }\n");
+    expect(script, "t.ts:f -instantiates[resolved]-> t.ts:T");
+    const auto rust = made("src/lib.rs", "struct T(u8);\n", "fn f<U, T>() { let x = T(1); }\n");
+    expect(rust, "src/lib.rs:f -calls[resolved]-> src/lib.rs:T");
+}
+
 } // namespace

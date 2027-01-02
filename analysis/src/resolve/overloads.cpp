@@ -367,9 +367,14 @@ bool Overloads::inherits(const Asked& of, SymRef member) const {
     if (package_only(there, member.def)) {
         return near && there.package == in_.rec(of.cls.file).package;
     }
-    if (untold_ || there.surface().defs.visibility[member.def] != extract::Visibility::protected_ ||
+    if (there.surface().defs.visibility[member.def] != extract::Visibility::protected_ ||
         (there.language == "java" && near)) {
         return true;
+    }
+    if (untold_) { // the call is in this file or in the one that is resolved, nobody says where
+        const auto& speaker = in_.rec(in_.ws_.speaker);
+        return !in_.self_.bases.empty() || !speaker.bases.empty() ||
+               (there.language == "java" && speaker.package == there.package);
     }
     // Of a class that is built on one: which, nobody asks here.
     const auto& defs = in_.facts_.defs;

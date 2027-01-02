@@ -80,8 +80,21 @@ describe('one-definition', () => {
     ]);
   });
 
+  it('flags a type that two files of one namespace define', async () => {
+    const row = (head: string) => inside(`${head} {\n    std::string text;\n};\n`);
+    const with_ = (one: string, other: string) =>
+      flagged({ 'engine/a.hpp': row(one), 'engine/b.cpp': row(other) });
+    expect(await with_('struct Row', 'class Row final : public Base')).toEqual(['engine/b.cpp:3']);
+    expect(await with_('enum class Row : std::uint8_t', 'struct Row')).toEqual(['engine/b.cpp:3']);
+    expect(await with_('struct Row', 'struct Rows')).toEqual([]);
+    const own = row('struct Row')
+      .replace(/{\n/, '{\nnamespace {\n')
+      .replace(/\n} \/\//, '\n} // namespace\n} //');
+    expect(await flagged({ 'engine/a.hpp': row('struct Row'), 'engine/b.cpp': own })).toEqual([]);
+  });
+
   it('reads no declaration, no method and nothing after the namespace', () => {
-    const text = `${inside('int size(int n);\nstatic int own(int n) {\n}\nstruct Row {\n    int size() {\n    }\n};\nvoid Row::go(int n) {\n}\n')}int main(int argc) {\n}\n`;
-    expect([...definitions(text).keys()]).toEqual([]);
+    const text = `${inside('int size(int n);\nstatic int own(int n) {\n}\nstruct Row;\nstruct Row {\n    struct Cell {\n    };\n    int size() {\n    }\n};\nvoid Row::go(int n) {\n}\n')}struct After {\n};\nint main(int argc) {\n}\n`;
+    expect([...definitions(text)]).toEqual([['ulsp::indexer::Row', 7]]);
   });
 });

@@ -33,17 +33,18 @@ std::optional<std::string> another_file(const fs::path& root, const fs::path& pa
                                         const fs::path& old);
 
 /// A name on the way that is written in two ways and is one entry of its directory.
-struct Respelling {
+struct RespelledName {
     fs::path from;
     fs::path to;
 };
 
 /// Each of them, the outermost first, on a disk that takes `App` for `app` or `É` for `é`. Empty:
 /// the two paths are not spellings of one.
-std::vector<Respelling> respellings(const fs::path& root, const fs::path& from, const fs::path& to);
+std::vector<RespelledName> respellings(const fs::path& root, const fs::path& from,
+                                       const fs::path& to);
 
 /// Gives the entry its new spelling, and reads it back from the directory. Why not; empty: done.
-std::string respell(const Respelling& name);
+std::string respell(const RespelledName& name);
 
 /// What is where a file goes.
 struct Target {

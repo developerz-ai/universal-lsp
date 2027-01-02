@@ -288,20 +288,20 @@ private:
     }
 
     /// What the new name means now to code at `begin`, where a name of `length` bytes stands.
-    std::optional<Meant> meant(File& in, std::string_view spoken, std::uint32_t begin,
-                               std::uint32_t length) const {
+    std::optional<MeantName> meant(File& in, std::string_view spoken, std::uint32_t begin,
+                                   std::uint32_t length) const {
         const bool called = begins_arguments(in.text.substr(begin + length), spoken);
         const auto variable = variable_at(in, spoken, begin, called);
         const auto declared = variable ? variable : in.taken.seen_from(begin);
         const auto given =
             names_type(kind_) ? in.syntax.type_parameter(name_, begin) : std::nullopt;
         return given && !(declared && inside(declared->within, given->within))
-                   ? std::optional(Meant{given->at, given->within})
+                   ? std::optional(MeantName{given->at, given->within})
                    : declared;
     }
 
-    std::optional<Meant> variable_at(File& in, std::string_view spoken, std::uint32_t begin,
-                                     bool called) const {
+    std::optional<MeantName> variable_at(File& in, std::string_view spoken, std::uint32_t begin,
+                                         bool called) const {
         // It has a sigil, or what is called is looked for among the functions alone.
         constexpr std::array<std::string_view, 3> functions{"elixir", "java", "ruby"};
         if (spoken == "php" || spoken == "perl" ||
@@ -319,7 +319,7 @@ private:
                                ? holds_a_function(snap_, in.text.substr(seen->at + name_.size()))
                                : std::optional(true);
         return calls.value_or(true)
-                   ? std::optional(Meant{seen->at, seen->within, calls.has_value()})
+                   ? std::optional(MeantName{seen->at, seen->within, calls.has_value()})
                    : std::nullopt;
     }
 

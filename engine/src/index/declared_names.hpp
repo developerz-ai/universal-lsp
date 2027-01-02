@@ -14,7 +14,7 @@
 namespace ulsp::indexer {
 
 /// What a bare name means somewhere.
-struct Meant {
+struct MeantName {
     std::uint32_t at = 0; // where that is declared; of an import where the statement begins
     analysis::extract::Span within; // the code that sees it
     /// A thing of the same name would hide it, or be hidden; else both may stand side by side.
@@ -33,10 +33,10 @@ public:
                   std::string_view name, const DefinedIn& subject, bool implicit_self);
 
     /// The innermost that code at `at` sees.
-    std::optional<Meant> seen_from(std::uint32_t at) const;
+    std::optional<MeantName> seen_from(std::uint32_t at) const;
 
     /// What a definition or an import declares at `at`.
-    std::optional<Meant> declared_at(std::uint32_t at) const;
+    std::optional<MeantName> declared_at(std::uint32_t at) const;
 
     /// Whether the definition at `at` is told apart from the subject by what it is.
     bool apart_at(std::uint32_t at) const;
@@ -51,8 +51,8 @@ public:
     bool gives(std::string_view other, std::uint32_t at) const;
 
 private:
-    Meant of_def(std::uint32_t def, SideBySide side) const;
-    Meant of_import(std::uint32_t import, std::uint32_t bound) const;
+    MeantName of_def(std::uint32_t def, SideBySide side) const;
+    MeantName of_import(std::uint32_t import, std::uint32_t bound) const;
     bool is_member(std::uint32_t def) const;
 
     const analysis::extract::FileFacts& facts_;

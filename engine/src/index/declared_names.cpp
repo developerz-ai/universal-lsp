@@ -73,7 +73,7 @@ bool DeclaredNames::is_member(std::uint32_t def) const {
            (around != kNone && analysis::extract::names_type(defs.kind[around]));
 }
 
-Meant DeclaredNames::of_def(std::uint32_t def, SideBySide side) const {
+MeantName DeclaredNames::of_def(std::uint32_t def, SideBySide side) const {
     const auto& defs = facts_.defs;
     const auto around = defs.parent[def];
     auto within = analysis::extract::seen_within(facts_, def);
@@ -83,17 +83,17 @@ Meant DeclaredNames::of_def(std::uint32_t def, SideBySide side) const {
     return {defs.name_range[def].bytes.begin, within, side == SideBySide::hidden};
 }
 
-Meant DeclaredNames::of_import(std::uint32_t import, std::uint32_t bound) const {
+MeantName DeclaredNames::of_import(std::uint32_t import, std::uint32_t bound) const {
     const auto& visible = facts_.imports.bound_visible;
     const bool everywhere = bound >= visible.size() || visible[bound].empty();
     return {facts_.imports.range[import].bytes.begin, everywhere ? Span{0, size_} : visible[bound],
             !overloaded_};
 }
 
-std::optional<Meant> DeclaredNames::seen_from(std::uint32_t at) const {
-    std::optional<Meant> out;
-    const auto take = [&](const Meant& each) {
-        const auto size = [](const Meant& of) { return of.within.end - of.within.begin; };
+std::optional<MeantName> DeclaredNames::seen_from(std::uint32_t at) const {
+    std::optional<MeantName> out;
+    const auto take = [&](const MeantName& each) {
+        const auto size = [](const MeantName& of) { return of.within.end - of.within.begin; };
         const bool nearer =
             !out || size(each) < size(*out) || (size(each) == size(*out) && each.one && !out->one);
         if (holds(each.within, at) && nearer) {
@@ -112,7 +112,7 @@ std::optional<Meant> DeclaredNames::seen_from(std::uint32_t at) const {
     return out;
 }
 
-std::optional<Meant> DeclaredNames::declared_at(std::uint32_t at) const {
+std::optional<MeantName> DeclaredNames::declared_at(std::uint32_t at) const {
     for (const auto& [def, side] : defs_) {
         if (facts_.defs.name_range[def].bytes.begin == at) {
             return of_def(def, side);

@@ -83,11 +83,11 @@ std::string_view bare_name(std::string_view name) {
     return name.starts_with('$') || name.starts_with(':') ? name.substr(1) : name;
 }
 
-Written written(std::string_view form, std::string_view old_name, std::string_view new_name) {
+NewForm written(std::string_view form, std::string_view old_name, std::string_view new_name) {
     if (form.empty()) {
         return {std::string(new_name), 0};
     }
-    Written out;
+    NewForm out;
     while (!form.empty()) {
         if (form.starts_with("{old}")) {
             out.text += old_name;
@@ -117,7 +117,7 @@ void check_scopes(const Local& local, const Places::Text& text, std::string_view
         copied = use.position;
         auto at = static_cast<std::uint32_t>(after.size());
         if (use.variable == local.variable) {
-            const Written now = written(use.rename, use.name, new_name);
+            const NewForm now = written(use.rename, use.name, new_name);
             at += now.name_at;
             after += now.text;
             copied = use.end();

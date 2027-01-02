@@ -38,14 +38,14 @@ std::string first_ten(const std::vector<std::string>& places);
 std::string_view bare_name(std::string_view name);
 
 /// What a use is written as, and where in it the new name stands.
-struct Written {
+struct NewForm {
     std::string text;
     std::uint32_t name_at = 0;
 };
 
 /// `form` with `{old}` and `{new}` filled in, `{old}: {new}` for the `total` of
 /// `{ total }`, which is a key as well; the new name alone for an empty one.
-Written written(std::string_view form, std::string_view old_name, std::string_view new_name);
+NewForm written(std::string_view form, std::string_view old_name, std::string_view new_name);
 
 /// Renames `local` on a copy of its document and reads that again: throws
 /// `RequestFailed` when it no longer parses as it did, or when any name in it then

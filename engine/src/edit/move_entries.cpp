@@ -93,15 +93,15 @@ std::optional<std::string> another_file(const fs::path& root, const fs::path& pa
                : std::nullopt;
 }
 
-std::vector<Respelling> respellings(const fs::path& root, const fs::path& from,
-                                    const fs::path& to) {
+std::vector<RespelledName> respellings(const fs::path& root, const fs::path& from,
+                                       const fs::path& to) {
     const auto old_path = below(from, root);
     const auto new_path = below(to, root);
     if (std::distance(old_path.begin(), old_path.end()) !=
         std::distance(new_path.begin(), new_path.end())) {
         return {};
     }
-    std::vector<Respelling> out;
+    std::vector<RespelledName> out;
     auto at = root;
     for (auto old_name = old_path.begin(), new_name = new_path.begin(); old_name != old_path.end();
          ++old_name, ++new_name) {
@@ -118,7 +118,7 @@ std::vector<Respelling> respellings(const fs::path& root, const fs::path& from,
     return out;
 }
 
-std::string respell(const Respelling& name) {
+std::string respell(const RespelledName& name) {
     if (const auto refused = core::move_file(name.from, name.to)) {
         return "it cannot be renamed: " + refused.message();
     }

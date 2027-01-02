@@ -13,8 +13,8 @@ using lsp::detail::OpenTexts;
 
 constexpr std::string_view kDocument = "file:///w/a.ts";
 
-// An editor that opens a document again may begin to count its versions anew: it has the text and the
-// version then that it had, and what was read in between is of another text.
+// An editor that opens a document again may begin to count its versions anew: it has the text and
+// the version then that it had, and what was read in between is of another text.
 TEST(LspOpenTexts, ATextThatCameAndWentIsSeen) {
     Documents documents(
         [](const auto&) {

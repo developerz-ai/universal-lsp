@@ -11,6 +11,7 @@
 #include <optional>
 #include <stop_token>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace ulsp::lsp::detail {
@@ -26,6 +27,12 @@ std::optional<std::vector<Symbol>> python_module(Service& service, const DocView
 std::optional<std::vector<Symbol>> python_imported(Service& service, const Context& ctx,
                                                    const DocView& view, const Cursor& cursor,
                                                    const std::stop_token& stop);
+
+/// Whether what the module at `ctx`, whose text says `facts`, has by `name` once it was read may be
+/// a value that no class and no function is the name of: `Quay = Two()` below the import of a
+/// `Quay`. By the rule of the resolver, where `ctx` has an index.
+bool python_value(Service& service, const Context& ctx, const FileFacts& facts,
+                  std::string_view name, const std::stop_token& stop);
 
 /// The path of the file that each import of the document is of, "" where that is none of the
 /// workspace: the module's, or of `from . import till` the one of `till`.

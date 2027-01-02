@@ -234,6 +234,30 @@ std::optional<std::vector<Symbol>> python_module(Service& service, const DocView
     return out;
 }
 
+bool python_value(Service& service, const Context& ctx, const FileFacts& facts,
+                  std::string_view name, const std::stop_token& stop) {
+    if (!analysis::extract::bound_by_others_too(facts, name)) {
+        return false;
+    }
+    const auto gives = [](const analysis::extract::TopBinding& by) {
+        using By = analysis::extract::TopBinding::By;
+        return (by.by == By::variable || by.by == By::value) && by.end != 0;
+    };
+    if (ctx.snap && ctx.folder) {
+        Modules modules(service, ctx, facts, stop);
+        if (const auto own = modules.own()) {
+            const auto has = python_bound(modules, std::span(&*own, 1), name);
+            return has.given || has.valued ||
+                   std::ranges::any_of(has.defs, [&](const analysis::resolve::SymRef& def) {
+                       const auto* its = modules.facts(def.file);
+                       return its != nullptr &&
+                              gives(analysis::extract::bound_by_definition(*its, def.def));
+                   });
+        }
+    }
+    return std::ranges::any_of(analysis::extract::TopNames(facts).of(name), gives);
+}
+
 std::vector<std::string> python_files(Service& service, const Context& ctx, const DocView& view,
                                       const std::stop_token& stop) {
     const FileFacts& facts = view.facts(stop);

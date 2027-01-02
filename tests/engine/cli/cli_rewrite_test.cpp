@@ -117,6 +117,58 @@ TEST_F(CliRewrite, SgRewriteGivesAFileBackThatHasNoNameFirst) {
     EXPECT_FALSE(fs::exists(dir));
 }
 
+// The file is back on the disk whatever becomes of the rewrite, so every answer says it: a script
+// reads the JSON alone, and took the change for the rewrite's own, or never heard of it.
+TEST_F(CliRewrite, SgRewriteSaysWhatItPutBackWhateverComesOfIt) {
+    spit(repo() / "rw/a.ts", "f(1);\n");
+    spit(repo() / "rw/b.ts", "f(2);\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto stop_one = [&] {
+        const auto dir = repo() / "rw" / staging_name('w', "f(2);\n", "g(2);\n", "b.ts");
+        fs::create_directory(dir);
+        fs::rename(repo() / "rw/b.ts", dir / "b.ts");
+        spit(dir / edit::detail::staged_name, "g(2);\n");
+    };
+    const auto rewrite = [&](std::string_view template_, std::string_view scope, bool json) {
+        stop_one();
+        std::vector<std::string_view> args{"sg",        "f($X)",   "--lang", "typescript",
+                                           "--rewrite", template_, scope};
+        if (json) {
+            args.emplace_back("--json");
+        }
+        const auto r = run(args);
+        EXPECT_EQ(slurp(repo() / "rw/b.ts"), "f(2);\n") << "it was put back: " << r.out << r.err;
+        EXPECT_NE((json ? r.err : r.out).find("put back: rw/b.ts (a call that was stopped"),
+                  std::string::npos)
+            << r.out << r.err;
+        if (json) {
+            const auto doc = r.json();
+            const auto back = doc.root().require("data").require("put_back").elements();
+            EXPECT_EQ(back.size(), 1U) << r.out;
+            EXPECT_EQ(back.front().as_string(), "rw/b.ts") << r.out;
+        }
+        return r;
+    };
+    for (const bool json : {false, true}) {
+        // Of a file beside it: b.ts is none of those that it changes.
+        const auto done = rewrite("h($X)", "rw/a.ts", json);
+        EXPECT_EQ(done.exit, Exit::ok) << done.out << done.err;
+        EXPECT_EQ(slurp(repo() / "rw/a.ts"), "h(1);\n");
+        spit(repo() / "rw/a.ts", "f(1);\n");
+        ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+        // Refused after it: a scope without a file, and a template with a name of no node.
+        const auto scope = rewrite("h($X)", "rw/none", json);
+        EXPECT_EQ(scope.exit, Exit::usage) << scope.out << scope.err;
+        EXPECT_NE(scope.err.find("rw/none"), std::string::npos) << scope.err;
+        const auto name = rewrite("h($Y)", "rw/a.ts", json);
+        EXPECT_EQ(name.exit, Exit::usage) << name.out << name.err;
+        EXPECT_EQ(slurp(repo() / "rw/a.ts"), "f(1);\n");
+    }
+    const auto none =
+        run({"sg", "f($X)", "--lang", "typescript", "--rewrite", "h($X)", "rw/a.ts", "--json"});
+    EXPECT_EQ(none.out.find("put_back"), std::string::npos) << none.out;
+}
+
 // `whole`: what was written goes back. Else a.ts cannot, and is named.
 TEST_F(CliRewrite, SgRewriteThatFailsMidwayPutsBackWhatItWroteOrNamesIt) {
     const std::vector<std::string> files{"rw/a.ts", "rw/b.ts", "rw/c.ts"};

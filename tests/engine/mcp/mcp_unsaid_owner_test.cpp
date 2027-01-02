@@ -132,7 +132,7 @@ TEST_F(EngineMcpProjection, KeepsTheMemberOfTheNewObject) {
 )");
     start();
     const auto done =
-        call("rename", R"({"handle":"Till.Level","new_name":"Drawer","allow_heuristic":true,)"
+        call("rename", R"({"handle":"Shop.Till.Level","new_name":"Drawer","allow_heuristic":true,)"
                        R"("keep":["Till.cs:6"],"apply":true})")
             .text;
     EXPECT_TRUE(done.starts_with("status: applied\n")) << done;
@@ -164,7 +164,7 @@ TEST_F(EngineMcpProjection, KeepsTheMemberThatIsReadThroughSomething) {
 )");
     start();
     const auto done =
-        call("rename", R"({"handle":"Till.Next","new_name":"After","allow_heuristic":true,)"
+        call("rename", R"({"handle":"Shop.Till.Next","new_name":"After","allow_heuristic":true,)"
                        R"("keep":["Till.cs:6"],"apply":true})")
             .text;
     EXPECT_TRUE(done.starts_with("status: applied\n")) << done;

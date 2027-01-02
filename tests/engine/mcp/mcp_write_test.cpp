@@ -15,6 +15,7 @@
 
 #include <chrono>
 #include <cstddef>
+#include <stop_token>
 #include <string>
 #include <utility>
 #include <vector>
@@ -194,6 +195,33 @@ TEST_F(EngineMcpWrite, TheSameKeepIsTheSameCallWhateverStandsThereSince) {
     const auto frame = ulsp::mcp::detail::commit(env, request);
     EXPECT_EQ(frame.status, "refused") << frame.summary;
     EXPECT_EQ(slurp(repo() / "pkg/store.py"), request.files[1].before);
+    EXPECT_EQ(ulsp::mcp::detail::commit(env, request).status, "applied");
+}
+
+// The client gave up: what it was never shown counted as shown, and what it heard nothing of was
+// written.
+TEST_F(EngineMcpWrite, ACallThatWasCancelledShowsNothingAndWritesNothing) {
+    static const ulsp::core::SystemClock clock;
+    ulsp::mcp::SessionState session;
+    auto env = env_of(*session_, repo());
+    env.session = &session;
+    auto request = two_files();
+    ASSERT_EQ(request.files.size(), 2U);
+    request.apply = false;
+    EXPECT_EQ(ulsp::mcp::detail::commit(env, request).status, "preview");
+    request.files[0].edits = {{0, 0, "# another\n"}};
+    std::stop_source gone;
+    gone.request_stop();
+    auto cancelled = env_of(*session_, repo());
+    cancelled.session = &session;
+    cancelled.deadline = ulsp::mcp::Deadline(clock, std::chrono::minutes{1}, gone.get_token());
+    EXPECT_THROW(static_cast<void>(ulsp::mcp::detail::commit(cancelled, request)),
+                 ulsp::core::Cancelled);
+    request.apply = true;
+    EXPECT_THROW(static_cast<void>(ulsp::mcp::detail::commit(cancelled, request)),
+                 ulsp::core::Cancelled);
+    EXPECT_EQ(slurp(repo() / "pkg/service.py"), request.files[0].before);
+    EXPECT_EQ(ulsp::mcp::detail::commit(env, request).status, "refused");
     EXPECT_EQ(ulsp::mcp::detail::commit(env, request).status, "applied");
 }
 

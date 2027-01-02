@@ -285,7 +285,11 @@ TEST_F(EngineMcpExploreOrder, ARouteIsFoundByItsPath) {
         SCOPED_TRACE(query);
         const auto r = explore(query);
         EXPECT_TRUE(has(r, "status: ok")) << r.text;
-        EXPECT_FALSE(has(r, query.starts_with("what") ? "no exact match for 2" : "no exact match"))
+        // Of `what handles ..` one word is no name; the route is never among those.
+        EXPECT_FALSE(
+            query.starts_with("what")
+                ? std::regex_search(r.text, std::regex(R"re(no exact match for "[^"]*", )re"))
+                : has(r, "no exact match"))
             << r.text;
         EXPECT_EQ(first(shown(r)), "web/routes.js") << r.text;
         const auto names = each(r.text, R"(\n- `([^`]+)` \()");

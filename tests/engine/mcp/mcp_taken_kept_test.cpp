@@ -143,6 +143,57 @@ TEST_F(EngineMcpTakenKept, IsWrittenPastAFileThatWasNotReadWhereKeepListsIt) {
     EXPECT_EQ(kept.find("apply is refused"), std::string::npos) << kept;
 }
 
+class EngineMcpTakenByAnOverload : public McpFixture {};
+
+// The overload that `fetch("a")` runs from then on was listed in the words of the one that it never
+// runs, and whoever read them had to find out which was which.
+TEST_F(EngineMcpTakenByAnOverload, SaysWhichOfThemACallMayRun) {
+    spit(repo() / "quay/Till.java", "package quay;\nclass Till {\n"
+                                    "  int load(Object a) { return 1; }\n"
+                                    "  int fetch(String a) { return 2; }\n"
+                                    "  int stow(String a, int b) { return 3; }\n"
+                                    "  int go() { return load(\"a\"); }\n}\n");
+    spit(repo() / "dock/Base.java", "package dock;\nclass Base {\n"
+                                    "  int fetch(String a) { return 2; }\n"
+                                    "  int stow(String a, int b) { return 3; }\n}\n");
+    spit(repo() / "dock/Desk.java", "package dock;\nclass Desk extends Base {\n"
+                                    "  int load(Object a) { return 1; }\n"
+                                    "  int go() { return load(\"a\"); }\n}\n");
+    spit(repo() / "hold/src/lib.rs", "pub trait Load {\n    fn load(&self) -> i32;\n}\n"
+                                     "pub struct Till;\nimpl Load for Till {\n"
+                                     "    fn load(&self) -> i32 {\n        1\n    }\n}\n"
+                                     "impl Till {\n    pub fn fetch(&self) -> i32 {\n"
+                                     "        2\n    }\n}\n"
+                                     "pub fn go(till: Till) -> i32 {\n    till.load()\n}\n");
+    start();
+    const std::string may = "takes as many arguments, so a call may run the other of the two from "
+                            "then on: ";
+    const std::string never = "takes another number of arguments, so no call changes: ";
+    const std::string first =
+        "what a type has itself wins over what a trait gives it, so a call on "
+        "a value may run the other of the two from then on: ";
+
+    struct Case {
+        std::string handle;
+        std::string to;
+        std::string said;
+        bool read; // whoever renames has something to look at
+    };
+
+    for (const auto& c :
+         {Case{"quay/Till.java:Till.load", "fetch", may + "quay/Till.java:4\n", true},
+          Case{"quay/Till.java:Till.load", "stow", never + "quay/Till.java:5\n", false},
+          Case{"dock/Desk.java:Desk.load", "fetch", may + "dock/Base.java:3\n", true},
+          Case{"dock/Desk.java:Desk.load", "stow", never + "dock/Base.java:4\n", false},
+          Case{"hold/src/lib.rs:Till.load", "fetch", first + "hold/src/lib.rs:11\n", true}}) {
+        const auto r =
+            call("rename", R"({"handle":")" + c.handle + R"(","new_name":")" + c.to + "\"}").text;
+        EXPECT_NE(r.find("and may stand beside it (1):\n"), std::string::npos) << r;
+        EXPECT_NE(r.find("\n" + c.said), std::string::npos) << c.said << " in\n" << r;
+        EXPECT_EQ(r.find("\nfix: read those: ") != std::string::npos, c.read) << r;
+    }
+}
+
 class EngineMcpTakenByAClause : public McpFixture {};
 
 // The head alone says that `load/2` is `load/1` too, and takes what `length([1])` passes.

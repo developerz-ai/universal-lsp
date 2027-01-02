@@ -155,6 +155,26 @@ TEST(EngineMcpBudget, TheBlastRadiusKeepsItsFirstLineAndCountsTheRest) {
               head + rest.substr(0, rest.size() / 2) + "- +1 more\n");
 }
 
+// The one line of a hub, with the tests that run it, was longer than all that the answer may have:
+// the source that was asked for had no room.
+TEST(EngineMcpBudget, AFirstLineThatIsTooLongGivesUpItsLastParts) {
+    using ulsp::mcp::detail::fit_blast;
+    const std::string head = "**Blast radius**\n\n";
+    const std::string users = "- `a` (a.py:1) — 80 callers in `b.py`, `c.py` +30 more";
+    std::string tests = "; unexplained: 1 use of the name: d.py:3; tests: ";
+    for (int i = 0; i < 60; ++i) {
+        tests += "`tests/a_test_with_a_name_" + std::to_string(i) + ".py`, ";
+    }
+    const std::string line = users + tests + "+9 more  #abcdef\n";
+    EXPECT_EQ(fit_blast(head + line, 5000), head + line);
+    const auto cut = fit_blast(head + line, 400);
+    EXPECT_EQ(cut, head + users +
+                       "; unexplained: 1 use of the name: d.py:3; cut to the budget: `impact` has "
+                       "the rest  #abcdef\n");
+    EXPECT_EQ(fit_blast(head + line, 0), cut) << "who uses it is never cut";
+    EXPECT_EQ(fit_blast(head + line + "- `b` (b.py:1) — 1 caller\n", 400), cut + "- +1 more\n");
+}
+
 TEST(EngineMcpBudget, EnforceCapNeverExceedsAndMarksTheCut) {
     std::string text;
     for (int i = 0; i < 400; ++i) {

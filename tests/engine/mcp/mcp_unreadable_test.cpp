@@ -132,6 +132,22 @@ TEST_F(EngineMcpUnreadable, WhatItMayUseIsNotUnreferenced) {
     EXPECT_TRUE(has(open, "- function lonely (till/sum.py:1)")) << open.text;
 }
 
+// `ulsp affected` exits 1 on the same index: who runs the list would take it for every test.
+TEST_F(EngineMcpUnreadable, ATestInThereIsSaidToBeMissingFromTheTestsToRun) {
+    const auto tests = [&] { return call("impact", R"({"handles":["openTill"],"list":"tests"})"); };
+    const auto shut = tests();
+    EXPECT_TRUE(shut.text.starts_with("status: partial\n")) << shut.text;
+    EXPECT_TRUE(has(shut, "; 1 path cannot be read: a test in there is not listed\n")) << shut.text;
+    EXPECT_TRUE(has(shut, "\n- shut/: cannot open directory 'shut/'")) << shut.text;
+    EXPECT_FALSE(has(shut, "retry_after")) << "no wait makes it more: " << shut.text;
+    EXPECT_EQ(run({"affected", "till/open.ts"}).exit, ulsp::cli::Exit::verdict_false);
+    fs::permissions(repo() / "shut", fs::perms::owner_all);
+    ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
+    const auto open = tests();
+    EXPECT_TRUE(open.text.starts_with("status: ok\n")) << open.text;
+    EXPECT_FALSE(has(open, "cannot be read")) << open.text;
+}
+
 TEST_F(EngineMcpUnreadable, StatusNamesItAndEveryAnswerCountsIt) {
     const auto status = call("status", "{}");
     EXPECT_TRUE(has(status, "\n  unreadable_paths:\n    shut/: cannot open directory 'shut/'"))

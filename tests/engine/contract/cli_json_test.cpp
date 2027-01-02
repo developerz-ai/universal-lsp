@@ -444,11 +444,13 @@ TEST_F(CliJson, EveryAnswerIsTheTableOfItsCommand) {
     }
     std::vector<std::string> unseen;
     for (const auto& field : page_.unseen()) {
-        // An extraction that throws, and a rewrite a file stops half way: no fixture makes
-        // either happen (workspace_index_test and cli_rewrite_test inject them). The client
-        // adds the daemon's `crash` (daemon_process_test). Two fields are Linux's alone.
+        // An extraction that throws, a rewrite a file stops half way, and one after a call that
+        // was killed: no fixture makes them happen (workspace_index_test and cli_rewrite_test
+        // do). The client adds the daemon's `crash` (daemon_process_test). Two fields are
+        // Linux's alone.
         const bool injected = field.ends_with("failures[]") || field == "sg: not_written" ||
-                              field == "sg: restored" || field == "daemon status: crash";
+                              field == "sg: restored" || field == "sg: put_back" ||
+                              field == "daemon status: crash";
 #if defined(__linux__)
         const bool of_linux = false;
 #else

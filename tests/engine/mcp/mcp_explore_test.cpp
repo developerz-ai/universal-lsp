@@ -173,6 +173,50 @@ TEST_F(EngineMcpExplore, OneWrongLetterStillFindsALongName) {
     }
 }
 
+// The answer was `ok` and about whatever has some of the letters, a page of it in a large
+// repository, and did not say which name it had not found.
+TEST_F(EngineMcpExplore, ANameSpelledWrongIsAnsweredForTheNearestAndSaysSo) {
+    const auto r = call("explore", R"({"query":"SessionManager.exprie"})");
+    EXPECT_TRUE(r.text.starts_with("status: ok\nsummary: no symbol is called "
+                                   "\"SessionManager.exprie\", this is about "
+                                   "SessionManager.expire; "))
+        << r.text;
+    EXPECT_TRUE(leads(r,
+                      "\nNo symbol is called `SessionManager.exprie`. This is about the nearest "
+                      "name, `SessionManager.expire`.\n",
+                      "- `SessionManager.expire` (app/session_manager.py:5)"));
+    EXPECT_TRUE(has(r, "**`app/session_manager.py`** — SessionManager.expire(method)\n")) << r.text;
+    // Beside others it is named, and they are answered for.
+    const auto two = call("explore", R"({"query":"open_till SessionManager.exprie"})");
+    EXPECT_TRUE(has(two, "; no exact match for \"SessionManager.exprie\" (nearest: "
+                         "SessionManager.expire)\n"))
+        << two.text;
+    EXPECT_TRUE(leads(two, "- `open_till` (app/till.py:6)", "**Source Code**"));
+    // Of another class, or with another word in it, it is no slip: nobody knows what was meant.
+    for (const std::string query : {"Response.expire", "session_manager_registry"}) {
+        const auto far = call("explore", R"({"query":")" + query + R"("})");
+        EXPECT_FALSE(has(far, "this is about")) << far.text;
+        EXPECT_TRUE(has(far, "; no exact match for \"" + query + "\"\n")) << far.text;
+    }
+}
+
+// `#abcdef` was taken for the word, and answered with what has it in its name.
+TEST_F(EngineMcpExplore, AHandleOfNothingIsNoWordToLookFor) {
+    write_file("app/hex.py", "def abcdef_of(n):\n    return n\n");
+    ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
+    for (const auto& [tool, argument] :
+         {std::pair{"explore", "query"}, std::pair{"symbol", "handle"}}) {
+        const auto r = call(tool, std::string(R"({")") + argument + R"(":"#abcdef"})");
+        EXPECT_TRUE(r.text.starts_with("status: not_found\nsummary: no symbol matches "
+                                       "\"#abcdef\"\n"))
+            << r.text;
+        EXPECT_TRUE(has(r, "\nNo definition has this handle now: a rename or a move gives another. "
+                           "Ask by name.\n"))
+            << r.text;
+        EXPECT_FALSE(has(r, "abcdef_of")) << r.text;
+    }
+}
+
 TEST_F(EngineMcpExplore, AWordNothingHereSaysIsNamedBesideTheAnswer) {
     const auto r = call("explore", R"({"query":"how does the session flurb expire"})");
     EXPECT_TRUE(has(r, "status: ok")) << r.text;
@@ -237,7 +281,7 @@ TEST_F(EngineMcpExplore, APathAndANameMeanThatDefinition) {
     // The name is not there: the file is, and the answer says what it did not find.
     const auto gone = call("explore", R"({"query":"app/handler.py:gone"})");
     EXPECT_TRUE(has(gone, "**`app/handler.py`**")) << gone.text;
-    EXPECT_TRUE(has(gone, "no exact match for 1 terms")) << gone.text;
+    EXPECT_TRUE(has(gone, "; no exact match for \"app/handler.py:gone\"\n")) << gone.text;
 }
 
 // The walk to the tests of a symbol everything calls is as long as the program is large. The

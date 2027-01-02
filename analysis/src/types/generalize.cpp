@@ -112,6 +112,9 @@ TermId Solver::instantiate_method(TermId callee) {
     FlatMap<VarId, TermId> fresh;
     for (const auto var : method_params_[scheme - 1]) {
         const auto root = store_.find(var);
+        if (!step()) {
+            return store_.unknown();
+        }
         if (!fresh.contains(root)) {
             fresh.emplace(root, store_.fresh_var(level_));
         }

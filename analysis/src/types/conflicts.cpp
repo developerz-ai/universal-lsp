@@ -261,6 +261,7 @@ void Solver::poison_cycle(VarId root, TermId t, std::uint32_t reason) {
     // one whose binding closed it: which one that is depends on constraint
     // order, and the result must not.
     std::vector<VarId> reach;
+    FlatSet<VarId> reached{root};
     stack_.clear();
     seen_.clear();
     stack_.push_back(t);
@@ -272,7 +273,7 @@ void Solver::poison_cycle(VarId root, TermId t, std::uint32_t reason) {
         }
         if (store_.term(cur).kind == TermKind::var) {
             const auto r = store_.find(store_.term(cur).name);
-            if (r != root && std::ranges::find(reach, r) == reach.end()) {
+            if (reached.insert(r).second) {
                 reach.push_back(r);
                 if (store_.var(r).binding != kNoId) {
                     stack_.push_back(store_.var(r).binding);
@@ -285,13 +286,14 @@ void Solver::poison_cycle(VarId root, TermId t, std::uint32_t reason) {
         }
     }
     std::vector<VarId> cycle{root};
+    FlatSet<VarId> in_cycle{root};
     auto mentions = [&](TermId term) {
         std::vector<TermId> todo{term};
         while (!todo.empty() && step()) {
             const auto cur = todo.back();
             todo.pop_back();
             if (store_.term(cur).kind == TermKind::var) {
-                if (std::ranges::find(cycle, store_.find(store_.term(cur).name)) != cycle.end()) {
+                if (in_cycle.contains(store_.find(store_.term(cur).name))) {
                     return true;
                 }
                 continue;
@@ -306,7 +308,8 @@ void Solver::poison_cycle(VarId root, TermId t, std::uint32_t reason) {
         grew = false;
         for (const auto r : reach) {
             const auto b = store_.var(r).binding;
-            if (b != kNoId && std::ranges::find(cycle, r) == cycle.end() && mentions(b)) {
+            if (b != kNoId && !in_cycle.contains(r) && mentions(b)) {
+                in_cycle.insert(r);
                 cycle.push_back(r);
                 grew = true;
             }

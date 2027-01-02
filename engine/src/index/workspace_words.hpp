@@ -30,9 +30,11 @@ struct PathWords;
 std::string_view speech(std::string_view language) noexcept;
 
 /// Whether `text` has `name` as a value by itself, outside `statements`: nothing is read of it
-/// there, and it is no member (module_values.cpp).
+/// there, and it is no member (module_values.cpp). `language`: what the text is written in, where
+/// that is Python a line ends a statement and a key is a value.
 bool has_value(std::string_view text, std::string_view name,
-               const std::vector<analysis::extract::Range>& statements);
+               const std::vector<analysis::extract::Range>& statements,
+               std::string_view language = {});
 
 class WorkspaceWords {
 public:

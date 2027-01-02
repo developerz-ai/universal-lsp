@@ -45,12 +45,14 @@ std::uint32_t def_at_place(const FileFacts& from, std::uint32_t def, const FileF
 }
 
 /// What tells a definition from another of its name: how it is called as its facts say it, else how
-/// many arguments it takes, and in C and C++ of which types. Nothing where none of them does.
+/// many arguments it takes, and in C and C++ of which types and whether its body is there, or it is
+/// declared alone. Nothing where none of them does.
 struct Taken {
     std::string_view called_with;
     std::uint8_t least = 0;
     std::uint8_t most = 0;
     analysis::extract::CppTypes types = 0;
+    bool body = false;
 
     friend bool operator==(const Taken&, const Taken&) = default;
 };
@@ -65,10 +67,13 @@ std::optional<Taken> taken(const FileFacts& facts, std::uint32_t def) {
         return std::nullopt;
     }
     const auto row = static_cast<std::size_t>(at - arity.function.begin());
+    // Of C# and Kotlin the same column says something else.
+    const bool cpp = facts.language == "c" || facts.language == "cpp";
     return Taken{.called_with = {},
                  .least = arity.least[row],
                  .most = arity.most[row],
-                 .types = arity.types(row)};
+                 .types = arity.types(row),
+                 .body = cpp && (arity.shape[row] & analysis::extract::cpp_shape::body) != 0};
 }
 
 /// What has one full name, one kind and the same parameters.
@@ -105,8 +110,8 @@ std::uint32_t called_as(const FileFacts& from, std::uint32_t def, const FileFact
     return kNone;
 }
 
-/// C++ declares a function and has its body further down, and both take the same: the one of `in`
-/// that comes as `def` does among those that are alike. kNone: they are not as many.
+/// C++ declares a function as often as it likes, and an `#if` may have two bodies of it: the one of
+/// `in` that comes as `def` does among those that are alike. kNone: they are not as many.
 std::uint32_t in_its_turn(const FileFacts& from, std::uint32_t def, const FileFacts& in) {
     const Alike alike(from, def);
     std::size_t before = 0;

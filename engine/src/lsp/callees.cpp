@@ -15,14 +15,31 @@ namespace {
 using analysis::extract::RefContext;
 using analysis::extract::Span;
 
-/// What `source` calls by the index, each with its surest edge.
-std::map<std::uint32_t, indexer::EdgeProof> calls_of(const indexer::IndexSnapshot& snap,
-                                                     std::uint32_t source) {
+/// What is called by `edges`, those out of one function, each with its surest edge.
+std::map<std::uint32_t, indexer::EdgeProof> calls_by(const std::vector<indexer::QueryEdge>& edges) {
     std::map<std::uint32_t, indexer::EdgeProof> out;
-    for (const indexer::QueryEdge& e : snap.graph().entity_out(source)) {
+    for (const indexer::QueryEdge& e : edges) {
         if (analysis::graph::is_call(e.kind)) {
             auto& proof = out.try_emplace(e.node, indexer::EdgeProof::guess).first->second;
             proof = std::max(proof, indexer::proof_of(e));
+        }
+    }
+    return out;
+}
+
+/// The edges out of `source`, which the document of `ask` has, and of what else declares it: not
+/// those of a body that its document has no more.
+std::vector<indexer::QueryEdge> edges_left(const Asked& ask, std::uint32_t source) {
+    const auto& graph = ask.ctx.snap->graph();
+    std::vector<indexer::QueryEdge> out;
+    for (const auto each : graph.entity(source)) {
+        const auto its =
+            each == source ? std::nullopt
+                           : std::optional(symbol_for_row(ask.service, ask.ctx.folder, ask.ctx.snap,
+                                                          graph.ref(each).row, true, ask.stop));
+        if (!its || !its->view || its->def != kNone) {
+            const auto edges = graph.out(each);
+            out.insert(out.end(), edges.begin(), edges.end());
         }
     }
     return out;
@@ -93,7 +110,7 @@ std::vector<Call> live_callees(Asked& ask, Places& places, std::uint32_t def) {
     const auto& snap = *ask.ctx.snap;
     const auto source = row == kNoRow ? snap.file_node(*ask.ctx.file) : snap.row_node(row);
     const Symbol own{.folder = ask.ctx.folder, .snap = ask.ctx.snap, .view = {}, .name = {}};
-    for (const auto& [node, proof] : calls_of(snap, source)) {
+    for (const auto& [node, proof] : calls_by(edges_left(ask, source))) {
         if (snap.graph().ref(node).row == kNoRow) {
             continue;
         }
@@ -151,7 +168,7 @@ std::vector<Call> callees(Service& service, Places& places, const Symbol& symbol
     indexer::FileRefs read(snap);
     const auto text =
         places.file(*symbol.folder, snap.files()[snap.graph().ref(source).file]->path);
-    for (const auto& [node, proof] : calls_of(snap, source)) {
+    for (const auto& [node, proof] : calls_by(snap.graph().entity_out(source))) {
         const Called its = called(snap, node, read);
         if (its.names.empty()) {
             continue; // a file

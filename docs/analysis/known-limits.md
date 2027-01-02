@@ -1063,11 +1063,14 @@ just read by index. Then:
   classes write (`few_have`). A write by the class of an object (`type(box).api = x`) in the file of
   the class is not seen. Nor is one on a parameter whose annotation is a type variable or an alias of
   another module (`from kinds import T`): the name is taken for a class of its own.
-- **Python: an annotation in a class is read once the class is whole, where it names a type.** `def
-  row(self) -> Row` above a `class Row` of the same body means that one, as from Python 3.14 on and
-  with `from __future__ import annotations`; an older Python without it finds the module's `Row`. An
-  attribute of the class is what an annotation means only below it. In Django, Home Assistant and
+- **Python: an annotation above a class of the same body is either that one or the module's.** `def
+  row(self) -> Row` above a `class Row` of its class means that one from Python 3.14 on, and the module's
+  `Row` before that: a guess, and so is what is called on it. By `from __future__ import annotations` or in
+  quotes the name is that of the class below, for certain; what is called on it stays a guess. So it is
+  the one below where nothing else has the name, which is an error before 3.14. An attribute of the class
+  is what an annotation means only below it. In Django, Home Assistant and
   Spark no annotation stands above a class of its body that the module has as well (2026-12-31).
+  Pinned: `PythonAnnotations`.
 - **Python: `self` is the object of the class around it, whatever a method assigns to it.** After
   `self = other` a `self.run()` still is the class's own `run`. Of 99,421 methods in Django, Home
   Assistant and Spark six do so, and each gives it another object of its class (`self =

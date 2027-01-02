@@ -174,6 +174,9 @@ TermId Generator::named_type(std::string_view name, int depth) {
             nominal != scopes_[i].nominals.end()) {
             return store_.nominal(nominal->second);
         }
+        if (scopes_[i].below.contains(name)) {
+            return store_.unknown();
+        }
         const auto pending = scopes_[i].pending_aliases.find(name);
         if (pending == scopes_[i].pending_aliases.end()) {
             continue;

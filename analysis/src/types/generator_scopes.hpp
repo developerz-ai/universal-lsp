@@ -95,6 +95,9 @@ struct Scope {
     /// Python: a class hoisted unknown that binds its name last, keyed to
     /// its statement's byte: the name is that class from the statement on.
     StringMap<std::uint32_t> rebinds;
+    /// Python: the classes that a class's body declares, wherever in it. An annotation above one of
+    /// them means it from 3.14 on, and what is around the class before that.
+    FlatSet<std::string_view> below;
     /// Names given a value before they are declared here: by `from lib import api` above
     /// `api = Api()`, by a function that says `global api`.
     FlatSet<std::string_view> elsewhere;

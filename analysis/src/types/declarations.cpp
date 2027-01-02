@@ -454,9 +454,17 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
     if (script()) {
         note_signatures(store_, solver_.klass(sym), members, source_);
     }
+    const bool python = rules_.style == Style::python;
+    for (std::size_t i = 0; python && i < members.size(); ++i) {
+        const auto decorated = field(members[i], "definition");
+        const auto each = ts_node_is_null(decorated) ? members[i] : decorated;
+        if (parse::type_of(each) == "class_definition") {
+            scopes_.back().below.insert(text(field(each, "name")));
+        }
+    }
     for (const auto m : members) {
         class_member(m, sym, self, depth + 1);
-        if (rules_.style != Style::python) {
+        if (!python) {
             continue;
         }
         // The statements below read what it binds by its name (Seen).

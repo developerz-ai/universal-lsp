@@ -252,6 +252,22 @@ TEST(TypesJava, ParametersAndLocalsShadowFields) {
     EXPECT_EQ(test::type_at(in, text, "-> item", 3), "<none>");
 }
 
+TEST(TypesJava, AComponentOfARecordIsNoFieldOfTheClassAroundIt) {
+    const std::string text = "class Store {}\nclass Cache {}\n"
+                             "class Repo {\n  Store item;\n"
+                             "  record Line(Cache item) {\n"
+                             "    Line { var compact = item; }\n"
+                             "    void f() { var own = item; }\n"
+                             "    void g(Store item) { var given = item; }\n"
+                             "  }\n"
+                             "  void h() { var outer = item; }\n}\n";
+    const auto in = test::infer_text("java", text);
+    EXPECT_EQ(test::type_at(in, text, "compact ="), "Cache");
+    EXPECT_EQ(test::type_at(in, text, "own ="), "Cache");
+    EXPECT_EQ(test::type_at(in, text, "given ="), "Store");
+    EXPECT_EQ(test::type_at(in, text, "outer ="), "Store");
+}
+
 TEST(TypesJava, ALoopVariableEndsWithItsLoopAndAResourceWithItsBody) {
     const std::string text = "class Store {}\nclass Cache {}\n"
                              "class A {\n"

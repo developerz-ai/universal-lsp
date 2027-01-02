@@ -358,8 +358,9 @@
   arguments: (arguments
     . [(line_comment) (block_comment)]* . (string_literal) @route.path
     . [(line_comment) (block_comment)]* . (call_expression function: (identifier) @route.mounts))) @route.prefix
-; Actix, Rocket: #[get("/users/{id}")] or #[actix_web::get(...)] on a function, with up to five
-; other attributes and comments between them (not `*`: see #[test] above);
+; Actix, Rocket: #[get("/users/{id}")] or #[actix_web::get(...)] on a function, with up to seven
+; other attributes between them, the first three of which may be comments (each kind of node in
+; each place is one more open match; not `*`: see #[test] above);
 ; Actix's .route("/x", web::get().to(show)), web::resource("/x").route(web::get().to(show)).
 ((attribute_item
   (attribute
@@ -369,8 +370,8 @@
     ] (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "any")
     arguments: (token_tree . [(line_comment) (block_comment)]* . (string_literal) @route.path))) @definition.route
   . [(attribute_item) (line_comment) (block_comment)]? . [(attribute_item) (line_comment) (block_comment)]?
-  . [(attribute_item) (line_comment) (block_comment)]? . [(attribute_item) (line_comment) (block_comment)]?
-  . [(attribute_item) (line_comment) (block_comment)]? . (function_item) @route.handler
+  . [(attribute_item) (line_comment) (block_comment)]? . (attribute_item)? . (attribute_item)?
+  . (attribute_item)? . (attribute_item)? . (function_item) @route.handler
   (#set! route.text "[get|[post|[put|[patch|[delete|[head|[options|[any|:get|:post|:put|:patch|:delete|:head|:options|:any (\"/"))
 ; Actix: #[route("/x", method = "GET", method = "HEAD")]: each `method` is one.
 ((attribute_item
@@ -381,8 +382,8 @@
     ] (#eq? @_r "route")
     arguments: (token_tree . [(line_comment) (block_comment)]* . (string_literal) @route.path))) @definition.route
   . [(attribute_item) (line_comment) (block_comment)]? . [(attribute_item) (line_comment) (block_comment)]?
-  . [(attribute_item) (line_comment) (block_comment)]? . [(attribute_item) (line_comment) (block_comment)]?
-  . [(attribute_item) (line_comment) (block_comment)]? . (function_item) @route.handler
+  . [(attribute_item) (line_comment) (block_comment)]? . (attribute_item)? . (attribute_item)?
+  . (attribute_item)? . (attribute_item)? . (function_item) @route.handler
   (#set! route.text "[route|:route (\"/"))
 (attribute_item
   (attribute

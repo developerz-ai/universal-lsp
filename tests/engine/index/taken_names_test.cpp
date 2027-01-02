@@ -1,6 +1,7 @@
 // What else has the name that a rename gives (index/taken_names.hpp), and that a file which was not
 // read for it is told, never passed over.
 #include "analysis/parse/time_limit.hpp"
+#include "index/side_by_side.hpp"
 #include "index/taken_names.hpp"
 #include "index/type_scopes.hpp"
 #include "name_uses_fixture.hpp"
@@ -337,6 +338,62 @@ TEST_F(TakenNames, WhoHasAMemberWithoutAWordForIt) {
         if (!found.empty()) {
             EXPECT_EQ(found[0].one, each.one);
         }
+    }
+}
+
+/// Two definitions of one workspace, to be called the same.
+class SideBySide : public TakenNames {
+protected:
+    indexer::DefinedIn defined(const std::string& spec) const {
+        const auto row = snap_->graph().ref(node(spec)).row;
+        return {&snap_->files()[snap_->row_file(row)]->extracted->surface(), snap_->row_def(row)};
+    }
+};
+
+// `till.fetch()` tries the value, `&` of it, `&mut` of it, and with each what the type has itself
+// before what a trait gives it. One may stand beside the other was said of both, and applied.
+TEST_F(SideBySide, WhatATypeOfRustHasItselfHidesWhatATraitGivesIt) {
+    using Side = indexer::SideBySide;
+
+    struct Pair {
+        std::string given; // how the trait's takes `self`, and what else
+        std::string own;
+        Side side;
+        std::string type = "pub struct Till;";
+        std::string of = "Till";
+    };
+
+    const std::vector<Pair> pairs{
+        {"&self", "&self", Side::hidden},
+        {"&mut self", "&mut self", Side::hidden},
+        {"self", "self", Side::hidden},
+        {"&self", "&self, size: i32", Side::hidden}, // no call chooses by what else it takes
+        {"", "size: i32", Side::hidden},             // `Till::fetch()`
+        {"", "&self", Side::hidden},
+        {"self", "&self", Side::perhaps}, // a `Till` runs the trait's, a `&Till` its own
+        {"&self", "self", Side::perhaps},
+        {"&self", "size: i32", Side::perhaps},
+        {"self: Box<Self>", "self: Box<Self>", Side::perhaps},                   // not told
+        {"&self", "&self", Side::perhaps, "pub struct Till<T>(T);", "Till<u8>"}, // of one `Till`
+    };
+    for (const Pair& pair : pairs) {
+        SCOPED_TRACE("fn load(" + pair.given + "), fn fetch(" + pair.own + ") of " + pair.of);
+        load({{"Cargo.toml",
+               "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"},
+              {"src/lib.rs", "pub trait Load {\n    fn load(" + pair.given + ") -> i32;\n}\n" +
+                                 pair.type + "\nimpl Load for " + pair.of + " {\n    fn load(" +
+                                 pair.given + ") -> i32 {\n        1\n    }\n}\nimpl " + pair.of +
+                                 " {\n    pub fn fetch(" + pair.own +
+                                 ") -> i32 {\n        2\n    }\n}\n"}});
+        const auto given = defined("src/lib.rs:Till::load");
+        const auto own = defined("src/lib.rs:Till::fetch");
+        ASSERT_EQ(given.facts->receiver_of(given.def), "Load");
+        EXPECT_EQ(indexer::side_by_side(given, own), pair.side);
+        EXPECT_EQ(indexer::side_by_side(own, given), pair.side);
+        const std::vector<std::uint32_t> renamed{node("src/lib.rs:Till::load")};
+        const auto found = indexer::taken_beside(*snap_, renamed, "fetch");
+        ASSERT_EQ(found.size(), 1U);
+        EXPECT_EQ(found[0].one, pair.side == Side::hidden);
     }
 }
 

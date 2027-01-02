@@ -9,10 +9,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -24,6 +26,22 @@ bool is_script(std::string_view language) noexcept;
 
 /// `./load`, `pkg.load`, `a::load` names the file `load` or `load/index`.
 bool spec_names(std::string_view spec, std::string_view path);
+
+/// spec_names() of many files at once: a file may import thousands, and which of them each of its
+/// statements names is asked of every one.
+class CalledFiles {
+public:
+    void add(std::string_view path);
+
+    /// Whether `spec` names one of them.
+    bool named_by(std::string_view spec) const;
+
+    bool empty() const noexcept { return files_ == 0; }
+
+private:
+    std::set<std::string, std::less<>> names_; // the last words of what an import calls them
+    std::size_t files_ = 0;
+};
 
 /// Borrows the snapshot and `root`, the workspace's.
 class NamedFiles {

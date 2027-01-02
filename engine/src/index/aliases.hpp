@@ -95,13 +95,13 @@ private:
                               std::uint32_t ref);
     const Names& names(std::uint32_t file, std::string_view name, int hops);
     /// The files of what `source` uses beside `target` that is called the same.
-    const Files& beside(analysis::index::Row target, std::uint32_t source);
+    const CalledFiles& beside(analysis::index::Row target, std::uint32_t source);
 
     const IndexSnapshot& snap_;
     std::unordered_map<std::uint32_t, Imports> imports_;
     std::map<std::tuple<std::uint32_t, int, std::string_view>, Names> names_;
     std::map<std::uint32_t, Modules> modules_;
-    std::map<std::pair<analysis::index::Row, std::uint32_t>, Files> beside_;
+    std::map<std::pair<analysis::index::Row, std::uint32_t>, CalledFiles> beside_;
 };
 
 } // namespace ulsp::indexer

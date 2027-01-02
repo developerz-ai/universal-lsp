@@ -89,16 +89,32 @@ bool is_script(std::string_view language) noexcept {
 }
 
 bool spec_names(std::string_view spec, std::string_view path) {
-    return std::ranges::any_of(calls_of(path), [&](std::string_view called) {
-        const auto name = called.substr(called.rfind('/') + 1);
-        auto said = spec;
-        if (const auto dot = said.rfind('.');
-            dot != std::string_view::npos && dot != 0 && said.substr(0, dot).ends_with(name)) {
-            said = said.substr(0, dot); // `./load.js`
+    CalledFiles one;
+    one.add(path);
+    return one.named_by(spec);
+}
+
+void CalledFiles::add(std::string_view path) {
+    ++files_;
+    for (const auto called : calls_of(path)) {
+        if (const auto name = called.substr(called.rfind('/') + 1); !name.empty()) {
+            names_.emplace(name);
         }
-        return !name.empty() && said.ends_with(name) &&
-               (said.size() == name.size() || !name_byte(said[said.size() - name.size() - 1]));
-    });
+    }
+}
+
+bool CalledFiles::named_by(std::string_view spec) const {
+    const auto ends_in_one = [&](std::string_view said) { // no name has a slash
+        for (auto at = said.rfind('/') + 1; at < said.size(); ++at) {
+            if ((at == 0 || !name_byte(said[at - 1])) && names_.contains(said.substr(at))) {
+                return true;
+            }
+        }
+        return false;
+    };
+    const auto dot = spec.rfind('.');
+    return ends_in_one(spec) || // `myapp.app`, and `./load.js`
+           (dot != std::string_view::npos && dot != 0 && ends_in_one(spec.substr(0, dot)));
 }
 
 const std::vector<std::uint32_t>& NamedFiles::all() {

@@ -216,4 +216,41 @@ INSTANTIATE_TEST_SUITE_P(
         internal("the longest of two patterns that start alike",
                  R"("#*": "./*", "#*.js": "./src/*.ts")", "src/db.ts", "certain", "#db.js")));
 
+/// `from` imports `now` of `spec`, and there are `files` with one each.
+EdgeCase directory(const char* what, const std::string& spec,
+                   const std::map<std::string, std::string>& packages,
+                   const std::vector<std::string>& files, const std::string& to,
+                   const std::string& from = "app/use.js") {
+    auto all = packages;
+    all[from] = "const { now } = require('" + spec + "');\nfunction run() { return now(); }\n";
+    for (const auto& file : files) {
+        all[file] = "function now() { return 1; }\nmodule.exports = { now };\n";
+    }
+    return {what, all, from + ":run", to + ":now", "certain"};
+}
+
+const std::map<std::string, std::string> kCfg{
+    {"app/cfg/package.json", R"({"main": "./settings.js"})"}};
+const std::map<std::string, std::string> kWhole{
+    {"package.json", R"({"name": "shop", "main": "lib/shop"})"}};
+
+// What stands for a directory its package.json says, as Node and the bundlers have it.
+INSTANTIATE_TEST_SUITE_P(
+    Directories, PackageExports,
+    ::testing::Values(directory("what it names, before the index", "./cfg/", kCfg,
+                                {"app/cfg/settings.js", "app/cfg/index.js"}, "app/cfg/settings.js"),
+                      directory("without the slash", "./cfg", kCfg,
+                                {"app/cfg/settings.js", "app/cfg/index.js"}, "app/cfg/settings.js"),
+                      directory("the index, where the file is not here", "./cfg", kCfg,
+                                {"app/cfg/index.js"}, "app/cfg/index.js"),
+                      directory("a file of that name before the directory", "./cfg", kCfg,
+                                {"app/cfg/settings.js", "app/cfg.js"}, "app/cfg.js"),
+                      directory("the package around a test", "..", kWhole,
+                                {"lib/shop.js", "index.js"}, "lib/shop.js", "test/use.js"),
+                      directory("the package that the file stands in", ".", kWhole,
+                                {"lib/shop.js", "index.js"}, "lib/shop.js", "use.js"),
+                      directory("not that of the directory above", "./cfg",
+                                {{"app/package.json", R"({"main": "./far.js"})"}},
+                                {"app/far.js", "app/cfg/index.js"}, "app/cfg/index.js")));
+
 } // namespace

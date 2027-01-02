@@ -236,6 +236,106 @@ INSTANTIATE_TEST_SUITE_P(
               kSwift + "class Low {}\nclass Till: Low, Gone, Mix { func go() { shut() } }\n",
               "Mix")));
 
+// A library's interface is built on nothing that is here. One that is here twice may be.
+EdgeCase of_two(const char* what, const std::string& till, const char* expected) {
+    return {what,
+            {{"m/p/Mix.java", "package p;\npublic interface Mix { default void shut() {} }\n"},
+             {"m/p/Near.java", "package p;\npublic interface Near extends Gone { }\n"},
+             {"m/p/Next.java", "package p;\npublic interface Next extends Far { }\n"},
+             {"a/p/Gone.java",
+              "package p;\npublic interface Gone extends Mix { default void shut() {} }\n"},
+             {"b/p/Gone.java", "package p;\npublic interface Gone { }\n"},
+             {"m/p/Till.java",
+              "package p;\npublic class Till " + till + " { void go() { shut(); } }\n"}},
+            "m/p/Till.java:Till.go",
+            "m/p/Mix.java:Mix.shut",
+            expected};
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    PastOneThatIsHereTwice, BaseOrder,
+    ::testing::Values(of_two("Java: it may be built on that one", "implements Gone, Mix",
+                             "candidate"),
+                      of_two("wherever it is written", "implements Mix, Gone", "candidate"),
+                      of_two("and so what is built on it", "implements Near, Mix", "candidate"),
+                      of_two("a library's is not", "implements Far, Mix", "certain"),
+                      of_two("nor what is built on a library's", "implements Next, Mix", "certain"),
+                      EdgeCase{"Swift: a protocol that is here twice",
+                               {{"a.swift", "protocol Mix {}\nextension Mix { func shut() {} }\n"},
+                                {"b.swift", "protocol Gone: Mix {}\n"},
+                                {"c.swift", "protocol Gone {}\n"},
+                                {"d.swift", "struct Till: Gone, Mix { func go() { shut() } }\n"}},
+                               "d.swift:Till.go",
+                               "a.swift:Mix.shut",
+                               "candidate"}));
+
+// What an interface has in the place of another's hides that one, whichever a class names first.
+const std::string kRefined = "interface Mix { default void shut() {} default void turn() {} }\n"
+                             "interface Near extends Mix { default void shut() {} }\n"
+                             "interface Nearer extends Near { default void shut() {} }\n"
+                             "class Low implements Mix { }\n"
+                             "class Own implements Mix { public void shut() {} }\n";
+
+EdgeCase refined(const char* what, const std::string& till, const std::string& owner,
+                 const char* expected = "certain") {
+    return whose(what, "a.java", kRefined + "class Till " + till + " { void go() { shut(); } }\n",
+                 owner, expected);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    OfAnInterfaceBuiltOnAnother, BaseOrder,
+    ::testing::Values(
+        refined("Java: the one that is built on the other", "implements Mix, Near", "Near"),
+        refined("and not the one that is written first", "implements Mix, Near", "Mix", "none"),
+        refined("the other way round", "implements Near, Mix", "Near"),
+        refined("the one furthest down of three", "implements Mix, Near, Nearer", "Nearer"),
+        refined("in any order", "implements Nearer, Mix, Near", "Nearer"),
+        refined("before what the class above has of an interface", "extends Low implements Near",
+                "Near"),
+        refined("and not before what that class writes", "extends Own implements Near", "Own"),
+        whose("what it does not have again is the first one's", "a.java",
+              kRefined + "class Till implements Mix, Near { void go() { turn(); } }\n", "Mix",
+              "none"),
+        EdgeCase{
+            "what it does not have again",
+            {{"a.java", kRefined + "class Till implements Mix, Near { void go() { turn(); } }\n"}},
+            "a.java:Till.go",
+            "a.java:Mix.turn",
+            "certain"},
+        EdgeCase{"what takes another number of arguments",
+                 {{"a.java", "interface Mix { default void shut() {} }\n"
+                             "interface Near extends Mix { default void shut(int n) {} }\n"
+                             "class Till implements Mix, Near { void go() { shut(); } }\n"}},
+                 "a.java:Till.go",
+                 "a.java:Mix.shut",
+                 "certain"},
+        whose("Kotlin", "a.kt",
+              "interface Mix { fun shut() {} }\n"
+              "interface Near : Mix { override fun shut() {} }\n"
+              "class Till : Mix, Near { fun go() { shut() } }\n",
+              "Near"),
+        EdgeCase{"C#",
+                 {{"a.cs", "interface IMix { void Shut(); }\n"
+                           "interface INear : IMix { new void Shut(); }\n"
+                           "interface ITill : IMix, INear { }\n"
+                           "class Use { void Go(ITill t) { t.Shut(); } }\n"}},
+                 "a.cs:Use.Go",
+                 "a.cs:INear.Shut",
+                 "certain"},
+        whose("Swift", "a.swift",
+              "protocol Mix {}\nextension Mix { func shut() {} }\n"
+              "protocol Near: Mix {}\nextension Near { func shut() {} }\n"
+              "struct Till: Mix, Near { func go() { shut() } }\n",
+              "Near"),
+        EdgeCase{"TypeScript takes the first",
+                 {{"a.ts", "interface Mix { shut(): void }\n"
+                           "interface Near extends Mix { shut(): void }\n"
+                           "interface Till extends Mix, Near { }\n"
+                           "function go(t: Till) { t.shut(); }\n"}},
+                 "a.ts:go",
+                 "a.ts:Mix.shut",
+                 "certain"}));
+
 /// Scala has a method of each list of types, those a class inherits too.
 EdgeCase beside(const char* what, const std::string& own, const char* to, const char* expected) {
     return whose(what, "a.scala",

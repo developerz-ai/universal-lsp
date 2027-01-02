@@ -219,12 +219,14 @@ std::optional<NameVerdict> FileNames::embedded(const NameSubject& subject, const
         return std::nullopt;
     }
     const std::string_view receiver = place.receiver;
-    const auto package = [&] { // called what its files say, not what its path ends in: `shop/v2`
+    const auto of_the_package = [&] { // called what its files say, and no path: `shop/v2`
         const Row row = snap_.graph().ref(subject.nodes.front()).row;
-        return std::string_view(snap_.files()[snap_.row_file(row)]->extracted->surface().package);
+        const auto at = static_cast<std::uint32_t>(receiver.data() - text_.data());
+        return receiver == snap_.files()[snap_.row_file(row)]->extracted->surface().package &&
+               !names_a_value(receiver, at) && !declares(receiver);
     };
     if (member && first_part(receiver) == receiver &&
-        (!binding(receiver, begin).empty() || receiver == package())) {
+        (!binding(receiver, begin).empty() || of_the_package())) {
         return std::nullopt; // `meta.ObjectMeta`, of the package
     }
     // `x.Meta()` is a method, for a struct is not called: a `type Meta func()` may be.

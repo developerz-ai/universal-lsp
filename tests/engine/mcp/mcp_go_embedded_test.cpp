@@ -257,5 +257,20 @@ TEST_F(EngineMcpGoEmbedded, WhatNoStructEmbedsIsNobodysField) {
     EXPECT_NE(done.find("left/left.go: 7, 10"), std::string::npos) << done;
 }
 
+// A variable may be called as the package of the type is, where nothing imports that.
+TEST_F(EngineMcpGoEmbedded, AVariableCalledAsThePackageHasTheField) {
+    write_types();
+    const auto use = [](const std::string& name) {
+        return "package use\n\nimport \"shop/api\"\n\nfunc Of(meta api.Pod) string {\n"
+               "\treturn meta." +
+               name + ".Name\n}\n";
+    };
+    spit(repo() / "use/use.go", use("Meta"));
+    start();
+    const auto done = rename(R"(,"apply":true)");
+    EXPECT_TRUE(done.starts_with("status: applied\n")) << done;
+    EXPECT_EQ(slurp(repo() / "use/use.go"), use("Info")) << done;
+}
+
 } // namespace
 } // namespace ulsp::test

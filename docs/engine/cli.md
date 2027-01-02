@@ -91,8 +91,10 @@ prefix evidence, but never in `--sure` on that evidence. A prefix miss does not 
 CI should fall back to its full test command rather than treat that partial list as exhaustive.
 An empty `--sure` list does not mean it is safe to skip tests when coverage is incomplete.
 A candidate needs a test path, or test evidence in its prefix. A file in a language that no plugin
-reads is data, and none. Inline tests beyond that prefix cannot be discovered. Non-test
-sources that mention a reached name remain in `too_large`, not `test_files_over_limit`.
+reads is data, and none, once its beginning was read: 64 files and two seconds of parsing are the
+most an answer spends on them, and a candidate past that is named as well. Inline tests beyond that
+prefix cannot be discovered. Non-test sources that mention a reached name remain in `too_large`, not
+`test_files_over_limit`.
 
 ```bash
 git diff origin/main... > change.diff
@@ -194,7 +196,7 @@ A list that is not every test file and is over half of them, 20 or more, says so
 | `--limit` cut the list; `--depth` stopped the walk                                                           | `truncated`, `deeper`   |
 | a changed file that may be a test is not in the index: no plugin reads its language, it is excluded          | `tests_not_indexed`     |
 | a file over the size limit, so in no index, has a name the change reaches or, with `all`, a test's path      | `too_large`             |
-| a test over the size limit was searched in its first 8 KiB alone, and the change is not named there          | `test_files_over_limit` |
+| a test over the size limit: its first 8 KiB do not name the change, or were not read                         | `test_files_over_limit` |
 | the diff is cut in a hunk, or in a head, of a hunk or a file (`\| head`, an output limit): lines are missing | `cut`                   |
 | it should be every test file, and the index knows none                                                       | `all`, `total` 0        |
 

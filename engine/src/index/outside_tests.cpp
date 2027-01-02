@@ -17,10 +17,12 @@ std::optional<std::vector<std::uint32_t>> outside_tests(const IndexSnapshot& sna
     std::vector<bool> matched(outside->size(), false);
     bool oversized = false;
     for (const auto& file : tests.over_limit({})) {
+        if (file.unknown) {
+            continue; // data, which starts no program: a pattern of nothing else matches no test
+        }
         for (std::size_t i = 0; i < matched.size(); ++i) {
             if ((*outside)[i].pattern.covers(file.path)) {
-                matched[i] = true;
-                oversized = oversized || !file.unknown;
+                matched[i] = oversized = true;
             }
         }
     }

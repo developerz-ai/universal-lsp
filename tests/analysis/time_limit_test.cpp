@@ -48,10 +48,8 @@ TEST(TimeLimit, ATextWithoutAnEndIsLeftWhereNobodyHoldsALimit) {
     const auto& tsx = test::language("tsx");
     const parse::ParseRequest request{
         .language = tsx.ts_language(), .bytes = text, .old_tree = nullptr, .included_ranges = {}};
-    static_cast<void>(test::extract("tsx", "let a;\n")); // its queries are compiled by now
     const test::HeldClock clock(10ms);
     EXPECT_FALSE(parse::parse(request, {}).has_value());
-    EXPECT_FALSE(extract::extract_file_facts(tsx, text, {}).has_value());
     EXPECT_FALSE(parse::TimeLimit::held()) << "it ends with the text";
     const parse::TimeLimit own(0ms);
     EXPECT_FALSE(parse::parse(request, {}).has_value());
@@ -68,6 +66,20 @@ TEST(TimeLimit, StopsTheQueriesOverATreeAlreadyParsed) {
     ASSERT_TRUE(tree.has_value());
     parse::TimeLimit limit(0ms);
     EXPECT_FALSE(extract::extract_from_tree(rust, tree.value().get(), text, {}).has_value());
+}
+
+// The parser's limit ends with the parser: the extraction has its own.
+TEST(TimeLimit, TheQueriesStopWhereNobodyHoldsALimit) {
+    const auto text = repeated("/// \n", 5'000) + "fn g() {}\n";
+    const auto& rust = test::language("rust");
+    static_cast<void>(test::extract("rust", "fn f() {}\n")); // its queries are compiled by now
+    const auto tree = parse::parse(
+        {.language = rust.ts_language(), .bytes = text, .old_tree = nullptr, .included_ranges = {}},
+        {});
+    ASSERT_TRUE(tree.has_value());
+    const test::HeldClock clock(1s);
+    EXPECT_FALSE(extract::extract_from_tree(rust, tree.value().get(), text, {}).has_value());
+    EXPECT_FALSE(parse::TimeLimit::held());
 }
 
 // For a walk of our own over a tree, which polls nothing by itself.

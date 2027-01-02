@@ -106,6 +106,14 @@ TEST_F(CliAffectedLarge, LargeDataBesideAnOutsideTestLeavesTheListAsShort) {
     files.emplace_back("tests/e2e/dump.txt", std::string(std::size_t{5} << 20, '\n'));
     files.emplace_back("ulsp.toml", "[affected]\noutside = [\"tests/e2e/**\"]\n");
     expect_whole(affected(files, "pkg/leaf.py"), "tests/e2e/test_cli.py\n");
+    // Alone it is no reason to take the pattern: with no test that starts the program, the list
+    // would be short, and say nothing of it.
+    files.back().second = "[affected]\noutside = [\"tests/e2e/*.txt\"]\n";
+    const auto refused = affected(files, "pkg/leaf.py");
+    EXPECT_NE(refused.exit, Exit::ok) << refused.out;
+    EXPECT_EQ(refused.out, "");
+    EXPECT_NE(refused.err.find("'tests/e2e/*.txt' matches no test file"), std::string::npos)
+        << refused.err;
 }
 
 TEST_F(CliAffectedLarge, AChangedOverLimitTestSelectsItselfWithoutANameMatch) {

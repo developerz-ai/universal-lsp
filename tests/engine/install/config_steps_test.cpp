@@ -151,7 +151,16 @@ TEST(ConfigInSteps, TheNextCommandGivesBackWhatAKilledOneHadTaken) {
         ASSERT_TRUE(back) << back.error().what();
         EXPECT_EQ(back.value().find("recovered ") != std::string::npos, taken) << back.value();
         const auto text = slurp(config.file);
-        EXPECT_TRUE(text == "before" || (!taken && text == "installed")) << text;
+        const auto kept = back.value().find("kept a previous");
+        if (text == "before") {
+            EXPECT_EQ(kept, std::string::npos) << "it is in its place: " << back.value();
+        } else {
+            EXPECT_FALSE(taken);
+            EXPECT_EQ(text, "installed");
+            EXPECT_TRUE(config.holds_somewhere("before"));
+            EXPECT_EQ(back.value().find("kept a previous", kept + 1), std::string::npos)
+                << "twice: " << back.value();
+        }
     }
     EXPECT_GE(gone, 1) << "while nothing has the name";
 }

@@ -33,6 +33,7 @@ std::string config_operation_id();
 /// tools do (engine/src/edit/staged_file_*.hpp): whenever this process ends, the name
 /// holds all of the old contents or all of the new. What the swap takes out is held
 /// against what the edit was planned on, so a save by the editor meanwhile goes back.
+/// Where the disk has no swap it is done in steps, and for a moment nothing has the name.
 /// A new config and a removal only ever create, or take, the name.
 class ConfigPublication {
 public:
@@ -66,6 +67,8 @@ private:
     void mark(std::string_view name, std::string_view text) const;
     /// Whether `path` holds the config the edit was planned on.
     bool holds_expected(const std::filesystem::path& path) const;
+    /// Whether what is held is the staged file, and not one that was taken out.
+    bool holds_staged() const;
     core::Result<std::monostate> remove_captured();
     core::Result<std::monostate> replace_captured(const std::function<void()>& before_swap);
     core::Result<std::monostate> replace_without_swap();

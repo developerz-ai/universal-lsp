@@ -183,7 +183,9 @@ std::string clear_staging(const fs::path& dir, std::string_view operation,
             keep(path / staging::previous);
         }
         if (stage) {
-            if (const auto taken = staging::taken_out(*stage)) {
+            const auto taken = staging::taken_out(*stage);
+            // With a second name it is `previous`, or the config in its place.
+            if (taken && !(fs::hard_link_count(*taken, error) > 1 && !error)) {
                 keep(*taken);
             }
         }

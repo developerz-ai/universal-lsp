@@ -209,7 +209,7 @@ ulsp_add_test(analysis_resolve_test
             resolve_python_outside_test.cpp
             language_names_test.cpp known_limits_test.cpp resolve_member_or_else_test.cpp
             scoped_rows_test.cpp import_bindings_test.cpp several_modules_test.cpp
-            two_colons_test.cpp
+            two_colons_test.cpp calls_elsewhere_test.cpp
             resolve_type_parameters_test.cpp resolve_kotlin_extensions_test.cpp
             resolve_kotlin_receivers_test.cpp resolve_kotlin_source_sets_test.cpp
             resolve_extension_methods_test.cpp resolve_extension_candidates_test.cpp

@@ -21,7 +21,7 @@ def module Shop::Accounts::Admin @40:1-40:31 name@40:9-40:30 sig="package Shop::
 def function greet#1 @44:1-47:2 name@44:5-44:10 sig="sub greet"
 ref call bless @17:12-17:17 in=new
 ref call _display_name @26:15-26:28 in=greet
-ref call find_by_id @36:27-36:37 in=find
+ref call find_by_id @36:27-36:37 in=find recv=?
 ref call new @37:20-37:23 in=find
 ref inherit Shop::Accounts @42:25-42:39
 ref call SUPER::greet @46:30-46:42 in=greet

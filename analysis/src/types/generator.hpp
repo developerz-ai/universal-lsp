@@ -2,11 +2,10 @@
 // its type rule (rules.hpp). Scopes and let-generalization live here; the
 // solver only sees terms and constraints.
 //
-// Recursion follows the tree and is capped twice: at kMaxNodeDepth levels
-// (kMaxExprDepth for expressions, which spend two frames per node: expr ->
-// call -> expr), and at kMaxWalkStack bytes of stack below where the walk
-// began. A deeper subtree is unknown. The level caps make the answer the same
-// on every compiler; the byte cap is what guarantees no input overflows the
+// Recursion follows the tree and is capped twice: at kMaxNodeDepth levels (kMaxExprDepth for
+// expressions, which spend two frames per node: expr -> call -> expr), and at kMaxWalkStack
+// bytes of stack below where the walk began. A deeper subtree is unknown. The level caps make
+// the answer the same on every compiler; the byte cap is what guarantees no input overflows the
 // stack, since a level costs whatever frame size the compiler gives it.
 #ifndef ULSP_ANALYSIS_SRC_TYPES_GENERATOR_HPP
 #define ULSP_ANALYSIS_SRC_TYPES_GENERATOR_HPP
@@ -178,10 +177,8 @@ private:
     bool alias(TSNode n, const NodeRule& r);
     /// TypeScript's `interface A {}` and `type A = {}` in a function: a type, and no value.
     bool type_alone(TSNode n) const;
-    bool type_hides(std::string_view name) const; // one is nearer than any value of the name
-    /// A type parameter is, where types and values share their names: `T()` makes one of no class
-    /// that is called `T`.
-    bool parameter_hides(std::string_view name) const;
+    bool type_hides(std::string_view name) const;      // one is nearer than any value of the name
+    bool parameter_hides(std::string_view name) const; // a type parameter is, where both share them
     /// Rust: the type of the alias itself, for whoever reads a value of it.
     void alias_type(TSNode n, const NodeRule& r, int depth);
     /// `class App(val repo: Repo)`: the members its header declares.

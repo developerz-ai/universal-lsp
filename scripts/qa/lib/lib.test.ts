@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { run } from '../../lib/cmd.ts';
@@ -46,6 +46,14 @@ it('ends a hanging command at its deadline, not only the GNU time around it', as
   const state = Bun.spawnSync(['ps', '-o', 'stat=', '-p', readFileSync(pid, 'utf8').trim()]);
   expect(state.stdout.toString()).not.toMatch(/^[^Z]/);
 }, 20_000);
+
+it('measures a command where GNU time is, and runs it where it is not', async () => {
+  using scratch = scratchDir('ulsp-timed-');
+  const done = await timed([process.execPath, '-e', 'console.log(1)'], { scratch: scratch.dir });
+  expect(done).toMatchObject({ code: 0, stdout: '1\n', stderr: '' });
+  expect([done.rssKib !== null, done.cpuMs !== null]).toEqual([hasGnuTime(), hasGnuTime()]);
+  if (process.platform === 'linux') expect(hasGnuTime()).toBe(existsSync('/usr/bin/time'));
+});
 
 describe('GNU time side file', () => {
   it('reads RSS and the exit, and a signal note', () => {

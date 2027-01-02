@@ -296,6 +296,23 @@ TEST(TypesJava, AnAnnotatedTypeParameterIsStillOne) {
     EXPECT_EQ(test::type_at(test::infer_text("java", text), text, "x ="), "<none>");
 }
 
+/// It was read as the field of the class around, and what is called on it as that one's.
+TEST(TypesJava, AConstantOfAnInterfaceHidesTheFieldOfTheClassAroundIt) {
+    const std::string text = "class Store {}\nclass Cache {}\n"
+                             "class Repo {\n  Store item; Store side;\n"
+                             "  interface Line {\n"
+                             "    Cache item = new Cache(), side = new Cache();\n"
+                             "    default void f() { var own = item; var second = side; }\n"
+                             "    static void g(Store item) { var given = item; }\n"
+                             "  }\n"
+                             "  void h() { var outer = item; }\n}\n";
+    const auto in = test::infer_text("java", text);
+    EXPECT_EQ(test::type_at(in, text, "own ="), "Cache");
+    EXPECT_EQ(test::type_at(in, text, "second ="), "Cache");
+    EXPECT_EQ(test::type_at(in, text, "given ="), "Store");
+    EXPECT_EQ(test::type_at(in, text, "outer ="), "Store");
+}
+
 TEST(TypesJava, HoverIsSpelledAsTheLanguageIs) {
     const std::string text = "class Store { String get(String key) { return key; } }\n"
                              "class App { Store[] all(int n) { return null; } }\n";

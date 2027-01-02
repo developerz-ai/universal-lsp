@@ -16,7 +16,7 @@ struct DefinedIn {
 };
 
 enum class SideBySide : std::uint8_t {
-    apart,   // by what they are: a type and a function of Rust, a field and a method of Java
+    apart,   // by what they are: a type and a macro of Rust, a field and a method of Java
     perhaps, // functions that may take other arguments, where a call tells by those
     hidden,  // one name, one of the two
 };

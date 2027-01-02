@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <iterator>
+#include <numeric>
 #include <utility>
 
 namespace ulsp::lsp::detail {
@@ -18,13 +19,8 @@ bool of_a_type(const FileFacts& facts, std::uint32_t def) {
 }
 
 std::vector<const LocalNames::Use*> Local::uses() const {
-    std::vector<const LocalNames::Use*> out;
-    for (const auto& use : names->uses()) {
-        if (use.variable == variable) {
-            out.push_back(&use);
-        }
-    }
-    return out;
+    const auto all = view->declared({}).uses(variable);
+    return {all.begin(), all.end()};
 }
 
 DeclaredNames::DeclaredNames(const FileFacts& facts, const LocalNames* names) : names_(names) {
@@ -42,8 +38,33 @@ DeclaredNames::DeclaredNames(const FileFacts& facts, const LocalNames* names) : 
     for (std::size_t i = 1; i < imports_.size(); ++i) { // one may stand in another
         imports_[i].end = std::max(imports_[i].end, imports_[i - 1].end);
     }
+    for (std::uint32_t i = 0; i < facts.imports.size(); ++i) {
+        for (std::uint32_t k = 0; k < facts.imports.bound_count[i]; ++k) {
+            const auto name = facts.imports.bound_names[facts.imports.first_bound[i] + k];
+            binding_[facts.str(name)].push_back(facts.imports.range[i].bytes);
+        }
+    }
+    const auto& refs = facts.refs;
+    for (std::uint32_t r = 0; r < refs.size(); ++r) {
+        if (refs.receiver[r].length != 0 && refs.receiver_is_path[r] == 0) {
+            members_[facts.str(refs.name[r])].push_back(r);
+        }
+    }
     if (names == nullptr) {
         return;
+    }
+    first_.assign(names->variables().size() + 1, 0);
+    for (const auto& use : names->uses()) {
+        first_[use.variable < names->variables().size() ? use.variable + 1 : 0] += 1;
+    }
+    first_[0] = 0; // those of no variable
+    std::partial_sum(first_.begin(), first_.end(), first_.begin());
+    uses_.resize(first_.back());
+    auto next = first_;
+    for (const auto& use : names->uses()) {
+        if (use.variable < names->variables().size()) {
+            uses_[next[use.variable]++] = &use;
+        }
     }
     const auto scopes = names->index().scopes();
     for (std::uint32_t d = 0; d < defs.size(); ++d) {
@@ -69,6 +90,20 @@ std::span<const DeclaredNames::Placed> DeclaredNames::at(std::uint32_t position)
 std::span<const std::uint32_t> DeclaredNames::called(std::string_view name) const {
     const auto known = called_.find(name);
     return known == called_.end() ? std::span<const std::uint32_t>{} : known->second;
+}
+
+std::span<const LocalNames::Use* const> DeclaredNames::uses(std::uint32_t variable) const {
+    return std::span(uses_).subspan(first_[variable], first_[variable + 1] - first_[variable]);
+}
+
+std::span<const Span> DeclaredNames::binding(std::string_view name) const {
+    const auto known = binding_.find(name);
+    return known == binding_.end() ? std::span<const Span>{} : known->second;
+}
+
+std::span<const std::uint32_t> DeclaredNames::members(std::string_view name) const {
+    const auto known = members_.find(name);
+    return known == members_.end() ? std::span<const std::uint32_t>{} : known->second;
 }
 
 bool DeclaredNames::imports(std::uint32_t position) const {

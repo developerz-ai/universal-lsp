@@ -260,7 +260,7 @@ std::vector<Symbol> twins(Service& service, const Symbol& symbol, const std::sto
 
 Places::Text Places::doc(const ViewPtr& view) {
     views_.push_back(view);
-    return {view->uri(), &view->locator(), view->client_version()};
+    return {view->uri(), &view->locator(), view->content(), view->client_version()};
 }
 
 std::optional<Places::Text> Places::file(const Folder& folder, std::string_view relative) {
@@ -280,8 +280,10 @@ std::optional<Places::Text> Places::file(const Folder& folder, std::string_view 
         }
         found =
             disk_.emplace(key, std::make_unique<Owned>(std::string(mapped.value().view()))).first;
+        held_ += found->second->text.size();
     }
-    return Text{service_.uri_for(folder, relative), &found->second->locator};
+    return Text{service_.uri_for(folder, relative), &found->second->locator,
+                found->second->content};
 }
 
 std::optional<DefPlace> place(Places& places, const Symbol& symbol, const std::stop_token& stop) {
@@ -300,8 +302,7 @@ std::optional<DefPlace> place(Places& places, const Symbol& symbol, const std::s
         } else if (symbol.snap && symbol.param_file != kNone) {
             const auto& indexed = symbol.snap->files()[symbol.param_file];
             auto text = places.file(*symbol.folder, indexed->path);
-            if (!text || (symbol.requires_exact_text &&
-                          core::hash128(text->locator->text()) != indexed->content)) {
+            if (!text || (symbol.requires_exact_text && text->content != indexed->content)) {
                 return std::nullopt;
             }
             facts = snapshot_facts(*symbol.snap, symbol.param_file);
@@ -337,8 +338,7 @@ std::optional<DefPlace> place(Places& places, const Symbol& symbol, const std::s
         const std::uint32_t file = symbol.snap->row_file(symbol.row);
         const auto& indexed = symbol.snap->files()[file];
         auto text = places.file(*symbol.folder, indexed->path);
-        if (!text || (symbol.requires_exact_text &&
-                      core::hash128(text->locator->text()) != indexed->content)) {
+        if (!text || (symbol.requires_exact_text && text->content != indexed->content)) {
             return std::nullopt;
         }
         out.facts = snapshot_facts(*symbol.snap, file);

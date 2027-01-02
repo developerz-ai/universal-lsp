@@ -287,7 +287,7 @@ std::vector<Site> uses_ahead(Service& service, Places& places, const Symbol& sym
             if (!now || now->locator->text().find(symbol.name) == std::string_view::npos) {
                 continue; // it is gone from the disk, or has no use of it
             }
-            if (core::hash128(now->locator->text()) != record.content) {
+            if (now->content != record.content) {
                 // It was written since: nothing that the index has of it says what it may mean.
                 for (const auto& anew : as_new(service, symbol.folder, snap, {f})) {
                     add_written(uses, places, asked_of(service, symbol.folder, snap, anew, stop),

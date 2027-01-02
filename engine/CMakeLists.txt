@@ -608,6 +608,7 @@ add_library(ulsp_index
     src/lsp/unsaved.cpp
     src/lsp/unsaved_documents.cpp
     src/lsp/unsaved_uses.cpp
+    src/lsp/uses_of_many.cpp
     src/lsp/wire.cpp
     src/lsp/workspace_edit.cpp
     src/mcp/code_tools.cpp

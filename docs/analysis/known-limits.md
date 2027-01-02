@@ -935,8 +935,6 @@ What a request about one place leaves out. Each answers less and nothing wrong, 
   `tow(rope=1)`. In a call that stands as it was indexed it has, wherever in the file that is by now.
 - **A call that only its name speaks for is in no call hierarchy until the save**: `other.moor()` on a
   value whose type no declaration spells. The jump at it offers what is called so.
-- **`codeLens` counts what the index has, by its edges**: in a buffer that is not saved, and where one
-  function writes two things of one name, the number may be another than `references` lists.
 - **A new type of a language with packages (Java, Kotlin, C#, Go) that two open files share before
   either is saved** is known in its own. A rename of it names the uses in the other and is refused until
   the save.

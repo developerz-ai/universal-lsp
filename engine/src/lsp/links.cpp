@@ -1,14 +1,17 @@
 // L5: documentLink (each import whose module is a file here) and
-// codeLens (how many places reference each definition — the same reference
-// sites `references` and `rename` use).
-#include "engine/index/callers.hpp"
-#include "engine/index/reference_sites.hpp"
-#include "index/file_refs.hpp"
+// codeLens (how many places reference each definition: as many as
+// `references` lists).
+#include "engine/core/error.hpp"
+#include "lsp/asked.hpp"
 #include "lsp/features.hpp"
 #include "lsp/imported.hpp"
 #include "lsp/navigation.hpp"
+#include "lsp/uses_of_many.hpp"
 
 #include <algorithm>
+#include <map>
+#include <optional>
+#include <utility>
 
 namespace ulsp::lsp::detail {
 namespace {
@@ -99,6 +102,43 @@ bool lensed(DefKind kind) noexcept {
     return analysis::extract::callable(kind) || analysis::extract::names_type(kind);
 }
 
+/// What the lens of each definition of the document counts: what `textDocument/references` at its
+/// name lists. By the row of the definition.
+std::map<std::uint32_t, std::size_t> counted(Service& service, Asked& ask) {
+    const FileFacts& facts = ask.facts;
+    std::vector<std::uint32_t> defs;
+    std::vector<Symbol> symbols;
+    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+        if (!lensed(facts.defs.kind[d])) {
+            continue;
+        }
+        const auto name = facts.defs.name_range[d].bytes;
+        auto its =
+            resolve(ask, {Cursor::Kind::definition, d, std::string(facts.str(facts.defs.name[d])),
+                          name.begin, name.end, d});
+        if (!its.empty()) {
+            defs.push_back(d);
+            symbols.push_back(std::move(its.front()));
+        }
+    }
+    UsesOfMany many(service, ask.ctx.snap, symbols, ask.stop);
+    std::map<std::uint32_t, std::size_t> out;
+    std::optional<Places> places; // one file is read for all that it uses
+    for (std::size_t i = 0; i < symbols.size(); ++i) {
+        if (ask.stop.stop_requested()) {
+            throw core::Cancelled("lsp codeLens", "stopped while uses were counted",
+                                  "none: the request was cancelled");
+        }
+        // But not held for ever: thousands of files use what one of Kubernetes defines.
+        constexpr std::size_t most_held = std::size_t{64} << 20U;
+        if (!places || places->held() > most_held) {
+            places.emplace(service);
+        }
+        out.emplace(defs[i], all_uses(service, *places, symbols[i], false, ask.stop, &many).size());
+    }
+    return out;
+}
+
 rpc::MutVal lenses(Service& service, rpc::RequestContext& context, const ViewPtr& view) {
     rpc::MutDoc& out = context.out();
     rpc::MutVal list = out.array();
@@ -107,23 +147,12 @@ rpc::MutVal lenses(Service& service, rpc::RequestContext& context, const ViewPtr
     if (!hit || !hit->folder->lacks_after_catching_up(context.stop()).empty()) {
         return list; // counts come from the index, and of a part of it they are too low
     }
-    const Context ctx = context_of(service, *view, context.stop());
-    if (!ctx.snap || !ctx.file) {
+    Asked ask(service, view, context.stop());
+    if (!ask.ctx.snap) {
         return list;
     }
-    const FileFacts& facts = view->facts(context.stop());
-    indexer::FileRefs read(*ctx.snap); // the files that use one of them mostly use more
-    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
-        context.throw_if_cancelled();
-        const Row row = indexed_row(*ctx.snap, *ctx.file, *view, d, context.stop());
-        if (!lensed(facts.defs.kind[d]) || row == kNoRow) {
-            continue;
-        }
-        const auto node = ctx.snap->row_node(row);
-        const std::size_t count = indexer::reference_sites(*ctx.snap, node, {}, &read).size() +
-                                  indexer::construction_sites(*ctx.snap, node, &read).size() +
-                                  indexer::alias_sites(*ctx.snap, node, &read).size();
-        const auto name = facts.defs.name_range[d].bytes;
+    for (const auto& [def, count] : counted(service, ask)) {
+        const auto name = ask.facts.defs.name_range[def].bytes;
         rpc::MutVal command = out.object();
         out.set(command, "title",
                 out.string(std::to_string(count) + (count == 1 ? " reference" : " references")));

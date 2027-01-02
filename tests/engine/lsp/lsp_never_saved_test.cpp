@@ -261,6 +261,35 @@ TEST_F(LspNeverSaved, ATypeOfAModuleIsNotTheOneThatIsImportedByItsName) {
     EXPECT_EQ(jump(spot("cove/new.py", "run", 1)), Places{spot("cove/b.py", "run")});
 }
 
+// `q: Till` is of what the module has by the name once it was read.
+TEST_F(LspNeverSaved, AClassWhoseNameIsGivenAValueIsNotProven) {
+    const std::string go = "\n\ndef go(q: Till):\n    return q.run()\n";
+    const auto run = spot("cove/a.py", "run");
+    create("cove/none.py",
+           "try:\n    from cove.a import Till\nexcept ImportError:\n    Till = None\n" + go);
+    create("cove/first.py", "Till = None\nfrom cove.a import Till\n" + go);
+    create("cove/said.py", "from cove.a import Till\n\nTill: type\n" + go);
+    const auto proven = (Places{run, spot("cove/first.py", "run"), spot("cove/none.py", "run"),
+                                spot("cove/said.py", "run")});
+    EXPECT_EQ(renamed(run), proven) << refusal(run);
+
+    create("cove/own.py",
+           "from far import wrap\n\n\nclass Till:\n    def run(self):\n        return 3\n\n\n"
+           "Till = wrap(Till)\n" +
+               go);
+    refused_for(spot("cove/own.py", "run"), "cove/own.py:13");
+    edit("cove/own.py", "Till = wrap(Till)\n", "");
+    EXPECT_EQ(renamed(spot("cove/own.py", "run")).value_or(Places{}).size(), 2U);
+
+    create("cove/two.py", "import cove.b\nfrom cove.a import Till\n\nTill = cove.b.Till\n" + go);
+    refused_for(run, "cove/two.py:8");
+    edit("cove/two.py", "Till = cove.b.Till", "");
+    EXPECT_EQ(renamed(run).value_or(Places{}).size(), 5U) << refusal(run);
+    create("cove/two.py",
+           "import cove.b\nfrom cove.a import Till\n\nif cove.b:\n    Till = cove.b.Till\n" + go);
+    refused_for(run, "cove/two.py:9");
+}
+
 // The scopes of Python know both names, as they know a variable.
 TEST_F(LspNeverSaved, AClassAndItsMethodAreImplementedInItsOwnText) {
     const std::string body = "def run(self):\n        return 1\n";

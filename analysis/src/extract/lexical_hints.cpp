@@ -75,7 +75,13 @@ std::string_view object_ending_at(std::string_view s, std::uint32_t end, MemberS
     if (syntax.decorator && name.starts_with('@')) {
         name.remove_prefix(1);
     }
-    return name;
+    if (!syntax.escape || name.empty() || !s.substr(skip_fwd(s, end, space)).starts_with("::")) {
+        return name;
+    }
+    const auto front = s.substr(0, end - name.size());
+    const bool escaped =
+        front.ends_with("r#") && (front.size() == 2 || !ident(front[front.size() - 3]));
+    return escaped ? s.substr(front.size() - 2, name.size() + 2) : name;
 }
 
 /// The name in front of the access at `access`; none when a comment may hide it.

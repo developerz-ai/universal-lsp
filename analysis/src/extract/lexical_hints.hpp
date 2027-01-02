@@ -37,6 +37,9 @@ struct MemberSyntax {
     GlobalPath global = GlobalPath::none;
     /// `self` is a name like any other (C): `self->dims.side` is of `self->dims`, not of `dims`.
     bool plain_self = false;
+    /// `r#type::f()` (Rust): of a module or type, which has its name with the `r#`. Of a variable
+    /// the bindings have it without.
+    bool escape = false;
 };
 
 /// Which constructor-shaped initializers a language has beyond `new Foo(`.

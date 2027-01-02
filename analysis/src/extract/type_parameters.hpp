@@ -4,6 +4,7 @@
 #define ULSP_ANALYSIS_SRC_EXTRACT_TYPE_PARAMETERS_HPP
 
 #include "analysis/extract/file_facts.hpp"
+#include "analysis/extract/vocabulary.hpp"
 
 #include <tree_sitter/api.h>
 
@@ -18,6 +19,12 @@ struct TypeParameter {
     std::string_view name; // a view into the source
     Span scope;            // the declaration that has it
 };
+
+/// Whether a type parameter of the name may be meant by a use in `context`: in `x: T`, `new T()`
+/// and `T{}`; in Go's `T(x)` and Swift's `T()` too, where a type is called. Not where types and
+/// values have names of their own (Rust's `T(1)`, Kotlin's `T()`), nor by `value`, ECMAScript's
+/// `new T()`.
+bool names_a_type(RefContext context, std::string_view language, bool value);
 
 /// The node a type parameter list declares its names over: the declaration it is in;
 /// a null node when it declares nothing (Python's `list[T]`).

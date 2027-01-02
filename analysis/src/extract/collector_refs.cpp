@@ -25,6 +25,7 @@
 #include "ruby_rebinds.hpp"
 #include "swift_labels.hpp"
 #include "text_scan.hpp"
+#include "type_parameters.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -69,7 +70,7 @@ Receiver stated_receiver(TSNode qualifier, std::string_view source, bool rust, b
         !text.empty() && text.size() <= longest && std::ranges::all_of(text, [rust](char c) {
             const auto byte = static_cast<unsigned char>(c);
             return c == '.' || c == '\\' || c == '_' || byte >= 0x80 || std::isalnum(byte) != 0 ||
-                   (rust && c == ':');
+                   (rust && (c == ':' || c == '#')); // `r#type`
         });
     if (!name) {
         return {.text = "?"};
@@ -172,7 +173,8 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
                                         : f.language == "rust" ? GlobalPath::rust
                                         : ruby                 ? GlobalPath::after_space
                                                                : GlobalPath::none,
-                              .plain_self = f.language == "c"};
+                              .plain_self = f.language == "c",
+                              .escape = rust};
     // `auto size() const -> Size;`: in C++ a type behind an arrow is what is returned, and no
     // member.
     auto type_syntax = syntax;
@@ -261,10 +263,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         // `N` of Rust's `fn f<const N: usize>()` is read as a value is. So is what a class of
         // ECMAScript extends: in `class Row<Base> extends Base {}` it is no parameter.
         const bool value = script && std::string_view(ts_node_type(r.name)) == "identifier";
-        const bool names_a_type = r.context == RefContext::type ||
-                                  (r.context == RefContext::inherit && !value) ||
-                                  (rust && r.context == RefContext::read);
-        if (names_a_type && receiver.text.empty() &&
+        if (names_a_type(r.context, f.language, value) && receiver.text.empty() &&
             type_parameter(parse::node_text(r.name, source_), r.name)) {
             continue;
         }

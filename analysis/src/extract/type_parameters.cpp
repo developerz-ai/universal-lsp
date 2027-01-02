@@ -101,6 +101,23 @@ TSNode type_parameter_scope(TSNode list) {
                : TSNode{};
 }
 
+bool names_a_type(RefContext context, std::string_view language, bool value) {
+    switch (context) {
+    case RefContext::type:
+        return true;
+    case RefContext::inherit:
+    case RefContext::instantiate:
+        return !value;
+    case RefContext::read:
+        return language == "rust";
+    case RefContext::call:
+        return language == "go" || language == "swift" || language == "python" ||
+               language == "dart";
+    default:
+        return false;
+    }
+}
+
 std::pmr::vector<TypeParameter> declared_type_parameters(std::span<const TSNode> lists,
                                                          std::string_view language,
                                                          std::string_view source,

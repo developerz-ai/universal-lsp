@@ -257,7 +257,7 @@ TEST_F(KilledCheckpoint, ASnapshotThatFailsTakesNoNameAway) {
                 return Went::well;
             }
         };
-        for (int nth = 1; nth <= 10; ++nth) { // two tries of its sixteen
+        for (int nth = 1; nth <= 11; ++nth) { // two tries of its sixteen
             SCOPED_TRACE((links ? "linked, before change " : "copied, before change ") +
                          std::to_string(nth));
             fs::remove_all(to);

@@ -152,6 +152,7 @@ TEST_F(EngineMcpTakenByAnOverload, SaysWhichOfThemACallMayRun) {
                                     "  int load(Object a) { return 1; }\n"
                                     "  int fetch(String a) { return 2; }\n"
                                     "  int stow(String a, int b) { return 3; }\n"
+                                    "  int take(int a) { return 4; }\n"
                                     "  int go() { return load(\"a\"); }\n}\n");
     spit(repo() / "dock/Base.java", "package dock;\nclass Base {\n"
                                     "  int fetch(String a) { return 2; }\n"
@@ -162,7 +163,7 @@ TEST_F(EngineMcpTakenByAnOverload, SaysWhichOfThemACallMayRun) {
     start();
     const std::string may = "takes as many arguments, so a call may run the other of the two from "
                             "then on: ";
-    const std::string never = "takes another number of arguments, so no call changes: ";
+    const std::string never = "takes other arguments, so no call changes: ";
 
     struct Case {
         std::string handle;
@@ -174,6 +175,7 @@ TEST_F(EngineMcpTakenByAnOverload, SaysWhichOfThemACallMayRun) {
     for (const auto& c :
          {Case{"quay/Till.java:Till.load", "fetch", may + "quay/Till.java:4\n", true},
           Case{"quay/Till.java:Till.load", "stow", never + "quay/Till.java:5\n", false},
+          Case{"quay/Till.java:Till.fetch", "take", never + "quay/Till.java:6\n", false},
           Case{"dock/Desk.java:Desk.load", "fetch", may + "dock/Base.java:3\n", true},
           Case{"dock/Desk.java:Desk.load", "stow", never + "dock/Base.java:4\n", false}}) {
         const auto r =

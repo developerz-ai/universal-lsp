@@ -222,7 +222,9 @@ void dependents_of_bindings(Workspace& ws, const extract::FileFacts* before,
         }
     };
     const auto told = [&](const extract::FileFacts& facts) {
-        return facts.language == "python" || DefinitionReaders::of(ws, facts.language);
+        // What a namespace of Clojure requires is seen in it alone, and no definition has a type.
+        return facts.language == "python" || facts.language == "clojure" ||
+               DefinitionReaders::of(ws, facts.language);
     };
     if (handed_on || !told(after) || (before != nullptr && !told(*before))) {
         // Others show an import to more than that: C++ to whoever includes the file.

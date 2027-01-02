@@ -433,7 +433,7 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
         const auto name = at == kNoId ? std::string(text(callee)) : seen_name(text(callee), at);
         return called_as(solver_, store_.external(store_.intern(name)), n, args, why(n, "call"));
     };
-    if (bound != nullptr && bound->overloaded) {
+    if (bare && ((bound != nullptr && bound->overloaded) || parameter_hides(text(callee)))) {
         for (const auto a : arg_nodes) {
             (void)expr(a, depth + 1);
         }

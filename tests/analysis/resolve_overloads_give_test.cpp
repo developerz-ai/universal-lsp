@@ -276,7 +276,7 @@ EdgeCase outside(const char* what, const std::string& own, const std::string& mo
 const std::string kTwoKits = "  fun kit(a: Int): Kit = Kit()\n  fun kit(a: String): Kit = Kit()\n";
 
 /// `body` in a class that has a `kit()` from its base, beside an extension of the name for `Box`.
-EdgeCase extended(const char* what, const std::string& body) {
+EdgeCase extended(const char* what, const std::string& body, const char* expected) {
     return {what,
             {{"use.kt", std::string(kKotlin.made) +
                             "class Box\nfun Box.kit(): Kot = Kot()\n"
@@ -286,7 +286,7 @@ EdgeCase extended(const char* what, const std::string& body) {
                             body + " }\n}\n"}},
             "use.kt:Use.bare",
             "use.kt:Kot.read",
-            "candidate"};
+            expected};
 }
 
 /// `body` in a class that has two of its own, beside an extension for `Box`.
@@ -308,8 +308,9 @@ INSTANTIATE_TEST_SUITE_P(
         outside("Kotlin, one of the same", kTwoKits, "fun kit(): Kit = Kit()\n", "certain"),
         outside("Kotlin, an extension of what is not around", kTwoKits,
                 "fun String.kit(): Kot = Kot()\n", "certain"),
-        extended("Kotlin, that is none that is called", "val k = kit(); k.read()"),
-        extended("Kotlin, that may be none that is called", "on(\"\") { val k = kit(); k.read() }"),
+        extended("Kotlin, that is none that is called", "val k = kit(); k.read()", "none"),
+        extended("Kotlin, that may be none that is called", "on(\"\") { val k = kit(); k.read() }",
+                 "candidate"),
         // What a block runs on is asked of what that is given: the same call.
         in_a_block("Kotlin, in a block on what it gives", "val k = kit(); with(k) { k.read() }",
                    "certain"),

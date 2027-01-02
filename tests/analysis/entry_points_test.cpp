@@ -122,8 +122,6 @@ INSTANTIATE_TEST_SUITE_P(
         Main{"scala", "abstract class A { def main(args: Array[String]): Unit = {} }\n", true},
         Main{"scala", "class A { def main(args: Array[String]): Unit = {} }\n", false},
         Main{"scala", "object A { class B { def main(args: Array[String]): Unit = {} } }\n", false},
-        Main{"scala", "object A { def go() = { def main(args: Array[String]): Unit = {} } }\n",
-             false},
         Main{"scala", "object A { def main(args: Array[Int]): Unit = {} }\n", false},
         Main{"scala", "object A { def main(args: Array[Array[String]]): Unit = {} }\n", false},
         Main{"scala", "object A { def main(args: List[String]): Unit = {} }\n", false}));

@@ -28,6 +28,15 @@ EdgeCase rust(const char* what, std::map<std::string, std::string> more, const s
     return {what, {more.begin(), more.end()}, from, to, expected};
 }
 
+/// What `call` runs in a module that has a `mod r#type` beside that of the root.
+EdgeCase beside(const char* what, const std::string& call, const std::string& to) {
+    return rust(what,
+                {{"src/lib.rs", "pub mod r#type;\nmod desk { mod r#type { pub fn text() {} }\n"
+                                "fn run() { " +
+                                    call + "; } }\n"}},
+                "src/lib.rs:desk::run", to, "certain");
+}
+
 INSTANTIATE_TEST_SUITE_P(
     Rust, RustEscaped,
     ::testing::Values(
@@ -73,15 +82,18 @@ INSTANTIATE_TEST_SUITE_P(
               {"src/lib.rs", "mod dyn;\nfn run() { dyn::go(); }\n"},
               {"src/dyn.rs", "pub fn go() {}\n"}},
              "src/lib.rs:run", "src/dyn.rs:go", "certain"),
-        // Pinned: of a path in the code the extraction keeps what stands behind the escape, `type`
-        // of `r#type` and of `crate::r#type`, so which module it is stays a guess
-        // (docs/analysis/known-limits.md).
         rust("a path through it",
              {{"src/lib.rs", "pub mod r#type;\nfn run() { r#type::text(); }\n"}}, "src/lib.rs:run",
-             "src/type.rs:text", "candidate"),
-        rust("a path from the root beside a module of the name",
-             {{"src/lib.rs", "pub mod r#type;\nmod desk { mod r#type { pub fn text() {} }\n"
-                             "fn run() { crate::r#type::text(); } }\n"}},
-             "src/lib.rs:desk::run", "src/lib.rs:desk::r#type::text", "candidate")));
+             "src/type.rs:text", "certain")));
+
+// `text` in the code is of the module that the path before it leads to.
+INSTANTIATE_TEST_SUITE_P(
+    BesideAModuleOfTheName, RustEscaped,
+    ::testing::Values(beside("the nearest", "r#type::text()", "src/lib.rs:desk::r#type::text"),
+                      beside("that of the module", "self::r#type::text()",
+                             "src/lib.rs:desk::r#type::text"),
+                      beside("the root's", "crate::r#type::text()", "src/type.rs:text"),
+                      beside("that of the module around", "super::r#type::text()",
+                             "src/type.rs:text")));
 
 } // namespace

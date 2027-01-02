@@ -400,7 +400,8 @@ TEST_F(LspKeywordReceiverCollision, AKeywordCannotBorrowAnotherReceiversCallProo
     const auto on_disk = repo() / "keyword_owner.py";
     const auto original = slurp(on_disk);
     spit(on_disk, "# inserted before the indexed parameter\n" + original);
-    EXPECT_TRUE(locations(request("textDocument/definition", at(caller, 3, 21))).empty());
+    EXPECT_EQ(locations(request("textDocument/definition", at(caller, 3, 21))),
+              (std::vector<Loc>{{"keyword_owner.py", 1, 6}})); // where it stands by now
     spit(on_disk, original);
     open(callee, original, "python");
     EXPECT_EQ(locations(request("textDocument/definition", at(caller, 3, 21))),

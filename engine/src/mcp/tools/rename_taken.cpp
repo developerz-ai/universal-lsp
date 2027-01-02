@@ -173,7 +173,7 @@ std::string what_calls_run(const ToolEnv& env, std::span<const std::uint32_t> no
     for (const auto& [calls, what] :
          {std::pair{Calls::may_move, "takes as many arguments, so a call may run the other of the "
                                      "two from then on: "},
-          std::pair{Calls::stay, "takes another number of arguments, so no call changes: "}}) {
+          std::pair{Calls::stay, "takes other arguments, so no call changes: "}}) {
         constexpr std::size_t shown = 8;
         const auto& places = by_calls[calls];
         for (std::size_t i = 0; i < std::min(places.size(), shown); ++i) {

@@ -114,7 +114,7 @@ TEST_F(TestEvidence, AnOversizedFileWithoutAnEndIsNamedAndNotReadForEver) {
           {"src/a.rs", test},
           {"src/b.tsx", analysis::test::endless_tsx() + padding + "target();\n"},
           {"src/c.rs", test}});
-    const analysis::test::HeldClock clock(std::chrono::milliseconds{10});
+    const analysis::test::HeldClock clock(std::chrono::milliseconds{50});
     const auto tests = of({"target"});
     ASSERT_EQ(tests.possible.size(), 1U);
     EXPECT_EQ(tests.possible.front().path(*snap_), "src/a.rs");

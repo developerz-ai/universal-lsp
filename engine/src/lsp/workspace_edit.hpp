@@ -33,9 +33,9 @@ private:
     std::vector<ViewPtr> begun_;
 };
 
-/// Throws `ContentModified` when a file on the disk that has `name`, or that one of `edits` is of,
-/// is not what `snap`, the index of `folder`, has of it: written since, it may use the name where
-/// nothing was looked for, and something else may stand in the place of an edit.
+/// Throws `ContentModified` when a file on the disk that had `name` and has it still, or that one
+/// of `edits` is of, is not what `snap`, the index of `folder`, has of it: written since, it may
+/// use the name where nothing was looked for, and something else may stand in the place of an edit.
 void refuse_written_since(Service& service, const Folder& folder,
                           const indexer::IndexSnapshot& snap, std::string_view name,
                           const std::vector<Edit>& edits);

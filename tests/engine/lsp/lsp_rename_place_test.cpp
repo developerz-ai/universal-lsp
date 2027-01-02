@@ -16,6 +16,8 @@ struct Spot {
 
 class LspRenamePlace : public LspBuffers {
 protected:
+    void SetUp() override {} // each test shows files of its own
+
     Reply prepared(const Spot& at_it) {
         const auto [path, line, character] = spot(at_it.path, at_it.what);
         return request("textDocument/prepareRename", at(uri(path), line, character + at_it.skip));

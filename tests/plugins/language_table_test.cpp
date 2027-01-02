@@ -184,7 +184,8 @@ std::string type_bytes(const plugin::TypeRuleTables& tables) {
     }
     // `promise_type` and `array_type` hand on what they hold without a row, but in C.
     auto rows = wrappers;
-    const auto also = [&](const std::string& type, const std::vector<std::string>& gives) {
+    const auto also = [&](const std::string& type, const std::vector<std::string>& gives,
+                          std::uint32_t argument = 1) {
         const auto row = std::ranges::find_if(rows, [&](const plugin::TypeWrapperRule& w) {
             return std::ranges::find(w.types, type) != w.types.end();
         });
@@ -193,6 +194,7 @@ std::string type_bytes(const plugin::TypeRuleTables& tables) {
         } else if (!type.empty()) {
             plugin::TypeWrapperRule made;
             made.types = {type};
+            made.argument = argument;
             made.gives = gives;
             rows.push_back(std::move(made));
         }
@@ -200,6 +202,10 @@ std::string type_bytes(const plugin::TypeRuleTables& tables) {
     if (style != "c") {
         also(promise_type, {"await"});
         also(array_type, {"[]", "for"});
+    }
+    if (style == "go") { // a channel, and the values of a map
+        also("chan", {"recv", "range"});
+        also("map", {"[]", "for"}, 2);
     }
     if (!self_type.empty() || !rows.empty()) {
         frame(out, self_type);

@@ -358,7 +358,7 @@
   arguments: (arguments
     . [(line_comment) (block_comment)]* . (string_literal) @route.path
     . [(line_comment) (block_comment)]* . (call_expression function: (identifier) @route.mounts))) @route.prefix
-; Actix, Rocket: #[get("/users/{id}")] or #[actix_web::get(...)] on a function, with up to seven
+; Actix, Rocket: #[get("/users/{id}")] or #[actix_web::get(...)] on a function, with up to five
 ; other attributes and comments between them (not `*`: see #[test] above);
 ; Actix's .route("/x", web::get().to(show)), web::resource("/x").route(web::get().to(show)).
 ((attribute_item
@@ -368,7 +368,6 @@
       (scoped_identifier name: (identifier) @route.method)
     ] (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "any")
     arguments: (token_tree . [(line_comment) (block_comment)]* . (string_literal) @route.path))) @definition.route
-  . [(attribute_item) (line_comment) (block_comment)]? . [(attribute_item) (line_comment) (block_comment)]?
   . [(attribute_item) (line_comment) (block_comment)]? . [(attribute_item) (line_comment) (block_comment)]?
   . [(attribute_item) (line_comment) (block_comment)]? . [(attribute_item) (line_comment) (block_comment)]?
   . [(attribute_item) (line_comment) (block_comment)]? . (function_item) @route.handler
@@ -381,7 +380,6 @@
       (scoped_identifier name: (identifier) @_r)
     ] (#eq? @_r "route")
     arguments: (token_tree . [(line_comment) (block_comment)]* . (string_literal) @route.path))) @definition.route
-  . [(attribute_item) (line_comment) (block_comment)]? . [(attribute_item) (line_comment) (block_comment)]?
   . [(attribute_item) (line_comment) (block_comment)]? . [(attribute_item) (line_comment) (block_comment)]?
   . [(attribute_item) (line_comment) (block_comment)]? . [(attribute_item) (line_comment) (block_comment)]?
   . [(attribute_item) (line_comment) (block_comment)]? . (function_item) @route.handler

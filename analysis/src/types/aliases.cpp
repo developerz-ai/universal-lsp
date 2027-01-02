@@ -4,6 +4,7 @@
 #include "generator.hpp"
 
 #include <algorithm>
+#include <ranges>
 #include <iterator>
 #include <optional>
 
@@ -51,6 +52,21 @@ bool Generator::type_hides(std::string_view name) const {
         }
         if (s.nominals.contains(name) || s.aliases.contains(name) ||
             s.pending_aliases.contains(name)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool Generator::parameter_hides(std::string_view name) const {
+    if (script() || rules_.style == Style::rust || rules_.style == Style::kotlin) {
+        return false; // there it is no value
+    }
+    for (const auto& s : scopes_ | std::views::reverse) {
+        if (s.names.contains(name)) {
+            return false;
+        }
+        if (s.type_params.contains(name)) {
             return true;
         }
     }

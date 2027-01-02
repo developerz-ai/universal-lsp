@@ -72,10 +72,9 @@ TEST_F(ChangeCoverage, OversizedTestsAreSelectedOrNamed) {
     EXPECT_NE(mcp.text.find(early), std::string::npos) << mcp.text;
     EXPECT_NE(mcp.text.find(late), std::string::npos) << mcp.text;
     std::string request = R"({"handles":["coverage_target"],"list":"tests","limit":1})";
-    // The all-tests fallback selects the two indexed fixture tests too, before the named gap.
+    // The all-tests fallback selects the two indexed fixture tests too.
     const std::array rows{"- " + inline_test, std::string("- test/config.test.ts"), "- " + early,
-                          std::string("- tests/test_service.py"),
-                          "not fully searched: " + late + " (over 4 MiB)"};
+                          "- " + late, std::string("- tests/test_service.py")};
     for (std::size_t page = 0; page < rows.size(); ++page) {
         const auto reply = call("impact", request);
         ASSERT_FALSE(reply.is_error) << reply.text;

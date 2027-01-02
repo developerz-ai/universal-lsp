@@ -835,7 +835,7 @@ too ``:
   another directory: a project has the examples and the tests of several programs, and most of these are no
   collision. Of more than 60 the answer says so, and that stops nothing either. Under the list stands which
   of them a call may run from then on: one that takes as many arguments, `fetch(String)` for the `load("a")` of
-  a `load(Object)`. Read those. And which none does, for they take another number. In Rust what the type has
+  a `load(Object)`. Read those. And which none does, for they take another number, or a text where this one takes a number. In Rust what the type has
   itself hides what a trait gives it, so that is in the list above.
 
 A name that the language or a library gives, `len`, `puts`, `Integer`, `maxOf`, has no definition here: that

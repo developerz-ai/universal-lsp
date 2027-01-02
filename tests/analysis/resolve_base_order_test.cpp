@@ -261,12 +261,14 @@ INSTANTIATE_TEST_SUITE_P(
                       of_two("a library's is not", "implements Far, Mix", "certain"),
                       of_two("nor what is built on a library's", "implements Next, Mix", "certain"),
                       EdgeCase{"Swift: a protocol that is here twice",
-                               {{"a.swift", "protocol Mix {}\nextension Mix { func shut() {} }\n"},
-                                {"b.swift", "protocol Gone: Mix {}\n"},
-                                {"c.swift", "protocol Gone {}\n"},
-                                {"d.swift", "struct Till: Gone, Mix { func go() { shut() } }\n"}},
-                               "d.swift:Till.go",
-                               "a.swift:Mix.shut",
+                               {{"Sources/App/a.swift",
+                                 "protocol Mix {}\nextension Mix { func shut() {} }\n"},
+                                {"Sources/App/b.swift", "protocol Gone: Mix {}\n"},
+                                {"Sources/App/c.swift", "protocol Gone {}\n"},
+                                {"Sources/App/d.swift",
+                                 "struct Till: Gone, Mix { func go() { shut() } }\n"}},
+                               "Sources/App/d.swift:Till.go",
+                               "Sources/App/a.swift:Mix.shut",
                                "candidate"}));
 
 // What an interface has in the place of another's hides that one, whichever a class names first.

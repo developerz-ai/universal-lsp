@@ -6,7 +6,9 @@
 #include "index/workspace_words.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <initializer_list>
 #include <optional>
 #include <string>
@@ -142,18 +144,66 @@ std::optional<analysis::extract::Takes> taken_by(const DefinedIn& of) {
                : std::nullopt;
 }
 
-/// `(int)` of `(Till,int)`: what C#'s extension is called with.
-std::string without_first(std::string_view types) {
+/// Where the first type of `types`, which begins at `from` in a list like `(Map<K,V>,int)`, ends.
+std::size_t type_end(std::string_view types, std::size_t from) {
     int depth = 0;
-    for (std::size_t i = 1; i < types.size(); ++i) {
+    for (std::size_t i = from; i < types.size(); ++i) {
         const char c = types[i];
         if (depth == 0 && (c == ',' || c == ')')) {
-            return "(" + std::string(types.substr(c == ',' ? i + 1 : i));
+            return i;
         }
         depth += std::string_view("<([").find(c) != std::string_view::npos ? 1 : 0;
         depth -= std::string_view(">)]").find(c) != std::string_view::npos ? 1 : 0;
     }
-    return std::string(types);
+    return types.size();
+}
+
+/// `(int)` of `(Till,int)`: what C#'s extension is called with.
+std::string without_first(std::string_view types) {
+    const auto end = types.empty() ? 0 : type_end(types, 1);
+    return end == types.size() ? std::string(types)
+                               : "(" + std::string(types.substr(types[end] == ',' ? end + 1 : end));
+}
+
+/// Values of the language itself, of which one kind is given where no other is: a text, `true`, a
+/// number, which a character may pass for.
+enum class Plain : std::uint8_t { no, text, truth, number };
+
+Plain plain_type(std::string_view type) {
+    constexpr std::array<std::string_view, 4> truths{"boolean", "Boolean", "bool", "Bool"};
+    constexpr std::array<std::string_view, 24> numbers{
+        "byte",  "short",  "int",     "long",  "float",   "double", "char",  "Byte",
+        "Short", "Int",    "Integer", "Long",  "Float",   "Double", "Char",  "Character",
+        "sbyte", "ushort", "uint",    "ulong", "decimal", "UInt",   "Int64", "Int32"};
+    return type == "String" || type == "string"                ? Plain::text
+           : std::ranges::find(truths, type) != truths.end()   ? Plain::truth
+           : std::ranges::find(numbers, type) != numbers.end() ? Plain::number
+                                                               : Plain::no;
+}
+
+/// Whether what the one takes as one of its first `count` arguments nobody can give the other:
+/// `(int)` beside `(String)`. C++ makes a number of `true`, and a text of who knows what.
+bool take_others(const DefinedIn& a, const DefinedIn& b, std::uint32_t count) {
+    const auto one = a.facts->parameters_of(a.def);
+    const auto other = b.facts->parameters_of(b.def);
+    if (!one_of(a.facts->language, {"java", "csharp", "kotlin", "swift"}) || one.empty() ||
+        other.empty()) {
+        return false;
+    }
+    std::size_t i = 1;
+    std::size_t k = 1;
+    for (; count > 0 && i < one.size() && k < other.size(); --count) {
+        const auto ends = type_end(one, i);
+        const auto its = type_end(other, k);
+        const auto left = plain_type(one.substr(i, ends - i));
+        const auto right = plain_type(other.substr(k, its - k));
+        if (left != Plain::no && right != Plain::no && left != right) {
+            return true;
+        }
+        i = ends + 1;
+        k = its + 1;
+    }
+    return false;
 }
 
 } // namespace
@@ -222,7 +272,9 @@ std::optional<bool> may_take_one_call(const DefinedIn& a, const DefinedIn& b) {
     }
     const auto one = taken_by(a);
     const auto other = taken_by(b);
-    return !one || !other || (one->least <= other->most && other->least <= one->most);
+    return !one || !other ||
+           (one->least <= other->most && other->least <= one->most &&
+            !take_others(a, b, std::max(one->least, other->least)));
 }
 
 SideBySide beside_a_member(const DefinedIn& extension, const DefinedIn& member) {

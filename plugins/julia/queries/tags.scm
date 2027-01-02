@@ -77,8 +77,10 @@
 (macrocall_expression
   (macro_identifier (identifier) @name)) @reference.call
 
-; x::Till, Vector{Till}, where {T<:Till}.
+; x::Till, ::Till, Vector{Till}, where {T<:Till}.
 (typed_expression
+  (identifier) @name .) @reference.type
+(unary_typed_expression
   (identifier) @name .) @reference.type
 (parametrized_type_expression . (identifier) @name) @reference.type
 (curly_expression [

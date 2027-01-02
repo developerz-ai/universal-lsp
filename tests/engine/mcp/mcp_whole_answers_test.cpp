@@ -19,17 +19,23 @@ bool has(const ToolCall& answer, std::string_view text) {
 
 class EngineMcpLargeTest : public ulsp::test::McpFixture {};
 
-// A clue beyond the prefix cannot select a test; the answer names the gap.
+// One that is too large to be indexed, and names what depends on the change alone: the answer names
+// the gap. One that names the change itself is among the possible.
 TEST_F(EngineMcpLargeTest, AListOfTestsThatLacksOneIsAPart) {
-    spit(repo() / "pkg/leaf.py", "def leaf():\n    return 1\n");
-    const std::string uses = "from pkg.leaf import leaf\n\n\ndef test_it():\n    assert leaf()\n";
-    spit(repo() / "tests/test_leaf.py", uses);
-    spit(repo() / "tests/test_large.py", std::string(std::size_t{5} << 20, '\n') + uses);
+    spit(repo() / "pkg/leaf.py", "def leaf():\n    return 1\n\n\ndef twig():\n    return leaf()\n");
+    const auto uses = [](const std::string& name) {
+        return "from pkg.leaf import " + name + "\n\n\ndef test_it():\n    assert " + name + "()\n";
+    };
+    const std::string padding(std::size_t{5} << 20, '\n');
+    spit(repo() / "tests/test_leaf.py", uses("leaf"));
+    spit(repo() / "tests/test_large.py", padding + uses("twig"));
+    spit(repo() / "tests/test_large_leaf.py", padding + uses("leaf"));
     start();
     const auto r = call("impact", R"({"handles":["leaf"],"list":"tests"})");
     EXPECT_TRUE(r.text.starts_with("status: partial\n")) << r.text;
     EXPECT_FALSE(has(r, "retry_after")) << "the same call has no more to say: " << r.text;
     EXPECT_TRUE(has(r, "\n- tests/test_leaf.py\n")) << r.text;
+    EXPECT_TRUE(has(r, "\n- tests/test_large_leaf.py\n")) << r.text;
     EXPECT_TRUE(has(r, "\nnot fully searched: tests/test_large.py")) << r.text;
 }
 

@@ -56,8 +56,9 @@ TermId GoTypes::received(TSNode n, int depth) {
 }
 
 TermId GoTypes::alias(TSNode name, int depth) {
-    return go() && walk_.lookup(walk_.text(name)) == nullptr
-               ? walk_.named_type(walk_.text(name), depth)
+    const auto called = walk_.text(name);
+    return go() && (walk_.parameter_hides(called) || walk_.lookup(called) == nullptr)
+               ? walk_.named_type(called, depth)
                : kNoId;
 }
 

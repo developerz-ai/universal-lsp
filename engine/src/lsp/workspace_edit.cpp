@@ -53,15 +53,21 @@ void refuse_written_since(Service& service, const Folder& folder,
     indexer::DiskLooks looks; // a file is read where a stat does not tell
     for (std::uint32_t f = 0; f < snap.files().size(); ++f) {
         const auto& record = *snap.files()[f];
-        if (record.is_config() ||
-            !(analysis::extract::may_have(record.extracted->beside().words, name) ||
-              edited.contains(service.uri_for(folder, record.path))) ||
+        if (record.is_config()) {
+            continue;
+        }
+        const bool is_edited = edited.contains(service.uri_for(folder, record.path));
+        if (!(is_edited || analysis::extract::may_have(record.extracted->beside().words, name)) ||
             open_view(service, folder, record.path) || looks.as_indexed(snap, folder.root, f)) {
             continue;
         }
         const auto file =
             core::MappedFile::open_beneath(folder.root, core::path_from_utf8(record.path));
-        if (!file || core::hash128(file.value().view()) != record.content) {
+        const auto text = file ? file.value().view() : std::string_view{};
+        if (file && !is_edited && text.find(name) == std::string_view::npos) {
+            continue; // it uses it no more
+        }
+        if (!file || core::hash128(text) != record.content) {
             throw rpc::RpcError(rpc::ErrorCode::content_modified, "lsp workspace edit",
                                 record.path + " was written while the answer was worked out; "
                                               "nothing was changed",

@@ -315,8 +315,10 @@ TEST_F(TakenNames, WhoHasAMemberWithoutAWordForIt) {
          {{"a.cs", "record Base(\n  int total);\n"
                    "record Till(int x) : Base(x) {\n  private int sum => 2;\n}\n"}},
          1},
-        {"Swift", {{"a.swift", swift("")}, {"b.swift", till}}, 1},
-        {"another file of Swift's", {{"a.swift", swift("fileprivate ")}, {"b.swift", till}}, 0},
+        {"Swift", {{"Sources/App/a.swift", swift("")}, {"Sources/App/b.swift", till}}, 1},
+        {"another file of Swift's",
+         {{"Sources/App/a.swift", swift("fileprivate ")}, {"Sources/App/b.swift", till}},
+         0},
         {"`fileprivate`, which is `private` in the index",
          {{"a.swift", swift("fileprivate ") + till}},
          1,

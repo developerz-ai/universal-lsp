@@ -50,7 +50,7 @@ TermId Generator::construct(TSNode n, const NodeRule& r, int depth) {
     if (const auto alias = GoTypes(*this).alias(callee, depth); alias != kNoId) {
         return alias;
     }
-    if (type_hides(text(callee))) {
+    if (type_hides(text(callee)) || parameter_hides(text(callee))) {
         return store_.unknown(); // by its name, the type is that one
     }
     const auto* b = lookup(text(callee));

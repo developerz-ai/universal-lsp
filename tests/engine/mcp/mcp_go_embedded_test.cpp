@@ -245,7 +245,8 @@ TEST_F(EngineMcpGoEmbedded, AStructWithoutANameHasTheFieldBesideAnother) {
     spit(repo() / "use/row.go", head + "func Run(plain api.Plain) string {\n"
                                        "\trow := struct{ meta.Meta }{}\n"
                                        "\treturn row.Meta.Name + plain.Meta\n}\n");
-    spit(repo() / "use/use.go", head + "func Of(all chan api.Plain, m meta.Meta) string {\n"
+    spit(repo() / "api/plains.go", "package api\n\ntype Plains chan Plain\n"); // told nobody
+    spit(repo() / "use/use.go", head + "func Of(all api.Plains, m meta.Meta) string {\n"
                                        "\tfor each := range all {\n\t\treturn each.Meta\n\t}\n"
                                        "\treturn m.Name\n}\n");
     start();

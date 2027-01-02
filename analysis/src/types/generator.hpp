@@ -179,6 +179,9 @@ private:
     /// TypeScript's `interface A {}` and `type A = {}` in a function: a type, and no value.
     bool type_alone(TSNode n) const;
     bool type_hides(std::string_view name) const; // one is nearer than any value of the name
+    /// A type parameter is, where types and values share their names: `T()` makes one of no class
+    /// that is called `T`.
+    bool parameter_hides(std::string_view name) const;
     /// Rust: the type of the alias itself, for whoever reads a value of it.
     void alias_type(TSNode n, const NodeRule& r, int depth);
     /// `class App(val repo: Repo)`: the members its header declares.

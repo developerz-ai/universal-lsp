@@ -314,7 +314,7 @@ std::string holder(const graph::CodeGraph& g, std::string_view caller) {
 }
 
 // `new kit.Till()` makes one as `new Till()` does, and runs its constructor. What is made may as
-// well be a value that something holds, which is read.
+// well be a value that something holds, which is read, and a function that is a constructor.
 TEST(MadeThroughAModule, IsAClassOrAValueThatIsRead) {
     const std::string kit = "export class Till {}\nexport const Made = wrap(Till);\n"
                             "export class Desk {\n  model = Till;\n"
@@ -337,7 +337,7 @@ TEST(MadeThroughAModule, IsAClassOrAValueThatIsRead) {
         EXPECT_TRUE(has("use" + end + ":one", "instantiates", "Till")) << found;
         EXPECT_FALSE(has("use" + end + ":one", "reads", "Till")) << found;
         EXPECT_TRUE(has("use" + end + ":two", "reads", "Made")) << found;
-        EXPECT_TRUE(has("use" + end + ":three", "reads", "Old")) << found;
+        EXPECT_TRUE(has("use" + end + ":three", "instantiates", "Old")) << found;
         EXPECT_TRUE(has("kit" + end + ":Desk.own", "reads", "Desk.model")) << found;
     }
 }

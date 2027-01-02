@@ -52,6 +52,7 @@ export const MACOS_SOURCES = [
   'engine/src/edit/file_names_posix.hpp',
   'engine/src/edit/process_start.hpp',
   'engine/src/edit/staged_file_posix.hpp',
+  'engine/src/index/file_blocks.hpp',
   'engine/src/install/command.cpp',
   'engine/src/install/config_file.hpp',
   'engine/src/runner/parent_watch',

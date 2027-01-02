@@ -386,6 +386,13 @@ Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t e
         return refused.found() ? o.found() && !overloads.refuses(o) : o.kind != Outcome::Kind::none;
     };
     auto own = local(name, context, enclosing);
+    if (own.found() && own.targets.front().def != extract::kNone) {
+        const auto around = facts_.defs.parent[own.targets.front().def];
+        if (auto nearer = overloads.inherited_around(text, context, enclosing, around);
+            nearer.kind != Outcome::Kind::none) {
+            return nearer;
+        }
+    }
     // `interface Till {}`, `type Till = ..`: what `new Till()` makes may be imported.
     const bool script = self_.unseen_names == extract::UnseenNames::es_module;
     const bool type_alone = script && of_value(context) && own.found() &&
@@ -438,6 +445,13 @@ Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t e
             }
             if (call_ != nullptr && call_->of_library) {
                 return Outcome::park();
+            }
+            if (owner->file == file_ && ws_.behind.empty()) {
+                if (auto o = overloads.inherited_around(
+                        text, context, facts_.defs.parent[owner->def], extract::kNone);
+                    ends(o)) {
+                    return o;
+                }
             }
         }
     }

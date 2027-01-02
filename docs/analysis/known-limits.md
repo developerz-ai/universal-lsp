@@ -193,6 +193,10 @@ the behaviour changes, so that change updates it and this page.
   of `new Base() { }` and of `object : Base() { }`, `Kit` means `Base.Kit`; here it is the `Kit` that
   the class around it sees, and the reference to it is certain and wrong where both exist, in Kotlin
   a call on a value of it as well. Pinned: `PinnedTheyAreNotSeenInItsBody`.
+- **Java, Scala: what an object without a class inherits is not seen.** In `new Base() { void go() {
+  hit(); } }` a bare `hit()` is taken for the one of the class around, for certain, where that has one
+  too. So it is in a class with a name, and in Kotlin, C# and Swift, whose base is a library's: what
+  that has nothing here says. Pinned: `InheritedScopes`.
 - **PHP: `$user->posts` is a guess of the method `posts()`** but on what is built on Laravel's Eloquent
   `Model`, by its whole name, here or in the library, and in its collections: their `__get` runs the
   method of the name. A class or a trait here that stands in front of it with a `__get` of its own

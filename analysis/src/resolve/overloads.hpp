@@ -50,6 +50,9 @@ struct Counts {
 /// Of definition `def`; nothing where the syntax does not say, and in the other languages.
 std::optional<Counts> counts_of(const FileRecord& there, std::uint32_t def);
 
+/// Private by its word, or in a C# class by the want of one.
+bool is_private(const FileRecord& there, std::uint32_t def);
+
 /// Whether definition `def` is a component of a Java record, whose accessor a call of it runs:
 /// `p.x()` of `record Point(int x)`.
 bool makes_accessor(const FileRecord& there, std::uint32_t def);
@@ -99,6 +102,13 @@ public:
     /// `nearest`, what a scope around the call has, refuses it: what the class that has it
     /// inherits, or a scope further out. None: neither has one that takes it.
     Outcome further(const Outcome& nearest, std::string_view name) const;
+
+    /// What a class around the use has of `name` by a base, by another part of it or, in an
+    /// extension, as the class that it is of: of the nearest that has it, from definition `from`
+    /// of the file out to `to`, which is not asked. In `class In extends Base {}` of Java `hit()`
+    /// is Base's, before one of the class or the file around In; in Dart it is not.
+    Outcome inherited_around(std::string_view name, extract::RefContext context, std::uint32_t from,
+                             std::uint32_t to) const;
 
     /// `o` without what the call cannot mean. In doubt when nothing of it takes the call.
     void settle(Outcome& o) const;

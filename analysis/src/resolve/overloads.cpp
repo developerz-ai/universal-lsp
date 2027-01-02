@@ -34,18 +34,6 @@ bool of_root(std::string_view name) {
     return std::ranges::find(names, name) != names.end();
 }
 
-/// Private by its word, or in a C# class by the want of one.
-bool is_private(const FileRecord& there, std::uint32_t def) {
-    const auto& defs = there.surface().defs;
-    const auto owner = defs.parent[def];
-    if (owner == kNone || !extract::names_type(defs.kind[owner])) {
-        return false; // a Kotlin file's own
-    }
-    return defs.visibility[def] == Visibility::private_ ||
-           (there.language == "csharp" && defs.visibility[def] == Visibility::unspecified &&
-            defs.kind[owner] != DefKind::interface);
-}
-
 std::uint32_t outermost(const extract::Defs& defs, std::uint32_t def) {
     while (def != kNone && defs.parent[def] != kNone) {
         def = defs.parent[def];
@@ -78,6 +66,17 @@ bool types_fit(const FileRecord& there, std::uint32_t def, const Call& call) {
 }
 
 } // namespace
+
+bool is_private(const FileRecord& there, std::uint32_t def) {
+    const auto& defs = there.surface().defs;
+    const auto owner = defs.parent[def];
+    if (owner == kNone || !extract::names_type(defs.kind[owner])) {
+        return false; // a Kotlin file's own
+    }
+    return defs.visibility[def] == Visibility::private_ ||
+           (there.language == "csharp" && defs.visibility[def] == Visibility::unspecified &&
+            defs.kind[owner] != DefKind::interface);
+}
 
 Call call_at(FileId file, const extract::FileFacts& facts, std::uint32_t ref) {
     const auto told = facts.arity->passes(ref);

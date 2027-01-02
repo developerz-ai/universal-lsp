@@ -376,6 +376,7 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
     refuse_unseen(service, symbol, renamed, bare, stop);
     refuse_new_name(symbol, indexed_places(files, symbol, sites).places, bare,
                     name_scan(service, symbol, 0, stop));
+    refuse_mangled(service, symbol, sites, bare, stop);
     refuse_taken(service, places, renamed, family, bare, stop);
     const auto names = new_texts(service, files, symbol, sites, new_name, stop);
     edits.reserve(edits.size() + sites.size());

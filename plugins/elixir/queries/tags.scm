@@ -20,10 +20,17 @@
   target: (identifier) @_k
   (arguments . (alias) @name .)
   (#eq? @_k "defimpl")) @reference.implementation
+; `defimpl P, do: (...)` is one without a `for:` as well.
 (call
   target: (identifier) @_k
-  (arguments . (alias) @name (keywords))
-  (#eq? @_k "defimpl")) @reference.type
+  (arguments . (alias) @name (keywords . (pair key: (keyword) @_do) .))
+  (#eq? @_k "defimpl")
+  (#match? @_do "^do:")) @reference.implementation
+(call
+  target: (identifier) @_k
+  (arguments . (alias) @name (keywords (pair key: (keyword) @_for)))
+  (#eq? @_k "defimpl")
+  (#match? @_for "^for:")) @reference.type
 
 ; Functions: a zero-arity head, a regular clause, a clause with a guard.
 (call

@@ -24,9 +24,10 @@ std::set<std::string> otherwise(const indexer::IndexSnapshot& snap, std::uint32_
 
 /// Whether definition `def` of the buffer of `ask` still has the call that `source`, what it was
 /// when it was indexed, makes of one of `targets` by one of `words`: `return start` in place of
-/// `return start()` is none, nor is `start()` once its import is led to another function. Where
-/// nobody knows by which (Kotlin's `super(1)` of a class that takes its arguments in its head), all
-/// that it wrote has to be there yet.
+/// `return start()` is none, nor is `start()` once its import is led to another function, nor
+/// `other.level` in place of the `till.level` that ran Java's `getLevel()`. Where nobody knows by
+/// which (Kotlin's `super(1)` of a class that takes its arguments in its head), all that it wrote
+/// has to be there yet.
 bool still_calls(const indexer::IndexSnapshot& snap, std::uint32_t source, Asked& ask,
                  std::uint32_t def, const std::set<std::string>& words,
                  const std::vector<std::uint32_t>& targets);

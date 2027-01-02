@@ -393,7 +393,9 @@ rename only where the method says that it overrides one (`override`, `@Override`
 trait). A base that only may declare it stops the MCP tool alone, which can be told to go on: in an
 editor no method of a class with a framework's base could be renamed. `prepareRename` refuses what no new
 name would pass: such an override, `mod title;`, a word of a sentence. What is found with the references
-or hangs on the new name, `rename` alone says.
+or hangs on the new name, `rename` alone says. What a rename leaves where the name may mean the same is
+in a `window/showMessage`: the strings that spell it (`getattr(till, 'load')`), the members of a value that
+is taken to have another, the files that were not read.
 
 ### Extensions
 

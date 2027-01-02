@@ -422,8 +422,11 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
     if (snap) {
         refuse_written_since(service, *target.folder, *snap, symbol.name, edits);
     }
+    const auto left = what_stays(service, symbol, uses, edited);
     std::ranges::move(elsewhere, std::back_inserter(edits));
-    return workspace_edit(service, context.out(), edits, texts, file);
+    const auto out = workspace_edit(service, context.out(), edits, texts, file);
+    show_info(service, left);
+    return out;
 }
 
 } // namespace

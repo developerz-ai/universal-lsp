@@ -259,11 +259,13 @@ std::vector<Symbol> resolve_past_locals(Asked& ask, const Cursor& cursor) {
             if (const auto p = bound_by(ask, cursor.index)) {
                 Symbol target{ctx.folder, ctx.snap, kNoRow, nullptr, kNone, true, cursor.name};
                 target.requires_exact_text = true;
-                target.param = p->parameter;
+                target.param = target.param_indexed = p->parameter;
                 target.param_file = p->file;
-                const auto& indexed = ctx.snap->files()[p->file];
-                target.view = open_view(ask.service, *ctx.folder, indexed->path);
-                if (!target.view || target.view->content() == indexed->content) {
+                target.view = open_view(ask.service, *ctx.folder, ctx.snap->files()[p->file]->path);
+                if (target.view) {
+                    target.param = live_param(*ctx.snap, *p, *target.view, ask.stop);
+                }
+                if (target.param != kNone) {
                     out.push_back(std::move(target));
                 }
             }
@@ -375,8 +377,12 @@ std::vector<Symbol> resolve(Asked& ask, const Cursor& cursor) {
         const auto& spans = facts.params.span;
         if (const auto p = std::ranges::find(spans, local->declaration()); p != spans.end()) {
             symbol.param = static_cast<std::uint32_t>(p - spans.begin());
-            if (ask.indexed && ctx.file) {
-                symbol.snap = ctx.snap; // calls that name it (`f(x=1)`) are the index's
+            if (ask.record != nullptr) { // calls that name it (`f(x=1)`) are the index's
+                symbol.param_indexed =
+                    indexed_param(*ctx.snap, *ctx.file, *view, symbol.param, ask.stop);
+            }
+            if (symbol.param_indexed != kNone) {
+                symbol.snap = ctx.snap;
                 symbol.param_file = *ctx.file;
             }
         }

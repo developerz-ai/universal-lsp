@@ -179,6 +179,35 @@ Row indexed_row(const indexer::IndexSnapshot& snap, std::uint32_t file, const Do
     return its == renamed->was.end() ? kNoRow : snap.rows_of_file(file)[its->second];
 }
 
+/// Parameter `param` of `from` in `in`, another text of the file, where `owner` is its function.
+static std::uint32_t param_like(const FileFacts& from, std::uint32_t param, const FileFacts& in,
+                                std::uint32_t owner) {
+    const auto its =
+        owner == kNone ? kNone : in.parameter(owner, from.str(from.params.name[param]));
+    const bool same = its != kNone && in.params.keyword[its] == from.params.keyword[param];
+    return same ? its : kNone;
+}
+
+std::uint32_t live_param(const indexer::IndexSnapshot& snap, indexer::ParameterRef parameter,
+                         const DocView& view, const std::stop_token& stop) {
+    const FileFacts* indexed = snapshot_facts(snap, parameter.file);
+    if (indexed == nullptr) {
+        return kNone;
+    }
+    const auto owner = indexed->params.owner[parameter.parameter];
+    return param_like(*indexed, parameter.parameter, view.facts(stop),
+                      live_def(snap, snap.rows_of_file(parameter.file)[owner], view, stop));
+}
+
+std::uint32_t indexed_param(const indexer::IndexSnapshot& snap, std::uint32_t file,
+                            const DocView& view, std::uint32_t param, const std::stop_token& stop) {
+    const FileFacts& live = view.facts(stop);
+    const Row owner = indexed_row(snap, file, view, live.params.owner[param], stop);
+    return owner == kNoRow
+               ? kNone
+               : param_like(live, param, *snapshot_facts(snap, file), snap.row_def(owner));
+}
+
 void for_same_name_rows(const indexer::IndexSnapshot& snap, std::string_view name,
                         std::string_view language, const std::function<bool(Row)>& visit) {
     const auto& languages = snap.languages();

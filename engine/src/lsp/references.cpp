@@ -104,15 +104,36 @@ void unmoved_sites(Places& places, const Symbol& symbol,
     }
 }
 
-/// A parameter's uses from the index: the keyword labels bound to it and,
-/// unless its document answered them (`live`), the body's reads.
-void indexed_parameter_sites(Places& places, const Symbol& symbol, bool live,
-                             std::vector<Site>& out) {
-    auto sites = indexer::parameter_sites(*symbol.snap, {symbol.param_file, symbol.param});
+/// A parameter's uses from the index: the keyword labels bound to it and, unless its document
+/// answered them (`live`), the body's reads. What the label of a call in an edited buffer binds
+/// that says itself.
+void indexed_parameter_sites(Service& service, Places& places, const Symbol& symbol, bool live,
+                             const std::stop_token& stop, std::vector<Site>& out) {
+    const indexer::IndexSnapshot& snap = *symbol.snap;
+    auto sites = indexer::parameter_sites(snap, {symbol.param_file, symbol.param_indexed});
     if (live) {
         std::erase_if(sites, [](const auto& site) { return !site.keyword; });
     }
     unmoved_sites(places, symbol, sites, out);
+    for (const auto& document :
+         unsaved_documents(service, symbol.folder, snap,
+                           snap.files()[symbol.param_file]->extracted->summary().language)) {
+        if (document.view->language() == nullptr) {
+            continue;
+        }
+        Asked ask = asked_of(service, symbol.folder, symbol.snap, document, stop);
+        const auto binds_it = [&](const Symbol& each) {
+            return each.param_file == symbol.param_file &&
+                   each.param_indexed == symbol.param_indexed;
+        };
+        for (const auto label : ask.facts.refs.keyword_labels) {
+            if (ask.facts.written(label) == symbol.name &&
+                std::ranges::any_of(resolve_past_locals(ask, ask.cursor(label)), binds_it)) {
+                out.push_back({places.doc(document.view), ask.facts.refs.range[label].bytes, true,
+                               false, false});
+            }
+        }
+    }
 }
 
 /// The files of the index that an editor has another text of, one that writes the symbol's name.
@@ -290,6 +311,10 @@ std::optional<Local> own_local(Service& service, const Symbol& symbol,
     if (symbol.local) {
         return symbol.local;
     }
+    if (symbol.view && symbol.param != kNone) { // that a label of a call names
+        const FileFacts& facts = symbol.view->facts(stop);
+        return local_at(symbol.view, facts, facts.params.span[symbol.param].begin, stop);
+    }
     ViewPtr view = symbol.view;
     std::uint32_t def = symbol.def;
     if (!view && symbol.snap && symbol.row != kNoRow) {
@@ -350,7 +375,7 @@ std::vector<Site> references(Service& service, Places& places, const Symbol& sym
     const auto own = own_local(service, symbol, stop);
     std::vector<Site> under_old_name;
     if (symbol.param != kNone && symbol.snap && symbol.param_file != kNone) {
-        indexed_parameter_sites(places, symbol, symbol.local.has_value(), out);
+        indexed_parameter_sites(service, places, symbol, own.has_value(), stop, out);
     }
     if ((own && !own->shared) || symbol.param != kNone) {
         // no row, and nothing else means it

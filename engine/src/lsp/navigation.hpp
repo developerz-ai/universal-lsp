@@ -78,10 +78,11 @@ struct Symbol {
     // A keyword binding is proof about the indexed revision of the callee.
     bool requires_exact_text = false;
     // A Python parameter (a FileFacts::params row, not a definition): of
-    // `view`'s facts when set, else of snapshot file `param_file`. When both
-    // are set the buffer is the indexed text, so the rows agree.
+    // `view`'s facts when set, else of snapshot file `param_file`.
     std::uint32_t param = kNone;
     std::uint32_t param_file = kNone;
+    // That parameter in the indexed text of `param_file`.
+    std::uint32_t param_indexed = kNone;
     // A local or a parameter of `view`; `def` is set when it is a definition too.
     std::optional<Local> local = std::nullopt;
     // A syntax-only declaration with no named definition row.
@@ -129,6 +130,14 @@ Row indexed_row(const indexer::IndexSnapshot& snap, std::uint32_t file, const Fi
 /// The same of the document `view`, as live_def() finds it.
 Row indexed_row(const indexer::IndexSnapshot& snap, std::uint32_t file, const DocView& view,
                 std::uint32_t def, const std::stop_token& stop);
+
+/// Parameter `parameter` of an indexed file in the document `view` of it: of the same function, and
+/// bound by a label if it was. kNone: that has it no more.
+std::uint32_t live_param(const indexer::IndexSnapshot& snap, indexer::ParameterRef parameter,
+                         const DocView& view, const std::stop_token& stop);
+/// The same the other way round: what `param` of the document `view` is in file `file`.
+std::uint32_t indexed_param(const indexer::IndexSnapshot& snap, std::uint32_t file,
+                            const DocView& view, std::uint32_t param, const std::stop_token& stop);
 
 /// `symbol` is a definition of `view` that the bare name at `cursor` does not see: `run()` below
 /// `check(function run() {})`.

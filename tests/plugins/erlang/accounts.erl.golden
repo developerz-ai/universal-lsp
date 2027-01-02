@@ -30,8 +30,8 @@ def function handle_cast @37:1-38:22 name@37:1-37:12 sig="handle_cast(_Msg, Stat
 def function display_name @40:1-41:19 name@40:1-40:13 sig="display_name(Name) ->"
 def function greet_test @43:1-44:42 name@43:1-43:11 sig="greet_test() ->"
 ref inherit gen_server @2:12-2:22
-ref call non_neg_integer @12:30-12:45 in=state.count recv=? passes=0
-ref call binary @14:17-14:23 in=name recv=? passes=0
+ref call non_neg_integer @12:30-12:45 in=state.count passes=0
+ref call binary @14:17-14:23 in=name passes=0
 ref call string @14:28-14:34 in=name passes=0
 ref call name @16:13-16:17 passes=0
 ref call string @16:24-16:30 passes=0

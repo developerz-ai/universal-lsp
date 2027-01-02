@@ -400,8 +400,7 @@ TEST_F(LspKeywordReceiverCollision, AKeywordCannotBorrowAnotherReceiversCallProo
     const auto on_disk = repo() / "keyword_owner.py";
     const auto original = slurp(on_disk);
     spit(on_disk, "# inserted before the indexed parameter\n" + original);
-    EXPECT_EQ(locations(request("textDocument/definition", at(caller, 3, 21))),
-              (std::vector<Loc>{{"keyword_owner.py", 1, 6}})); // where it stands by now
+    EXPECT_TRUE(locations(request("textDocument/definition", at(caller, 3, 21))).empty());
     spit(on_disk, original);
     open(callee, original, "python");
     EXPECT_EQ(locations(request("textDocument/definition", at(caller, 3, 21))),
@@ -419,10 +418,36 @@ TEST_F(LspKeywordReceiverCollision, AKeywordCannotBorrowAnotherReceiversCallProo
                                              "}]}");
         (void)request("textDocument/documentSymbol",
                       R"({"textDocument":{"uri":")" + callee + R"("}})");
-        EXPECT_TRUE(locations(request("textDocument/definition", at(caller, 3, 21))).empty());
+        EXPECT_TRUE(locations(request("textDocument/definition", at(caller, 3, 21))).empty())
+            << text;
     };
     expect_dirty_callee_rejected("def f(tags=0, /, **kw):\n    return tags\n", 2);
     expect_dirty_callee_rejected("def f(tags):\n    return tags\nf = lambda **kw: 0\n", 3);
+}
+
+// One edge is of all that `use` calls `f`, and proven of one place alone. The label of the other
+// was written with the parameter, and its name led to the function.
+TEST_F(LspKeywordReceiverCollision, AProofIsOfThePlaceThatItIsAbout) {
+    const auto caller = uri("keyword_caller.py");
+    open(caller, slurp(repo() / "keyword_caller.py"), "python");
+    const auto owner = uri("keyword_owner.py");
+    open(owner, slurp(repo() / "keyword_owner.py"), "python");
+    const auto refusal =
+        request("textDocument/rename", R"({"textDocument":{"uri":")" + owner + R"("},"position":)" +
+                                           position(0, 6) + R"(,"newName":"marks"})");
+    EXPECT_NE(refusal.error(), 0);
+    EXPECT_NE(refusal.message().find("keyword_caller.py:5"), std::string::npos)
+        << refusal.message();
+    EXPECT_EQ(refusal.message().find("keyword_caller.py:4"), std::string::npos)
+        << refusal.message();
+    notify("textDocument/didChange",
+           R"({"textDocument":{"uri":")" + caller + R"(","version":2},"contentChanges":[{"text":)" +
+               json_string("import keyword_owner\ndef use():\n    keyword_owner.f(tags=1)\n") +
+               "}]}");
+    const auto whole =
+        request("textDocument/rename", R"({"textDocument":{"uri":")" + owner + R"("},"position":)" +
+                                           position(0, 6) + R"(,"newName":"marks"})");
+    EXPECT_EQ(whole.error(), 0) << whole.message();
 }
 
 TEST_F(LspCrossFamilyFallback, PythonDefinitionIgnoresSameNameInOtherLanguages) {

@@ -126,13 +126,17 @@ public:
             return false;
         }
         const auto& [bound, statement] = *module;
-        const auto before =
-            std::string_view(view->text()).substr(0, facts_.refs.range[ref].bytes.begin);
+        const auto name = identifier_in(view->text(), facts_.refs.range[ref].bytes,
+                                        facts_.written(ref)); // not the whole of `door.total()`
+        const auto before = std::string_view(view->text()).substr(0, name.begin);
         const auto* use = names->at(static_cast<std::uint32_t>(before.rfind(bound)));
-        const auto declared = use != nullptr && use->name == bound &&
-                                      use->variable != analysis::parse::LocalNames::kNoVariable
-                                  ? names->variables()[use->variable].position
-                                  : kNone;
+        if (use == nullptr || use->name != bound) {
+            return false;
+        }
+        if (use->variable == analysis::parse::LocalNames::kNoVariable) {
+            return true; // no variable of the file: the import's
+        }
+        const auto declared = names->variables()[use->variable].position;
         return statement.begin <= declared && declared < statement.end;
     }
 

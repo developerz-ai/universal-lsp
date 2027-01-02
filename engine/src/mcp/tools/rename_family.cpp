@@ -175,10 +175,12 @@ indexer::NameUses uses_in_rounds(const ToolEnv& env, const RenameParams& params,
     // that only use it are as many more, and are read for the whole family, once it takes in no
     // more: that is the answer, and for what it alone finds the rounds go on.
     const auto files = defined_in(snap, name);
+    const auto at_its_end = [&] { return !rounds.empty() && rounds.back().empty(); };
     auto of_files = scan;
     of_files.only = files;
-    of_files.expired = half_the_time(env); // such a scan begins anew in each call
-    const auto at_its_end = [&] { return !rounds.empty() && rounds.back().empty(); };
+    if (!at_its_end()) {
+        of_files.expired = half_the_time(env); // such a scan begins anew in each call
+    }
     while (true) {
         while (!at_its_end()) {
             const auto uses = indexer::family_uses(snap, family, of_files);

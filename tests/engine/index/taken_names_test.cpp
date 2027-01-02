@@ -406,10 +406,14 @@ TEST_F(SideBySide, ACallMayRunWhatTakesAsManyArguments) {
                         "  int fetch(String a) { return 2; }\n"
                         "  int stow(String a, int b) { return 3; }\n"
                         "  int many(Integer... a) { return 4; }\n"
-                        "  int same(Object b) { return 5; }\n}\n"},
+                        "  int same(Object b) { return 5; }\n"
+                        "  int plain(int a) { return 6; }\n"
+                        "  int boxed(Integer a) { return 7; }\n"
+                        "  int both(int a, String b) { return 8; }\n}\n"},
           {"Shed.cs", "class Shed {\n  int Load(int a) { return 1; }\n"
                       "  int Fetch(string a, int b = 1) { return 2; }\n"
-                      "  int Stow(string a, int b) { return 3; }\n}\nstatic class More {\n"
+                      "  int Stow(string a, int b) { return 3; }\n"
+                      "  int Both(int b, string a) { return 5; }\n}\nstatic class More {\n"
                       "  public static int Far(this Shed shed, string a) { return 4; }\n}\n"},
           {"Quay.kt", "class Quay {\n    val size: () -> Int = { 1 }\n"
                       "    fun load(a: Int): Int = a\n"
@@ -438,10 +442,15 @@ TEST_F(SideBySide, ACallMayRunWhatTakesAsManyArguments) {
         {"Till.java:Till.stow", "Till.java:Till.many", true},
         {"Till.java:Till.load", "Till.java:Till.same", true},  // one hides the other
         {"Till.java:Till.load", "Till.java:Till.size", false}, // a field is another name
-        {"Shed.cs:Shed.Load", "Shed.cs:Shed.Fetch", true},
+        {"Till.java:Till.load", "Till.java:Till.plain", true}, // `1` is an Object
+        {"Till.java:Till.plain", "Till.java:Till.fetch", false},
+        {"Till.java:Till.boxed", "Till.java:Till.fetch", true}, // `null`
+        {"Till.java:Till.both", "Till.java:Till.stow", false},
+        {"Shed.cs:Shed.Load", "Shed.cs:Shed.Fetch", false},
+        {"Shed.cs:Shed.Both", "Shed.cs:Shed.Stow", true}, // `Both(a: "x", b: 1)`
         {"Shed.cs:Shed.Load", "Shed.cs:Shed.Stow", false},
         {"Shed.cs:Shed.Load", "Shed.cs:More.Far", std::nullopt}, // it is given a Shed too
-        {"Quay.kt:Quay.load", "Quay.kt:Quay.fetch", true},
+        {"Quay.kt:Quay.load", "Quay.kt:Quay.fetch", false},
         {"Quay.kt:Quay.load", "Quay.kt:Quay.stow", false},
         {"Quay.kt:Quay.load", "Quay.kt:Quay.size", std::nullopt}, // it holds a function
         {"dock.hpp:Dock::load", "dock.hpp:Dock::stow", false},

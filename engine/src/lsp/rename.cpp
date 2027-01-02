@@ -404,7 +404,9 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
     for (const Symbol& each : renamed) {
         refuse_left(places, each, edited, stay, stop);
         for (const Symbol& twin : twins(service, each, stop)) {
-            refuse_left(places, twin, edited, stay, stop);
+            if (!deleted(places, twin, edited, stop)) {
+                refuse_left(places, twin, edited, stay, stop);
+            }
         }
     }
     auto elsewhere = edits_elsewhere(service, places, renamed, bare, stop);

@@ -108,7 +108,7 @@ std::optional<render::Frame> before_the_edits(const ToolEnv& env, const RenamePa
                                               const std::vector<RenameSite>& sites,
                                               const std::function<std::string()>& open) {
     constexpr std::size_t many = 500; // files
-    if (params.apply || env.session == nullptr || !env.deadline.passed()) {
+    if (params.apply || env.session == nullptr || sites.size() < many || !env.deadline.passed()) {
         return std::nullopt;
     }
     std::size_t edits = 0;

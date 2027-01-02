@@ -55,8 +55,12 @@ private:
 /// The ways in which a file writes a name.
 class Looks {
 public:
-    /// `facts` must outlive it.
-    explicit Looks(const analysis::extract::FileFacts& facts);
+    /// Which of the definitions of its name one is, by its index in the facts.
+    using Ordinal = std::function<std::uint32_t(std::uint32_t def)>;
+
+    /// `facts` must outlive it. `ordinal`: where another text's count is meant, not that of
+    /// `facts`.
+    explicit Looks(const analysis::extract::FileFacts& facts, Ordinal ordinal = {});
 
     /// `visit(ref, look)` for each reference that writes `name`.
     void each(std::string_view name,
@@ -93,6 +97,7 @@ private:
     std::string blocks_around(std::uint32_t at) const;
 
     const analysis::extract::FileFacts& facts_;
+    Ordinal ordinal_;
     std::unordered_map<std::string_view, std::vector<std::uint32_t>> refs_; // by what they write
     /// Rows of the bindings, by name and by the scope that has them.
     std::map<std::pair<std::string_view, std::uint32_t>, std::vector<std::uint32_t>> bindings_;

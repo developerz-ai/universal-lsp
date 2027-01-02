@@ -15,9 +15,9 @@
 namespace ulsp::lsp::detail {
 
 /// A buffer beside the text of its file that was indexed. A reference of the buffer means what
-/// those of that text did that stood in the same definition and were written the same way, on a
-/// value of the same type, below the same statements that say what the name is; and that only
-/// while the names which the file wrote come from where they did: its imports, its own
+/// those of that text did that stood in the same definition (def_like) and were written the same
+/// way, on a value of the same type, below the same statements that say what the name is; and that
+/// only while the names which the file wrote come from where they did: its imports, its own
 /// definitions, their types and their bases.
 class Compared {
 public:
@@ -49,13 +49,17 @@ private:
 
     const Named& named(std::string_view name) const;
 
+    /// Which of its name definition `def` of the buffer was in the indexed text. Under mutex_.
+    std::uint32_t ordinal_before(std::uint32_t def) const;
+
     indexer::RecordPtr record_;
     const analysis::extract::FileFacts& buffer_;
     Looks before_;
     Looks now_;
     bool same_names_ = false;
     mutable std::mutex mutex_;
-    mutable std::map<std::string_view, Named> named_; // under mutex_; none ever goes
+    mutable std::map<std::string_view, Named> named_;         // under mutex_; none ever goes
+    mutable std::map<std::uint32_t, std::uint32_t> ordinals_; // ordinal_before(), under mutex_
 };
 
 } // namespace ulsp::lsp::detail

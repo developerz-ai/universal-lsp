@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <initializer_list>
 #include <iterator>
+#include <utility>
 
 namespace ulsp::lsp::detail {
 
@@ -199,7 +200,8 @@ std::vector<std::uint32_t> Stretches::around(std::uint32_t at) const {
     return out;
 }
 
-Looks::Looks(const FileFacts& facts) : facts_(facts), blocks_(facts.namespace_directives->scope) {
+Looks::Looks(const FileFacts& facts, Ordinal ordinal)
+    : facts_(facts), ordinal_(std::move(ordinal)), blocks_(facts.namespace_directives->scope) {
     for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
         refs_[facts.written(r)].push_back(r);
     }
@@ -253,15 +255,18 @@ std::string Looks::of(std::uint32_t ref) const {
     const auto in = refs.enclosing[ref];
     const auto receiver = facts_.str(refs.receiver[ref]);
     const auto first = receiver.empty() ? facts_.written(ref) : receiver;
-    return joined(
-        {in == kNone ? "" : facts_.str(defs.qualified_name[in]),
-         in == kNone ? "" : to_string(defs.kind[in]),
-         std::to_string(in == kNone ? 0 : defs.ordinal[in]), to_string(refs.context[ref]), receiver,
-         std::to_string(refs.receiver_is_path[ref]), facts_.str(refs.receiver_type[ref]),
-         std::to_string(static_cast<unsigned>(refs.receiver_via[ref])),
-         std::to_string(refs.mixin[ref]),
-         std::to_string(facts_.arity->passes(ref).value_or(UINT8_MAX)), given(ref),
-         held(first, ref), bound(first, ref), blocks_around(refs.range[ref].bytes.begin)});
+    return joined({in == kNone ? "" : facts_.str(defs.qualified_name[in]),
+                   in == kNone ? "" : to_string(defs.kind[in]),
+                   std::to_string(in == kNone ? 0
+                                  : ordinal_  ? ordinal_(in)
+                                              : defs.ordinal[in]),
+                   to_string(refs.context[ref]), receiver,
+                   std::to_string(refs.receiver_is_path[ref]), facts_.str(refs.receiver_type[ref]),
+                   std::to_string(static_cast<unsigned>(refs.receiver_via[ref])),
+                   std::to_string(refs.mixin[ref]),
+                   std::to_string(facts_.arity->passes(ref).value_or(UINT8_MAX)), given(ref),
+                   held(first, ref), bound(first, ref),
+                   blocks_around(refs.range[ref].bytes.begin)});
 }
 
 /// What call `ref` passes, where its language tells functions of one name apart by that: Swift's

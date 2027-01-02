@@ -372,12 +372,14 @@ void hold_to_text(Asked& ask, const Cursor& cursor, std::uint32_t source,
     }
     // The edges are of all that `source` writes: is that to `each` of these places?
     const indexer::IndexSnapshot& snap = *ask.ctx.snap;
-    const auto told_of = [&](const Symbol& each, const Compared::Alike& places) {
+    const auto sites_of = [&](const Symbol& each) {
         const auto twins = snap.graph().entity(snap.row_node(each.row));
-        const auto sites = indexer::sites_between(
+        return indexer::sites_between(
             snap, source, twins, cursor.name,
             each.certain ? indexer::EdgeProof::proven : indexer::EdgeProof::guess, {}, &ask.read());
-        return Sites(sites).told(places);
+    };
+    const auto told_of = [&](const Symbol& each, const Compared::Alike& places) {
+        return Sites(sites_of(each)).told(places);
     };
     if (were == nullptr) {
         std::set<Row> guessed; // where the same was written: more than the name speaks for these
@@ -403,6 +405,19 @@ void hold_to_text(Asked& ask, const Cursor& cursor, std::uint32_t source,
         return;
     }
     if (found.size() == 1) {
+        // `lost.total()` beside `till.total()`, which is what the edge is proven of. Not
+        // `exports.total = total`, where the one hands out the other.
+        const auto& refs = ask.facts.refs;
+        const auto on = ask.facts.str(refs.receiver[cursor.index]);
+        const bool handed_out =
+            refs.context[cursor.index] == analysis::extract::RefContext::write &&
+            (on == "exports" || on == "module.exports");
+        if (const auto sites = found.front().certain && !handed_out
+                                   ? sites_of(found.front())
+                                   : std::vector<indexer::ReferenceSite>{};
+            !sites.empty() && Sites(sites).told(*were) != Told::proven) {
+            hold(ask, cursor, false, found);
+        }
         return;
     }
     std::vector<Symbol> kept;

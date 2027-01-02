@@ -48,6 +48,11 @@ private:
     std::unordered_map<std::string_view, std::vector<analysis::extract::Span>> spans_;
 };
 
+/// Whether the editor shows the file of `twin`, another declaration of what is renamed, without it:
+/// what has its name there is in `edits`. Nothing has to be written for it.
+bool deleted(Places& places, const Symbol& twin, const EditedPlaces& edits,
+             const std::stop_token& stop);
+
 /// While what `definition` defines keeps its name: it is not where the index has it in the text
 /// that the editor shows, and the places of `edits` say what would go without it, or none of them
 /// is of it. `stay`: whether the name at an offset of a document has to.

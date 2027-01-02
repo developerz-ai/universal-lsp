@@ -7,6 +7,7 @@
 #include "index/contracts.hpp"
 #include "index/module_file.hpp"
 #include "index/reserved_words.hpp"
+#include "lsp/features.hpp"
 #include "lsp/rename_local.hpp"
 
 #include <algorithm>
@@ -148,6 +149,19 @@ bool EditedPlaces::any_in(std::string_view uri, analysis::extract::Span span) co
     const auto behind =
         std::ranges::lower_bound(spans, span.end, {}, &analysis::extract::Span::begin);
     return behind != spans.begin() && std::prev(behind)->end > span.begin;
+}
+
+bool deleted(Places& places, const Symbol& twin, const EditedPlaces& edits,
+             const std::stop_token& stop) {
+    if (!twin.view || twin.view->language() == nullptr || place(places, twin, stop) ||
+        !syntax_errors(*twin.view).empty()) { // it may stand in what is half typed
+        return false;
+    }
+    const FileFacts& facts = twin.view->facts(stop);
+    const auto named = twin.view->declared(stop).called(twin.name);
+    return std::ranges::all_of(named, [&](std::uint32_t def) {
+        return edits.any_in(twin.view->uri(), facts.defs.name_range[def].bytes);
+    });
 }
 
 void refuse_left(Places& places, const Symbol& definition, const EditedPlaces& edits,

@@ -162,6 +162,7 @@ constructs.js:Base.secret -reads[resolved]-> constructs.js:Base.#secret
 constructs.js:Base.secret -writes[resolved]-> constructs.js:Base.#secret
 constructs.js:Legacy -writes_candidate[heuristic of 1]-> constructs.js:Base.name
 constructs.js:Square -extends[resolved]-> constructs.js:Base
+constructs.js:create -instantiates[resolved]-> constructs.js:Legacy
 constructs.js:create -reads[resolved]-> constructs.js:Legacy
 constructs.js:greet -reads[resolved]-> constructs.js:Legacy
 constructs.js:greet -reads_candidate[heuristic of 1]-> constructs.js:Base.name

@@ -4,10 +4,14 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdint>
+#include <filesystem>
 #include <string>
 #include <string_view>
 
 namespace {
+
+namespace fs = std::filesystem;
 
 using ulsp::test::slurp;
 using ulsp::test::spit;
@@ -19,8 +23,8 @@ bool has(const ToolCall& answer, std::string_view text) {
 
 class EngineMcpLargeTest : public ulsp::test::McpFixture {};
 
-// One that is too large to be indexed, and names what depends on the change alone: the answer names
-// the gap. One that names the change itself is among the possible.
+// One that is too large to be indexed is searched, and on the list where it names the change or
+// what depends on it. Past 64 MiB nobody reads it: the answer names the gap.
 TEST_F(EngineMcpLargeTest, AListOfTestsThatLacksOneIsAPart) {
     spit(repo() / "pkg/leaf.py", "def leaf():\n    return 1\n\n\ndef twig():\n    return leaf()\n");
     const auto uses = [](const std::string& name) {
@@ -28,14 +32,17 @@ TEST_F(EngineMcpLargeTest, AListOfTestsThatLacksOneIsAPart) {
     };
     const std::string padding(std::size_t{5} << 20, '\n');
     spit(repo() / "tests/test_leaf.py", uses("leaf"));
-    spit(repo() / "tests/test_large.py", padding + uses("twig"));
+    spit(repo() / "tests/test_large.py", padding);
+    fs::resize_file(repo() / "tests/test_large.py", (std::uintmax_t{64} << 20) + 1);
     spit(repo() / "tests/test_large_leaf.py", padding + uses("leaf"));
+    spit(repo() / "tests/test_large_twig.py", padding + uses("twig"));
     start();
     const auto r = call("impact", R"({"handles":["leaf"],"list":"tests"})");
     EXPECT_TRUE(r.text.starts_with("status: partial\n")) << r.text;
     EXPECT_FALSE(has(r, "retry_after")) << "the same call has no more to say: " << r.text;
     EXPECT_TRUE(has(r, "\n- tests/test_leaf.py\n")) << r.text;
     EXPECT_TRUE(has(r, "\n- tests/test_large_leaf.py\n")) << r.text;
+    EXPECT_TRUE(has(r, "\n- tests/test_large_twig.py\n")) << r.text;
     EXPECT_TRUE(has(r, "\nnot fully searched: tests/test_large.py")) << r.text;
 }
 

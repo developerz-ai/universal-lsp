@@ -289,7 +289,9 @@ TEST_F(LspSpelledOtherwise, AUseIsOneInATextThatWasNeverSaved) {
     const auto sigil = spot("lib/quay.ex", "sigil_q");
     EXPECT_EQ(references(sigil),
               (Places{behind("lib/late.ex", "~q"), sigil, behind("lib/user.ex", "~q")}));
-    EXPECT_EQ(callers(sigil), (Places{spot("lib/late.ex", "one"), spot("lib/user.ex", "one")}));
+    // `import Quay` names nothing of what it brings, so that `~q` in a text that the index has not
+    // is a guess, and a guess is no caller. So it is with `bar()` there.
+    EXPECT_EQ(callers(sigil), Places{spot("lib/user.ex", "one")});
     const auto setter = spot("lib/port.rb", "level=");
     EXPECT_EQ(references(setter),
               (Places{behind("lib/dock.rb", ".level"), behind("lib/late.rb", ".level"), setter}));

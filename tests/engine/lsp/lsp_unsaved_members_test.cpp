@@ -274,13 +274,24 @@ TEST_F(LspUnsavedNamesakes, AStaticMethodHasNothingOfTheOneOfTheInstances) {
     }
 }
 
-TEST_F(LspUnsavedNamesakes, AMethodHasNothingOfAStaticOneThatWasDeleted) {
+// `Gate.shut(2)` is of nobody then, and as good as meant: no rename goes past it (LspInSight). Each
+// of the two is proven to mean what is there, and nothing else.
+TEST_F(LspUnsavedNamesakes, AMethodHasNoProofOfAStaticOneThatWasDeleted) {
+    const auto of_object = spot("bay/pass.ts", "shut");
+    const auto of_class = spot("bay/pass.ts", "shut", 1);
+    const auto means = [&](const Loc& use) {
+        const auto& [path, line, character] = use;
+        return definition(path, line, character);
+    };
     edit("bay/gate.ts", "  static shut(a: number) { return a; }\n", "");
     const auto own = spot("bay/gate.ts", "shut");
-    EXPECT_EQ(references(own), (Places{own, spot("bay/pass.ts", "shut")}));
+    EXPECT_EQ(means(of_object), Places{own});
+    EXPECT_EQ(means(of_class), Places{});
+    EXPECT_EQ(references(own), (Places{own, of_object, of_class}));
+    EXPECT_NE(refusal(own).find("bay/pass.ts:3"), std::string::npos) << refusal(own);
     edit("bay/gate.ts", "  shut", "  static shut"); // the other one again, or this one made so
-    EXPECT_EQ(references(spot("bay/gate.ts", "shut")),
-              (Places{spot("bay/gate.ts", "shut"), spot("bay/pass.ts", "shut", 1)}));
+    EXPECT_EQ(means(of_object), Places{});
+    EXPECT_EQ(means(of_class), Places{spot("bay/gate.ts", "shut")});
 }
 
 } // namespace

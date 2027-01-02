@@ -169,25 +169,32 @@ std::string without_first(std::string_view types) {
 /// number, which a character may pass for.
 enum class Plain : std::uint8_t { no, text, truth, number };
 
-Plain plain_type(std::string_view type) {
-    constexpr std::array<std::string_view, 4> truths{"boolean", "Boolean", "bool", "Bool"};
-    constexpr std::array<std::string_view, 24> numbers{
-        "byte",  "short",  "int",     "long",  "float",   "double", "char",  "Byte",
-        "Short", "Int",    "Integer", "Long",  "Float",   "Double", "Char",  "Character",
-        "sbyte", "ushort", "uint",    "ulong", "decimal", "UInt",   "Int64", "Int32"};
-    return type == "String" || type == "string"                ? Plain::text
-           : std::ranges::find(truths, type) != truths.end()   ? Plain::truth
-           : std::ranges::find(numbers, type) != numbers.end() ? Plain::number
-                                                               : Plain::no;
+Plain plain_type(std::string_view language, std::string_view type) {
+    constexpr std::array<std::string_view, 3> truths{"boolean", "Boolean", "Bool"};
+    constexpr std::array<std::string_view, 20> numbers{
+        "byte",  "short",  "int",   "long",   "float",   "double", "char",
+        "sbyte", "ushort", "uint",  "ulong",  "decimal", "Byte",   "Short",
+        "Int",   "Long",   "Float", "Double", "Char",    "UInt"};
+    if (type == "String" || type == "string") {
+        return Plain::text;
+    }
+    if (language == "java" && !type.empty() && type.front() >= 'A' && type.front() <= 'Z') {
+        return Plain::no; // `Integer` takes `null`, as `String` does
+    }
+    return type == "bool" || std::ranges::find(truths, type) != truths.end() ? Plain::truth
+           : std::ranges::find(numbers, type) != numbers.end()               ? Plain::number
+                                                                             : Plain::no;
 }
 
 /// Whether what the one takes as one of its first `count` arguments nobody can give the other:
-/// `(int)` beside `(String)`. C++ makes a number of `true`, and a text of who knows what.
-bool take_others(const DefinedIn& a, const DefinedIn& b, std::uint32_t count) {
+/// `(int)` beside `(String)`. C++ makes a number of `true`, and a text of who knows what. `most`:
+/// what both take at the most. Two that are given by name, in C# and Kotlin, are in any order.
+bool take_others(const DefinedIn& a, const DefinedIn& b, std::uint32_t count, std::uint32_t most) {
+    const auto& language = a.facts->language;
     const auto one = a.facts->parameters_of(a.def);
     const auto other = b.facts->parameters_of(b.def);
-    if (!one_of(a.facts->language, {"java", "csharp", "kotlin", "swift"}) || one.empty() ||
-        other.empty()) {
+    if (!one_of(language, {"java", "csharp", "kotlin", "swift"}) || one.empty() || other.empty() ||
+        (most > 1 && one_of(language, {"csharp", "kotlin"}))) {
         return false;
     }
     std::size_t i = 1;
@@ -195,8 +202,8 @@ bool take_others(const DefinedIn& a, const DefinedIn& b, std::uint32_t count) {
     for (; count > 0 && i < one.size() && k < other.size(); --count) {
         const auto ends = type_end(one, i);
         const auto its = type_end(other, k);
-        const auto left = plain_type(one.substr(i, ends - i));
-        const auto right = plain_type(other.substr(k, its - k));
+        const auto left = plain_type(language, one.substr(i, ends - i));
+        const auto right = plain_type(language, other.substr(k, its - k));
         if (left != Plain::no && right != Plain::no && left != right) {
             return true;
         }
@@ -274,7 +281,8 @@ std::optional<bool> may_take_one_call(const DefinedIn& a, const DefinedIn& b) {
     const auto other = taken_by(b);
     return !one || !other ||
            (one->least <= other->most && other->least <= one->most &&
-            !take_others(a, b, std::max(one->least, other->least)));
+            !take_others(a, b, std::max(one->least, other->least),
+                         std::min(one->most, other->most)));
 }
 
 SideBySide beside_a_member(const DefinedIn& extension, const DefinedIn& member) {

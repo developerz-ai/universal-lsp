@@ -114,12 +114,16 @@ TEST_F(TestEvidence, AnOversizedFileWithoutAnEndIsNamedAndNotReadForEver) {
           {"src/a.rs", test},
           {"src/b.tsx", analysis::test::endless_tsx() + padding + "target();\n"},
           {"src/c.rs", test}});
-    const analysis::test::HeldClock clock(std::chrono::milliseconds{50});
-    const auto tests = of({"target"});
-    ASSERT_EQ(tests.possible.size(), 1U);
-    EXPECT_EQ(tests.possible.front().path(*snap_), "src/a.rs");
-    EXPECT_EQ(tests.over_limit, (Lines{"src/b.tsx", "src/c.rs"})) << "one limit for all of them";
-    EXPECT_FALSE(tests.complete());
+    // The parser's time is over in the second file, or what is left of the search's is.
+    for (const int look : {50, 100}) {
+        const analysis::test::HeldClock clock{std::chrono::milliseconds{look}};
+        const auto tests = of({"target"});
+        ASSERT_EQ(tests.possible.size(), 1U) << look;
+        EXPECT_EQ(tests.possible.front().path(*snap_), "src/a.rs") << look;
+        EXPECT_EQ(tests.over_limit, (Lines{"src/b.tsx", "src/c.rs"}))
+            << look << ": one limit for all of them";
+        EXPECT_FALSE(tests.complete()) << look;
+    }
 }
 
 /// `Crew._aid`, one proven caller, and a test that calls it on a value nothing types.

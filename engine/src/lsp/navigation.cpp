@@ -179,11 +179,37 @@ Row indexed_row(const indexer::IndexSnapshot& snap, std::uint32_t file, const Do
     return its == renamed->was.end() ? kNoRow : snap.rows_of_file(file)[its->second];
 }
 
+/// How often the scope of definition `def` says what its name is: `f = lambda: 0` below `def f(a)`
+/// does so a second time.
+static std::size_t times_bound(const FileFacts& facts, std::uint32_t def) {
+    const auto& defs = facts.defs;
+    const auto& refs = facts.refs;
+    const auto name = facts.str(defs.name[def]);
+    const auto names_it = [&](analysis::extract::StrRef each) { return facts.str(each) == name; };
+    auto out = static_cast<std::size_t>(
+        std::ranges::count_if(facts.imports.bound_names, [&](analysis::extract::StrRef each) {
+            return names_it(each) || facts.str(each) == "*";
+        }));
+    for (std::uint32_t d = 0; d < defs.size(); ++d) {
+        out += defs.parent[d] == defs.parent[def] && names_it(defs.name[d]) ? 1U : 0U;
+    }
+    for (std::uint32_t r = 0; r < refs.size(); ++r) {
+        out += refs.context[r] == analysis::extract::RefContext::write &&
+                       refs.receiver[r].length == 0 && names_it(refs.name[r])
+                   ? 1U
+                   : 0U;
+    }
+    return out;
+}
+
 /// Parameter `param` of `from` in `in`, another text of the file, where `owner` is its function.
+/// None where that has another number of meanings by now: which of them a call runs nobody says.
 static std::uint32_t param_like(const FileFacts& from, std::uint32_t param, const FileFacts& in,
                                 std::uint32_t owner) {
     const auto its =
-        owner == kNone ? kNone : in.parameter(owner, from.str(from.params.name[param]));
+        owner == kNone || times_bound(from, from.params.owner[param]) != times_bound(in, owner)
+            ? kNone
+            : in.parameter(owner, from.str(from.params.name[param]));
     const bool same = its != kNone && in.params.keyword[its] == from.params.keyword[param];
     return same ? its : kNone;
 }

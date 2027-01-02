@@ -118,6 +118,14 @@ INSTANTIATE_TEST_SUITE_P(
                    "shop/total.ts",
                    "total",
                    ""},
+        TwoFolders{"ReadsItOfAVariableNamedAsAModule",
+                   {{"shop/total.ts", kTotal},
+                    {"shop/door.ts", "export function total() { return 9; }\n"},
+                    {"desk/run.ts", "import * as door from '../shop/door';\n"
+                                    "export const run = (door: any) => door.total();\n"}},
+                   "shop/total.ts",
+                   "total",
+                   "desk/run.ts:2"},
         TwoFolders{"ReadsItOfAModule",
                    {{"shop/total.ts", kTotal},
                     {"desk/run.ts", "import * as door from '../shop/total';\n"

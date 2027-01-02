@@ -1,6 +1,7 @@
 #include "lsp/compared.hpp"
 
 #include "lsp/documents.hpp"
+#include "lsp/navigation.hpp"
 
 #include <algorithm>
 #include <memory>
@@ -13,7 +14,7 @@ using analysis::extract::FileFacts;
 
 Compared::Compared(indexer::RecordPtr record, const FileFacts& buffer)
     : record_(std::move(record)), buffer_(buffer), before_(record_->extracted->facts()),
-      now_(buffer) {
+      now_(buffer, [this](std::uint32_t def) { return ordinal_before(def); }) {
     const FileFacts& indexed = record_->extracted->facts();
     const WrittenNames used = names_used(indexed);
     WrittenNames known;
@@ -51,6 +52,17 @@ const Compared::Named& Compared::named(std::string_view name) const {
         });
     }
     return out;
+}
+
+std::uint32_t Compared::ordinal_before(std::uint32_t def) const {
+    const auto [known, fresh] = ordinals_.try_emplace(def);
+    if (fresh) {
+        const FileFacts& indexed = record_->extracted->facts();
+        const auto was = def_like(buffer_, def, indexed);
+        known->second =
+            was == analysis::extract::kNone ? buffer_.defs.ordinal[def] : indexed.defs.ordinal[was];
+    }
+    return known->second;
 }
 
 std::shared_ptr<const Compared>

@@ -245,7 +245,7 @@ public:
         const Names& names = asked_[i];
         for (const auto& each : candidates_) {
             const bool writes = each.mentions(names.change);
-            if (each.excluded || (each.non_test && !writes)) {
+            if (each.excluded || (each.non_test && each.searched && !writes)) {
                 continue;
             }
             if (each.runnable && writes) {

@@ -1,4 +1,3 @@
-// The staged file on Windows (staged_write.hpp).
 #ifndef ULSP_ENGINE_SRC_EDIT_STAGED_FILE_WIN_HPP
 #define ULSP_ENGINE_SRC_EDIT_STAGED_FILE_WIN_HPP
 
@@ -173,8 +172,9 @@ inline bool has_access_of(const fs::path& file, const fs::path& other) {
 inline bool replaceable(const fs::path& path) {
     const auto handle = opened(path, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE);
     BY_HANDLE_FILE_INFORMATION info{};
+    constexpr DWORD supported = FILE_ATTRIBUTE_ARCHIVE | FILE_ATTRIBUTE_NORMAL;
     if (!handle || !::GetFileInformationByHandle(handle.get(), &info) || info.nNumberOfLinks != 1 ||
-        (info.dwFileAttributes & ~(FILE_ATTRIBUTE_ARCHIVE | FILE_ATTRIBUTE_NORMAL)) != 0) {
+        (info.dwFileAttributes & ~supported) != 0) {
         return false;
     }
     WIN32_FIND_STREAM_DATA stream{};

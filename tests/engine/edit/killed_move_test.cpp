@@ -165,6 +165,37 @@ TEST(EngineKilledProcess, SaysWhetherItWentWrongOrCouldNotBegin) {
               Ended::failed);
 }
 
+TEST(EngineKilledMoveReceipt, RetiresOnlyAnEmptyReceiptOfACompletedMove) {
+    for (const bool directory : {false, true}) {
+        TempDir dir;
+        const auto old = dir.path() / "src/util.ts";
+        const auto kept = dir.path() / "lib/util.ts";
+        dir.write("lib/util.ts", kUtilMoved);
+        const auto receipt = kept.parent_path() /
+                             ulsp::test::new_name(kUtil, kUtilMoved, "util.ts", "../src/util.ts");
+        fs::create_directories(receipt);
+        const auto finish = [&] {
+            return ulsp::edit::finish_move(dir.path(), directory ? old.parent_path() : old,
+                                           directory ? kept.parent_path() : kept);
+        };
+        dir.write("src/util.ts", kUtil);
+        EXPECT_TRUE(finish().pending.empty());
+        EXPECT_TRUE(fs::exists(receipt)) << "source still needs the receipt";
+        fs::remove(old);
+        dir.write("lib/util.ts", "saved since\n");
+        EXPECT_TRUE(finish().pending.empty());
+        EXPECT_TRUE(fs::exists(receipt)) << "destination no longer matches";
+        dir.write("lib/util.ts", kUtilMoved);
+        dir.write((receipt / "notes").lexically_relative(dir.path()).string(), "mine");
+        EXPECT_TRUE(finish().pending.empty());
+        EXPECT_TRUE(fs::exists(receipt / "notes"));
+        fs::remove(receipt / "notes");
+        EXPECT_TRUE(finish().pending.empty());
+        EXPECT_FALSE(fs::exists(receipt));
+        EXPECT_EQ(slurp(kept), kUtilMoved);
+    }
+}
+
 TEST_P(EngineKilledMove, BeforeEachChangeOfTheDisk) {
     const auto body = [&] {
         if ((!GetParam().links && !ulsp::test::refuse(SYS_linkat, EPERM)) ||

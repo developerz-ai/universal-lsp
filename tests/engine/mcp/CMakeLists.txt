@@ -262,6 +262,13 @@ add_test(NAME engine_mcp_mutation_test.ulsp_18_write_targets COMMAND ${CMAKE_COM
 set_tests_properties(engine_mcp_mutation_test.ulsp_18_write_targets PROPERTIES
     LABELS "integration;concurrency")
 
+# Shard 1 runs this bare CTest rehearsal. Its build must include every binary it launches.
+add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/move_fidelity.ready"
+    COMMAND ${CMAKE_COMMAND} -E touch "${CMAKE_CURRENT_BINARY_DIR}/move_fidelity.ready"
+    DEPENDS engine_mcp_move_path_users_test engine_mcp_move_names_test
+            engine_mcp_move_fidelity_test)
+add_custom_target(move_fidelity_binaries ALL
+    DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/move_fidelity.ready")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/move-fidelity-$<CONFIG>.cmake" CONTENT [=[
 function(must_pass binary case)
     execute_process(COMMAND "${binary}" "--gtest_filter=${case}" --gtest_color=no

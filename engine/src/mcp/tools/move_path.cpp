@@ -214,7 +214,9 @@ private:
                     continue;
                 }
             } catch (const core::Error&) {
-                // A missing preimage is not permission to overwrite it.
+                f = move_refused(each.path + " could not be read to verify its path uses",
+                                 "preview again");
+                return false;
             }
             f = move_refused(each.path + " changed since its path uses were read", "preview again");
             return false;

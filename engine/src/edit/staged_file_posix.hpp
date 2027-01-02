@@ -1,5 +1,4 @@
-// The staged file on Linux and macOS (staged_write.hpp), in a directory of its
-// own that no other account can enter.
+// The staged file on Linux and macOS, in a directory no other account can enter.
 #ifndef ULSP_ENGINE_SRC_EDIT_STAGED_FILE_POSIX_HPP
 #define ULSP_ENGINE_SRC_EDIT_STAGED_FILE_POSIX_HPP
 
@@ -30,15 +29,13 @@
 #include <utility>
 
 namespace ulsp::edit::detail {
-
 /// `tag` is its record (staging_record.hpp), for whoever finds it after a crash.
 inline std::string random_staging_name(const std::string& tag = {}) {
     std::random_device random;
     return staging_prefix + tag + std::to_string(random());
 }
 
-/// Refuses a file that this account may not write: to swap another in its place asks its directory
-/// alone.
+/// Refuses an unwritable file: swapping another in its place asks its directory alone.
 inline void require_writable(const fs::path& path) {
     if (::access(path.c_str(), W_OK) != 0 &&
         (errno == EACCES || errno == EPERM || errno == EROFS)) {
@@ -46,9 +43,8 @@ inline void require_writable(const fs::path& path) {
     }
 }
 
-/// A fresh 0700 directory in `parent`, gone with everything the staging wrote
-/// (RAII). Not a core::PrivateDir, which refuses a parent that a shared group
-/// may write: one a team edits. Someone who may write there can rename or
+/// A fresh 0700 directory in `parent`, gone with its staged files (RAII).
+/// Unlike core::PrivateDir, allows team-writable parents. Someone there can rename or
 /// replace this directory's entry, so every use opens it again and goes on only
 /// when device and inode are those of the one made here. Those cannot come to
 /// mean another directory: no other account can enter this one to remove the
@@ -264,8 +260,12 @@ public:
                                     "edit regular files only");
             }
             access_ = FileAccess::read(source.get());
-            if (strict_ && !(original_ = eligible_entry(source.get()))) {
-                cannot("preserve the links or metadata of", *original, ENOTSUP, "move it by hand");
+            if (strict_) {
+                original_ = eligible_entry(source.get());
+                if (!original_) {
+                    cannot("preserve the links or metadata of", *original, ENOTSUP,
+                           "move it by hand");
+                }
             }
             if (!access_) {
                 cannot("read the access rules of", target_, errno, "edit it by hand");

@@ -267,7 +267,7 @@ bool PathUsers::stopped() const {
     return sources.expired && sources.expired();
 }
 
-bool PathUsers::refuse(std::string_view path, std::size_t line, std::string reason) {
+bool PathUsers::refuse(std::string_view path, std::size_t line, const std::string& reason) {
     plan.refusal = MoveRefusal{std::string(path) + ":" + std::to_string(line) + ": " + reason,
                                "resolve the path use or move it explicitly by hand"};
     return false;
@@ -295,8 +295,11 @@ std::optional<std::string> PathUsers::read(std::string_view path) {
             }
         }
     } catch (const core::Error&) {
-        // The caller gets a refusal, not a partial plan.
+        refuse(path, 1, "path user could not be read");
+        return std::nullopt;
     } catch (const fs::filesystem_error&) {
+        refuse(path, 1, "path user could not be inspected");
+        return std::nullopt;
     }
     refuse(path, 1, "path user is unreadable, outside the workspace, or over a read bound");
     return std::nullopt;
@@ -307,8 +310,11 @@ void read_path_users(PathUsers& users, analysis::resolve::ProjectConfig& before,
     std::set<std::string> paths;
     std::error_code ec;
     std::size_t visited = 0;
-    for (fs::recursive_directory_iterator it(users.root, ec), end; !ec && it != end;
-         it.increment(ec)) {
+    // The index reports unreadable directories through the shared refusal and keep channels.
+    for (fs::recursive_directory_iterator
+             it(users.root, fs::directory_options::skip_permission_denied, ec),
+         end;
+         !ec && it != end; it.increment(ec)) {
         const auto relative = it->path().lexically_relative(users.root);
         const auto path = core::path_to_utf8(relative);
         if (++visited > 200'000 || users.stopped()) {

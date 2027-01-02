@@ -194,6 +194,40 @@ void end_one(const fs::path& root, const fs::path& staging, const fs::path& was,
     }
 }
 
+// The kill may come after the old receipt goes but before the new receipt does. Only the
+// requested move supplies the reverse path that proves this empty receipt is no longer needed.
+void end_receipts(const fs::path& root, const fs::path& dir, const fs::path& was,
+                  const fs::path& is, Resumed& out) {
+    if (!core::stays_beneath(root, below(dir / "x", root))) {
+        return;
+    }
+    for (const auto& staging : stagings_in(dir)) {
+        const auto of = record_of(staging);
+        std::error_code error;
+        if (!of || of->what != Staged::made || owner_of(staging, *of) != Owner::gone ||
+            !fs::is_empty(staging, error) || error) {
+            continue;
+        }
+        const auto& record = *of;
+        for (const auto& kept : entries_of(dir)) {
+            const auto rest = below(kept, is);
+            const auto old = rest == "." ? was : (was / rest).lexically_normal();
+            if (!is_below(kept, is) || !record.names(kept) || !record.leads(kept, old) ||
+                !core::stays_beneath(root, below(old, root)) ||
+                kind_of(old) != fs::file_type::not_found) {
+                continue;
+            }
+            const auto now = known_text(kept);
+            if (now && record.becomes(*now)) {
+                if (!fs::remove(staging, error) || error) {
+                    out.pending.push_back(staging);
+                }
+                break;
+            }
+        }
+    }
+}
+
 } // namespace
 
 Resumed finish_move(const fs::path& root, const fs::path& from, const fs::path& to) {
@@ -218,6 +252,14 @@ Resumed finish_move(const fs::path& root, const fs::path& from, const fs::path& 
     }
     for (const auto& dir : new_dirs) {
         end_in(dir, to, from, undone, true);
+    }
+    if (out.pending.empty()) {
+        if (old_dirs.empty() && new_dirs.empty()) {
+            end_receipts(root, to.parent_path(), from, to, out);
+        }
+        for (const auto& dir : new_dirs) {
+            end_receipts(root, dir, from, to, out);
+        }
     }
     return out;
 }

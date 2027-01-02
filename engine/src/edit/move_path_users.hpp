@@ -17,7 +17,7 @@ struct PathUsers {
     std::size_t bytes = 0;
 
     bool stopped() const;
-    bool refuse(std::string_view path, std::size_t line, std::string reason);
+    bool refuse(std::string_view path, std::size_t line, const std::string& reason);
     /// Read a workspace-owned file, charging its preimage against the shared operation budget.
     std::optional<std::string> read(std::string_view path);
 

@@ -56,7 +56,7 @@ if (mine.length > 0) {
   console.error(`   Fix: git add ${files}, or git checkout -- it, and run this again`);
   process.exit(1);
 }
-const { id, url, conclusion } = await onRunner({
+const { id, repo, url, conclusion } = await onRunner({
   prefix: 'profile',
   workflow: 'profile.yml',
   title: 'bin/dev profile-release',
@@ -66,7 +66,18 @@ const { id, url, conclusion } = await onRunner({
 
 using scratch = scratchDir('ulsp-profiles-');
 // Each artifact in a directory of its name. One that is missing is told below, with its system.
-const download = ['gh', 'run', 'download', String(id), '-p', 'profile-*', '-D', scratch.dir];
+const download = [
+  'gh',
+  'run',
+  'download',
+  String(id),
+  '--repo',
+  repo,
+  '-p',
+  'profile-*',
+  '-D',
+  scratch.dir,
+];
 const got = await run(download, REPO_ROOT);
 const missing: string[] = [];
 const kept: string[] = [];
@@ -88,17 +99,19 @@ for (const system of systems) {
 }
 for (const system of kept) {
   fail(`${fileOf(system)} was changed here while the runners worked, so it is as it was`);
-  console.error(`   The new one: gh run download ${id} -n profile-${system}`);
+  console.error(`   The new one: gh run download ${id} --repo ${repo} -n profile-${system}`);
 }
 if (missing.length > 0) {
   fail(`no new profile for ${missing.join(', ')}: ${url}`);
   if (got.code !== 0) console.error(`   ${got.stderr.trim()}`);
-  console.error(`   Why: gh run view ${id} --log-failed`);
-  console.error(`   What it counted, and the binary: gh run download ${id} -p 'unfinished-*'`);
+  console.error(`   Why: gh run view ${id} --repo ${repo} --log-failed`);
+  console.error(
+    `   What it counted, and the binary: gh run download ${id} --repo ${repo} -p 'unfinished-*'`,
+  );
 }
 if (conclusion !== 'success') {
   fail(`the run ended with ${conclusion}, so what it made may not be what it should be: ${url}`);
-  console.error(`   Why: gh run view ${id} --log-failed`);
+  console.error(`   Why: gh run view ${id} --repo ${repo} --log-failed`);
 }
 if (missing.length + kept.length > 0 || conclusion !== 'success') process.exit(1);
 ok(`all of them are new. Next: git add ${DIR}, and a rehearsal says how well they fit`);

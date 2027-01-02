@@ -42,6 +42,8 @@ export interface Asked {
 
 export interface Ended {
   id: number;
+  /** Where it ran, for who asks `gh` more about it: `--repo <repo>`. */
+  repo: string;
   url: string;
   conclusion: string;
 }
@@ -83,11 +85,14 @@ async function snapshot({ title, files = {}, commit }: Asked, branch: string): P
   return git(['commit-tree', tree, '-p', commit?.sha ?? 'HEAD', ...message]);
 }
 
-/** Says what the push of `commit` makes public, and stops at what must not be. */
-async function announce(commit: string, start: string, brings: string) {
-  // Asked of origin: a tracking ref here says what a branch held once, and may still name one that
-  // was taken down for what was in it. Fetched by commit, which changes no ref of yours.
-  // And asked where a push goes, which need not be where it fetches from.
+/** `owner/name` in `git@github.com:owner/name.git`, `https://github.com/owner/name` and the like. */
+const SLUG = /^(?:[a-z+]+:\/\/[^/]+\/|[^/:]+:)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/;
+
+/**
+ * Where a push goes, which need not be where `origin` fetches from, and its name on GitHub. `gh` would
+ * ask another one by itself: a fork's upstream, or what GH_REPO says.
+ */
+async function destination(): Promise<{ to: string; repo: string }> {
   const [to = '', ...more] = (await git(['remote', 'get-url', '--push', '--all', 'origin'])).split(
     '\n',
   );
@@ -96,6 +101,19 @@ async function announce(commit: string, start: string, brings: string) {
       `origin is pushed to ${more.length + 1} places, and what each has is not one answer. ` +
         'Leave it one: git remote set-url --delete --push origin <the other>',
     );
+  const [, repo] = SLUG.exec(to) ?? [];
+  if (repo === undefined)
+    throw new Error(
+      `origin is pushed to '${to.replace(/\/\/[^/@]*@/, '//')}', which is no <owner>/<name> on GitHub, ` +
+        'and only there a run would start. Fix: git remote set-url --push origin git@github.com:<owner>/<name>.git',
+    );
+  return { to, repo };
+}
+
+/** Says what the push of `commit` makes public, and stops at what must not be. */
+async function announce(to: string, commit: string, start: string, brings: string) {
+  // Asked of origin: a tracking ref here says what a branch held once, and may still name one that
+  // was taken down for what was in it. Fetched by commit, which changes no ref of yours.
   const heads = await git(['ls-remote', '--heads', to]);
   const theirs = heads.split('\n').map((line) => line.split('\t')[0] ?? '');
   await git(['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', to, ...theirs]);
@@ -164,16 +182,17 @@ export async function onRunner(asked: Asked): Promise<Ended> {
         `${left.length > 5 ? ', …' : ''}. If they may be public: git add`,
     );
 
+  const { to, repo } = await destination();
   const own = given?.branch ?? (await git(['rev-parse', '--abbrev-ref', 'HEAD']));
   const from = own === 'HEAD' ? await git(['rev-parse', '--short', 'HEAD']) : own;
   const branch = `${prefix}/${from}/${crypto.randomUUID().slice(0, 8)}`;
   const commit = await snapshot(asked, branch);
-  await announce(commit, given?.sha ?? 'HEAD', brings);
+  await announce(to, commit, given?.sha ?? 'HEAD', brings);
 
   // Of this branch and by the file of its workflow: another one may run over that commit too. Not by
   // the workflow's name, as `gh run list` asks: GitHub knows one by name only once main has it.
   const query = new URLSearchParams({ head_sha: commit, branch, event: 'push' });
-  const listing = ['api', `repos/{owner}/{repo}/actions/runs?${query}`];
+  const listing = ['api', `repos/${repo}/actions/runs?${query}`];
   const ours = (listed?: Listed) =>
     listed?.workflow_runs.find(
       ({ path }) => path.split('@')[0] === `.github/workflows/${workflow}`,
@@ -192,7 +211,7 @@ export async function onRunner(asked: Asked): Promise<Ended> {
         const { exitCode, stdout } = Bun.spawnSync(['gh', ...listing], quiet);
         if (exitCode === 0) id = ours(JSON.parse(stdout.toString()))?.id;
       }
-      if (id !== undefined) Bun.spawnSync(['gh', 'run', 'cancel', `${id}`], quiet);
+      if (id !== undefined) Bun.spawnSync(['gh', 'run', 'cancel', `${id}`, '--repo', repo], quiet);
     }
     const gone = ['git', 'push', '--quiet', 'origin', '--delete', branch];
     if (Bun.spawnSync(gone, quiet).exitCode !== 0)
@@ -215,7 +234,7 @@ export async function onRunner(asked: Asked): Promise<Ended> {
   }
   if (found === undefined || id === undefined) {
     fail(
-      `GitHub started no ${workflow} for ${branch}. Fix: see the Actions page of the repository`,
+      `GitHub started no ${workflow} for ${branch}. Fix: see https://github.com/${repo}/actions`,
     );
     process.exit(1);
   }
@@ -223,9 +242,9 @@ export async function onRunner(asked: Asked): Promise<Ended> {
   while (found.status !== 'completed') {
     await Bun.sleep(POLL_MS);
     const fields = ['--json', 'status,conclusion,url'];
-    found = (await gh<Run>(['run', 'view', `${id}`, ...fields])) ?? found;
+    found = (await gh<Run>(['run', 'view', `${id}`, '--repo', repo, ...fields])) ?? found;
   }
   over = true;
 
-  return { id, url: found.url, conclusion: found.conclusion };
+  return { id, repo, url: found.url, conclusion: found.conclusion };
 }

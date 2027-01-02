@@ -48,7 +48,7 @@ if (wanted !== undefined) {
     usageExit(`${sha} is no commit of ${ofBranch}, as this clone has them`, USAGE);
 }
 
-const { id, url, conclusion } = await onRunner({
+const { id, repo, url, conclusion } = await onRunner({
   prefix: 'remote',
   workflow: 'remote.yml',
   title: `bin/dev remote: ${command}`,
@@ -60,7 +60,7 @@ const { id, url, conclusion } = await onRunner({
 
 const out = `${REPO_ROOT}/tmp/remote/${id}`;
 mkdirSync(out, { recursive: true });
-const download = ['gh', 'run', 'download', String(id), '-n', 'out', '-D', out];
+const download = ['gh', 'run', 'download', String(id), '--repo', repo, '-n', 'out', '-D', out];
 const got = await run(download, REPO_ROOT);
 const log = `${out}/log.txt`;
 const back = got.code === 0 && existsSync(log);
@@ -79,7 +79,9 @@ if (conclusion === 'success') {
   process.exit(1);
 }
 if (!back)
-  warn(`nothing came back, so it may not have come to the command: gh run view ${id} --log-failed`);
+  warn(
+    `nothing came back, so it may not have come to the command: gh run view ${id} --repo ${repo} --log-failed`,
+  );
 fail(`${conclusion}: ${url}${back ? `\n   its log: ${log}` : ''}`);
 // The command's own status, unless it passed and a step after it failed.
 const status = Bun.file(`${out}/exit-code`);

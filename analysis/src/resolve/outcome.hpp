@@ -187,6 +187,9 @@ private:
 /// Which definition kinds a reference context can land on.
 bool accepts(extract::RefContext context, extract::DefKind kind,
              Reading reading = Reading::either) noexcept;
+/// The same in code of `language`: Go's `Object(pod)` of an interface makes one of it.
+bool accepts(std::string_view language, extract::RefContext context, extract::DefKind kind,
+             Reading reading = Reading::either) noexcept;
 
 /// Which of the two reference `ref` of `facts` names.
 Reading reading_of(const extract::FileFacts& facts, std::uint32_t ref, std::string_view language);
@@ -222,6 +225,9 @@ bool constructor_unmeant(const FileRecord& r, std::uint32_t def, extract::RefCon
 /// The same for a name C or C++ looks up in a scope. A function pointer or an
 /// object is called through; a macro is in no scope (CppLookup::macro).
 bool cpp_accepts(extract::RefContext context, extract::DefKind kind) noexcept;
+
+/// Whether a type that is called, `Repo()`, gives one of it: there is no `new` to write.
+bool makes_by_call(std::string_view language) noexcept;
 
 /// The `get size()` among `found`, or beside it (`set size(n)`) in the same type; `of_class`:
 /// its `static get size()`, which is another member.

@@ -189,7 +189,7 @@ Outcome Lookup::same_module(Sid name, RefContext context) {
             for (const auto d : rows) {
                 ++ws_.candidates_examined;
                 const auto& defs = r.surface().defs;
-                if (accepts(context, defs.kind[d]) && !is_member(r.surface(), d) &&
+                if (accepts(r.language, context, defs.kind[d]) && !is_member(r.surface(), d) &&
                     seen_bare(self_, r, d) &&
                     !(jvm && defs.visibility[d] == extract::Visibility::private_)) {
                     found.push_back({f, d});

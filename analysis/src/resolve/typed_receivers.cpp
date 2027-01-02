@@ -397,8 +397,7 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
     }
     const bool callable = (extract::callable(kind) &&
                            !getter_of(ws_, {&target, 1}, rec(target.file).is_static(target.def))) ||
-                          (called && extract::names_type(kind) &&
-                           (language == "python" || language == "kotlin" || language == "swift")) ||
+                          (called && extract::names_type(kind) && makes_by_call(language)) ||
                           (called && makes_accessor(rec(target.file), target.def));
     const auto& found = rec(target.file);
     const bool accessor = shares_packages(rec(ws_.speaker), found) &&

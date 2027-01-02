@@ -129,6 +129,12 @@ bool accepts(RefContext context, DefKind kind, Reading reading) noexcept {
     return false;
 }
 
+bool accepts(std::string_view language, RefContext context, DefKind kind,
+             Reading reading) noexcept {
+    return accepts(context, kind, reading) ||
+           (context == RefContext::call && kind == DefKind::interface && language == "go");
+}
+
 Reading reading_of(const extract::FileFacts& facts, std::uint32_t ref, std::string_view language) {
     const auto& refs = facts.refs;
     if (refs.context[ref] != RefContext::read) {
@@ -280,6 +286,10 @@ bool holds_functions(std::string_view language) noexcept {
         std::string_view{"lua"},    std::string_view{"swift"},  std::string_view{"typescript"},
         std::string_view{"tsx"},    std::string_view{"kotlin"}, std::string_view{"csharp"}};
     return std::ranges::find(languages, language) != languages.end();
+}
+
+bool makes_by_call(std::string_view language) noexcept {
+    return language == "python" || language == "kotlin" || language == "swift" || language == "go";
 }
 
 bool names_constants_whole(std::string_view language) noexcept {

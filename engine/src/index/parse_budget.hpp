@@ -13,8 +13,8 @@ namespace ulsp::indexer {
 /// parsed again for them. An ordinary file takes milliseconds.
 inline constexpr std::chrono::milliseconds kNamesTime = std::chrono::seconds{2};
 
-/// The bytes of a file over the size limit that are searched for names. One of more is told unlooked
-/// at.
+/// The bytes of a file over the size limit that are searched for names. One of more is told
+/// unlooked at.
 inline constexpr std::uint64_t kMostSearched = std::uint64_t{64} << 20;
 
 /// What is left of NameScan::most_parsed.

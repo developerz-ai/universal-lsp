@@ -79,8 +79,8 @@ return {
   -- fields; `:=` from a literal, a composite literal, a conversion or a call;
   -- methods through their receiver. A pointer reads as the type it points to
   -- (`*Store` is `Store`: the same methods), and a multi-value result as its
-  -- first value (`s, err := New()` types `s`). Maps, channels, embedded
-  -- fields, generic receivers and untyped constants are unknown.
+  -- first value (`s, err := New()` types `s`). Embedded fields, generic
+  -- receivers and untyped constants are unknown.
   types = {
     style = "go",
     opaque = { "any" },

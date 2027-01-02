@@ -1,6 +1,7 @@
 // A new name that means something else already where the old one is used: `total() + sum` of a
-// function that takes a `sum` would call its parameter, and no compiler has to say so. The index
-// tells it of the files that are as it read them, and the text of a buffer of itself.
+// function that takes a `sum` would call its parameter, and no compiler has to say so. Nor where an
+// overload fits a call better. The index tells it of the files that are as it read them, and the
+// text of a buffer of itself.
 #include "lsp_unsaved_fixture.hpp"
 
 #include <map>
@@ -47,6 +48,28 @@ const Files kRust{{"hold/Cargo.toml", "[package]\nname = \"hold\"\nversion = \"0
                                       "pub fn go(sum: fn() -> i32) -> i32 {\n"
                                       "    total() + sum()\n}\n"
                                       "pub fn other(fee: i32) -> i32 { fee }\n"}};
+
+// `load("a")` runs the other one then: it fits the argument better.
+const Files kOverload{{"quay/Till.java", "package quay;\nclass Till {\n"
+                                         "  int load(Object a) { return 1; }\n"
+                                         "  int fetch(String a) { return 2; }\n"
+                                         "  int stow(String a, int b) { return 3; }\n"
+                                         "  int go() { return load(\"a\"); }\n}\n"}};
+const Files kOverloadAbove{{"quay/Base.java", "package quay;\nclass Base {\n"
+                                              "  int fetch(String a) { return 2; }\n"
+                                              "  int stow(String a, int b) { return 3; }\n}\n"},
+                           {"quay/Till.java", "package quay;\nclass Till extends Base {\n"
+                                              "  int load(Object a) { return 1; }\n"
+                                              "  int go() { return load(\"a\"); }\n}\n"}};
+// What a type has itself wins over what a trait gives it.
+const Files kInherent{{"hold/Cargo.toml", "[package]\nname = \"hold\"\nversion = \"0.1.0\"\n"},
+                      {"hold/src/lib.rs", "pub trait Load {\n    fn load(&self) -> i32;\n}\n"
+                                          "pub struct Till;\nimpl Load for Till {\n"
+                                          "    fn load(&self) -> i32 {\n        1\n    }\n}\n"
+                                          "impl Till {\n    pub fn fetch(&self) -> i32 {\n"
+                                          "        2\n    }\n}\n"
+                                          "pub fn go(till: Till) -> i32 {\n"
+                                          "    till.load() + till.fetch()\n}\n"}};
 
 class LspHiddenName : public LspBuffers, public testing::WithParamInterface<Hidden> {
 protected:
@@ -100,7 +123,17 @@ INSTANTIATE_TEST_SUITE_P(
         Hidden{"JavaParameter", kJava, {"quay/Till.java", "total"}, "sum", "quay/Till.java:4"},
         Hidden{"JavaFree", kJava, {"quay/Till.java", "total"}, "fee", ""},
         Hidden{"RustParameter", kRust, {"hold/src/lib.rs", "total"}, "sum", "hold/src/lib.rs:2"},
-        Hidden{"RustFree", kRust, {"hold/src/lib.rs", "total"}, "fee", ""}),
+        Hidden{"RustFree", kRust, {"hold/src/lib.rs", "total"}, "fee", ""},
+        Hidden{"Overload", kOverload, {"quay/Till.java", "load"}, "fetch", "quay/Till.java:4"},
+        Hidden{"OverloadOfOneMore", kOverload, {"quay/Till.java", "load"}, "stow", ""},
+        Hidden{"OverloadAbove",
+               kOverloadAbove,
+               {"quay/Till.java", "load"},
+               "fetch",
+               "quay/Base.java:3"},
+        Hidden{"OverloadOfOneMoreAbove", kOverloadAbove, {"quay/Till.java", "load"}, "stow", ""},
+        Hidden{
+            "RustInherent", kInherent, {"hold/src/lib.rs", "load"}, "fetch", "hold/src/lib.rs:11"}),
     [](const testing::TestParamInfo<Hidden>& test) { return test.param.name; });
 
 class LspHiddenInATypedText : public LspBuffers {

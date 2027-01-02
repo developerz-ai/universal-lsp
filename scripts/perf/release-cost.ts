@@ -6,7 +6,7 @@
  *
  * Every other gate counts a build with GCC and glibc, and what ships is clang with musl. One more bit
  * in a struct of tree-sitter's made musl copy it byte by byte: Elixir took 42% more time in the first
- * rehearsal of 1.7, and 2% more in each build that a check looks at. Here it is 79% more instructions.
+ * rehearsal of 1.7, and 2% more in each build that a check looks at. Here it is 84% more instructions.
  *
  *   bun run scripts/perf/release-cost.ts <ulsp binary> [--against <ulsp binary>]
  *
@@ -15,7 +15,7 @@
  * new valgrind or another CPU moves neither, and nobody has to pin anything again. Only what got dearer
  * fails. What a file of a new kind costs cannot be compared, and that is said.
  */
-import { existsSync, mkdirSync, readdirSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { cli } from '../lib/cli.ts';
@@ -29,10 +29,15 @@ import { INSTALL_SCRIPT, runInstaller, SmokeError } from '../release/install-smo
 
 export const SAMPLES = 'tests/plugins';
 /**
- * From 1.6.0 to 1.7.0, a release with much that was new, the language that got dearest took 7% more.
- * One binary counts the same within 0.3%.
+ * From 1.6.0 to 1.7.0, a release with much that was new, no language with 15 million instructions or more
+ * took over 6% more. One binary counts the same within 0.3%.
  */
 export const TOLERANCE = 0.15;
+/**
+ * And by no less than this many. To start takes 6 to 7 million, nearly all of what a small sample costs:
+ * JSON's took 14.5% more in 1.7.0, and that was 0.9 million, a third of a millisecond at each start.
+ */
+export const LEAST_MORE = 2_000_000;
 /** A language that is not compared is said; where most are not, nothing was measured. */
 const LEAST_COMPARED = 0.8;
 
@@ -96,7 +101,10 @@ export function verdict(rows: readonly Row[], lastVersion: string): string | und
       `${both.length} of ${rows.length} languages can be compared with ulsp ${lastVersion}, which says ` +
         `nothing. Each is a directory of ${SAMPLES}, and both binaries have to index the same files of it`,
     );
-  const dearer = both.filter(({ delta }) => (delta ?? 0) > TOLERANCE);
+  const dearer = both.filter(
+    ({ delta, last, now }) =>
+      (delta ?? 0) > TOLERANCE && now.instructions - last.instructions > LEAST_MORE,
+  );
   const [worst] = [...dearer].sort((a, b) => (b.delta ?? 0) - (a.delta ?? 0));
   if (worst === undefined) return undefined;
   const all = dearer.map(({ language, delta }) => `${language} ${percent(delta ?? 0)}`).join(', ');
@@ -110,12 +118,12 @@ export function verdict(rows: readonly Row[], lastVersion: string): string | und
   );
 }
 
-/** The instructions of `ulsp init` over `language`, by one thread and from nothing. */
-async function cost(ulsp: string, language: string, home: string): Promise<Cost> {
+/** The instructions of `ulsp init` over the samples in `root`, by one thread and from nothing. */
+async function cost(ulsp: string, root: string, home: string): Promise<Cost> {
   mkdirSync(home, { recursive: true, mode: 0o700 });
   const argv = [
     ...['valgrind', '--tool=cachegrind', '--cache-sim=no', '--cachegrind-out-file=/dev/null'],
-    ...[ulsp, 'init', `${REPO_ROOT}/${SAMPLES}/${language}`, '--no-marker', '--json'],
+    ...[ulsp, 'init', root, '--no-marker', '--json'],
   ];
   const done = await run(argv, home, {
     ...process.env,
@@ -129,7 +137,7 @@ async function cost(ulsp: string, language: string, home: string): Promise<Cost>
     throw new ReleaseCostError(`\`${argv.join(' ')}\` exited ${done.code}: ${done.stderr}`);
   const { files, symbols } = JSON.parse(done.stdout).data?.index ?? {};
   if (!Number.isInteger(files) || !Number.isInteger(symbols))
-    throw new ReleaseCostError(`${ulsp} init of ${language} says no files: ${done.stdout}`);
+    throw new ReleaseCostError(`${ulsp} init of ${root} says no files: ${done.stdout}`);
   return { instructions: counted(done.stderr), files, symbols };
 }
 
@@ -165,11 +173,14 @@ async function main(): Promise<number> {
     .filter((entry) => entry.isDirectory())
     .map(({ name }) => name);
   step(`ulsp ${version} against ${lastVersion}, over the samples of ${languages.length} languages`);
+  // Out of this checkout: ulsp reads the git index of a file's repository, and what that costs is of ours.
+  const samples = join(scratch.dir, 'samples');
+  cpSync(`${REPO_ROOT}/${SAMPLES}`, samples, { recursive: true });
   const jobs = languages.flatMap((language) =>
     [last, ulsp].map((bin, i) => ({ bin, language, home: join(scratch.dir, `${i}`, language) })),
   );
   const costs = await runPool(jobs, planWorkers().aux, ({ bin, language, home }) =>
-    cost(bin, language, home),
+    cost(bin, join(samples, language), home),
   );
   const rows = languages.map((language, i) =>
     compared(language, costs[2 * i] as Cost, costs[2 * i + 1] as Cost),

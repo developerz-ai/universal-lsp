@@ -27,15 +27,22 @@ describe('the cost of the binary that ships', () => {
   });
 
   it('is red for one language, whatever the others cost, and names it and where to look', () => {
-    // The first rehearsal of 1.7 beside 1.6.0: nothing else took more than 6% more.
-    const why = verdict(rows({ ruby: 88, go: 95, elixir: 178.9, css: 104 }), '1.6.0') ?? '';
-    expect(why).toContain('than ulsp 1.6.0: elixir +78.9%.');
+    // The first rehearsal of 1.7 beside 1.6.0: nothing else took more than 8% more.
+    const why = verdict(rows({ ruby: 107.6, go: 95, elixir: 183.7, css: 104 }), '1.6.0') ?? '';
+    expect(why).toContain('than ulsp 1.6.0: elixir +83.7%.');
     expect(why).toContain('init tests/plugins/elixir');
     expect(why).toContain('memmove');
   });
 
   it('is green for what got cheaper, and for the little that each release adds', () => {
     expect(verdict(rows({ cmake: 69, css: 107, go: 114.9 }), '1.6.0')).toBeUndefined();
+  });
+
+  it('takes a start that got dearer for no language that did: it is most of a small sample', () => {
+    const started = compared('json', cost(6.2e6), cost(7.5e6)); // +21%
+    expect(verdict([started], '1.7.0')).toBeUndefined();
+    const read = compared('nix', cost(10.8e6), cost(13e6)); // +20%
+    expect(verdict([started, read], '1.7.0')).toContain('than ulsp 1.7.0: nix +20.4%.');
   });
 
   it('compares no language whose files the last release did not read, and says so', () => {
@@ -66,13 +73,13 @@ describe('scripts/perf/release-cost.ts', () => {
 --version) echo ${version} ;;
 init)
   [ "$ULSP_MAX_THREADS" = 1 ] && [ -z "$(ls -A "$XDG_CACHE_HOME")" ] || exit 9
-  case "$2" in */elixir) n=${elixir} ;; *) n=1000000 ;; esac
+  case "$2" in */elixir) n=${elixir} ;; *) n=10000000 ;; esac
   echo "==1== I refs:        $n" >&2
   echo '{"data":{"index":{"files":1,"symbols":2}}}' ;;
 esac`;
     await write('valgrind', 'while [ "$1" != "${1#--}" ]; do shift; done; exec "$@"');
     const now = await write('now', ulsp('1.8.0', slow));
-    const last = await write('last', ulsp('1.7.0', 1_000_000));
+    const last = await write('last', ulsp('1.7.0', 10_000_000));
     const argv = [process.execPath, 'run', `${REPO_ROOT}/scripts/perf/release-cost.ts`, now];
     return await run([...argv, '--against', last], scratch.dir, {
       ...process.env,
@@ -81,13 +88,13 @@ esac`;
   }
 
   it('indexes the samples of each language with both, each from nothing and by one thread', async () => {
-    const same = await measure(1_100_000);
+    const same = await measure(11_000_000);
     expect(same).toMatchObject({ code: 0, stderr: '' });
     expect(same.stdout).toContain('ulsp 1.8.0 against 1.7.0, over the samples of ');
-    expect(same.stdout).toContain('| elixir | 1.0M | 1.1M | +10.0% | 2 |');
+    expect(same.stdout).toContain('| elixir | 10.0M | 11.0M | +10.0% | 2 |');
 
-    const dearer = await measure(1_200_000);
+    const dearer = await measure(12_500_000);
     expect(dearer.code).toBe(1);
-    expect(dearer.stderr).toContain('than ulsp 1.7.0: elixir +20.0%.');
+    expect(dearer.stderr).toContain('than ulsp 1.7.0: elixir +25.0%.');
   });
 });

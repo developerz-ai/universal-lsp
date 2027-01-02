@@ -474,9 +474,10 @@ clock: the five builds took 66 on 2026-12-25, where those of 1.1.0 took 105.
 **What the shipped binary costs** is counted there and nowhere else: every other check counts a build
 with GCC and glibc. The job `cost` indexes our samples of each language (`tests/plugins/`) with the packaged
 linux-x64 binary and with the last release's, under valgrind, and is red when a language takes more than
-15 % more instructions (`scripts/perf/release-cost.ts`). The last release is the measure, so there is no
-number to pin: what one brings is what the next is held to. From 1.6.0 to 1.7.0 no language took more than
-7 % more; the first rehearsal of 1.7, which was 42 % slower on Elixir's source and green everywhere, is 79 %
+15 % and two million instructions more (`scripts/perf/release-cost.ts`): to start takes six to seven, which is most of
+a small sample. The last release is the measure, so there is no number to pin: what one brings is what the next is
+held to. From 1.6.0 to 1.7.0 no language with a sample of some size took more than 6 % more; the first rehearsal of
+1.7, which was 42 % slower on Elixir's source and green everywhere, is 84 %
 over on Elixir's samples. It adds about four machine minutes and none on the clock, beside `image` and `install`. Red and
 worth it: say why in the release PR; nothing waits for that job but the mark that a recipe was rehearsed. At a
 tag it does not run, for there it could mend nothing. Here:

@@ -13,3 +13,6 @@
     (value_name) @_f (#any-of? @_f "getenv" "getenv_opt"))
   .
   argument: (string) @literal.env_var)
+
+; file#shut is a method of file, and no function of this file's own called `shut`.
+(method_invocation (_) @qualifier "#" (method_name) @name) @reference.call

@@ -179,6 +179,13 @@ bool is_page(std::string_view language) {
     return std::ranges::find(pages, language) != pages.end();
 }
 
+bool joins_a_path(std::string_view language) {
+    constexpr std::array<std::string_view, 12> others{"elixir", "elm",    "erlang", "haskell",
+                                                      "julia",  "lua",    "luau",   "make",
+                                                      "ocaml",  "python", "scala",  "sql"};
+    return std::ranges::find(others, language) == others.end();
+}
+
 bool names_it(std::string_view text, std::size_t at, std::size_t length) {
     if (at > 0 && text[at - 1] == '/') {
         return false; // `'./run'` is a file

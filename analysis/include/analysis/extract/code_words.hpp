@@ -39,6 +39,11 @@ constexpr bool name_byte(char c) noexcept {
     return kNameBytes[static_cast<unsigned char>(c)];
 }
 
+/// Whether `a::b` of the language goes from `a` to what it has. Elsewhere the sign gives a type,
+/// `total :: Int`, or a label its ends, puts an element before a list, `total :: rest`, casts,
+/// stands behind what a rule makes, or between the ends of a slice, `rows[first::step]`.
+bool joins_a_path(std::string_view language);
+
 /// Whether a grammar gives comments, strings or a document's text this node type.
 bool is_prose(std::string_view type);
 

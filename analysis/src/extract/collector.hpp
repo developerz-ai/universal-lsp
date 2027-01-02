@@ -250,6 +250,7 @@ private:
     bool type_parameter(std::string_view name, TSNode at) const;
     /// `fun <T> T.same()` is called on any value: T is the receiver of nothing.
     void drop_free_receivers();
+    void drop_own_module(); // the `cache` of `cache:start()` in the module cache
     void add_receiver_scopes(FileFacts& f, Interner& intern);
     // bound_imports.cpp
     /// The names imports bind, when a local of the file may hide one.

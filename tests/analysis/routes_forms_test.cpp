@@ -184,9 +184,11 @@ TEST(RouteForms, ActixAttributesAmongOthers) {
         for (int i = 0; i < 7; ++i) {
             between += "#[guard(" + std::to_string(i) + ")]\n";
         }
-        EXPECT_EQ(served({{"src/main.rs",
-                           "#[" + attribute + "]\n" + between + "async fn health() {}\n"}}),
-                  "GET /health -> src/main.rs:health\n");
+        for (const std::string& each : {between, std::string(" // open to all\n#[guard(1)]\n")}) {
+            EXPECT_EQ(
+                served({{"src/main.rs", "#[" + attribute + "]" + each + "async fn health() {}\n"}}),
+                "GET /health -> src/main.rs:health\n");
+        }
     }
 }
 

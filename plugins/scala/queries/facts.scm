@@ -56,15 +56,21 @@
   (function_declaration name: (identifier) @definition.implicit)]
   (#match? @definition.implicit "^(apply|unapply|unapplySeq|update|unary_.*)$"))
 
-; What starts a program: `def main(args: Array[String])`.
-((function_definition
-  name: (identifier) @definition.implicit
-  parameters: (parameters
-    .
-    (parameter type: (generic_type
-      type: (type_identifier) @_array
-      type_arguments: (type_arguments . (_) @_of .)))
-    .))
+; What starts a program: `def main(args: Array[String])` of an object or of no class, and of a trait
+; or an abstract class, from which an object has it.
+([
+  (compilation_unit (function_definition
+    name: (identifier) @definition.implicit
+    parameters: (parameters) @_takes))
+  (object_definition body: (template_body (function_definition
+    name: (identifier) @definition.implicit
+    parameters: (parameters) @_takes)))
+  (trait_definition body: (template_body (function_definition
+    name: (identifier) @definition.implicit
+    parameters: (parameters) @_takes)))
+  (class_definition (modifiers "abstract") body: (template_body (function_definition
+    name: (identifier) @definition.implicit
+    parameters: (parameters) @_takes)))
+  ]
   (#eq? @definition.implicit "main")
-  (#eq? @_array "Array")
-  (#any-of? @_of "String" "java.lang.String"))
+  (#match? @_takes "^\\(\\s*[^\\s:]+\\s*:\\s*Array\\s*\\[\\s*(java\\.lang\\.)?String\\s*\\]\\s*\\)$"))

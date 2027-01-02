@@ -11,6 +11,10 @@
 
 namespace ulsp::analysis::extract::detail {
 
+/// Whether whoever requires the file whose tree has `root` gets what it ends with returning, if it
+/// gets anything that has members: not the one of two, `if x then return Row end` and `return Kit`.
+bool returns_one(TSNode root, std::string_view source);
+
 /// Whether the variable `name` of the file whose tree has `root` is given one value alone, so that
 /// what the file says of the name is said of what it returns: no `Kit = other` below `local Kit =
 /// {}`.

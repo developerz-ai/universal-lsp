@@ -33,12 +33,12 @@ ref import str @3:33-3:36 in=shop.accounts
 ref import repo @4:28-4:32 in=shop.accounts
 ref call atom @9:21-9:25 in=directory
 ref call str @18:4-18:7 in=display-name
-ref call upper-case @23:8-23:18 in=greet
+ref call upper-case @23:8-23:18 in=greet recv=str
 ref call display-name @23:20-23:32 in=greet
 ref call or @26:4-26:6 in=region
-ref call getenv @26:15-26:21 in=region
+ref call getenv @26:15-26:21 in=region recv=System
 ref call greet @34:4-34:9 in=render
-ref call find-by-id @37:9-37:19 in=find-account
+ref call find-by-id @37:9-37:19 in=find-account recv=repo
 ref call testing @40:4-40:11 in=greet-test
 ref call is @41:6-41:8 in=greet-test
 ref call = @41:10-41:11 in=greet-test

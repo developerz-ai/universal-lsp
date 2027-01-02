@@ -162,6 +162,10 @@ the behaviour changes, so that change updates it and this page.
   Kotlin, C#, PHP, Swift, Go, Rust, Python, TypeScript, C++, Ruby and Elixir have the edge, but
   for a few forms that are unexplained: TypeScript's `import('./base').Base`, Elixir's
   `P1.Base.t()`. Pinned: `QualifiedUses`.
+- **Erlang, Perl, OCaml: a call on a module or an object is a guess** among the functions of that
+  name: `cache:get(K)`, `$file->shut()`, `file#shut`. On the file's own module, and on `$self`, it is
+  certain. Erlang's `count(1)` is a guess too where a type is called `count`. Pinned:
+  `CallsElsewhere`.
 - **Java and Kotlin see each other's classes as class files, but for some names.** What each sees is
   in [README.md](README.md#languages-that-share-packages). No edge, and the use is listed as
   unexplained:
@@ -697,10 +701,9 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   statement of its own above it, in no function or `do`, or that calls `module(...)` above it and
   returns nothing.
   Any other is a guess, and so is one given among several (`d.go, d.stop = go, stop`). All 213 such
-  uses in neovim and 1,959 in nmap's library are of the certain two. What an `if` of the file returns
-  before its end is not read: after `if x then return a end` and `return b`, `data.go()` is `b.go`,
-  certain and wrong where `x` is set. Each such `return` of a name in those two projects is of the
-  table that the file ends with.
+  uses in neovim and 1,959 in nmap's library are of the certain two. After `if x then return a end`
+  and `return b` each function is a guess too, of `a` as of `b`. Of neovim's 863 files one has two
+  such tables (`coxpcall.lua`).
 - **Lua and Luau: a function that a third file adds to a module's table is certain only where the
   file that calls it requires that one too**, in view of the call. That another module it requires
   does so is not looked at, nor in which function or `if` a `require("more")` stands that binds no

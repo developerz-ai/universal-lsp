@@ -73,4 +73,21 @@ TEST(TestTitles, ATestThatIsADefinitionAlreadyKeepsItsName) {
     EXPECT_EQ(definitions("rust", "#[test]\nfn opens() {}\n"), Defs{"function opens"});
 }
 
+/// tokio writes `#[cfg_attr(miri, ignore)] // No epoll in miri.` below `#[tokio::test]`.
+TEST(TestMarks, MayHaveOtherAttributesAndCommentsBehindThem) {
+    const auto tests = [](const std::string& marks) {
+        return test::extract("rust", marks + "fn opens() {}\n").tests.size();
+    };
+    for (const std::string marks :
+         {"#[test]\n", "#[test] // flaky\n", "#[bench]\n/// Says what.\n/// And how.\n",
+          "#[tokio::test]\n#[cfg_attr(miri, ignore)] // No epoll in miri.\n",
+          "#[rstest]\n#[case(1)] /* one */\n#[case(2)] // two\n"}) {
+        EXPECT_EQ(tests(marks), 1U) << marks;
+    }
+    for (const std::string marks : {"", "// #[test]\n", "#[inline]\n", "#[tested]\n"}) {
+        EXPECT_EQ(tests(marks), 0U) << marks;
+    }
+    EXPECT_EQ(tests("#[test]\nfn first() {}\n"), 1U);
+}
+
 } // namespace

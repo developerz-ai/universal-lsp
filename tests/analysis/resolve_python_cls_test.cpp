@@ -108,12 +108,14 @@ INSTANTIATE_TEST_SUITE_P(
 /// Whether a class Desk that has no `side` has one by `cls.side = 1` in its method `go`, which is
 /// `head`, down to its body, and `body` before that.
 EdgeCase declares(const char* what, const std::string& head, const std::string& body,
-                  const std::string& expected) {
-    return {what,
-            {{"desk.py", "class Desk:\n" + head + body + "        cls.side = 1\n"}},
-            "desk.py:Desk.go",
-            "desk.py:Desk.side",
-            expected};
+                  const std::string& expected, const std::string& before = "",
+                  const std::string& behind = "") {
+    return {
+        what,
+        {{"desk.py", before + "class Desk:\n" + head + body + "        cls.side = 1\n" + behind}},
+        "desk.py:Desk.go",
+        "desk.py:Desk.side",
+        expected};
 }
 
 INSTANTIATE_TEST_SUITE_P(
@@ -131,6 +133,16 @@ INSTANTIATE_TEST_SUITE_P(
                  "    @staticmethod  # a hook\n    def go(cls):\n", "", "none"),
         declares("or an abstract one", "    @abc.abstractstaticmethod\n    def go(cls):\n", "",
                  "none"),
+        declares("by another name for it", "    @static\n    def go(cls):\n", "", "none",
+                 "from builtins import staticmethod as static\n"),
+        declares("on a line of several", "    @static\n    def go(cls):\n", "", "none",
+                 "from builtins import (object as root,\n    staticmethod as static)\n"),
+        declares("or that is given to it", "    @static\n    def go(cls):\n", "", "none",
+                 "static = staticmethod\n"),
+        declares("or made one below", "    def go(cls):\n", "", "none", "",
+                 "\n    go = staticmethod(go)\n"),
+        declares("by a name that another has", "    @static\n    def go(cls):\n", "", "certain",
+                 "from builtins import staticmethod as plain, classmethod as static\n"),
         declares("by a decorator whose name only ends so",
                  "    @not_staticmethod\n    def go(cls):\n", "", "certain")));
 

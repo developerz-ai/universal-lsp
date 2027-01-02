@@ -175,6 +175,8 @@ return {
         annotation = "type",
         modifier = "static",
       },
+      -- An interface's own, which hides a field of the class around it.
+      { node = "constant_declaration", role = "binding", names = "variable_declarator", annotation = "type" },
       { node = "variable_declarator", role = "binding", name = "name", value = "value" },
       { node = "formal_parameter", role = "parameter", name = "name", annotation = "type" },
       -- The iterable (`object`) is read first; the loop variable has its

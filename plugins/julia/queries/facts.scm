@@ -42,19 +42,36 @@
 ; `till[1]` runs it. `Base.:+(a::Till, b::Till) = ...` is an operator. It is every function of Base and
 ; no list of them: which its own code calls, as `print` does `show`, no query knows, and by another
 ; name it is none of Base's.
-(assignment
-  .
-  (call_expression . (field_expression (identifier) @name .))) @definition.function
-(assignment
-  .
-  (call_expression
-    . (field_expression (quote_expression (operator) @name @definition.implicit) .)))
-  @definition.function
 (function_definition
-  (signature
-    (call_expression
-      . (field_expression (quote_expression (operator) @name @definition.implicit) .))))
-  @definition.function
+  (signature [
+    (call_expression . [
+      (operator) @name @definition.implicit
+      (field_expression (quote_expression (operator) @name @definition.implicit) .)])
+    (typed_expression . (call_expression . [
+      (operator) @name @definition.implicit
+      (field_expression (quote_expression (operator) @name @definition.implicit) .)]))
+    (where_expression . (call_expression . [
+      (operator) @name @definition.implicit
+      (field_expression (quote_expression (operator) @name @definition.implicit) .)]))
+    (where_expression . (typed_expression . (call_expression . [
+      (operator) @name @definition.implicit
+      (field_expression (quote_expression (operator) @name @definition.implicit) .)])))
+  ])) @definition.function
+(assignment
+  . [
+    (call_expression . [
+      (operator) @name @definition.implicit
+      (field_expression (quote_expression (operator) @name @definition.implicit) .)])
+    (typed_expression . (call_expression . [
+      (operator) @name @definition.implicit
+      (field_expression (quote_expression (operator) @name @definition.implicit) .)]))
+    (where_expression . (call_expression . [
+      (operator) @name @definition.implicit
+      (field_expression (quote_expression (operator) @name @definition.implicit) .)]))
+    (where_expression . (typed_expression . (call_expression . [
+      (operator) @name @definition.implicit
+      (field_expression (quote_expression (operator) @name @definition.implicit) .)])))
+  ]) @definition.function
 (call_expression
   . (field_expression value: (identifier) @_base (identifier) @definition.implicit .)
   (#eq? @_base "Base"))

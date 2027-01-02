@@ -114,6 +114,16 @@ INSTANTIATE_TEST_SUITE_P(
     Scala, EntryPoints,
     ::testing::Values(
         Main{"scala", "object A { def main(args: Array[String]): Unit = {} }\n", true},
+        Main{"scala", "object A { def main(a : Array [ java.lang.String ]) { } }\n", true},
+        Main{"scala", "object A:\n  def main(args: Array[String]): Unit = ()\n", true},
+        Main{"scala", "def main(args: Array[String]): Unit = ()\n", true},
+        // `object B extends A`: the one that runs is A's.
+        Main{"scala", "trait A { def main(args: Array[String]): Unit = {} }\n", true},
+        Main{"scala", "abstract class A { def main(args: Array[String]): Unit = {} }\n", true},
+        Main{"scala", "class A { def main(args: Array[String]): Unit = {} }\n", false},
+        Main{"scala", "object A { class B { def main(args: Array[String]): Unit = {} } }\n", false},
+        Main{"scala", "object A { def go() = { def main(args: Array[String]): Unit = {} } }\n",
+             false},
         Main{"scala", "object A { def main(args: Array[Int]): Unit = {} }\n", false},
         Main{"scala", "object A { def main(args: Array[Array[String]]): Unit = {} }\n", false},
         Main{"scala", "object A { def main(args: List[String]): Unit = {} }\n", false}));

@@ -5,11 +5,13 @@
 #include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
+#include "text_scan.hpp"
 
 #include <tree_sitter/api.h>
 
 #include <algorithm>
 #include <cstdint>
+#include <string_view>
 #include <vector>
 
 namespace ulsp::analysis::extract::detail {
@@ -17,9 +19,39 @@ namespace {
 
 using parse::type_of;
 
-bool is_static(TSNode function, std::string_view source) {
-    if (parse::node_text(parse::field(function, "name"), source) == "__new__") {
+/// What else this file calls `staticmethod`, and what it makes one: `static` of `import
+/// staticmethod as static` and of `static = staticmethod`, `go` of `go = staticmethod(go)`. In
+/// order.
+std::vector<std::string_view> static_names(std::string_view source) {
+    constexpr std::string_view word = "staticmethod";
+    std::vector<std::string_view> out;
+    for (auto at = source.find(word); at != std::string_view::npos;
+         at = source.find(word, at + word.size())) {
+        const auto behind = static_cast<std::uint32_t>(at + word.size());
+        const auto as = skip_fwd(source, behind, space);
+        if (as > behind && ident_starting_at(source, as) == "as") {
+            out.push_back(ident_starting_at(source, skip_fwd(source, as + 2, space)));
+        }
+        const auto begin = skip_back(source, static_cast<std::uint32_t>(at), // `builtins.`
+                                     [](char c) { return ident(c) || c == '.'; });
+        const auto equals = skip_back(source, begin, space);
+        if (equals > 0 && source[equals - 1] == '=') {
+            out.push_back(ident_ending_at(source, skip_back(source, equals - 1, space)));
+        }
+    }
+    std::ranges::sort(out);
+    return out;
+}
+
+/// `others` are static_names().
+bool is_static(TSNode function, std::string_view source,
+               const std::vector<std::string_view>& others) {
+    const auto called = parse::node_text(parse::field(function, "name"), source);
+    if (called == "__new__") {
         return false;
+    }
+    if (std::ranges::binary_search(others, called)) {
+        return true;
     }
     const auto around = parse::parent_of(function);
     if (type_of(around) != "decorated_definition") {
@@ -32,7 +64,8 @@ bool is_static(TSNode function, std::string_view source) {
         // `@abc.abstractstaticmethod` as well; a comment behind it is in the decorator.
         auto name = parse::node_text(ts_node_named_child(each, 0), source);
         name = name.substr(name.rfind('.') + 1); // the whole where there is no dot
-        if (name == "staticmethod" || name == "abstractstaticmethod") {
+        if (name == "staticmethod" || name == "abstractstaticmethod" ||
+            std::ranges::binary_search(others, name)) {
             return true;
         }
     }
@@ -73,12 +106,13 @@ void find_called_on(std::span<RawParam> params, const parse::LocalsIndex& locals
         }
     }
     std::ranges::sort(given);
+    const auto others = static_names(source);
     for (auto* const cls : named) {
         const auto function = parse::parent_of(cls->list);
         const auto next = std::ranges::lower_bound(given, ts_node_start_byte(function));
         const bool again = next != given.end() && *next < ts_node_end_byte(function);
         cls->called_on = !again && type_of(function) == "function_definition" &&
-                         first_of_its_list(*cls) && !is_static(function, source);
+                         first_of_its_list(*cls) && !is_static(function, source, others);
     }
 }
 

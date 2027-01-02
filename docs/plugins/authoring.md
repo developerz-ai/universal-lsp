@@ -647,7 +647,7 @@ no class here has it, and else what that class is built on decides.
 
 **Provisional**: names and meanings may change in a minor release. How `x.m()` finds the type of `x` without Tier 3 (P1.5): the spellings
 around a name that lexical hints read. Absent, a language gets `.`/`?.`/`::`
-member access, `new Foo(` constructions and `x: Foo` annotations only.
+member access (`::` but where the sign gives a type: `joins_a_path`, `code_words.cpp`), `new Foo(` constructions and `x: Foo` annotations only.
 
 ```lua
 receivers = {

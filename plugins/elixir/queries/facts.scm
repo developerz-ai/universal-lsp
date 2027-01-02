@@ -244,6 +244,18 @@
   (arguments . (string) @literal.sql_table)
   (do_block))
 
+; `<<n::size(8)>>`, `<<rest::binary-size(n)-unit(2)>>`: how long a part is, and no call.
+((binary_operator
+  operator: "::"
+  right: [
+    (call target: (identifier) @reference.skip)
+    (binary_operator (call target: (identifier) @reference.skip))
+    (binary_operator (binary_operator (call target: (identifier) @reference.skip)))
+    (binary_operator
+      (binary_operator (binary_operator (call target: (identifier) @reference.skip))))
+  ])
+  (#any-of? @reference.skip "size" "unit"))
+
 ; A capture names the function it wraps: `&load/1`. `&Repo.get/1` is a remote
 ; call to tags.scm.
 (unary_operator

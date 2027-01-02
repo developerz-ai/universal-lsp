@@ -170,6 +170,12 @@ TEST(ElixirOverrides, WhatAProtocolAsksFor) {
             "    def name(_), do: :box\n    def help(x), do: x\n    defp of(x), do: x\n"
             "  end\nend\n"),
          "Size.Box.name>Shop.Size.name"},
+        {"in the type's module, on one line",
+         by("defmodule Box do\n  defimpl Shop.Size, do: (def name(_), do: :box)\nend\n"),
+         "Box.name>Shop.Size.name"},
+        {"another type's, on one line",
+         by("defmodule Box do\n  defimpl Shop.Size, for: List, do: def(name(_), do: 1)\nend\n"),
+         ""},
         {"another protocol's",
          by("defprotocol Size do\n  def none(x)\nend\n"
             "defimpl Size, for: List do\n  def of(x), do: x\nend\n"),

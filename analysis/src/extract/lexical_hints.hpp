@@ -25,6 +25,8 @@ struct MemberSyntax {
     bool arrow = false;
     /// `obj:m` (Lua method calls).
     bool colon = false;
+    /// `a::b` is of `a` (joins_a_path, code_words.hpp).
+    bool colons = true;
     /// `Foo(...).m`: calling a type constructs it (Python, Kotlin, Swift).
     bool type_call = false;
     /// `Acme\area()` (PHP), `\area()` from the global namespace.
@@ -35,6 +37,9 @@ struct MemberSyntax {
     GlobalPath global = GlobalPath::none;
     /// `self` is a name like any other (C): `self->dims.side` is of `self->dims`, not of `dims`.
     bool plain_self = false;
+    /// `r#type::f()` (Rust): of a module or type, which has its name with the `r#`. Of a variable
+    /// the bindings have it without.
+    bool escape = false;
 };
 
 /// Which constructor-shaped initializers a language has beyond `new Foo(`.

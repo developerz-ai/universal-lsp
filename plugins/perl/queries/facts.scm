@@ -35,3 +35,8 @@
 ([(subroutine_declaration_statement name: (bareword) @definition.implicit)
   (method_declaration_statement name: (bareword) @definition.implicit)]
   (#any-of? @definition.implicit "import" "unimport" "DESTROY" "AUTOLOAD"))
+
+; $file->shut() and File->shut() are of whatever that is, and no call of this file's own `shut`, as
+; one on the package itself is.
+((method_call_expression invocant: (_) @qualifier method: (method) @name) @reference.call
+  (#not-any-of? @qualifier "$self" "$class" "__PACKAGE__"))

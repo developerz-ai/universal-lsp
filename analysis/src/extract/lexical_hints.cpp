@@ -40,7 +40,8 @@ std::uint32_t access_before(std::string_view s, std::uint32_t from, MemberSyntax
     if (syntax.arrow && i >= 3 && s.substr(i - 3, 3) == "?->") {
         return i - 3; // PHP's nullsafe access
     }
-    if (i >= 2 && ((s[i - 2] == '?' && s[i - 1] == '.') || (s[i - 2] == ':' && s[i - 1] == ':') ||
+    if (i >= 2 && ((s[i - 2] == '?' && s[i - 1] == '.') ||
+                   (syntax.colons && s[i - 2] == ':' && s[i - 1] == ':') ||
                    (syntax.arrow && s[i - 2] == '-' && s[i - 1] == '>'))) {
         return i - 2;
     }
@@ -74,7 +75,13 @@ std::string_view object_ending_at(std::string_view s, std::uint32_t end, MemberS
     if (syntax.decorator && name.starts_with('@')) {
         name.remove_prefix(1);
     }
-    return name;
+    if (!syntax.escape || name.empty() || !s.substr(skip_fwd(s, end, space)).starts_with("::")) {
+        return name;
+    }
+    const auto front = s.substr(0, end - name.size());
+    const bool escaped =
+        front.ends_with("r#") && (front.size() == 2 || !ident(front[front.size() - 3]));
+    return escaped ? s.substr(front.size() - 2, name.size() + 2) : name;
 }
 
 /// The name in front of the access at `access`; none when a comment may hide it.
@@ -205,7 +212,7 @@ Receiver receiver_before(std::string_view source, TSNode of, MemberSyntax syntax
         return {.text = name_space, .path = true};
     }
     auto i = skip_back(source, at, space);
-    const bool path = i >= 2 && source[i - 2] == ':' && source[i - 1] == ':';
+    const bool path = syntax.colons && i >= 2 && source[i - 2] == ':' && source[i - 1] == ':';
     if (syntax.arrow && i >= 3 && source.substr(i - 3, 3) == "?->") {
         i -= 3;
     } else if (i >= 2 && (path || (syntax.arrow && source[i - 2] == '-' && source[i - 1] == '>') ||

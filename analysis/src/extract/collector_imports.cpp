@@ -120,7 +120,8 @@ void Collector::exported_aliases(FileFacts& f, TSNode statement, std::uint32_t f
     const bool top = parse::type_of(around) == "program" || parse::type_of(around) == "chunk";
     const bool lua = parse::type_of(statement) == "return_statement";
     for (auto k = first; top && k < im.bound_names.size(); ++k) {
-        if (lua && !returns_declared(around, f.str(im.exported_names[k]), source_)) {
+        if (lua && !(returns_one(around, source_) &&
+                     returns_declared(around, f.str(im.exported_names[k]), source_))) {
             continue;
         }
         f.namespace_aliases.edit().name.push_back(im.bound_names[k]);
@@ -278,10 +279,12 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
             spec.insert(0, "namespace ");
         }
         const bool rust = f.language == "rust";
+        const bool lua = f.language == "lua" || f.language == "luau";
         // `pub(super) use`, `pub(in a) use`: shown in one module alone, no re-export;
         // `pub(self) use` is a private one.
         const auto restriction = rust ? rust_restriction(statement, source_) : std::string{};
-        reexport = reexport && restriction.empty();
+        reexport = reexport && restriction.empty() &&
+                   (!lua || returns_one(parse::parent_of(statement), source_));
         if (angled) {
             f.cpp.edit().angled.push_back(static_cast<std::uint32_t>(f.imports.spec.size()));
         }
@@ -289,8 +292,7 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
         f.imports.reexport.push_back(reexport ? 1 : 0);
         f.imports.project_wide.push_back(project ? 1 : 0);
         // Lua's `if x then require "more" end`, `x and require "more"`.
-        const bool in_block = (f.language == "lua" || f.language == "luau") &&
-                              f.imports.bound_names.size() == first &&
+        const bool in_block = lua && f.imports.bound_names.size() == first &&
                               parse::type_of(parse::parent_of(statement)) != "chunk";
         f.imports.conditional.push_back(rust && rust_conditional(statement, source_)
                                             ? Imports::kConditional

@@ -7,7 +7,7 @@ import { scratchDir } from '../../lib/scratch.ts';
 import { intFlag, parseArgs } from './args.ts';
 import { scipGitOverrides } from './checkout.ts';
 import { corpusDir, resolveLocal } from './paths.ts';
-import { parseProcStatus, parseTimeFile, type Timed, timed } from './proc.ts';
+import { hasGnuTime, parseProcStatus, parseTimeFile, type Timed, timed } from './proc.ts';
 import { candidatesFrom, type Picked, pickTop, seedWords } from './sample.ts';
 import { argvFor, at, classify, list, num, parseEnvelope, refusals } from './ulsp.ts';
 import {
@@ -65,6 +65,7 @@ describe('GNU time side file', () => {
       signal: 'SIG11',
     });
     expect(parseTimeFile('')).toEqual({ rssKib: null, cpuMs: null, signal: null });
+    expect([hasGnuTime('darwin'), hasGnuTime('win32')]).toEqual([false, false]);
   });
 });
 

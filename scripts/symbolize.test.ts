@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { cpSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -6,6 +6,9 @@ import { run } from './lib/cmd.ts';
 import { scratchDir } from './lib/scratch.ts';
 import { buildId } from './lib/symbols.ts';
 import { inert, parseCrashes, symbolize } from './symbolize.ts';
+
+// It builds programs: on a new machine the first start of a compiler takes seconds.
+setDefaultTimeout(60_000);
 
 const SOURCE = `
 __attribute__((noinline)) int crashed_here(volatile int *p) {

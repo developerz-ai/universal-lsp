@@ -1,5 +1,6 @@
 #include "rust_kinds.hpp"
 
+#include "cargo_manifest.hpp"
 #include "lookup.hpp"
 
 #include <algorithm>
@@ -77,6 +78,22 @@ bool rust_prelude_name(std::string_view name) noexcept {
                                          "usize"});
     static_assert(std::ranges::is_sorted(names));
     return std::ranges::binary_search(names, name);
+}
+
+bool rust_reserved(std::string_view name, std::uint16_t edition) noexcept {
+    // `crate`, `self`, `super` and `Self` have no raw form. Sorted.
+    static constexpr auto always = std::to_array<std::string_view>(
+        {"abstract", "as",       "become", "box",    "break",  "const",   "continue", "do",
+         "else",     "enum",     "extern", "false",  "final",  "fn",      "for",      "if",
+         "impl",     "in",       "let",    "loop",   "macro",  "match",   "mod",      "move",
+         "mut",      "override", "priv",   "pub",    "ref",    "return",  "static",   "struct",
+         "trait",    "true",     "type",   "typeof", "unsafe", "unsized", "use",      "virtual",
+         "where",    "while",    "yield"});
+    static constexpr auto later =
+        std::to_array<std::string_view>({"async", "await", "dyn", "try"}); // from 2018 on
+    static_assert(std::ranges::is_sorted(always) && std::ranges::is_sorted(later));
+    return std::ranges::binary_search(always, name) ||
+           (edition != CargoManifest::kFirstEdition && std::ranges::binary_search(later, name));
 }
 
 EdgeKind rust_edge(EdgeKind edge, DefKind kind) noexcept {

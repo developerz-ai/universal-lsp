@@ -219,7 +219,11 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
         std::vector<std::pair<Sid, std::uint32_t>> qualified;
         qualified.reserve(defs.size());
         for (std::uint32_t d = 0; d < defs.size(); ++d) {
-            qualified.emplace_back(r.def_qname[d], d);
+            const auto whole = ws.strings.str(r.def_qname[d]);
+            qualified.emplace_back(whole.find("r#") == std::string_view::npos
+                                       ? r.def_qname[d]
+                                       : ws.strings.intern(rust_plain(whole)),
+                                   d);
             if (defs.kind[d] == extract::DefKind::module && r.rust_exported(d)) {
                 r.rust_macro_modules.push_back(d);
             }

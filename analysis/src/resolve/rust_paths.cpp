@@ -18,6 +18,7 @@ using extract::RefContext;
 RustFound RustPaths::Query::item(const RustSpace& in, std::string_view name, RustNeed need,
                                  const RustSpace& from, bool glob) {
     constexpr int max_depth = 128; // a chain of re-exports, each with its path
+    name = rust_unescaped(name);
     const auto sid = ws_.strings.intern(name);
     depend_on_place(from.file);
     depend_on_place(in.file);

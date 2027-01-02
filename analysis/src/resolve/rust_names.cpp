@@ -65,8 +65,7 @@ RustSpace Lookup::rust_space(std::uint32_t def) const {
     while (def != kNone && facts_.defs.kind[def] != DefKind::module) {
         def = facts_.defs.parent[def];
     }
-    return {file_, def == kNone ? std::string{}
-                                : std::string(facts_.str(facts_.defs.qualified_name[def]))};
+    return {file_, rust_inner(facts_, def)};
 }
 
 void Lookup::rust_depend(RustTrace trace) {
@@ -159,7 +158,7 @@ RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32
         }
         return true;
     };
-    uses.named.around(name, at, gather);
+    uses.named.around(ws_.strings.intern(rust_unescaped(text)), at, gather);
     uses.globs.around(0, at, gather);
     std::ranges::stable_sort(steps, [](const Step& a, const Step& b) {
         return std::tie(b.begin, a.glob) < std::tie(a.begin, b.glob);
@@ -309,6 +308,9 @@ Outcome Lookup::rust_path(std::string_view path, std::string_view name, RefConte
         start = ws_.rust.or_crate(std::move(start), here, first, trace);
         at = ws_.rust.walk(start, std::span(segments).subspan(1), std::nullopt, here, trace);
         at.external = at.external || start.external;
+        // Extraction gives `type` for the `crate::r#type` of `crate::r#type::f()`: whether that is
+        // the one in view here is not told.
+        at.doubt = at.doubt || rust_reserved(first, ws_.rust.edition(file_));
     }
     RustFound found;
     found.external = at.external;
@@ -427,7 +429,8 @@ std::optional<SymRef> Lookup::rust_impl_type(std::uint32_t def, std::string_view
     auto found = type_named(type, parent, provenance);
     at_ = here;
     if (!found) { // under an `#[cfg]`, say: the one its own file has
-        for (const auto row : self_.rust_qualified.find(consult(name))) {
+        consult(name);
+        for (const auto row : self_.rust_qualified.find(ws_.strings.intern(rust_plain(name)))) {
             if (accepts(RefContext::type, defs.kind[row])) {
                 if (found) {
                     return std::nullopt;

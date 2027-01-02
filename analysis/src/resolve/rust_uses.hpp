@@ -52,6 +52,13 @@ struct RustUse {
     bool of_crate = false;
 };
 
+/// `type` of `r#type`: a name is what stands behind the escape, as rustc compares two and looks for
+/// the file of a `mod r#type;`. Modules, and what RustPaths asks them for, go by such names.
+std::string_view rust_unescaped(std::string_view name) noexcept;
+
+/// `a::type` of `a::r#type`.
+std::string rust_plain(std::string_view path);
+
 /// The paths of one `use` as its text spells them; `places`, one for each: where each segment
 /// stands in it. Pure.
 std::vector<RustUse> read_rust_use(std::string_view tree,
@@ -65,7 +72,7 @@ std::vector<RustUse> read_rust_import(const extract::FileFacts& facts, std::uint
 /// `std`, `core`: a crate that comes with the compiler, and that no manifest names.
 bool rust_sysroot(std::string_view name) noexcept;
 
-/// The uses of one file.
+/// The uses of one file, with the names of their paths plain (rust_plain).
 struct RustUses {
     RustUses(StringPool& strings, const extract::FileFacts& facts);
 
@@ -81,13 +88,16 @@ struct RustUses {
 };
 
 /// A module of a crate: a file's own (`inner` empty), or an inline one in it. Also
-/// what a path goes through like a module: an enum.
+/// what a path goes through like a module: an enum. `inner` is a plain path (rust_plain).
 struct RustSpace {
     FileId file = kNoFile;
     std::string inner;
 
     friend auto operator<=>(const RustSpace&, const RustSpace&) = default;
 };
+
+/// RustSpace::inner of definition `def` of a file; of the file's own module with kNone.
+std::string rust_inner(const extract::FileFacts& facts, std::uint32_t def);
 
 /// The crate roots `file` can belong to, and the directory their modules are in.
 struct RustCrate {

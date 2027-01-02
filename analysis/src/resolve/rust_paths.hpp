@@ -67,7 +67,7 @@ std::string rust_uses_of(std::string_view path);
 /// The same of the `extern crate`s of a crate's root, which may name one in all of its files.
 std::string rust_crates_of(std::string_view path);
 
-/// `inner::name`, or `name` in a file's own module.
+/// `inner::name`, or `name` in a file's own module: a plain path (rust_plain).
 std::string rust_joined(std::string_view inner, std::string_view name);
 
 /// Answers for one state of the workspace: clear() when a file or its facts change.

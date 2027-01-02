@@ -155,6 +155,25 @@ private:
 
 } // namespace
 
+std::string_view rust_unescaped(std::string_view name) noexcept {
+    return name.substr(name.starts_with("r#") ? 2 : 0);
+}
+
+std::string rust_plain(std::string_view path) {
+    std::string out;
+    while (path.find("r#") != std::string_view::npos) {
+        const auto end = path.find("::");
+        out.append(rust_unescaped(path.substr(0, end)));
+        out.append(end == std::string_view::npos ? "" : "::");
+        path = end == std::string_view::npos ? std::string_view{} : path.substr(end + 2);
+    }
+    return out.append(path);
+}
+
+std::string rust_inner(const extract::FileFacts& facts, std::uint32_t def) {
+    return def == kNone ? std::string{} : rust_plain(facts.str(facts.defs.qualified_name[def]));
+}
+
 std::vector<RustUse> read_rust_use(std::string_view tree,
                                    std::vector<std::vector<std::uint32_t>>* places) {
     std::vector<RustUse> out;
@@ -215,11 +234,10 @@ RustUses::RustUses(StringPool& strings, const extract::FileFacts& facts) {
         const auto module_end = open.empty() ? std::uint32_t{0} : defs.range[open.back()].bytes.end;
         for (auto& use : read_rust_use(facts.str(imports.spec[row]))) {
             use.row = row;
-            use.space =
-                open.empty() ? std::string_view{} : facts.str(defs.qualified_name[open.back()]);
+            use.space = rust_inner(facts, open.empty() ? kNone : open.back());
             use.in_block = !seen.empty() && seen.end != module_end;
             use.reexport = imports.reexport[row] != 0;
-            use.restriction = facts.str(imports.restriction[row]);
+            use.restriction = rust_plain(facts.str(imports.restriction[row]));
             restricted = restricted || !use.restriction.empty();
             use.conditional = imports.conditional[row] != 0;
             use.given = imports.conditional[row] == extract::Imports::kGiven;
@@ -228,6 +246,11 @@ RustUses::RustUses(StringPool& strings, const extract::FileFacts& facts) {
                 // `extern crate a as b;`: the name is no part of the spec.
                 use.bound = facts.str(imports.bound_names[imports.first_bound[row]]);
             }
+            const auto unescape = [](std::string& name) {
+                name.erase(0, name.size() - rust_unescaped(name).size());
+            };
+            unescape(use.bound);
+            std::ranges::for_each(use.path, unescape);
             const auto end = seen.empty() ? ScopedRows<Sid>::kOpen : seen.end;
             const auto index = static_cast<std::uint32_t>(all.size());
             if (use.glob) {

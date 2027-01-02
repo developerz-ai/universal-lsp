@@ -68,7 +68,7 @@ RustHands RustPaths::Query::asked(FileId file, std::uint32_t call) {
             found = item(here, name, RefContext::macro, here);
         }
         const auto& uses = paths_.uses(file);
-        uses.named.around(ws_.strings.intern(name), at, [&](const auto& entry) {
+        uses.named.around(ws_.strings.intern(rust_unescaped(name)), at, [&](const auto& entry) {
             const auto& use = uses.all[entry.row];
             ++ws_.candidates_examined;
             if (use.space == here.inner) {

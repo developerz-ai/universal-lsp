@@ -153,6 +153,9 @@ void add_askers(Workspace& ws, const Entry& entry, Askers& askers) {
     const auto name = std::get<0>(entry);
     askers.add(name);
     askers.add(std::get<1>(entry)); // cpp_definition_edges
+    if (const auto whole = ws.strings.str(name); whole.starts_with("r#")) {
+        askers.add(whole.substr(2)); // RustPaths asks for `type`, which the code calls `r#type`
+    }
     if (std::get<extract::DefKind>(entry) != extract::DefKind::module) {
         return;
     }

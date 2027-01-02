@@ -299,7 +299,7 @@ std::optional<FileId> RustLayout::child_in(std::string dir, std::string_view inn
     for (const auto& module : modules) {
         dir = under(dir, module);
     }
-    const auto base = under(dir, name);
+    const auto base = under(dir, rust_unescaped(name));
     const auto beside = files_.find(base + ".rs");
     return beside ? beside : files_.find(base + "/mod.rs");
 }

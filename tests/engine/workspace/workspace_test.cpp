@@ -468,6 +468,20 @@ TEST(EngineWorkspace, InteractiveFilesSupersedeBackgroundWork) {
     EXPECT_FALSE(ws.generations().is_current(ticket));
 }
 
+// What is known of its work goes with the file, and who was at it is told to stop.
+TEST(EngineWorkspace, ARemovedFileIsForgotten) {
+    Fixture fx;
+    fx.file("a.c", "a");
+    Workspace ws = fx.open();
+    const auto ticket = ws.generations().begin(*ws.files().find("a.c"));
+    fs::remove(fx.dir.path() / "a.c");
+    fx.kernel.path("a.c");
+    EXPECT_EQ(ws.settle().changed, std::vector<std::string>{"a.c"});
+    EXPECT_TRUE(ticket.stop.stop_requested());
+    EXPECT_FALSE(ws.generations().is_current(ticket));
+    EXPECT_EQ(ws.generations().tracked(), 0U);
+}
+
 TEST(EngineWorkspace, InvalidConfigFailsToOpen) {
     Fixture fx;
     fx.file("ulsp.toml", "[index]\nexclud = []\n");

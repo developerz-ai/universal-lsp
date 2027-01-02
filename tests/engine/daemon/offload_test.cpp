@@ -169,6 +169,40 @@ TEST_F(OffloadTest, AnHourWithoutARequestUnloadsAWorkspaceWhoseSessionsStay) {
     EXPECT_FALSE(registry.idle()) << "attached sessions keep the process up";
 }
 
+// An agent makes a worktree for each task and removes it: after weeks `status` listed hundreds that
+// were gone, and each that had been edited held its log open.
+TEST_F(OffloadTest, AWorkspaceThatNobodyHasHadForADayIsForgotten) {
+    test::make_chain_repo(repo("a"), "alpha", 5);
+    test::make_chain_repo(repo("b"), "beta", 5);
+    session::WorkspaceRegistry registry(options());
+    const session::Lease attached = registry.acquire(repo("b"));
+    ASSERT_FALSE(attached.host().settle({}, deadline).timed_out);
+    {
+        const session::Lease a = registry.acquire(repo("a"));
+        ASSERT_FALSE(a.host().settle({}, deadline).timed_out);
+        a.host().audit("an edit");
+    }
+    clock_.advance(1h);
+    EXPECT_EQ(registry.tick(true), 2U);
+    EXPECT_EQ(registry.hosts().size(), 2U) << "evicted, and still listed";
+
+    clock_.advance(22h);
+    registry.tick(true);
+    EXPECT_EQ(registry.hosts().size(), 2U);
+    {
+        const auto held = registry.find(repo("a"));
+        clock_.advance(2h);
+        registry.tick(true);
+        EXPECT_EQ(registry.hosts().size(), 2U) << "somebody has it in hand";
+    }
+    registry.tick(true);
+    ASSERT_EQ(registry.hosts().size(), 1U);
+    EXPECT_EQ(registry.hosts().front()->root(), attached.host().root()) << "a session has it";
+
+    const session::Lease again = registry.acquire(repo("a"));
+    EXPECT_TRUE(finds(again.host().settle({}, deadline).snapshot, "alphaFn3"));
+}
+
 TEST_F(OffloadTest, TheNextRequestAnswersWithWhatChangedOnDiskMeanwhile) {
     test::make_chain_repo(repo("a"), "alpha", 5);
     session::WorkspaceRegistry registry(options());

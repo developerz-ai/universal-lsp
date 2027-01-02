@@ -27,7 +27,7 @@ std::vector<ObservedFile> one(ObservedFile f) {
     return v;
 }
 
-TEST(EngineFileTable, AddModifyRemoveAndIdsAreNeverReused) {
+TEST(EngineFileTable, AddModifyRemove) {
     FileTable table;
     std::vector<ObservedFile> first;
     first.push_back(seen("a.c", "a", 10 * second));
@@ -48,9 +48,37 @@ TEST(EngineFileTable, AddModifyRemoveAndIdsAreNeverReused) {
 
     const TableDelta again = table.apply(one(seen("a.c", "new", 30 * second)), {}, 100 * second);
     ASSERT_EQ(again.added.size(), 1U);
-    EXPECT_NE(again.added[0], a) << "ids are never reused";
+    EXPECT_TRUE(table.live(again.added[0]));
+    EXPECT_EQ(table.hash(again.added[0]), hash128("new"));
+    EXPECT_EQ(table.live_count(), 2U);
+}
+
+// A tool that writes a file and removes it again, all day, left a row for each time.
+TEST(EngineFileTable, ARemovedFileMakesRoomForALaterOneAndForNoneOfItsOwnBatch) {
+    FileTable table;
+    static_cast<void>(table.apply(one(seen("kept.c", "kept", 10 * second)), {}, 100 * second));
+    std::string before;
+    for (int i = 0; i < 1000; ++i) {
+        const std::string name = "tmp" + std::to_string(i);
+        std::vector<std::string> gone;
+        if (!before.empty()) {
+            gone.push_back(before);
+        }
+        const TableDelta delta =
+            table.apply(one(seen(name, name, 10 * second)), gone, 100 * second);
+        ASSERT_EQ(delta.added.size(), 1U);
+        EXPECT_EQ(table.path(delta.added.front()), name);
+        ASSERT_EQ(delta.removed.size(), gone.size());
+        if (!gone.empty()) {
+            EXPECT_NE(delta.removed.front(), delta.added.front());
+            EXPECT_EQ(table.path(delta.removed.front()), before) << "for who reports it";
+            EXPECT_FALSE(table.live(delta.removed.front()));
+        }
+        before = name;
+    }
     EXPECT_EQ(table.live_count(), 2U);
     EXPECT_EQ(table.rows(), 3U);
+    EXPECT_EQ(table.hash(*table.find("kept.c")), hash128("kept"));
 }
 
 TEST(EngineFileTable, RenameIsTheSameHashAmongGoneAndNewInOneBatch) {

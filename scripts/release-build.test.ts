@@ -211,6 +211,15 @@ describe('release-build.yml', () => {
     expect(compiles).toEqual(['-f docker/release.Dockerfile']);
   });
 
+  it('holds what the packaged binary costs to the last release, before a tag and not at one', () => {
+    // At a tag nothing can be mended any more, and `sign` would wait for it.
+    expect(jobs.cost).toMatchObject({ needs: 'linux', if: "github.ref_type != 'tag'" });
+    expect(jobs.cost?.steps?.map((step) => step.with?.name ?? '')).toContain('dist-linux-x64');
+    expect(runsOf(jobs.cost).at(-1)).toContain(
+      'scripts/perf/release-cost.ts dist/ulsp-linux-x64/bin/ulsp',
+    );
+  });
+
   it('nfpm is a pinned release whose checksum is verified before it runs', () => {
     const job = jobs['linux-packages'];
     expect(job?.env?.NFPM_VERSION).toMatch(/^\d+\.\d+\.\d+$/);

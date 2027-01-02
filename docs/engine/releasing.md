@@ -386,7 +386,7 @@ done.
 | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
 | `tag`                           | refuses any ref but a release tag, then: tag == version in the tree. Every other job waits for it                                                                                                        | read                       |
 | `verify`                        | waits for CI's required `Aggregate CI` on the tagged commit and those under it; at an engine tag also for the Rust ground truth and [the deep checks](#the-deep-checks) (`scripts/release/ci-passed.ts`) | read, `checks: read`       |
-| `build`                         | `release-build.yml`, the nine jobs indented here                                                                                                                                                         | read                       |
+| `build`                         | `release-build.yml`, the ten jobs indented here                                                                                                                                                          | read                       |
 | · `linux`                       | `linux-x64`, `linux-arm64`: `docker/release.Dockerfile`, each on its own CPU                                                                                                                             | read                       |
 | · `native`                      | `darwin-arm64`, `darwin-x64`, `windows-x64`: `scripts/release/native-build.ts` on hosted runners ([off Linux](#off-linux))                                                                               | read                       |
 | · `sbom`                        | CycloneDX from `third_party/manifest.json`                                                                                                                                                               | read                       |
@@ -395,6 +395,7 @@ done.
 | · `installers`                  | `install.sh`, `install.ps1` as release assets                                                                                                                                                            | read                       |
 | · `manifests`                   | `ulsp.rb`, `ulsp.json`, winget's three and `server.json`, from the templates of `packaging/` and the sums of the archives (`scripts/release/manifests.ts`)                                               | read                       |
 | · `image`                       | the container image of the two Linux tarballs, on both CPUs, to a registry of its own ([The image](#the-image))                                                                                          | read                       |
+| · `cost`                        | not at a tag: [what it costs to index](#the-rehearsal) with the linux-x64 binary, beside the last release's                                                                                              | read                       |
 | · `install`                     | on each of the five systems, the files as a user installs them (`scripts/release/install-smoke.ts`)                                                                                                      | read                       |
 | `macos`                         | the engine's whole suite on macOS ([off Linux](#off-linux)), from the objects of main's compiler cache                                                                                                   | read                       |
 | `graph-lite`, `graph-lite-deep` | at a graph-lite tag alone: the library's archive, built from what is packed; its fuzzers and thread check ([the deep checks](#the-deep-checks))                                                          | read                       |
@@ -461,8 +462,23 @@ the engine: a pull request that touches the engine alone rehearses nothing eithe
 gh workflow run release-build.yml --ref main     # before the release PR, after a big change
 ```
 
-It needs no secret and publishes nothing. It costs about 70 machine minutes, 20 to 25 on the
+It needs no secret and publishes nothing. It costs about 75 machine minutes, 20 to 25 on the
 clock: the five builds took 66 on 2026-12-25, where those of 1.1.0 took 105.
+
+**What the shipped binary costs** is counted there and nowhere else: every other check counts a build
+with GCC and glibc. The job `cost` indexes our samples of each language (`tests/plugins/`) with the packaged
+linux-x64 binary and with the last release's, under valgrind, and is red when a language takes more than
+15 % more instructions (`scripts/perf/release-cost.ts`). The last release is the measure, so there is no
+number to pin: what one brings is what the next is held to. From 1.6.0 to 1.7.0 no language took more than
+7 % more; the first rehearsal of 1.7, which was 42 % slower on Elixir's source and green everywhere, is 79 %
+over on Elixir's samples. It adds about four machine minutes and none on the clock, beside `image` and `install`. Red and
+worth it: say why in the release PR; nothing waits for that job but the mark that a recipe was rehearsed. At a
+tag it does not run, for there it could mend nothing. Here:
+
+```bash
+gh run download <rehearsal> -n dist-linux-x64 -D tmp/dist && tar -xzf tmp/dist/ulsp-linux-x64.tar.gz -C tmp/dist
+bun run scripts/perf/release-cost.ts tmp/dist/ulsp-linux-x64/bin/ulsp     # --against <binary>: than another one
+```
 
 **No cache, here or at the tag**, for anything that ships: not the compiler's, not the dependencies',
 not Bun's. An entry is what an earlier run of main left, and a release cannot tell what that was.

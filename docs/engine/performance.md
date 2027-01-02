@@ -104,6 +104,8 @@ What runs today:
   The index of ripgrep is counted too and held within 5 %: four runs were within 0.05 %, by one thread
   and by four. By the clock one binary took 1,136, 1,368 and 2,042 ms for FastAPI on three runners, so
   the pin of `bin/qa smoke` on its time leaves room for 2.7 times, and only says that nothing is far off.
+- **What the shipped binary costs (rehearsal)**: `scripts/perf/release-cost.ts`, the one count of a binary
+  made by clang with musl: [our samples of each language, beside the last release](releasing.md#the-rehearsal).
 - **Trend (release dashboard)**: after the macro bench, `scripts/perf/trend.ts` lays the
   run beside the last 14 successful runs at an engine tag (their `perf` artifacts, kept 90
   days): a table in the run summary, `⚠` and a workflow warning for a metric more than 10%

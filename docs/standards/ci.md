@@ -16,7 +16,7 @@ rounded up; nothing runs on a schedule.
 | … naming code macOS runs differently       | + the same on macOS                                                                           |
 | … touching graph-lite                      | + Windows, and graph-lite standalone on both                                                  |
 | … changing how everything is built         | + both, and graph-lite standalone on both                                                     |
-| … changing how a release is built          | + `release-build.yml`, once per recipe: its five targets, ~70 machine minutes                 |
+| … changing how a release is built          | + `release-build.yml`, once per recipe: its five targets, ~75 machine minutes                 |
 | its merge to `main`, same tree             | gcc dev suite and all of Windows, 2 jobs each, all of macOS if the PR ran it, and every cache |
 | any other push to `main`                   | everything, both compilers, clang-tidy on every source                                        |
 | a release PR, and its merge                | detect, the guards, the script tests, the aggregate                                           |

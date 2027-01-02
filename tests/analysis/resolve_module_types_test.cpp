@@ -303,7 +303,7 @@ INSTANTIATE_TEST_SUITE_P(
         go_test("a field of a table's struct, in the function that declares it",
                 "tests := []struct{ want int }{{want: 1}}\n\tfor _, tt := range tests {\n"
                 "\t\t_ = tt.want\n\t}",
-                "shop/a_test.go:TestA.want", "candidate"),
+                "shop/a_test.go:TestA.want", "certain"),
         go_test("a method of the package's type, through a field with the type's name",
                 "var o struct{ Fake }\n\to.Fake.Logf()", "shop/a.go:Fake.Logf", "certain"),
         EdgeCase{"Go: a type of another package, embedded, by its name",

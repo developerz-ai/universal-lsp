@@ -69,6 +69,16 @@ TEST(TypesJavaScript, ADocCommentIsAnAnnotation) {
               "Item");
 }
 
+// Which one is above, the tree says: text may have the signs of one anywhere.
+TEST(TypesJavaScript, ADocCommentIsTheOneInTheTree) {
+    const std::string param = "/** @param {Repo} r */\n";
+    EXPECT_EQ(x("/** Of src/*.js. @param {Repo} r */\nfunction f(r) { const x = r }"), "Repo");
+    EXPECT_EQ(x("let s = '/** @param {Item} r'\n" + param + "function f(r) { const x = r }"),
+              "Repo");
+    EXPECT_EQ(x("let s = '/** @param {Repo} r'\n/* a */\nfunction f(r) { const x = r }"), "<none>");
+    EXPECT_EQ(x(param + "declare function f(r) { const x = r }"), "Repo") << "a word between";
+}
+
 TEST(TypesJavaScript, ADocCommentSaysNothingElsewhere) {
     const std::string param = "/** @param {Repo} r */\n";
     EXPECT_EQ(x(param + "let other\nfunction f(r) { const x = r }"), "<none>")

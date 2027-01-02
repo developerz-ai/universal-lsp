@@ -3,6 +3,7 @@
 #define ULSP_TESTS_ANALYSIS_TYPES_SUPPORT_HPP
 
 #include "../support.hpp"
+#include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/parser_pool.hpp"
 #include "analysis/types/infer.hpp"
 #include "analysis/types/rule_index.hpp"
@@ -29,6 +30,7 @@ inline Inferred infer_indexed(const types::RuleIndex& index, std::string_view id
                               .included_ranges = {}},
                              {})
                     .value();
+    const parse::ParentCache parents; // as during an extraction
     auto types =
         types::infer(index, ts_tree_root_node(tree.get()), text, {.budget = budget, .stop = {}});
     return {.own = nullptr, .tree = std::move(tree), .types = std::move(types)};

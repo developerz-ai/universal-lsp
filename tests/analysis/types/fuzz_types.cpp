@@ -11,6 +11,7 @@
 //   bin/dev fuzz fuzz_types [seconds]
 // ULSP_FUZZ_LANGUAGE=php draws that one language only.
 #include "analysis/parse/language_registry.hpp"
+#include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/parser_pool.hpp"
 #include "analysis/types/infer.hpp"
 
@@ -257,6 +258,7 @@ void source(std::string_view id, std::string_view text) {
         return;
     }
     const auto tree = std::move(parsed).value();
+    const parse::ParentCache parents; // as during an extraction
     const auto types =
         infer(*index, ts_tree_root_node(tree.get()), text, {.budget = kBudget, .stop = {}});
     (void)types->dump(text);

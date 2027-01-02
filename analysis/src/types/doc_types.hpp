@@ -4,15 +4,16 @@
 #ifndef ULSP_ANALYSIS_SRC_TYPES_DOC_TYPES_HPP
 #define ULSP_ANALYSIS_SRC_TYPES_DOC_TYPES_HPP
 
-#include <cstdint>
+#include <tree_sitter/api.h>
+
 #include <string_view>
 
 namespace ulsp::analysis::types::detail {
 
-/// The `/** ... */` of what is at byte `at`: right above its line, or before it on the
+/// The `/** ... */` of `n`, a node of `source`: right above its line, or before it on the
 /// line, with nothing but a declaration's own words between (`export const f = `). Empty
 /// without one.
-std::string_view doc_comment(std::string_view source, std::uint32_t at);
+std::string_view doc_comment(std::string_view source, TSNode n);
 
 /// `T` of the comment's `@tag {T}`; with `name`, of its `@tag {T} name`. Empty without.
 std::string_view doc_type(std::string_view comment, std::string_view tag, std::string_view name);

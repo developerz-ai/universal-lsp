@@ -56,6 +56,11 @@ public:
     /// the I/O thread.
     const cache::WorkspaceRoot& own_root();
 
+    /// Whether this session's answers are of the workspace at `root`, as WorkspaceHost::root() has
+    /// it: the one the client's directory belongs to, or one that a call of it has named. Loads
+    /// none. Never on the I/O thread, as own_root().
+    bool asks(const std::filesystem::path& root);
+
     const std::filesystem::path& cwd() const noexcept { return cwd_; }
 
     WorkspaceRegistry& registry() const noexcept { return registry_; }
@@ -79,6 +84,10 @@ private:
 /// `only`: that workspace's block alone, the process as ever.
 std::string render_status(const WorkspaceRegistry& registry, const ProcessInfo& process,
                           const WorkspaceHost* only = nullptr);
+
+/// The same for a client: the blocks of the workspaces that it asks (Session::asks), and one line
+/// for each other, with what is wrong with it. A daemon serves those of everybody.
+std::string render_status(Session& session);
 
 /// The same as JSON, into the object `data` (`ulsp daemon status --json`).
 void set_status(const WorkspaceRegistry& registry, const ProcessInfo& process, rpc::MutDoc& doc,

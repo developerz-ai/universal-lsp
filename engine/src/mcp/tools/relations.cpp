@@ -362,7 +362,7 @@ ToolSpec relations_tool(const ToolContext& ctx) {
         .name = "relations",
         .description = "Who uses one symbol and what it uses: callers, references (every use: "
                        "calls, reads, writes, types), callees, implementations, overrides, tests, "
-                       "imports or importers, up to 5 hops away. Guessed edges are counted; "
+                       "imports or importers. Guessed edges are counted; "
                        "allow_heuristic follows them. Ends with the uses no edge explains.",
         .arguments = {detail::handle_argument(),
                       arg::choice("direction",

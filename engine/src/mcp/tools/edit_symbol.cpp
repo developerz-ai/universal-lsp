@@ -369,9 +369,9 @@ ToolSpec edit_symbol_tool(const ToolContext& ctx) {
     return ToolSpec{
         .name = "edit_symbol",
         .description =
-            "Edits one symbol. Returns the diff, and writes it only with apply:true. Refuses an "
-            "edit that adds a parse error, one that takes a name away while uses of it are left "
-            "(listed; `keep` allows them), and a file changed since it was indexed.",
+            "Edits one symbol. Returns the diff; writes only with apply:true, by a shortened name "
+            "only once it was shown. Refuses an edit that adds a parse error, and one that takes a "
+            "name away while uses of it are left (listed; `keep` allows them).",
         .arguments = {detail::handle_argument(),
                       arg::required(arg::choice("op",
                                                 {"replace_body", "replace_signature",

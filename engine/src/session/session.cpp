@@ -103,6 +103,62 @@ std::string watch_lines(std::string_view kind, const WatchHealth& watch) {
     return out;
 }
 
+/// What `status` says of the process, `workspaces` the last of it.
+std::string process_lines(const WorkspaceRegistry& registry, const ProcessInfo& process,
+                          std::size_t workspaces) {
+    const std::string uptime =
+        core::elapsed_text(seconds_between(process.started, process.clock->now()));
+    std::string out = "status: ok\nsummary: ulsp " + std::string(version_string()) + " (" +
+                      process.mode + ", pid " + std::to_string(process.pid) + "), up " + uptime +
+                      ", " + core::counted(workspaces, "workspace") + ", " +
+                      core::counted(registry.sessions(), "session") + "\n";
+    out += "version: " + std::string(version_string()) + "\n";
+    out += "uptime: " + uptime + "\n";
+    out += "mode: " + process.mode + "\n";
+    out += "pid: " + std::to_string(process.pid) + "\n";
+    out += "memory_budget: " + core::size_text(registry.options().memory_budget) + "\n";
+    if (const auto memory = process_memory()) {
+        out += "anon_rss: " + core::size_text(memory->anon_rss) + "\n";
+        out += "mapped_rss: " + core::size_text(memory->mapped_rss) + "\n";
+    }
+    return out + "workspaces: " + std::to_string(workspaces) + "\n";
+}
+
+/// All that there is to say of a workspace.
+std::string workspace_lines(const WorkspaceHost& host, std::chrono::steady_clock::time_point now) {
+    const HostStatus s = host.status();
+    std::string out = "- root: " + s.root + "\n";
+    out += "  state: " + std::string(to_string(s.state)) + "\n";
+    out += "  cache_role: " + std::string(to_string(s.role)) + "\n";
+    out += "  files_done: " + core::count_text(s.files_done) + "\n";
+    out += "  files_pending: " + core::count_text(s.files_pending) + "\n";
+    out += "  complete: " + std::string(s.complete ? "true" : "false") + "\n";
+    out += "  memory: " + core::size_text(s.memory_bytes) + "\n";
+    out += "  sessions: " + std::to_string(s.sessions) + "\n";
+    out += "  last_used: " + core::elapsed_text(seconds_between(s.last_used, now)) + " ago\n";
+    out += "  epoch: " + std::to_string(s.epoch) + "\n";
+    out += "  reloads: " + std::to_string(s.reloads) + "\n";
+    out += "  cache_dir: " + s.cache_dir + "\n";
+    out += watch_lines(host.watch_kind(), s.watch);
+    if (!s.problem.empty()) {
+        out += "  problem: " + s.problem + "\n";
+    }
+    if (const auto snap = host.latest()) {
+        out += index_lines(*snap, snap->languages());
+    }
+    return out;
+}
+
+/// One that a session has nothing to do with: how it is, and what is wrong with it.
+std::string workspace_line(const HostStatus& s) {
+    return "- " + s.root + ": " + std::string(to_string(s.state)) + ", " +
+           core::count_text(s.files_done) + " " + core::plural(s.files_done, "file") + ", " +
+           core::count_text(s.files_pending) + " pending, epoch " + std::to_string(s.epoch) + ", " +
+           core::size_text(s.memory_bytes) +
+           (s.watch.degraded ? "; watch degraded: " + s.watch.reason : "") +
+           (s.problem.empty() ? "" : "; problem: " + s.problem) + "\n";
+}
+
 } // namespace
 
 Session::Session(WorkspaceRegistry& registry, fs::path cwd, const ProcessInfo& process)
@@ -135,49 +191,45 @@ WorkspaceHost& Session::workspace(std::string_view project_path) {
     return leases_.try_emplace(leased, std::move(lease)).first->second.host();
 }
 
+bool Session::asks(const fs::path& root) {
+    if (root == own_root().root) {
+        return true;
+    }
+    const std::scoped_lock lock(mutex_);
+    return leases_.contains(root);
+}
+
 std::string render_status(const WorkspaceRegistry& registry, const ProcessInfo& process,
                           const WorkspaceHost* only) {
-    const auto now = process.clock->now();
     const auto hosts = registry.hosts();
-    const std::string uptime = core::elapsed_text(seconds_between(process.started, now));
-    std::string out = "status: ok\nsummary: ulsp " + std::string(version_string()) + " (" +
-                      process.mode + ", pid " + std::to_string(process.pid) + "), up " + uptime +
-                      ", " + core::counted(hosts.size(), "workspace") + ", " +
-                      core::counted(registry.sessions(), "session") + "\n";
-    out += "version: " + std::string(version_string()) + "\n";
-    out += "uptime: " + uptime + "\n";
-    out += "mode: " + process.mode + "\n";
-    out += "pid: " + std::to_string(process.pid) + "\n";
-    out += "memory_budget: " + core::size_text(registry.options().memory_budget) + "\n";
-    if (const auto memory = process_memory()) {
-        out += "anon_rss: " + core::size_text(memory->anon_rss) + "\n";
-        out += "mapped_rss: " + core::size_text(memory->mapped_rss) + "\n";
-    }
-    out += "workspaces: " + std::to_string(hosts.size()) + "\n";
+    std::string out = process_lines(registry, process, hosts.size());
     for (const auto& host : hosts) {
-        if (only != nullptr && host.get() != only) {
-            continue;
+        if (only == nullptr || host.get() == only) {
+            out += workspace_lines(*host, process.clock->now());
         }
-        const HostStatus s = host->status();
-        out += "- root: " + s.root + "\n";
-        out += "  state: " + std::string(to_string(s.state)) + "\n";
-        out += "  cache_role: " + std::string(to_string(s.role)) + "\n";
-        out += "  files_done: " + core::count_text(s.files_done) + "\n";
-        out += "  files_pending: " + core::count_text(s.files_pending) + "\n";
-        out += "  complete: " + std::string(s.complete ? "true" : "false") + "\n";
-        out += "  memory: " + core::size_text(s.memory_bytes) + "\n";
-        out += "  sessions: " + std::to_string(s.sessions) + "\n";
-        out += "  last_used: " + core::elapsed_text(seconds_between(s.last_used, now)) + " ago\n";
-        out += "  epoch: " + std::to_string(s.epoch) + "\n";
-        out += "  reloads: " + std::to_string(s.reloads) + "\n";
-        out += "  cache_dir: " + s.cache_dir + "\n";
-        out += watch_lines(host->watch_kind(), s.watch);
-        if (!s.problem.empty()) {
-            out += "  problem: " + s.problem + "\n";
+    }
+    return out;
+}
+
+std::string render_status(Session& session) {
+    const ProcessInfo& process = session.process();
+    const auto hosts = session.registry().hosts();
+    std::string out = process_lines(session.registry(), process, hosts.size());
+    std::string others;
+    std::size_t count = 0;
+    for (const auto& host : hosts) {
+        if (session.asks(host->root())) {
+            out += workspace_lines(*host, process.clock->now());
+        } else {
+            others += workspace_line(host->status());
+            ++count;
         }
-        if (const auto snap = host->latest()) {
-            out += index_lines(*snap, snap->languages());
-        }
+    }
+    if (count != 0) {
+        out += "others: " + std::to_string(count) +
+               ", a line for each. All of one: `status` with its `projectPath`" +
+               (process.mode == "daemon" ? "; of every one: `ulsp daemon status`" : "") + "\n" +
+               others;
     }
     return out;
 }

@@ -65,7 +65,8 @@ std::string_view instructions() noexcept {
            "Answers say what is proven, what is uncertain and what was not read, and close with "
            "next: calls. Symbol lines carry a #handle any tool accepts. After files were written, "
            "`settle` waits until they are indexed; `changes_since` lists what changed. "
-           "`edit_symbol` and `rename` write only with apply:true.";
+           "`edit_symbol` and `rename` write only with apply:true, by a shortened name only once "
+           "the diff was shown.";
 }
 
 void ToolRegistry::add(ToolSpec spec) {

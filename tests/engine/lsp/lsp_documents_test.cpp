@@ -65,6 +65,10 @@ TEST(LspDocuments, AFileIsOpenForAsLongAsOneOfItsNamesIs) {
         [&](const std::optional<std::filesystem::path>&) { return languages; }, {});
     EXPECT_EQ(documents.find_path(path), nullptr);
 
+    const auto before = documents.turns();
+    documents.open(uri, "", 1, "one\n");
+    documents.close(uri);
+    EXPECT_EQ(documents.turns(), before + 2) << "it is not to be seen in what is open";
     documents.open(uri, "", 1, "one\n");
     documents.open(other, "", 1, "two\n");
     documents.open(uri, "", 2, "one again\n");

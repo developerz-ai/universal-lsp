@@ -258,6 +258,7 @@ ViewPtr Documents::open(std::string_view uri, std::string_view language_id, std:
     entry->registry = std::move(registry);
     ViewPtr view = entry->view;
     const std::scoped_lock lock(mutex_);
+    ++turns_;
     drop(uri);
     if (view->path()) {
         by_path_[*view->path()].emplace(uri);
@@ -327,6 +328,7 @@ void Documents::close(std::string_view uri) {
     if (lost != lost_.end()) {
         lost_.erase(lost);
     }
+    ++turns_;
     drop(uri);
 }
 
@@ -378,6 +380,11 @@ ViewPtr Documents::find(std::string_view uri) const {
     const std::scoped_lock lock(mutex_);
     const auto found = live_.find(uri);
     return found == live_.end() || lost_.contains(uri) ? nullptr : found->second->view;
+}
+
+std::uint64_t Documents::turns() const {
+    const std::scoped_lock lock(mutex_);
+    return turns_;
 }
 
 ViewPtr Documents::find_path(const fs::path& path) const {

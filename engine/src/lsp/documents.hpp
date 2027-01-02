@@ -185,6 +185,11 @@ public:
     /// The open document, or null.
     ViewPtr find(std::string_view uri) const;
     ViewPtr find_path(const std::filesystem::path& path) const;
+
+    /// How often one was opened or closed. Who reads the documents more than once asks before and
+    /// after: one that was closed and opened again may have the text and the version that it had,
+    /// and the file on the disk was the document in between.
+    std::uint64_t turns() const;
     /// By URI.
     std::vector<ViewPtr> all() const;
     /// What an open one was last, lost or not; null for one that was lost before it had a text.
@@ -234,6 +239,7 @@ private:
     /// comes to whether that is open. A client may spell one file in two ways.
     std::map<std::filesystem::path, std::set<std::string>> by_path_;
     Lost lost_;
+    std::uint64_t turns_ = 0;
 };
 
 /// Why nothing is said of document `uri`, whose text here is not the editor's.

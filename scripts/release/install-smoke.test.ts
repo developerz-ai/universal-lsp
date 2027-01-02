@@ -90,7 +90,7 @@ describe('install-smoke.ts', () => {
     const calls = join(scratch.dir, 'calls');
     await Bun.write(
       join(scratch.dir, 'reg'),
-      `#!/bin/sh\nhere='${scratch.dir}'\necho "$1" >> '${calls}'\n${reg}\n`,
+      `#!/bin/sh\nhere='${scratch.dir}'\necho "$1\${4:+ $4}" >> '${calls}'\n${reg}\n`,
     );
     chmodSync(join(scratch.dir, 'reg'), 0o755);
     const path = process.env.PATH;
@@ -108,7 +108,7 @@ describe('install-smoke.ts', () => {
     const denied = "{ echo 'Access is denied.' >&2; exit 1; }";
     expect(await onPath(denied, 'Access is denied.')).toEqual(['query']);
     const unkept = `[ "$1" != export ] || ${denied}`;
-    expect(await onPath(unkept, 'Access is denied.')).toEqual(['query', 'export']);
+    expect(await onPath(unkept, 'Access is denied.')).toEqual(['query', 'export /y']);
   });
 
   it('puts the PATH back as the registry had it, and not as `reg query` prints it', async () => {
@@ -119,13 +119,16 @@ describe('install-smoke.ts', () => {
   import) [ "$(cat "$2")" = 'as it is' ] || echo other >> "$here/calls" ;;
 esac`;
     const calls = (printed: string) => onPath(registry(printed), 'exited');
-    const there = await calls('    Path    REG_SZ     C:\\a');
-    expect(there).toEqual(['query', 'export', 'add', 'import']);
+    const tried = ['query', 'export /y', 'add ULSP_SMOKE_PREFIX', 'add Path'];
+    expect(await calls('    Path    REG_SZ     C:\\a')).toEqual([
+      ...tried,
+      'import',
+      'delete ULSP_SMOKE_PREFIX',
+    ]);
     expect(await calls('    TEMP    REG_SZ    C:\\t')).toEqual([
-      'query',
-      'export',
-      'add',
-      'delete',
+      ...tried,
+      'delete Path',
+      'delete ULSP_SMOKE_PREFIX',
     ]);
   });
 

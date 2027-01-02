@@ -489,8 +489,10 @@ describe.skipIf(!hasPwsh)('install.ps1', () => {
 
   it('keeps the ulsp that works when the new one cannot run', async () => {
     const res = await installPs('ps-cannot-run', 'exit 29');
-    // The error view wraps, each line behind a bar.
-    expect(res.stderr.replace(/[\s|]+/g, ' ')).toContain('does not run here, exit 29 (0x0000001D)');
+    // The error view wraps, each line behind a bar, and in colour on some machines.
+    expect(Bun.stripANSI(res.stderr).replace(/[\s|]+/g, ' ')).toContain(
+      'does not run here, exit 29 (0x0000001D)',
+    );
     expect(res.stdout).not.toContain('installed');
     expect(res).toMatchObject({ code: 1, kept: 'the one that works', files: ['ulsp.exe'] });
   });

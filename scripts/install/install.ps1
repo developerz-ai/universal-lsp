@@ -89,17 +89,46 @@ Write-Host "install.ps1: installed $installed to $bin\ulsp.exe"
 $userPath = ''
 $kind = 'ExpandString'
 $registry = 'HKCU:\Environment'
+$kept = @() # where a session's variables come from: the user's, which win, and the machine's
 if ($env:OS -eq 'Windows_NT') {
   $key = Get-Item -LiteralPath $registry
+  $kept = $key, (Get-Item -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment')
   $userPath = [string]$key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
   if ($key.GetValueNames() -contains 'Path') { $kind = [string]$key.GetValueKind('Path') }
+}
+# What a %VAR% is in a terminal opened from now on. This one has those of when it was opened, and some that
+# nobody else has, so it is asked only for what Windows makes anew for each session.
+$made = 'ALLUSERSPROFILE', 'APPDATA', 'CommonProgramFiles', 'CommonProgramFiles(x86)', 'CommonProgramW6432',
+  'COMPUTERNAME', 'HOMEDRIVE', 'HOMEPATH', 'LOCALAPPDATA', 'ProgramData', 'ProgramFiles', 'ProgramFiles(x86)',
+  'ProgramW6432', 'PUBLIC', 'SystemDrive', 'SystemRoot', 'USERDOMAIN', 'USERNAME', 'USERPROFILE'
+$valueOf = {
+  param([string]$name, [string[]]$inside)
+  if ($inside -contains $name) { return } # it names itself: left as it is written
+  foreach ($key in $kept) {
+    if ($key.GetValueNames() -notcontains $name) { continue }
+    $value = [string]$key.GetValue($name, '', 'DoNotExpandEnvironmentNames')
+    if ([string]$key.GetValueKind($name) -ne 'ExpandString') { return $value }
+    return & $expanded $value ($inside + $name)
+  }
+  if ($made -contains $name) { return [Environment]::GetEnvironmentVariable($name) }
+}
+$expanded = {
+  param([string]$text, [string[]]$inside = @('Path'))
+  $parts = $text -split '%'
+  $said = $parts[0]
+  for ($i = 1; $i -lt $parts.Count; $i++) {
+    # A % that nothing closes, or around a name that nobody has, is one in the text.
+    $value = if ($i + 1 -lt $parts.Count) { & $valueOf $parts[$i] $inside }
+    $said += if ($null -eq $value) { '%' + $parts[$i] } else { $value + $parts[++$i] }
+  }
+  $said
 }
 # The directories Windows finds in a PATH. It expands a %VAR% in one of that kind alone: in one of plain
 # text it is a directory nobody has.
 $directories = {
   param([string]$path)
   # All of it, and then its parts: one %VAR% may hold several.
-  if ($kind -eq 'ExpandString') { $path = [Environment]::ExpandEnvironmentVariables($path) }
+  if ($kind -eq 'ExpandString') { $path = & $expanded $path }
   $path -split ';'
 }
 $onPath = (& $directories $userPath) -contains $bin

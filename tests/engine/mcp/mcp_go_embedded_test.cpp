@@ -211,5 +211,51 @@ TEST_F(EngineMcpGoEmbedded, AMemberOfWhoKnowsWhatIsAskedAbout) {
     EXPECT_NE(said.find("use/use.go:6"), std::string::npos) << said;
 }
 
+// The function names the type too, in a struct without a name or beside the value. It was left out
+// there, and nothing said so: what it is to a file that names another struct alone is a guess.
+TEST_F(EngineMcpGoEmbedded, AStructWithoutANameHasTheFieldBesideAnother) {
+    write_types();
+    const std::string head = "package use\n\nimport (\n\t\"shop/api\"\n\t\"shop/meta\"\n)\n\n";
+    spit(repo() / "use/row.go", head + "func Run(plain api.Plain) string {\n"
+                                       "\trow := struct{ meta.Meta }{}\n"
+                                       "\treturn row.Meta.Name + plain.Meta\n}\n");
+    spit(repo() / "use/use.go", head + "func Of(all chan api.Plain, m meta.Meta) string {\n"
+                                       "\tfor each := range all {\n\t\treturn each.Meta\n\t}\n"
+                                       "\treturn m.Name\n}\n");
+    start();
+    const auto said = rename(R"(,"apply":true)");
+    EXPECT_TRUE(said.starts_with("status: refused\n")) << said;
+    EXPECT_NE(said.find("use/row.go:10"), std::string::npos) << said;
+    EXPECT_NE(said.find("use/use.go:10"), std::string::npos) << said;
+}
+
+// Where no struct embeds the type no value has a field of its name: `value.Interface()` of package
+// reflect is no `kubernetes.Interface`. One that is not called is told, for a struct may embed it
+// that nobody has read.
+TEST_F(EngineMcpGoEmbedded, WhatNoStructEmbedsIsNobodysField) {
+    spit(repo() / "go.mod", "module shop\n");
+    spit(repo() / "meta/meta.go", "package meta\n\ntype Meta struct {\n\tName string\n}\n");
+    const auto use = [](const std::string& name) {
+        return "package use\n\nimport (\n\t\"gone.dev/kit\"\n\t\"shop/meta\"\n)\n\n"
+               "func Run(v kit.Value, all []kit.Value, m meta." +
+               name +
+               ") any {\n\t_ = m.Name\n\tfor _, each := range all {\n\t\t_ = each.Meta()\n\t}\n"
+               "\treturn v.Meta()\n}\n";
+    };
+    const std::string left = "package left\n\nimport \"gone.dev/kit\"\n\n"
+                             "func Run(v kit.Value, all []kit.Value) any {\n"
+                             "\tfor _, each := range all {\n\t\t_ = each.Meta\n\t}\n"
+                             "\t_ = v.Meta()\n\treturn v.Meta\n}\n";
+    spit(repo() / "use/use.go", use("Meta"));
+    spit(repo() / "left/left.go", left);
+    start();
+    const auto done = rename(R"(,"apply":true)");
+    EXPECT_TRUE(done.starts_with("status: applied\n")) << done;
+    EXPECT_EQ(slurp(repo() / "use/use.go"), use("Info")) << done;
+    EXPECT_EQ(slurp(repo() / "left/left.go"), left) << done;
+    EXPECT_NE(done.find("left as they are"), std::string::npos) << done;
+    EXPECT_NE(done.find("left/left.go: 7, 10"), std::string::npos) << done;
+}
+
 } // namespace
 } // namespace ulsp::test

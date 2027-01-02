@@ -442,6 +442,7 @@ ulsp_add_test(analysis_robustness_test
     SOURCES robustness_test.cpp scope_walks_test.cpp time_limit_test.cpp project_config_test.cpp
             compile_commands_test.cpp
             resolve_deep_bases_test.cpp text_regex_test.cpp nested_text_test.cpp
+            error_recovery_test.cpp
     LINK    ulsp::analysis)
 # Patterns that start at the root run apart from the rest: same matches;
 # a leading run of siblings is read off the tree, not matched: same matches;

@@ -75,8 +75,8 @@ private:
 };
 
 /// The limit the thread has or, where it has none, one of kMaxFileTime. parse() and the extraction
-/// hold it, so that no text is read without an end, whoever asks: on 150 bytes of noise error
-/// recovery has none of its own, and takes memory all the while.
+/// hold it, so that no text is read without an end, whoever asks: what error recovery takes grows
+/// with the square of a text that is no code of its language, to 7 s for 50 KB.
 class DefaultLimit {
 public:
     DefaultLimit() {

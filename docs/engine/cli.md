@@ -86,11 +86,12 @@ open is one as well, and every answer is about all of its places, which it lists
 
 The 4 MiB index limit still applies. A test above it can appear in the selection on bounded
 prefix evidence, but never in `--sure` on that evidence. A prefix miss does not rule a test out:
-`affected` names unresolved candidates on stderr and in JSON `test_files_over_limit`, and exits 1. So does `impact`.
+`affected` names unresolved candidates on stderr and in JSON `test_files_over_limit`, and exits 1.
+`impact` names them too, and its exit code says nothing of them.
 CI should fall back to its full test command rather than treat that partial list as exhaustive.
 An empty `--sure` list does not mean it is safe to skip tests when coverage is incomplete.
-For an unknown language, a candidate needs a test path; other sources need a test path or
-test evidence in their prefix. Inline tests beyond that prefix cannot be discovered. Non-test
+A candidate needs a test path, or test evidence in its prefix. A file in a language that no plugin
+reads is data, and none. Inline tests beyond that prefix cannot be discovered. Non-test
 sources that mention a reached name remain in `too_large`, not `test_files_over_limit`.
 
 ```bash
@@ -187,14 +188,15 @@ A list that is not every test file and is over half of them, 20 or more, says so
 
 **Exit 1 says that the list may miss a test all the same**, and stderr which:
 
-| Why                                                                                                          | `--json`              |
-| ------------------------------------------------------------------------------------------------------------ | --------------------- |
-| files changed on disk since the last `ulsp sync`: one may be a test                                          | `index.pending_files` |
-| `--limit` cut the list; `--depth` stopped the walk                                                           | `truncated`, `deeper` |
-| a changed file that may be a test is not in the index: no plugin reads its language, it is excluded          | `tests_not_indexed`   |
-| a file over the size limit, so in no index, has a name the change reaches or, with `all`, a test's path      | `too_large`           |
-| the diff is cut in a hunk, or in a head, of a hunk or a file (`\| head`, an output limit): lines are missing | `cut`                 |
-| it should be every test file, and the index knows none                                                       | `all`, `total` 0      |
+| Why                                                                                                          | `--json`                |
+| ------------------------------------------------------------------------------------------------------------ | ----------------------- |
+| files changed on disk since the last `ulsp sync`: one may be a test                                          | `index.pending_files`   |
+| `--limit` cut the list; `--depth` stopped the walk                                                           | `truncated`, `deeper`   |
+| a changed file that may be a test is not in the index: no plugin reads its language, it is excluded          | `tests_not_indexed`     |
+| a file over the size limit, so in no index, has a name the change reaches or, with `all`, a test's path      | `too_large`             |
+| a test over the size limit was searched in its first 8 KiB alone, and the change is not named there          | `test_files_over_limit` |
+| the diff is cut in a hunk, or in a head, of a hunk or a file (`\| head`, an output limit): lines are missing | `cut`                   |
+| it should be every test file, and the index knows none                                                       | `all`, `total` 0        |
 
 ### Which tests start the program
 

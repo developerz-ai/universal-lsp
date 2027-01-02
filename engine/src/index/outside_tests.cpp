@@ -19,7 +19,8 @@ std::optional<std::vector<std::uint32_t>> outside_tests(const IndexSnapshot& sna
     for (const auto& file : tests.over_limit({})) {
         for (std::size_t i = 0; i < matched.size(); ++i) {
             if ((*outside)[i].pattern.covers(file.path)) {
-                matched[i] = oversized = true;
+                matched[i] = true;
+                oversized = oversized || !file.unknown;
             }
         }
     }

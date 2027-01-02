@@ -260,6 +260,10 @@ std::vector<TestFiles::Candidate> TestFiles::over_limit(const std::filesystem::p
                 plugin = detect(candidate.prefix);
             }
         }
+        candidate.unknown = plugin == nullptr;
+        if (candidate.unknown && !candidate.prefix.empty()) {
+            continue; // data beside the tests: below the limit it would be in no index either
+        }
         if (plugin != nullptr) {
             const auto language = plugin->id();
             if (!plausible_test(file.path, language)) {

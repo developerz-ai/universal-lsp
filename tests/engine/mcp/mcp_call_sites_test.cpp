@@ -202,6 +202,26 @@ TEST_F(EngineMcpCallSites, WhatEveryGuessMayMeanIsSaidOnce) {
     EXPECT_EQ(count(alike, "of 2 fits"), 1U) << alike.text;
 }
 
+// One that differs had all the others say theirs again, in each of their lines.
+TEST_F(EngineMcpCallSites, WhatMostGuessesMayMeanIsSaidOnceToo) {
+    write_file("pans/pans.py", "class Wok:\n    def sizzle(self):\n        return 1\n\n\n"
+                               "class Pan:\n    def sizzle(self):\n        return 2\n\n\n"
+                               "class Lid:\n    sizzle = 3\n");
+    for (const std::string n : {"1", "2", "3", "4"}) {
+        write_file("pans/cook" + n + ".py", "def cook(x):\n    return x.sizzle()\n");
+    }
+    write_file("pans/cook5.py", "def taken(x):\n    return x.sizzle\n");
+    ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
+    const auto r = call("explore", R"({"query":"Wok.sizzle"})");
+    EXPECT_TRUE(has(r, "**Uses of `Wok.sizzle`** (5; 5 uncertain, most 1 of 2 fits)\n\n"
+                       "- pans/cook1.py:2 in `cook` (uncertain): `return x.sizzle()`\n"))
+        << r.text;
+    EXPECT_TRUE(
+        has(r, "- pans/cook5.py:2 in `taken` (uncertain, 1 of 3 fits): `return x.sizzle`\n"))
+        << r.text;
+    EXPECT_EQ(count(r, "of 2 fits"), 1U) << r.text;
+}
+
 // `x.sizzle()` may mean either, so both sections had every line of it. The second one names the
 // symbol under which they stand, for the budget may cut the lines and never that. A few are listed
 // again: saying where they are is no shorter.

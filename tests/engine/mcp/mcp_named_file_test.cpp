@@ -178,6 +178,46 @@ TEST_F(EngineMcpNamedFile, ANameFromElsewhereIsShownWhereTheFileUsesIt) {
     EXPECT_EQ(shown(r), (std::vector<std::string>{"lib/till.py", "lib/desk.py"})) << r.text;
 }
 
+// The file was "not indexed", and what was offered instead was whatever is called `py`.
+TEST_F(EngineMcpNamedFile, AFileWhereASymbolIsAskedForIsSaidToBeOne) {
+    spit(repo() / "lib/till.py", "def open_till():\n    return 1\n");
+    spit(repo() / "lib/desk.py",
+         "from lib.till import open_till\n\n\ndef desk():\n    return open_till()\n");
+    start();
+    const auto impact = call("impact", R"({"handles":["lib/till.py"]})");
+    EXPECT_TRUE(has(impact, "\n\"lib/till.py\" is a file: all of it is taken as changed\n"))
+        << impact.text;
+    EXPECT_TRUE(has(impact, "  1 calls  function desk (lib/desk.py:4) ")) << impact.text;
+    EXPECT_FALSE(has(impact, "not indexed")) << impact.text;
+    EXPECT_FALSE(has(impact, "names nothing")) << impact.text;
+
+    struct Asked {
+        std::string tool;
+        std::string members;
+    };
+
+    for (const Asked& asked : std::vector<Asked>{
+             {"symbol", R"("handle":"./lib/till.py")"},
+             {"relations", R"("handle":"lib/till.py")"},
+             {"relations", R"("handle":"lib/till.py","direction":"importers")"},
+             {"path", R"("from":"lib/till.py","to":"desk")"},
+             {"edit_symbol", R"("handle":"lib/till.py","op":"delete","apply":true)"}}) {
+        SCOPED_TRACE(asked.tool + asked.members);
+        const auto r = call(asked.tool, "{" + asked.members + "}");
+        EXPECT_TRUE(r.text.starts_with("status: not_found\nsummary: lib/till.py is a file, and "
+                                       "this is about a symbol\n"))
+            << r.text;
+        EXPECT_FALSE(has(r, "Nearest names")) << r.text;
+        const auto next = r.next();
+        ASSERT_FALSE(next.empty()) << r.text;
+        const auto followed = call(next.front().tool, next.front().arguments);
+        EXPECT_TRUE(has(followed, asked.members.find("importers") == std::string::npos
+                                      ? "open_till"
+                                      : "lib/desk.py"))
+            << r.text << followed.text;
+    }
+}
+
 // There is nothing to rank in a file that defines nothing, and nothing else was asked for.
 TEST_F(EngineMcpNamedFile, AFileWithoutASymbolIsAnsweredForAlone) {
     spit(repo() / "lib/index.js", "export * from './till.js';\nexport * from './desk.js';\n");
@@ -205,7 +245,8 @@ TEST_F(EngineMcpNamedFile, AFileWithoutASymbolSaysWhereItWritesWhatIsAsked) {
             << r.text;
     }
     const auto r = explore("lib/notes.py lib/gone.py DESK_LIMIT");
-    EXPECT_TRUE(has(r, "summary: lib/notes.py defines no symbol; no exact match for 2 terms\n"))
+    EXPECT_TRUE(has(r, "summary: lib/notes.py defines no symbol; no exact match for "
+                       "\"lib/gone.py\", \"DESK_LIMIT\"\n"))
         << r.text;
     EXPECT_TRUE(has(r, "\n`lib/gone.py` is not indexed: there is no such file.\n")) << r.text;
 }

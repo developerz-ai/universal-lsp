@@ -2,8 +2,12 @@
 
 #include "analysis/extract/operator_names.hpp"
 #include "analysis/index/symbol_table.hpp"
+#include "engine/index/callers.hpp"
+#include "engine/index/path_scope.hpp"
 #include "engine/index/unread_files.hpp"
 #include "engine/render/choices.hpp"
+
+#include <algorithm>
 
 namespace ulsp::mcp::detail {
 
@@ -171,7 +175,33 @@ render::Frame which_of(const ToolEnv& env, std::string_view spec, const render::
     return f;
 }
 
+/// The answer to a spec that names the file `path` where the question is about a symbol: the calls
+/// that do take one.
+render::Frame names_a_file(const ToolEnv& env, const std::string& path, std::string_view argument) {
+    const auto& snap = *env.snap;
+    render::Frame f;
+    f.status = "not_found";
+    f.summary = path + " is a file, and this is about a symbol";
+    const auto rows = snap.rows_of_file(*snap.file_index(path));
+    const bool of_files = std::ranges::any_of(env.call.arguments, [](const auto& each) {
+        return each.first == "direction" &&
+               (each.second == "\"importers\"" || each.second == "\"imports\"");
+    });
+    if (of_files && !rows.empty()) { // of any symbol it asks about the file
+        f.next.push_back(
+            env.call.with(argument, render::quote(indexer::symbol_handle(snap, *rows.begin()))));
+    }
+    f.next.push_back({"symbol", {{"file", render::quote(path)}}});
+    f.next.push_back({"impact", {{"files_ranges", render::quote(std::vector<std::string>{path})}}});
+    return f;
+}
+
 } // namespace
+
+std::optional<std::string> file_named(const ToolEnv& env, std::string_view spec) {
+    auto path = spec.starts_with('#') ? std::nullopt : indexer::path_below(env.root, spec);
+    return path && env.snap->file_index(*path) ? path : std::nullopt;
+}
 
 std::string nearest_lines(const indexer::IndexSnapshot& snap,
                           const std::vector<indexer::Row>& nearest) {
@@ -187,6 +217,11 @@ render::Frame not_found(const indexer::IndexSnapshot& snap, std::string_view spe
     render::Frame f;
     f.status = "not_found";
     f.summary = "no symbol matches \"" + std::string(spec) + "\"";
+    if (spec.starts_with('#') && snap.status().whole()) {
+        f.body = "No definition has this handle now: a rename or a move gives another. Ask by "
+                 "name.\n";
+        return f;
+    }
     const auto nearest = indexer::nearest_symbols(snap, spec, nearest_shown);
     if (snap.status().whole() && !indexer::holds_code(snap.files(), snap.languages())) {
         f.body = "No file here is in a programming language ulsp reads";
@@ -222,8 +257,10 @@ indexer::Meant one_symbol(const ToolEnv& env, std::string_view spec, render::Fra
     auto one = meant(*env.snap, spec);
     const auto& [rows, named, others] = one;
     if (rows.empty()) {
-        frame = others.empty() ? not_found(*env.snap, spec, env.call, argument)
-                               : which_of(env, spec, others, argument);
+        const auto file = others.empty() ? file_named(env, spec) : std::nullopt;
+        frame = file             ? names_a_file(env, *file, argument)
+                : others.empty() ? not_found(*env.snap, spec, env.call, argument)
+                                 : which_of(env, spec, others, argument);
         return one;
     }
     frame.body += render::other_side(*env.snap, bare(spec), rows);
@@ -254,7 +291,17 @@ std::optional<indexer::Row> one_to_write(const ToolEnv& env, std::string_view sp
     const auto symbols = qualified_exact ? indexer::exactly_qualified_symbols(*env.snap, bare(spec))
                                          : named(*env.snap, spec, indexer::Spelling::exact);
     if (symbols.empty()) {
-        frame = not_found(*env.snap, spec, env.call);
+        const auto file = file_named(env, spec);
+        frame = file ? names_a_file(env, *file, "handle") : not_found(*env.snap, spec, env.call);
+        // What the name is the end of is nearer than what is spelled like it.
+        auto ended = qualified_exact ? lookup(*env.snap, spec, indexer::Spelling::exact)
+                                     : std::vector<indexer::Row>{};
+        if (!ended.empty()) {
+            ended.resize(std::min(ended.size(), nearest_shown));
+            frame.body = "Nearest names:\n" + nearest_lines(*env.snap, ended);
+            frame.next = {env.call.without("apply").with(
+                "handle", render::quote(indexer::symbol_handle(*env.snap, ended.front())))};
+        }
         return std::nullopt;
     }
     render::Symbols each; // one definition is written, whatever else is the same symbol
@@ -272,6 +319,15 @@ std::optional<indexer::Row> one_to_write(const ToolEnv& env, std::string_view sp
         return std::nullopt;
     }
     return each.front().front();
+}
+
+bool is_named_whole(const indexer::IndexSnapshot& snap, std::string_view spec, indexer::Row row) {
+    const auto symbols = indexer::exactly_qualified_symbols(snap, bare(spec));
+    return std::ranges::any_of(symbols, [&](const std::vector<indexer::Row>& symbol) {
+        return std::ranges::any_of(symbol, [&](indexer::Row each) {
+            return each == row || indexer::name_owner(snap, each) == row; // `Till.Till`, of Java
+        });
+    });
 }
 
 render::Call impact_of(const std::vector<std::string>& handles) {

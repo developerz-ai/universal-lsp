@@ -5,6 +5,7 @@
 #include "engine/render/affected.hpp"
 #include "engine/workspace/config.hpp"
 #include "mcp/tools/common.hpp"
+#include "mcp/tools/unreadable.hpp"
 
 #include <atomic>
 
@@ -35,7 +36,9 @@ TestsToRun tests_to_run(const ToolEnv& env, std::span<const std::uint32_t> seeds
 
     out.cut = cut;
     render::Frame& f = out.frame;
-    if (out.cut || !changes.cut.empty() || !tests.too_large.empty() || !tests.over_limit.empty()) {
+    const auto& unreadable = snap.status().unreadable;
+    if (out.cut || !changes.cut.empty() || !tests.too_large.empty() || !tests.over_limit.empty() ||
+        unreadable != nullptr) {
         f.status = "partial";
     }
     if (out.cut) { // time does not bring back what the diff lacks, or the index
@@ -58,6 +61,10 @@ TestsToRun tests_to_run(const ToolEnv& env, std::span<const std::uint32_t> seeds
     if (!tests.over_limit.empty()) {
         f.summary += "; incomplete test coverage: " + std::to_string(tests.over_limit.size()) +
                      " candidates over the 4 MiB index limit";
+    }
+    if (unreadable != nullptr) {
+        f.summary += "; " + core::counted(unreadable->size(), "path") +
+                     " cannot be read: a test in there is not listed";
     }
     f.body = told + "tests (" + total + "; the first " + std::to_string(tests.sure.size()) +
              " are proven, the nearest first):\n";
@@ -86,6 +93,10 @@ TestsToRun tests_to_run(const ToolEnv& env, std::span<const std::uint32_t> seeds
     if (const auto large = render::too_large(tests); !large.empty()) {
         const std::string line = "not listed: " + large + "\n";
         f.body += detail::fits(f, line) ? line : "";
+    }
+    if (unreadable != nullptr) {
+        const auto lines = detail::path_lines(*unreadable, "cannot be read, and may hold a test");
+        f.body += detail::fits(f, lines) ? lines : "";
     }
     for (const auto& path : tests.unlisted) {
         const std::string line = "not listed, for no test runner is given it: " + path + "\n";

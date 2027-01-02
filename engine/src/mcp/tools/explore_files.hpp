@@ -1,5 +1,5 @@
 // What `explore` says of the files its query names, where they have no symbol to rank: one that was
-// not read, one that defines nothing.
+// not read, one that defines nothing. And of the words that name nothing here.
 #ifndef ULSP_ENGINE_SRC_MCP_TOOLS_EXPLORE_FILES_HPP
 #define ULSP_ENGINE_SRC_MCP_TOOLS_EXPLORE_FILES_HPP
 
@@ -24,6 +24,23 @@ std::string not_searched(const indexer::IndexSnapshot& snap,
 /// them; "" for none.
 std::string not_indexed(const indexer::IndexSnapshot& snap,
                         std::span<const indexer::AbsentFile> files);
+
+/// The name here that `spec`, which names nothing, is a slip or two of the keys away from, with as
+/// much of what holds it as `spec` has: `Till.open`, of `Till.opne`. nullopt: none is that near.
+std::optional<std::string> near_name(const indexer::IndexSnapshot& snap, std::string_view spec);
+
+/// For the summary, each "" for none. A question is answered by the words it has that mean
+/// something here: which did not. The text of the code is not among what was looked at, but for
+/// files that the question names.
+std::string unknown_words(const indexer::ExploreRanking& ranking);
+
+/// The terms that name nothing here, each with the name it may be a slip of.
+std::string unmatched_terms(const indexer::IndexSnapshot& snap,
+                            const indexer::ExploreRanking& ranking);
+
+/// Names asked for that no symbol has, and where a file that was asked about writes each.
+std::string written_words(const indexer::IndexSnapshot& snap,
+                          const indexer::ExploreRanking& ranking);
 
 /// The answer about them where the query names nothing else that is here. `head`: what every answer
 /// to it opens with. `again`: the call that asked.

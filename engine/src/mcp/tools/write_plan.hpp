@@ -7,6 +7,7 @@
 #ifndef ULSP_ENGINE_SRC_MCP_TOOLS_WRITE_PLAN_HPP
 #define ULSP_ENGINE_SRC_MCP_TOOLS_WRITE_PLAN_HPP
 
+#include "engine/core/hash.hpp"
 #include "engine/edit/definition_guard.hpp"
 #include "engine/edit/text_edit.hpp"
 #include "engine/mcp/code_tools.hpp"
@@ -75,6 +76,9 @@ struct WriteRequest {
     std::string notes;
     /// `keep` leaves out edits that the call makes without it.
     bool keeps_edits = false;
+    /// Why the session has to be shown this before it is written, though it never had a preview of
+    /// it (taken_for); "": it has not.
+    std::string ask_first{};
     /// The file that is written last, an index into the snapshot's files: with its old text the
     /// same call finds what is left to do, should this one be killed half way.
     std::optional<std::uint32_t> last{};
@@ -87,6 +91,10 @@ struct WriteRequest {
 /// The file's text when it still holds what the index saw; nullopt (and
 /// `frame` refused) when it drifted or vanished.
 std::optional<std::string> fresh_text(const ToolEnv& env, std::uint32_t file, render::Frame& frame);
+
+/// The WriteRequest::ask_first of a call whose `spec` is not all of the name of `row`: sent a
+/// second time, `Till.open` goes on to `Shop.Till.open`. "" where is_named_whole().
+std::string taken_for(const ToolEnv& env, std::string_view spec, analysis::index::Row row);
 
 /// The language the index read `file` in.
 const analysis::parse::Language& language_of(const indexer::IndexSnapshot& snap,
@@ -131,12 +139,17 @@ std::size_t room_for_names(const std::vector<std::string>& paths);
 std::string written_in(std::string_view path, std::string_view before,
                        const std::vector<edit::TextEdit>& edits);
 
+/// What a session knows `call` by, however it is written: an apply is the call of its preview.
+core::Hash128 call_key(const ToolEnv& env, const render::Call& call);
+
 /// Why the session has to be shown what `request` applies before it is written: `writes`,
 /// written_in() of each file, is not what the preview of the same call showed, or nobody knows what
-/// that showed. "" where it may be written: it was shown, or the session never had a preview of it.
-/// Any tool that shows a plan before it writes asks here, once it shows `writes` whatever this
-/// says: it is kept as shown. A `keep` that says more than the preview's makes no other call,
-/// unless it `keeps_edits`. The same `keep` never does, whatever stands in its places since.
+/// that showed, or it has an `ask_first` and never had a preview. "" where it may be written: it
+/// was shown, or there was nothing to show. Throws Cancelled where nobody waits for the answer any
+/// more: nothing counts as shown to him then, and nothing is written for him. Any tool that shows a
+/// plan before it writes asks here, once it shows `writes` whatever this says: it is kept as shown.
+/// A `keep` that says more than the preview's makes no other call, unless it `keeps_edits`. The
+/// same `keep` never does, whatever stands in its places since.
 std::string_view to_show_first(const ToolEnv& env, const WriteRequest& request,
                                std::vector<std::string> writes);
 
@@ -144,6 +157,9 @@ std::string_view to_show_first(const ToolEnv& env, const WriteRequest& request,
 void refuse_unshown(render::Frame& preview, const WriteRequest& request, std::string_view why,
                     const std::string& what);
 
+/// The preview of `request`, or what came of writing it. Each file is read again with its edits,
+/// which for a name in thousands of them takes minutes: of a preview those that the time of the
+/// answer is up for are not, and it says so. Nothing is written before all are.
 render::Frame commit(const ToolEnv& env, const WriteRequest& request);
 
 } // namespace ulsp::mcp::detail

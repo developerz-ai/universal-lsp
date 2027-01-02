@@ -339,6 +339,29 @@ TEST_F(EngineMcpMoveRefusals, ASymbolCalledWhatADirectoryIs) {
     expect_all({{"shop/a.py", files_.at("store/a.py")}, {"main.py", "import shop.a\n"}}, path.text);
 }
 
+// It took the symbol without a word, for the index has no such file. No call moves that one, so
+// none is offered.
+TEST_F(EngineMcpMoveRefusals, ASymbolCalledWhatAFileIsThatIsNotIndexed) {
+    begin({{"src/a.ts", "export class Till {}\n"},
+           {"Till", "no language's\n"},
+           {"src/b.ts", "export class Desk {}\n"},
+           {"desk", "no language's\n"}});
+    const auto r = refuses("Till", "Chest", "\"Till\" is a file and the name of 1 symbol");
+    EXPECT_NE(r.find("- file ./Till, which is not indexed: `git mv` moves it\n"
+                     "- class Till (src/a.ts:1) #"),
+              std::string::npos)
+        << r;
+    EXPECT_EQ(r.find(R"("handle":"./Till")"), std::string::npos) << r;
+    std::smatch handle;
+    ASSERT_TRUE(std::regex_search(r, handle, std::regex("\"handle\":\"(#[^\"]+)\""))) << r;
+    const auto symbol = move(handle[1], "Chest", R"(,"apply":true)");
+    EXPECT_TRUE(symbol.text.starts_with("status: applied\n")) << symbol.text;
+    expect_all({{"src/a.ts", "export class Chest {}\n"}, {"Till", files_.at("Till")}}, symbol.text);
+    // A disk that takes one spelling for another has no file of the name for that.
+    const auto other = move("Desk", "Table");
+    EXPECT_TRUE(other.text.starts_with("status: preview\n")) << other.text;
+}
+
 TEST_F(EngineMcpMoveRefusals, AWordThatOnlyAPathIs) {
     begin({{"inc/a.ts", "export const a = 1\n"},
            {"main.ts", "import { a } from './inc/a'\n"},

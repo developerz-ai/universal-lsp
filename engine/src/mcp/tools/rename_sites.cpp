@@ -1,10 +1,12 @@
 #include "mcp/tools/rename_sites.hpp"
 
+#include "engine/core/count.hpp"
 #include "engine/core/error.hpp"
 #include "engine/core/one_line.hpp"
 #include "engine/core/utf8.hpp"
 #include "index/mutation_safety.hpp"
 #include "index/proven_elsewhere.hpp"
+#include "mcp/tools/bounded_lists.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -87,6 +89,52 @@ std::string open_reason(const OpenSites& open, bool more) {
                " of another definition that may be this symbol's";
     }
     return out;
+}
+
+render::Frame search_was_cut(const std::string& target, std::string_view name, std::size_t unread,
+                             render::Call again) {
+    render::Frame f;
+    f.status = "refused";
+    f.summary = target + ": the search for the uses of '" + std::string(name) +
+                "' took all the time of this answer, " + core::counted(unread, "file") +
+                " not read yet; nothing was written";
+    f.body = "fix: ask again: the search goes on where it stopped\n";
+    f.next.push_back(std::move(again));
+    return f;
+}
+
+std::optional<render::Frame> before_the_edits(const ToolEnv& env, const RenameParams& params,
+                                              const render::Call& again, const std::string& target,
+                                              const std::vector<RenameSite>& sites,
+                                              const std::function<std::string()>& open) {
+    constexpr std::size_t many = 500; // files
+    if (params.apply || env.session == nullptr || !env.deadline.passed()) {
+        return std::nullopt;
+    }
+    std::size_t edits = 0;
+    std::set<std::uint32_t> files;
+    for (const RenameSite& site : sites) {
+        if (site.kind == Kind::proven || params.allow_heuristic) {
+            ++edits;
+            files.insert(site.file);
+        }
+    }
+    const auto call = again.without("keep").without("allow_heuristic");
+    if (files.size() < many || !env.session->tell_first(call_key(env, call))) {
+        return std::nullopt;
+    }
+    render::Frame f;
+    f.status = "partial";
+    f.retry_after_s = 1;
+    f.summary = target + ": " + core::counted(edits, "edit") + " in " +
+                core::counted(files.size(), "file") +
+                " to make, and the search for them took the time of this answer; nothing was "
+                "written";
+    f.body = "fix: the same call again makes them and shows the diff. It may take longer than this "
+             "one did: give it a minute\n" +
+             (params.allow_heuristic ? "" : within(open(), room_beside(f, again)));
+    f.next.push_back(again);
+    return f;
 }
 
 std::string open_site_lines(const indexer::IndexSnapshot& snap, const OpenSites& open) {

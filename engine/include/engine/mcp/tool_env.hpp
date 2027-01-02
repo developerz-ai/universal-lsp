@@ -25,6 +25,7 @@
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -100,6 +101,7 @@ public:
     Preview preview_of(core::Hash128 call, core::Hash128 writes) const;
 
     /// The definitions that each round of a rename took in, in their order: nodes of one index.
+    /// None in the last one: the files that define the name have no more of them.
     using Rounds = std::vector<std::vector<std::uint32_t>>;
     /// What those of `call` had taken in when they were last known to be at their end: the hash of
     /// all that it hangs on. The same call sent again begins with the last round, and needs
@@ -107,12 +109,30 @@ public:
     Rounds rounds_of(core::Hash128 call) const;
     void note_rounds(core::Hash128 call, Rounds rounds);
 
+    /// Whether the edits with this hash (write_plan.cpp) were found to leave their file whole: of a
+    /// name in thousands of files that is nearly all the time of a preview, and of the apply after
+    /// it again. Noted as each is found, so a call that was given up is not begun anew either.
+    bool is_whole(core::Hash128 edits) const;
+    void note_whole(core::Hash128 edits);
+
+    /// Whether `call` was not answered yet with how much it is that it asks for. It is now.
+    bool tell_first(core::Hash128 call);
+
     /// Where the last scan for a name stopped: the next call for it goes on from there.
     indexer::ScanProgress& scanned() noexcept { return scanned_; }
 
 private:
     static constexpr std::size_t max_focus = 32;
     static constexpr std::size_t max_rounds = 16; // renames
+
+    static constexpr std::size_t max_whole = std::size_t{1} << 17U;
+
+    struct Any { // part of a hash is one
+
+        std::size_t operator()(core::Hash128 hash) const noexcept {
+            return static_cast<std::size_t>(hash.low);
+        }
+    };
 
     struct Shown {
         core::Hash128 call;
@@ -126,6 +146,8 @@ private:
     std::vector<std::string> focus_;
     std::vector<Shown> previews_;                          // one of each call
     std::vector<std::pair<core::Hash128, Rounds>> rounds_; // one of each, the last noted last
+    std::unordered_set<core::Hash128, Any> whole_;
+    std::unordered_set<core::Hash128, Any> told_; // calls
     indexer::ScanProgress scanned_;
 };
 

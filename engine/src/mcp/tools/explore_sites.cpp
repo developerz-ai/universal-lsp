@@ -66,25 +66,32 @@ std::string doubt(const Site& site) {
     return site.certain ? "" : " (uncertain" + among(site.fits) + ")";
 }
 
-/// `Site::fits` of the guesses in both lists where there are many and it is the same for each:
-/// the heading has it for them all. 0: each says it of its own.
-std::uint32_t fits_of_all(std::span<const Site> sites, std::span<const Site> tests) {
+/// `Site::fits` of most of the guesses in both lists, where there are many: the heading has it for
+/// them, and a line says only another.
+struct UsualFits {
+    std::uint32_t fits = 0; // 0: each says it of its own
+    bool each = false;      // all of them have it
+};
+
+UsualFits usual_fits(std::span<const Site> sites, std::span<const Site> tests) {
     constexpr std::size_t many = 4;
-    std::optional<std::uint32_t> fits;
+    std::map<std::uint32_t, std::size_t> having;
     std::size_t guesses = 0;
     for (const auto list : {sites, tests}) {
         for (const Site& site : list) {
-            if (site.certain || site.unread) {
-                continue;
+            if (!site.certain && !site.unread) {
+                ++having[site.fits];
+                ++guesses;
             }
-            if (fits.value_or(site.fits) != site.fits) {
-                return 0;
-            }
-            fits = site.fits;
-            ++guesses;
         }
     }
-    return guesses < many ? 0 : fits.value_or(0);
+    if (guesses < many) {
+        return {};
+    }
+    const auto most =
+        std::ranges::max_element(having, {}, &std::pair<const std::uint32_t, std::size_t>::second);
+    return most->second * 4 < guesses * 3 ? UsualFits{}
+                                          : UsualFits{most->first, most->second == guesses};
 }
 
 /// The site's line as a grep shows it: indentation dropped, long lines cut.
@@ -329,13 +336,13 @@ std::string call_sites(const ToolEnv& env, SourceCache& sources, const std::vect
         };
         const auto unread = counted([](const Site& s) { return s.unread; });
         const auto guessed = counted([](const Site& s) { return !s.certain && !s.unread; });
-        const auto fits_all = fits_of_all(sites, tests);
+        const auto usual = usual_fits(sites, tests);
         const std::size_t total = sites.size() + tests.size();
         const std::size_t in_tests = tests.size();
         const auto under = above.taken_off(sites, tests);
-        if (fits_all != 0) {
-            for (auto* list : {&sites, &tests}) {
-                std::ranges::for_each(*list, [](Site& s) { s.fits = 0; });
+        for (auto* list : {&sites, &tests}) {
+            for (Site& s : *list) {
+                s.fits = s.fits == usual.fits ? 0 : s.fits;
             }
         }
         // Two symbols of one qualified name are told apart by where they are.
@@ -345,7 +352,9 @@ std::string call_sites(const ToolEnv& env, SourceCache& sources, const std::vect
                (in_tests == 0 ? "" : "; " + std::to_string(in_tests) + " in tests") +
                (guessed == 0 ? ""
                              : "; " + std::to_string(guessed) + " uncertain" +
-                                   (fits_all == 0 ? "" : ", each" + among(fits_all).substr(1))) +
+                                   (usual.fits == 0 ? ""
+                                                    : (usual.each ? ", each" : ", most") +
+                                                          among(usual.fits).substr(1))) +
                (unread == 0 ? ""
                             : "; " + std::to_string(unread) +
                                   " unchecked: their files are past what `explore` reads") +

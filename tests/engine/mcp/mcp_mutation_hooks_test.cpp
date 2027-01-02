@@ -32,6 +32,27 @@ TEST_F(MutationSafety, ElixirHandleCall) {
           "handle_call", "server.ex:3", "runtime hook");
 }
 
+// A text that gives the function another name takes this one away, as a deletion does.
+TEST_F(MutationSafety, ATextOfAnotherNameTakesTheHookAway) {
+    const Files files{
+        {"server.ex", "defmodule Server do\n  use GenServer\n  def init(x), do: {:ok, x}\nend\n"}};
+    ASSERT_NO_FATAL_FAILURE(prepare(files));
+    for (const std::string op : {"replace_body", "replace_signature"}) {
+        for (const std::string apply : {"", R"(,"apply":true)"}) {
+            const auto text = op == "replace_body" ? "def setup(x), do: {:ok, x}" : "def setup(x)";
+            const auto r = call("edit_symbol", R"({"handle":"server.ex:Server.init","op":")" + op +
+                                                   R"(","text":")" + text + "\"" + apply + "}");
+            EXPECT_TRUE(r.text.starts_with("status: refused\n")) << r.text;
+            EXPECT_NE(r.text.find("runtime hook"), std::string::npos) << r.text;
+            EXPECT_EQ(bytes(), files);
+        }
+    }
+    const auto kept =
+        call("edit_symbol", R"({"handle":"server.ex:Server.init","op":"replace_body",)"
+                            R"("text":"def init(x), do: {:ok, [x]}","apply":true})");
+    EXPECT_TRUE(kept.text.starts_with("status: applied\n")) << kept.text;
+}
+
 TEST_F(MutationSafety, ElixirOrdinaryInit) {
     check({{"helper.ex", "defmodule Helper do\n  def init(x), do: x\nend\n"}}, "init",
           "helper.ex:2", {}, "setup",

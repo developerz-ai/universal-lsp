@@ -27,6 +27,11 @@ auto named_input(F&& read) {
     }
 }
 
+/// The exit code of `error`, which ended a command about one repository: 2 where it is about what
+/// the command line names, 3 where it is about the state of the repository, a broken ulsp.toml,
+/// ulsp.lock, .git file or cache.
+Exit exit_of(const core::Error& error);
+
 /// Sets data.`field` to the method answered for, as its language writes it, where `spec` says
 /// the other kind and there is none (indexer::other_side).
 void set_read_as(Session& s, const indexer::IndexSnapshot& snap, std::string_view spec,

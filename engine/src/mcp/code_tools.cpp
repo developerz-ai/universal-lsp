@@ -128,18 +128,21 @@ ToolSpec status_tool(const ToolContext& ctx) {
     return ToolSpec{
         .name = "status",
         .description =
-            "Explains an answer that looks stale or incomplete: for each repository its state "
-            "(cold, indexing or warm), epoch, files pending, files not read and why, symbols per "
-            "language, problems. Also version and memory.",
+            "Explains an answer that looks stale or incomplete: the repository's state (cold, "
+            "indexing or warm), epoch, files pending, files not read and why, symbols per "
+            "language, problems; a line for each other one. Also version and memory.",
         .arguments = {project_path("Only this repository; default: every one served")},
         .read_only = true,
         .destructive = false,
         .handler =
             [ctx](const ToolArgs& args, rpc::RequestContext& /*request*/) {
                 session::Session& s = *ctx.workspaces;
-                const session::WorkspaceHost* only =
-                    args.has("projectPath") ? &s.workspace(args.text("projectPath")) : nullptr;
-                return ToolResult{session::render_status(s.registry(), s.process(), only), false};
+                return ToolResult{
+                    args.has("projectPath")
+                        ? session::render_status(s.registry(), s.process(),
+                                                 &s.workspace(args.text("projectPath")))
+                        : session::render_status(s),
+                    false};
             },
         .meta = {},
     };

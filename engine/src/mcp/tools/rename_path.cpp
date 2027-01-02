@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <string_view>
 #include <system_error>
@@ -54,21 +55,43 @@ std::string other_spelling(const indexer::IndexSnapshot& snap, const fs::path& r
     return found;
 }
 
+/// Whether the workspace's root has an entry of this very spelling, whatever else the disk takes
+/// `name` for.
+bool is_in_the_root(const fs::path& root, std::string_view name) {
+    std::error_code ec; // what cannot be listed is asked about: it is there
+    for (fs::directory_iterator each(root, ec), end; !ec && each != end; each.increment(ec)) {
+        if (core::path_to_utf8(each->path().filename()) == name) {
+            return true;
+        }
+    }
+    return static_cast<bool>(ec);
+}
+
+/// What one word is that names an entry of the root.
+enum class Entry : std::uint8_t { directory, file, file_not_indexed };
+
 /// `handle` is the name of `symbols` and of a file or directory in the root: which one is meant
 /// decides what is written all over the project.
-render::Frame path_or_symbol(const ToolEnv& env, const std::string& handle, bool directory,
+render::Frame path_or_symbol(const ToolEnv& env, const std::string& handle, Entry entry,
                              const std::vector<indexer::Row>& symbols) {
     constexpr std::size_t offered = 3;
     const auto& snap = *env.snap;
-    auto f = move_refused("\"" + handle + "\" is a " + (directory ? "directory" : "file") +
-                              " and the name of " + core::counted(symbols.size(), "symbol"),
-                          "say which: the path with ./ before it, or the handle of the symbol");
-    f.body += "- " + std::string(directory ? "directory" : "file") + " ./" + handle + "\n" +
+    const std::string what = entry == Entry::directory ? "directory" : "file";
+    const bool moves = entry != Entry::file_not_indexed;
+    auto f = move_refused("\"" + handle + "\" is a " + what + " and the name of " +
+                              core::counted(symbols.size(), "symbol"),
+                          moves ? "say which: the path with ./ before it, or the handle of the "
+                                  "symbol"
+                                : "if the symbol is meant, name it by its handle");
+    f.body += "- " + what + " ./" + handle +
+              (moves ? "" : ", which is not indexed: `git mv` moves it") + "\n" +
               first_of(symbols.size(), [&](std::size_t i) {
                   return "- " + node_line(snap, snap.row_node(symbols[i])) + "\n";
               });
     const auto again = env.call.without("apply");
-    f.next.push_back(again.with("handle", render::quote("./" + handle)));
+    if (moves) {
+        f.next.push_back(again.with("handle", render::quote("./" + handle)));
+    }
     for (std::size_t i = 0; i < std::min(symbols.size(), offered); ++i) {
         f.next.push_back(
             again.with("handle", render::quote(indexer::symbol_handle(snap, symbols[i]))));
@@ -113,9 +136,17 @@ std::optional<render::Frame> path_renamed(const ToolEnv& env, const PathRename& 
     const bool file = snap.file_index(*from).has_value();
     const bool directory = !file && kind == fs::file_type::directory;
     if (!symbols.empty()) {
-        // A disk that takes `Till` for `till` has no directory of the name for that.
-        const bool both = file || (directory && other_spelling(snap, env.root, *from).empty());
-        return both ? std::optional(path_or_symbol(env, *from, directory, symbols)) : std::nullopt;
+        // A disk that takes `Till` for `till` has nothing of the name for that.
+        const bool loose = !file && !directory && kind != fs::file_type::not_found &&
+                           is_in_the_root(env.root, *from);
+        const bool both =
+            file || loose || (directory && other_spelling(snap, env.root, *from).empty());
+        return both ? std::optional(path_or_symbol(env, *from,
+                                                   directory ? Entry::directory
+                                                   : loose   ? Entry::file_not_indexed
+                                                             : Entry::file,
+                                                   symbols))
+                    : std::nullopt;
     }
     auto to = indexer::path_below(env.root, asked.to);
     // The directory it goes into, under its own name: of the call that goes on from one that was

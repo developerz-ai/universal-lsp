@@ -140,33 +140,59 @@ std::vector<Rule> read_rules(const std::string& text, const std::string& source)
     return out;
 }
 
-/// Before the files are read, puts back what a call that was killed had out of its place. Says
-/// which.
-std::string put_back_stopped(const fs::path& root) {
-    const auto stopped = edit::put_back_stopped(root);
-    if (!stopped.stuck.empty()) {
-        throw VerbFailure(Exit::internal,
-                          "nothing was written: a call that was stopped, or one in another "
-                          "container, has a file out of its place in " +
-                              core::path_beneath(root, stopped.stuck.front()) + "/",
-                          "see that no call is at work there, and move it back by hand");
+/// What a call that was killed had out of its place and this one has put back, before anything
+/// else. The files are on the disk again whatever becomes of the rewrite, so a refusal of it has
+/// them too: `data.put_back`.
+struct PutBack {
+    std::vector<std::string> paths;
+
+    void set(rpc::MutDoc& d, rpc::MutVal data) const {
+        if (!paths.empty()) {
+            const auto list = d.array();
+            for (const auto& path : paths) {
+                d.push(list, d.string(path));
+            }
+            d.set(data, "put_back", list);
+        }
     }
-    std::string out;
+
+    /// `e`, which ended the rewrite, as an answer that has them.
+    VerbFailure after(const core::Error& e) const {
+        const auto* failure = dynamic_cast<const VerbFailure*>(&e);
+        return {exit_of(e),
+                e.problem(),
+                e.fix(),
+                failure == nullptr ? std::vector<std::string>{} : failure->next(),
+                {{}, [back = *this](rpc::MutDoc& d, rpc::MutVal data) { back.set(d, data); }}};
+    }
+};
+
+/// Does that, and says it at once: no error after it can keep it from being told.
+PutBack put_back_stopped(const Session& s) {
+    const auto& root = s.root();
+    const auto stopped = edit::put_back_stopped(root);
+    PutBack out;
     for (const auto& path : stopped.back) {
-        out += "put back: " + core::path_beneath(root, path) +
-               " (a call that was stopped had it out of its place)\n";
+        out.paths.push_back(core::path_beneath(root, path));
+        (s.json() ? s.env().err : s.env().out)
+            << "put back: " << out.paths.back()
+            << " (a call that was stopped had it out of its place)\n";
+    }
+    if (!stopped.stuck.empty()) {
+        throw out.after(
+            VerbFailure(Exit::internal,
+                        "nothing was written: a call that was stopped, or one in another "
+                        "container, has a file out of its place in " +
+                            core::path_beneath(root, stopped.stuck.front()) + "/",
+                        "see that no call is at work there, and move it back by hand"));
     }
     return out;
 }
 
-} // namespace
-
-Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::string& replacement,
-                  const edit::ReplaceFault& fault) {
-    const auto& lang = language(s, params.lang);
-    const auto pattern = compile(lang, params.pattern);
+Answer rewrite(Session& s, const mcp::StructuralParams& params, const std::string& replacement,
+               const edit::ReplaceFault& fault, const analysis::parse::Language& lang,
+               const indexer::StructuralPattern& pattern) {
     const bool dry_run = s.args().has("--dry-run");
-    const auto back = dry_run ? std::string() : put_back_stopped(s.root());
     const auto snap = s.open_for_query().snapshot();
     s.attach_index(*snap);
     Session::require_fresh(*snap);
@@ -191,10 +217,10 @@ Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::st
     try {
         each_file(
             *snap, s.root(), lang, scope, [&](const std::string& path, const std::string& text) {
-                if (!pattern->may_match(text)) {
+                if (!pattern.may_match(text)) {
                     return; // no parse for a file without the pattern's literals
                 }
-                auto planned = edit::structural_rewrite(*pattern, replacement, text, {});
+                auto planned = edit::structural_rewrite(pattern, replacement, text, {});
                 if (planned.empty()) {
                     return;
                 }
@@ -299,7 +325,7 @@ Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::st
         d.set(s.data(), "not_written", not_written);
         d.set(s.data(), "restored", restored);
     }
-    a.text = back + diff + refused_text + split + a.summary + "\n";
+    a.text = diff + refused_text + split + a.summary + "\n";
     if (dry_run && replaced != 0) {
         std::string write = "ulsp sg --root " + core::shell_word(s.root().string()) + " --lang " +
                             core::shell_word(params.lang) +
@@ -314,6 +340,24 @@ Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::st
         a.next.push_back("ulsp sync " + core::shell_word(s.root().string()));
     }
     return a;
+}
+
+} // namespace
+
+Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::string& replacement,
+                  const edit::ReplaceFault& fault) {
+    const auto& lang = language(s, params.lang);
+    const auto pattern = compile(lang, params.pattern);
+    const auto back = s.args().has("--dry-run") ? PutBack{} : put_back_stopped(s);
+    back.set(s.doc(), s.data());
+    try {
+        return rewrite(s, params, replacement, fault, lang, *pattern);
+    } catch (const core::Error& e) {
+        if (back.paths.empty()) {
+            throw;
+        }
+        throw back.after(e);
+    }
 }
 
 Answer sg_rules(Session& s, const std::string& file) {

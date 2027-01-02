@@ -1,6 +1,8 @@
 #include "mcp/tools/explore_files.hpp"
 
+#include "analysis/search/query_parse.hpp"
 #include "engine/core/count.hpp"
+#include "engine/core/nearest.hpp"
 #include "engine/core/one_line.hpp"
 #include "engine/index/unread_files.hpp"
 #include "engine/render/source_block.hpp"
@@ -8,6 +10,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <ranges>
 #include <string>
 #include <utility>
 #include <vector>
@@ -16,6 +19,17 @@ namespace ulsp::mcp::detail {
 namespace {
 
 constexpr std::size_t files_shown = 4;
+
+/// Takes the last name off `text`: `open`, of `Shop::Till.open`.
+std::string_view take_last(std::string_view& text) {
+    constexpr std::string_view separators = ".:#/\\";
+    const auto end = text.find_last_not_of(separators);
+    text = text.substr(0, end == text.npos ? 0 : end + 1);
+    const auto before = text.find_last_of(separators);
+    const auto last = before == text.npos ? text : text.substr(before + 1);
+    text.remove_suffix(last.size());
+    return last;
+}
 
 } // namespace
 
@@ -72,6 +86,62 @@ std::string not_indexed(const indexer::IndexSnapshot& snap,
         out += "+" + std::to_string(files.size() - files_shown) + " more files are not either\n";
     }
     return out.empty() ? out : out + "\n";
+}
+
+std::optional<std::string> near_name(const indexer::IndexSnapshot& snap, std::string_view spec) {
+    const auto nearest = indexer::nearest_symbols(snap, spec, 1);
+    if (nearest.empty()) {
+        return std::nullopt;
+    }
+    const std::string_view whole = snap.symbols().qualified_name(nearest.front());
+    auto known = whole;
+    std::string_view last;
+    for (auto asked = spec; !asked.empty();) {
+        const auto wanted = analysis::search::normalize(take_last(asked));
+        last = take_last(known);
+        const std::size_t slips = wanted.size() < 3 ? 0 : wanted.size() < 6 ? 1 : 2;
+        if (wanted.empty() || last.empty() ||
+            core::edit_distance(wanted, analysis::search::normalize(last)) > slips) {
+            return std::nullopt;
+        }
+    }
+    return last.empty() ? std::nullopt : std::optional(std::string(whole.substr(known.size())));
+}
+
+std::string unknown_words(const indexer::ExploreRanking& ranking) {
+    constexpr std::size_t shown = 3;
+    std::string out;
+    for (std::size_t i = 0; ranking.question && i < ranking.unknown.size() && i < shown; ++i) {
+        out += (i == 0 ? "; no name, path or doc comment here has " : ", ") +
+               render::quote(ranking.unknown[i]);
+    }
+    return out;
+}
+
+std::string unmatched_terms(const indexer::IndexSnapshot& snap,
+                            const indexer::ExploreRanking& ranking) {
+    constexpr std::size_t shown = 3;
+    std::string out;
+    for (const auto& term : ranking.unmatched | std::views::take(shown)) {
+        const auto near = near_name(snap, term);
+        out += (out.empty() ? "; no exact match for " : ", ") + render::quote(term) +
+               (near ? " (nearest: " + *near + ")" : "");
+    }
+    return out + (ranking.unmatched.size() > shown
+                      ? " +" + std::to_string(ranking.unmatched.size() - shown) + " more"
+                      : "");
+}
+
+std::string written_words(const indexer::IndexSnapshot& snap,
+                          const indexer::ExploreRanking& ranking) {
+    constexpr std::size_t shown = 3;
+    std::string out;
+    for (std::size_t i = 0; i < ranking.written.size() && i < shown; ++i) {
+        const auto& at = ranking.written[i];
+        out += (i == 0 ? "; no symbol is called " : ", ") + render::quote(at.what) +
+               " (written at " + snap.files()[at.file]->path + ":" + std::to_string(at.line) + ")";
+    }
+    return out;
 }
 
 render::Frame absent_files(const indexer::IndexSnapshot& snap,

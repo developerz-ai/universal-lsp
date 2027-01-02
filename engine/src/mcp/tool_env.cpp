@@ -78,6 +78,24 @@ SessionState::Preview SessionState::preview_of(core::Hash128 call, core::Hash128
     return known->edits == writes ? Preview::same : Preview::other;
 }
 
+bool SessionState::is_whole(core::Hash128 edits) const {
+    const std::scoped_lock lock(mutex_);
+    return whole_.contains(edits);
+}
+
+void SessionState::note_whole(core::Hash128 edits) {
+    const std::scoped_lock lock(mutex_);
+    if (whole_.size() == max_whole) {
+        whole_.clear();
+    }
+    whole_.insert(edits);
+}
+
+bool SessionState::tell_first(core::Hash128 call) {
+    const std::scoped_lock lock(mutex_);
+    return told_.insert(call).second;
+}
+
 std::vector<std::string> SessionState::focus() const {
     const std::scoped_lock lock(mutex_);
     return focus_;

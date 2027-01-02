@@ -94,33 +94,27 @@ std::string kinds_list(const IndexSnapshot& snap, const std::vector<Row>& rows) 
     return out;
 }
 
-/// A question is answered by the words it has that mean something here: which did not. The text of
-/// the code is not among what was looked at, but for files that the question names.
-std::string unknown_words(const indexer::ExploreRanking& ranking) {
-    constexpr std::size_t shown = 3;
-    std::string out;
-    for (std::size_t i = 0; ranking.question && i < ranking.unknown.size() && i < shown; ++i) {
-        out += (i == 0 ? "; no name, path or doc comment here has " : ", ") +
-               render::quote(ranking.unknown[i]);
+struct Asked {
+    indexer::ExploreRanking ranking;
+    std::string instead; // the name it is about, where the one that was asked for is a slip of it
+};
+
+/// One name that nothing has and that is a slip away from another is answered for that one.
+Asked rank(const ToolEnv& env, const std::string& query) {
+    const auto of = [&](std::string_view asked) {
+        return indexer::rank_for_explore(*env.snap, env.root, asked, ranked_limit);
+    };
+    Asked out{of(query), {}};
+    const auto& first = out.ranking;
+    // What is still to be read may have the very name.
+    if (env.cut_short || first.question || !first.found || !first.files.empty() ||
+        first.terms.size() != 1 || first.unmatched.size() != 1) {
+        return out;
     }
-    return out;
-}
-
-/// How many of the terms name nothing here.
-std::string unmatched_terms(const indexer::ExploreRanking& ranking) {
-    return ranking.unmatched.empty()
-               ? std::string()
-               : "; no exact match for " + std::to_string(ranking.unmatched.size()) + " terms";
-}
-
-/// Names asked for that no symbol has, and where a file that was asked about writes each.
-std::string written_words(const IndexSnapshot& snap, const indexer::ExploreRanking& ranking) {
-    constexpr std::size_t shown = 3;
-    std::string out;
-    for (std::size_t i = 0; i < ranking.written.size() && i < shown; ++i) {
-        const auto& at = ranking.written[i];
-        out += (i == 0 ? "; no symbol is called " : ", ") + render::quote(at.what) +
-               " (written at " + snap.files()[at.file]->path + ":" + std::to_string(at.line) + ")";
+    if (auto near = detail::near_name(*env.snap, first.unmatched.front())) {
+        if (auto other = of(*near); other.found && other.unmatched.empty() && !other.question) {
+            out = {std::move(other), std::move(*near)};
+        }
     }
     return out;
 }
@@ -235,20 +229,31 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
     const std::size_t max_files = params.max_files.value_or(tier.files);
     render::Frame f;
     f.cap = budget;
-    const auto ranking = indexer::rank_for_explore(snap, env.root, params.query, ranked_limit);
-    std::string head =
-        "**Exploration: " + params.query.substr(0, params.query.find('\n')) + "**\n\n";
+    const Asked asked = rank(env, params.query);
+    const auto& ranking = asked.ranking;
+    const auto& instead = asked.instead;
+    const auto typed = params.query.substr(0, params.query.find('\n'));
+    std::string head = "**Exploration: " + typed + "**\n\n";
+    if (!instead.empty()) {
+        head += "No symbol is called `" + typed + "`. This is about the nearest name, `" + instead +
+                "`.\n\n";
+    }
     if (ranking.symbols.empty() && !ranking.files.empty()) {
         head += detail::not_indexed(snap, ranking.absent) +
                 detail::not_searched(snap, ranking.unsearched);
         f = detail::about_files(env, ranking, std::move(head), budget, max_files);
-        f.summary += unmatched_terms(ranking) + written_words(snap, ranking);
+        f.summary += detail::unmatched_terms(snap, ranking) + detail::written_words(snap, ranking);
         return f;
     }
     if (!ranking.absent.empty() && (ranking.symbols.empty() || !ranking.found)) {
         return detail::absent_files(snap, ranking.absent, std::move(head), call_of(params), budget);
     }
-    if (ranking.symbols.empty() || !ranking.found) {
+    // A handle that nothing has is no word to look for.
+    const bool stale = ranking.unmatched.size() == ranking.terms.size() &&
+                       std::ranges::all_of(ranking.terms, [](const indexer::QueryTerm& term) {
+                           return term.kind == indexer::QueryTerm::Kind::handle;
+                       });
+    if (ranking.symbols.empty() || !ranking.found || (stale && !ranking.terms.empty())) {
         f = detail::not_found(snap, params.query, call_of(params), "query");
         f.cap = budget;
         return f;
@@ -402,12 +407,16 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
         f.retry_after_s = 1;
     }
     f.summary =
+        (instead.empty() ? std::string()
+                         : "no symbol is called " + render::quote(typed) + ", this is about " +
+                               instead + "; ") +
         std::to_string(ranking.symbols.size()) + " symbols across " + std::to_string(files_found) +
         " files; source for " + std::to_string(told.size() - sent_before) +
         (sent_before == 0 ? "" : " (" + std::to_string(sent_before) + " sent earlier)") +
         (truncated ? " (truncated to budget)" : "") + ", ≈" +
         std::to_string(render::estimate_tokens(f.body.size())) + " tokens" +
-        unmatched_terms(ranking) + written_words(snap, ranking) + unknown_words(ranking) +
+        detail::unmatched_terms(snap, ranking) + detail::written_words(snap, ranking) +
+        detail::unknown_words(ranking) +
         (ranking.unsearched.empty()
              ? ""
              : "; text not searched: " + snap.files()[ranking.unsearched.front().file]->path +

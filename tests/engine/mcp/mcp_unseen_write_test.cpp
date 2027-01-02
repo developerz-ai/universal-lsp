@@ -225,6 +225,52 @@ TEST_F(EngineMcpUnseenWrite, WhatIsWrittenIsNotWrittenTwiceOnOnePreview) {
     EXPECT_EQ(slurp(repo() / "pkg/lone.py"), once);
 }
 
+// The same again with no preview: by then the name is that of another method, whose own ends so,
+// and it was renamed too. That one is named and shown before it is written.
+TEST_F(EngineMcpUnseenWrite, WhatANameIsTakenForIsShownFirst) {
+    const std::string gate = "class Gate:\n    def shut(self):\n        return 1\n";
+    const std::string yard =
+        "class Yard:\n    class Gate:\n        def shut(self):\n            return 2\n";
+    unseen("pkg/gates.py", gate);
+    unseen("pkg/yards.py", yard);
+    events_->add(repo(), "", ulsp::watch::WatchEvent::Kind::overflow);
+    ASSERT_FALSE(call("settle").is_error);
+    const std::string twice = R"("handle":"Gate.shut","new_name":"bolt")";
+    EXPECT_TRUE(answer("rename", twice, true).starts_with("status: applied\n"));
+    EXPECT_EQ(slurp(repo() / "pkg/gates.py"),
+              "class Gate:\n    def bolt(self):\n        return 1\n");
+    events_->add(repo(), "", ulsp::watch::WatchEvent::Kind::overflow);
+    ASSERT_FALSE(call("settle").is_error);
+    const auto again = answer("rename", twice, true);
+    EXPECT_TRUE(again.starts_with("status: refused\n")) << again;
+    EXPECT_NE(again.find("(pkg/yards.py:3): \"Gate.shut\" is taken for Yard.Gate.shut, and so "
+                         "shown first: 1 edit in 1 file; nothing was written\n"),
+              std::string::npos)
+        << again;
+    EXPECT_NE(again.find("+        def bolt(self):\n"), std::string::npos) << again;
+    EXPECT_EQ(slurp(repo() / "pkg/yards.py"), yard);
+    EXPECT_TRUE(answer("rename", twice, true).starts_with("status: applied\n")) << "it was shown";
+}
+
+TEST_F(EngineMcpUnseenWrite, SoIsItWithAnEditAndAPreviewIsWhatShowsIt) {
+    unseen("pkg/yards.py",
+           "class Yard:\n    class Gate:\n        def shut(self):\n            return 2\n");
+    events_->add(repo(), "", ulsp::watch::WatchEvent::Kind::overflow);
+    ASSERT_FALSE(call("settle").is_error);
+    const auto body = [](const std::string& text) {
+        return R"("handle":"Gate.shut","op":"replace_body","text":"def shut(self):\n    return )" +
+               text + "\"";
+    };
+    const auto first = answer("edit_symbol", body("3"), true);
+    EXPECT_TRUE(first.starts_with("status: refused\n")) << first;
+    EXPECT_NE(first.find("\"Gate.shut\" is taken for Yard.Gate.shut"), std::string::npos) << first;
+    EXPECT_TRUE(answer("edit_symbol", body("3"), true).starts_with("status: applied\n"));
+    events_->add(repo(), "", ulsp::watch::WatchEvent::Kind::overflow);
+    ASSERT_FALSE(call("settle").is_error);
+    EXPECT_TRUE(answer("edit_symbol", body("4"), false).starts_with("status: preview\n"));
+    EXPECT_TRUE(answer("edit_symbol", body("4"), true).starts_with("status: applied\n"));
+}
+
 // The edits are the same, and the file that was to go along stays.
 class EngineMcpUnseenFile : public EngineMcpUnseenWrite {
 protected:

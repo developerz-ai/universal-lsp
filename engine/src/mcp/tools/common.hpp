@@ -80,6 +80,10 @@ inline constexpr std::size_t nearest_shown = 8;
 std::string nearest_lines(const indexer::IndexSnapshot& snap,
                           const std::vector<indexer::Row>& nearest);
 
+/// The indexed file that `spec` names where a symbol was to be, as the index spells it; nullopt: it
+/// names none.
+std::optional<std::string> file_named(const ToolEnv& env, std::string_view spec);
+
 /// The answer for a spec that names nothing: the nearest matches, and next `again` with
 /// the first of them as its `argument`. A normal result, not an error (ADR 0012).
 render::Frame not_found(const indexer::IndexSnapshot& snap, std::string_view spec,
@@ -112,6 +116,10 @@ bool asks_for_other_side(const ToolEnv& env, std::string_view spec,
 /// in another spelling is none (indexer::Spelling).
 std::optional<indexer::Row> one_to_write(const ToolEnv& env, std::string_view spec,
                                          render::Frame& frame, bool qualified_exact = false);
+
+/// Whether `spec` names `row` by all of its name, by one word or by a handle, and not by the end of
+/// a longer name or by what it is in.
+bool is_named_whole(const indexer::IndexSnapshot& snap, std::string_view spec, indexer::Row row);
 
 /// `impact` of these handles.
 render::Call impact_of(const std::vector<std::string>& handles);

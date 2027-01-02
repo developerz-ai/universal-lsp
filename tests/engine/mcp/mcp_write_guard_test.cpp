@@ -226,6 +226,26 @@ TEST_F(EngineMcpWriteByName, ADeleteSentTwiceDeletesOnce) {
     }
 }
 
+// The one in the file was not among the nearest, for another file has one of that name: what was
+// offered would have deleted that.
+TEST_F(EngineMcpWriteByName, ANameCutShortOffersWhatItIsTheEndOf) {
+    const std::string shop = "class Shop:\n    class Booth:\n        def shut(self):\n"
+                             "            return 1\n";
+    write_file("desk/c.py", shop);
+    write_file("desk/d.py", shop);
+    ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
+    const auto r =
+        call("edit_symbol", R"({"handle":"desk/d.py:Booth.shut","op":"delete","apply":true})");
+    EXPECT_TRUE(r.text.starts_with("status: not_found\n")) << r.text;
+    EXPECT_TRUE(has(r, "- method Shop.Booth.shut (desk/d.py:3) #")) << r.text;
+    EXPECT_FALSE(has(r, "desk/c.py")) << r.text;
+    ASSERT_EQ(r.next().size(), 1U) << r.text;
+    const auto preview = call("edit_symbol", r.next().front().arguments);
+    EXPECT_TRUE(preview.text.starts_with("status: preview\n")) << preview.text;
+    EXPECT_TRUE(has(preview, "--- a/desk/d.py\n")) << preview.text;
+    EXPECT_EQ(slurp(repo() / "desk/d.py"), shop);
+}
+
 // `till` is a variable of the function: `Till` is another name, and so is `orderTotal`.
 TEST_F(EngineMcpWriteByName, ANameInAnotherSpellingIsNotTaken) {
     for (const std::string more : {"", R"(,"apply":true)"}) {

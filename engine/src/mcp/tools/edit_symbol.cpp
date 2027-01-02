@@ -279,6 +279,7 @@ render::Frame edit_symbol(const ToolEnv& env, const EditParams& p) {
     request.target = p.op + " " + v.name + " " + indexer::symbol_handle(snap, *row) + " (" +
                      v.path + ":" + std::to_string(v.line) + ")";
     request.apply = p.apply;
+    request.ask_first = detail::taken_for(env, p.spec, *row);
     const auto plan =
         detail::plan_symbol_edit(snap.languages(), language, was, {p.op, p.text}, stop);
     if (!plan.refused.empty()) {
@@ -288,12 +289,6 @@ render::Frame edit_symbol(const ToolEnv& env, const EditParams& p) {
     if (!plan.astray.empty()) {
         detail::audit(env, request, "refused_astray file=" + v.path);
         return not_there(request.target, plan.astray);
-    }
-    if (p.op == "delete") {
-        const auto node = snap.row_node(*row);
-        if (auto refused = detail::refuse_unseen(env, request, {&node, 1}, std::nullopt)) {
-            return std::move(*refused);
-        }
     }
     request.files.push_back({file, *before, plan.edits, plan.aim});
     const auto name = snap.symbols().qualified_name(*row);
@@ -306,6 +301,12 @@ render::Frame edit_symbol(const ToolEnv& env, const EditParams& p) {
                                         .facts,
                                     name);
     const bool removes = has == 0;
+    if (p.op == "delete" || removes) { // a text of another name leaves nothing of this one either
+        const auto node = snap.row_node(*row);
+        if (auto refused = detail::refuse_unseen(env, request, {&node, 1}, std::nullopt)) {
+            return std::move(*refused);
+        }
+    }
     if (removes) {
         if (auto ended = given_back()) {
             return *std::move(ended);
@@ -368,9 +369,9 @@ ToolSpec edit_symbol_tool(const ToolContext& ctx) {
     return ToolSpec{
         .name = "edit_symbol",
         .description =
-            "Edits one symbol. Returns the diff, and writes it only with apply:true. Refuses an "
-            "edit that adds a parse error, one that takes a name away while uses of it are left "
-            "(listed; `keep` allows them), and a file changed since it was indexed.",
+            "Edits one symbol. Returns the diff; writes only with apply:true, by a shortened name "
+            "only once it was shown. Refuses an edit that adds a parse error, and one that takes a "
+            "name away while uses of it are left (listed; `keep` allows them).",
         .arguments = {detail::handle_argument(),
                       arg::required(arg::choice("op",
                                                 {"replace_body", "replace_signature",

@@ -454,6 +454,8 @@ These answer in text for a model, laid out as [mcp.md](mcp.md) says.
 | `not_written[]`                                         | string          | a path                                                                           |
 | `restored`                                              | array?          | `--rewrite` failed half way: those of them it had written and put back           |
 | `restored[]`                                            | string          | a path                                                                           |
+| `put_back`                                              | array?          | `--rewrite` found these out of their places, where a killed call had them        |
+| `put_back[]`                                            | string          | a path; it is back with the text it had, also where the rewrite was then refused |
 | `index`                                                 | [index](#index) | the index the answer is from                                                     |
 
 ## `export`

@@ -210,7 +210,14 @@ ConfigPublication::replace_captured(const std::function<void()>& before_swap) {
 core::Result<std::monostate> ConfigPublication::replace_without_swap() {
     std::error_code error;
     fs::create_hard_link(file_, backup_, error);
-    if (!holds_expected(error ? file_ : backup_)) {
+    if (error) {
+        error.clear();
+        fs::copy_file(file_, backup_, error);
+        return error ? core::fail(failed(file_, "could not keep its current contents (" +
+                                                    error.message() + ")"))
+                     : rename_over();
+    }
+    if (!holds_expected(backup_)) {
         return core::fail(failed(file_, changed));
     }
     bool taken = false;
@@ -220,7 +227,7 @@ core::Result<std::monostate> ConfigPublication::replace_without_swap() {
     };
     auto swapped = Swap::unsupported;
     try {
-        swapped = error ? swapped : staged_->exchange_by_link(is_expected);
+        swapped = staged_->exchange_by_link(is_expected);
     } catch (const core::Error& failure) {
         if (holds_staged()) {
             return core::fail(failed(file_, failure.problem()));
@@ -233,14 +240,7 @@ core::Result<std::monostate> ConfigPublication::replace_without_swap() {
         keep_taken_out();
         return std::monostate{};
     case Swap::unsupported:
-        return core::fail(
-            core::IoError("install",
-                          file_.string() +
-                              ": this disk can neither swap two files in one step nor give one a "
-                              "second name" +
-                              (error ? " (" + error.message() + ")" : "") +
-                              ", and what is saved there meanwhile would be lost",
-                          "make the change that `--dry-run` shows by hand"));
+        return rename_over();
     case Swap::drifted:
         break;
     }
@@ -251,6 +251,20 @@ core::Result<std::monostate> ConfigPublication::replace_without_swap() {
     captured_ = true;
     staging_.keep_contents(true);
     return conflict(failed(file_, changed));
+}
+
+/// For a disk that gives a file no second name either, as an SMB or sshfs home may be; `previous`
+/// holds the config. What the client saves between the last look here and the rename, microseconds
+/// later, is lost, and nothing says so: no step there puts the new one in place and keeps what it
+/// takes the name from. Refused, nobody could install on such a disk at all.
+core::Result<std::monostate> ConfigPublication::rename_over() {
+    if (staging::read_regular(backup_) != expected_ || !holds_expected(file_)) {
+        return core::fail(failed(file_, changed));
+    }
+    staged_->rename_over();
+    captured_ = true;
+    staging_.keep_contents(true);
+    return std::monostate{};
 }
 
 /// The file held after a swap becomes the backup.

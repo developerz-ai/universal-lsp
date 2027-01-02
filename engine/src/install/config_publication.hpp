@@ -33,7 +33,8 @@ std::string config_operation_id();
 /// tools do (engine/src/edit/staged_file_*.hpp): whenever this process ends, the name
 /// holds all of the old contents or all of the new. What the swap takes out is held
 /// against what the edit was planned on, so a save by the editor meanwhile goes back.
-/// Where the disk has no swap it is done in steps, and for a moment nothing has the name.
+/// Where the disk has no swap it is done in steps, and for a moment nothing has the name; where it
+/// has no second names either it is renamed over, and a save right before that is lost.
 /// A new config and a removal only ever create, or take, the name.
 class ConfigPublication {
 public:
@@ -72,6 +73,7 @@ private:
     core::Result<std::monostate> remove_captured();
     core::Result<std::monostate> replace_captured(const std::function<void()>& before_swap);
     core::Result<std::monostate> replace_without_swap();
+    core::Result<std::monostate> rename_over();
     void keep_taken_out();
     core::Result<std::monostate> put_back();
     core::Result<std::monostate> rollback(core::IoError failure);

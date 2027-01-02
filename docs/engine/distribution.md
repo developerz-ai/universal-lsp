@@ -173,8 +173,8 @@ meanwhile it stays, and the report names where the old one is kept. `ulsp doctor
 while a file is gone. On a filesystem that cannot swap two names (NFS) the old file is taken out and the
 new one gets the name by a link, so what the client saves at that moment stays. For a moment there is no
 file: where the client writes a new one then, that stays, and the error names where the old one is kept. On
-one that gives no second names either (exFAT, some mounts) nothing is written: `--dry-run` shows what to
-change by hand.
+one that gives no second names either (FAT, some SMB and sshfs mounts) the new file is renamed over the
+old, of which a copy is kept: what the client saves in the microseconds before that is lost.
 
 `ulsp update` ends with a line naming the clients to run that for. It edits nothing. When
 it just replaced the binary it names every client set up, since the process that prints

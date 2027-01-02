@@ -387,11 +387,16 @@ std::vector<ViewPtr> Documents::all() const {
 }
 
 ViewPtr Documents::view(std::string_view uri) const {
-    if (ViewPtr open = find(uri)) {
-        return open;
-    }
-    if (lost().contains(uri)) {
-        throw out_of_step(uri);
+    {
+        // Both at once: a whole text that comes between two looks is in neither, and the file on
+        // the disk is none of the two.
+        const std::scoped_lock lock(mutex_);
+        if (lost_.contains(uri)) {
+            throw out_of_step(uri);
+        }
+        if (const auto open = live_.find(uri); open != live_.end()) {
+            return open->second->view;
+        }
     }
     const fs::path path = uri_to_path(uri).value_or(fs::path{});
     const auto refuse = [&](const std::string& why) {

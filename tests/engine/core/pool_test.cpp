@@ -151,6 +151,42 @@ TEST(EnginePool, ShutdownStopsATaskThatItsWaiterRunsAndTheWaiter) {
     EXPECT_TRUE(outer_stopped);
 }
 
+// Each runs inside the one that waits for it, and the innermost ends only when those are stopped: a
+// shutdown that stops them after it has returned never ends.
+TEST(EnginePool, ShutdownStopsEveryTaskOfAWorkerWhileTheInnermostStillRuns) {
+    const auto stopped_in_time = [](const std::stop_token& stop) {
+        std::mutex mutex;
+        std::condition_variable_any never;
+        std::unique_lock lock(mutex);
+        never.wait_for(lock, stop, std::chrono::seconds{10}, [] { return false; });
+        return stop.stop_requested();
+    };
+    std::promise<void> started;
+    bool outer_stopped = false;
+    bool middle_stopped = false;
+    {
+        BackgroundPool pool(1);
+        pool.submit(0, [&](const std::stop_token& outer) {
+            pool.submit(0,
+                        [&](const std::stop_token& middle) {
+                            pool.submit(0,
+                                        [&](const std::stop_token&) {
+                                            started.set_value();
+                                            outer_stopped = stopped_in_time(outer);
+                                            middle_stopped = stopped_in_time(middle);
+                                        })
+                                .wait();
+                        })
+                .wait();
+        });
+        EXPECT_EQ(started.get_future().wait_for(std::chrono::seconds{30}),
+                  std::future_status::ready)
+            << "nobody runs it";
+    }
+    EXPECT_TRUE(outer_stopped);
+    EXPECT_TRUE(middle_stopped);
+}
+
 TEST(EnginePool, ATaskThatWaitsForAnotherLeavesTheRestOfTheQueueInOrder) {
     std::vector<int> ran;
     std::promise<void> ended;

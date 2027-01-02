@@ -47,6 +47,7 @@ target_compile_definitions(engine_lsp_navigation_test PRIVATE
     ULSP_PLUGIN_SAMPLES="${PROJECT_SOURCE_DIR}/tests/plugins"
     ULSP_ANALYSIS_FIXTURES="${PROJECT_SOURCE_DIR}/tests/analysis/fixtures")
 target_include_directories(engine_lsp_navigation_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+target_sources(engine_lsp_multiroot_test PRIVATE lsp_two_folders_test.cpp)
 target_sources(engine_lsp_syntax_test PRIVATE lsp_kinds_test.cpp)
 target_sources(engine_lsp_diagnostics_test PRIVATE lsp_pull_diagnostics_test.cpp)
 target_include_directories(engine_lsp_order_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)

@@ -20,7 +20,14 @@ async function launchInCode(): Promise<string> {
 
 /** Files that show the text now; plans and changelogs say what was, tests hold older wordings. */
 async function files(): Promise<string[]> {
-  const past = [':!docs/plans', ':!*CHANGELOG*', ':!tests', ':!scripts', ':!engine'];
+  const past = [
+    ':!docs/plans',
+    ':!*CHANGELOG*',
+    ':!docs/changelog',
+    ':!tests',
+    ':!scripts',
+    ':!engine',
+  ];
   const listed = await run(
     ['git', 'grep', '-l', '-F', 'command -v ulsp', '--', '.', ...past],
     REPO_ROOT,

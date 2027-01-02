@@ -41,7 +41,7 @@ describe('release notes', () => {
   it('maps each tag shape to its product, and refuses any other', () => {
     expect(productOf('v0.1.0')).toEqual({
       version: '0.1.0',
-      changelog: 'CHANGELOG.md',
+      changelog: 'docs/changelog/0.1.0.md',
       template: '.github/release-notes/ulsp.md',
     });
     expect(productOf('v1.0.0-rc.1').version).toBe('1.0.0-rc.1');

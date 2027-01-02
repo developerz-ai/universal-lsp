@@ -1,7 +1,7 @@
 name: PR title
 
 # PRs are squash-merged, so the PR title becomes the commit subject on main, and
-# the commit subjects on main are what the release PR turns into CHANGELOG.md and
+# the commit subjects on main are what the release PR turns into docs/changelog/ and
 # the next version (feat → minor, fix/perf → patch, `!` → breaking). A title that
 # is not a conventional commit is a change no release ever mentions.
 #

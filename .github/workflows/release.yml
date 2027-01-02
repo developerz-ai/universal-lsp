@@ -350,7 +350,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  # The release body: this version's CHANGELOG section (the release PR wrote it),
+  # The release body: this version's changelog section (the release PR wrote it),
   # install, upgrade and verify instructions from .github/release-notes/, and the
   # signed checksums as a table. Its own job because `publish` holds the write
   # token and runs nothing from the tree.

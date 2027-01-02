@@ -89,7 +89,7 @@ an allowlist entry. Background:
   minor, `fix:` / `perf:` a patch, `!` after the type a breaking change. The body
   is the rest of that commit: a `BREAKING CHANGE:` said only in a commit of the
   branch reaches no changelog. Never edit a version number or a release section of
-  `CHANGELOG.md` by hand ([releasing.md](docs/engine/releasing.md#cut-a-release)).
+  `CHANGELOG.md` or `docs/changelog/` by hand ([releasing.md](docs/engine/releasing.md#cut-a-release)).
 - Few pull requests, each whole: how large work is cut, and why:
   [`docs/standards/large-work.md`](docs/standards/large-work.md).
 - **A public name is a promise.** Tools, arguments, verbs, flags, exit codes, JSON fields,

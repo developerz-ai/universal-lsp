@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 
+import { changesOf } from './lib/changelog.ts';
 import { REPO_ROOT } from './lib/git.ts';
 
 /**
@@ -51,7 +52,7 @@ async function releaseFiles(): Promise<string[]> {
   const written = Object.entries(packages).flatMap(([product, { 'extra-files': files }]) =>
     ['CHANGELOG.md', ...files].map((file) => (product === '.' ? file : `${product}/${file}`)),
   );
-  return ['.release-please-manifest.json', ...written];
+  return ['.release-please-manifest.json', changesOf('1.0.0'), ...written];
 }
 
 /** Does a pull request that changes `files` start a workflow with this `on:`? */

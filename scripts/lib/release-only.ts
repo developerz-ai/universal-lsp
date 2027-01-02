@@ -9,6 +9,7 @@
  * taken out. Anything else, an unreadable side or an unknown base included, is an ordinary
  * change and runs everything it reaches.
  */
+import { changesOf } from './changelog.ts';
 import { run } from './cmd.ts';
 import { filesAt, REPO_ROOT } from './git.ts';
 
@@ -74,7 +75,7 @@ export function notReleaseOnly(
   const { packages = {} } = JSON.parse(after(CONFIG) ?? '{}') as {
     packages?: Record<string, { 'extra-files'?: string[] }>;
   };
-  const prose = new Set<string>();
+  const prose = new Set([changesOf(to['.'] ?? '')]);
   const productOf = new Map<string, string>();
   for (const [dir, { 'extra-files': files = [] }] of Object.entries(packages)) {
     const prefix = dir === '.' ? '' : `${dir}/`;
@@ -106,12 +107,14 @@ export async function releaseOnly(
   const base = fork.stdout.trim();
   const raw = await run(['git', 'diff', '-z', '--raw', '--no-renames', base, head], root);
   if (raw.code !== 0) return false;
-  // `:100644 100644 <sha> <sha> M`, the path: content alone, of regular files. Not a mode, an
-  // add, a link.
+  // `:100644 100644 <sha> <sha> M`, the path: content alone, of regular files. Not a mode, a link,
+  // or an add but of the changelog of a version.
   const fields = raw.stdout.split('\0').filter(Boolean);
   const changed = fields.filter((_, i) => i % 2 === 1);
-  if (!fields.every((f, i) => i % 2 === 1 || /^:100644 100644 [0-9a-f]+ [0-9a-f]+ M$/.test(f)))
-    return false;
+  const plain = (how: string, path: string) =>
+    /^:100644 100644 [0-9a-f]+ [0-9a-f]+ M$/.test(how) ||
+    (/^:000000 100644 0+ [0-9a-f]+ A$/.test(how) && path.startsWith(changesOf('').slice(0, -3)));
+  if (!changed.every((path, i) => plain(fields[2 * i] as string, path))) return false;
 
   const read = (ref: string) => filesAt(ref, [...changed, CONFIG], root);
   return notReleaseOnly(changed, await read(base), await read(head)) === undefined;

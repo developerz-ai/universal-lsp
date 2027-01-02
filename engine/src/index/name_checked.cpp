@@ -30,7 +30,8 @@ Span function_around(const analysis::extract::FileFacts& facts, std::uint32_t be
     return out;
 }
 
-bool names_its_type(const IndexSnapshot& snap, std::string_view code, const NameSubject& subject) {
+bool names_its_type(const IndexSnapshot& snap, std::string_view code,
+                    const std::function<bool(std::string_view type)>& related) {
     const auto& t = snap.symbols();
     std::set<std::string_view> read;
     for (std::size_t at = 0; at < code.size();) {
@@ -49,7 +50,7 @@ bool names_its_type(const IndexSnapshot& snap, std::string_view code, const Name
         const bool type = std::ranges::any_of(snap.exact(word), [&](auto row) {
             return t.name(row) == word && analysis::graph::names_type(t.kind[row]);
         });
-        if (type && related_types(snap, word, subject.owner)) {
+        if (type && related(word)) {
             return true;
         }
     }

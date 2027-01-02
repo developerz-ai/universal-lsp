@@ -265,7 +265,7 @@ NameVerdict FileNames::own(const NameSubject& subject, const Place& place, std::
     }
     // That it has a `run` itself says nothing of the one that its `super.run()` calls.
     const bool of_a_base =
-        above && (is_built_on(snap_, type, subject.owner) ||
+        above && (is_built_on(snap_, type, subject.owner, subject.language) ||
                   (def != kNone && tables().bases(def).empty() && may_not_say_its_bases(spoken)));
     if (!of_a_base && subject.namesake_in(type) && !beside_its_own(type, subject)) {
         return NameVerdict::explained;

@@ -220,7 +220,7 @@ private:
             return names_type(snap_.symbols().kind[row]) && snap_.symbols().name(row) == type;
         });
         return !ours || type.empty() || same_but_for_case(type, asked.owner) ||
-               related_types(snap_, type, asked.owner);
+               related_types(snap_, type, asked.owner, facts_.language);
     }
 
     /// The class around definition `def`, "" for none.

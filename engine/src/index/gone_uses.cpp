@@ -217,10 +217,10 @@ private:
         }
         const auto type = type_of(ref);
         if (!type.empty() && !name.owner.empty()) {
-            return related_types(snap_, last_part(type), name.owner);
+            return related_types(snap_, last_part(type), name.owner, record_.language());
         }
         if (is_scope(last) && !name.owner.empty()) {
-            return related_types(snap_, last, name.owner); // `Purse.open`
+            return related_types(snap_, last, name.owner, record_.language()); // `Purse.open`
         }
         // Not `os.open()` of a module that is not of this workspace.
         return rows.empty() || !std::ranges::all_of(rows, [&](std::uint32_t import) {
@@ -261,7 +261,8 @@ private:
                               : outside ? owner_part(facts_.str(defs.qualified_name[d]))
                                         : std::string_view{};
             if (!type.empty() &&
-                (name.owner.empty() ? name.anywhere : related_types(snap_, type, name.owner))) {
+                (name.owner.empty() ? name.anywhere
+                                    : related_types(snap_, type, name.owner, record_.language()))) {
                 return true;
             }
         }

@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <string_view>
 
 namespace ulsp::indexer {
@@ -20,6 +21,14 @@ enum class NameVerdict : std::uint8_t {
     again,     // a definition that may be the symbol's too, or a use of that one
     taken,     // an import statement that takes it, proven, and no edge says so
     open,
+};
+
+/// What is said of the code of another language at a place.
+struct GuestVerdict {
+    std::uint32_t begin;
+    std::uint32_t end;
+    std::string language;
+    NameVerdict verdict;
 };
 
 /// What the certain and the guessed edges of a scope say of a name that its code writes, to who

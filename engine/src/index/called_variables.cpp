@@ -73,7 +73,7 @@ std::optional<bool> is_called(const IndexSnapshot& snap, std::string_view name) 
     if (std::ranges::any_of(snap.exact("invoke"), [&](auto row) {
             const auto owner = owner_part(t.qualified_name(row));
             return of_the_jvm(row) && t.name(row) == "invoke" &&
-                   (owner == name || related_types(snap, owner, name));
+                   (owner == name || related_types(snap, owner, name, "kotlin"));
         })) {
         return std::nullopt;
     }

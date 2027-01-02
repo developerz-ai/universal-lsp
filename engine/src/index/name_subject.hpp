@@ -279,13 +279,18 @@ std::optional<bool> setter_of(const IndexSnapshot& snap, analysis::index::Row ge
 /// The type `row` is declared in, one outside its body too; kNoRow for none.
 analysis::index::Row type_of_member(const IndexSnapshot& snap, analysis::index::Row row);
 
-/// The names of the types that one called `type` is built on, itself first and the nearest before
-/// the others, and no more than some hundreds of those above them.
-std::vector<std::string_view> built_on(const IndexSnapshot& snap, std::string_view type);
+/// The names of the types that one called `type` in a language that shares names with `language` is
+/// built on, itself first and the nearest before the others, and no more than some hundreds of
+/// those above them.
+std::vector<std::string_view> built_on(const IndexSnapshot& snap, std::string_view type,
+                                       std::string_view language);
 /// Whether `type` is `base`, or may be built on it: too many are in between to tell.
-bool is_built_on(const IndexSnapshot& snap, std::string_view type, std::string_view base);
-/// Whether they are one, or one is built on the other.
-bool related_types(const IndexSnapshot& snap, std::string_view a, std::string_view b);
+bool is_built_on(const IndexSnapshot& snap, std::string_view type, std::string_view base,
+                 std::string_view language);
+/// Whether they are one, or one is built on the other. By their names: of two packages that each
+/// have a `State` it says so too (types_meant.hpp knows better).
+bool related_types(const IndexSnapshot& snap, std::string_view a, std::string_view b,
+                   std::string_view language);
 /// Swift: whether `a` and `b` are methods of one name, of one type or of related ones, that take
 /// other arguments. The labels say which of them a call means, and no edge has asked for those: one
 /// to `a` is no proof that `b` is not meant.

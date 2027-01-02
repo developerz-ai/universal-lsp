@@ -98,7 +98,7 @@ bool WorkspaceWords::related(std::string_view a, std::string_view b) {
             return known->second;
         }
     }
-    const bool are = related_types(snap_, a, b); // two that ask at once both find out
+    const bool are = related_types(snap_, a, b, speech_); // two that ask at once both find out
     const std::scoped_lock lock(related_mutex_);
     return related_.try_emplace(std::move(both), are).first->second;
 }

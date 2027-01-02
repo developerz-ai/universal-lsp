@@ -3,11 +3,16 @@
 // is that of its type in this file, and the type has nothing else called so.
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
+#include "index/base_names.hpp"
 #include "index/name_verdict.hpp"
 #include "index/single_refs.hpp"
+#include "index/types_meant.hpp"
 
 #include <algorithm>
+#include <deque>
+#include <iterator>
 #include <set>
+#include <utility>
 
 namespace ulsp::indexer {
 
@@ -51,6 +56,166 @@ bool writes(std::string_view text, std::size_t end, std::string_view path) {
 }
 
 } // namespace
+
+namespace {
+
+/// The names of the types `type` and of what they are built on, up to `until`, and whether those
+/// are all. Of a name that hundreds have each is asked: the bound is for what is above them.
+std::pair<std::vector<std::string_view>, bool> walk_up(const IndexSnapshot& snap,
+                                                       std::string_view type,
+                                                       std::string_view until,
+                                                       std::string_view language) {
+    constexpr std::size_t most_bases = 256;
+    const auto& t = snap.symbols();
+    const auto& g = snap.graph();
+    std::deque<std::uint32_t> queue;
+    for (const Row row : snap.exact(type)) {
+        if (t.name(row) == type && names_type(t.kind[row]) &&
+            speech(t.language(row)) == speech(language)) {
+            queue.push_back(snap.row_node(row));
+        }
+    }
+    const auto most = queue.size() + most_bases;
+    std::set<std::uint32_t> seen;
+    std::vector<std::string_view> out;
+    while (!queue.empty() && out.size() < most) {
+        const auto node = queue.front();
+        queue.pop_front();
+        if (!seen.insert(node).second) {
+            continue;
+        }
+        const auto row = g.ref(node).row;
+        out.push_back(row == kNoIndex ? std::string_view{} : t.name(row));
+        if (!until.empty() && out.back() == until) {
+            break;
+        }
+        std::ranges::copy(snap.base_names().of(snap, node), std::back_inserter(queue));
+    }
+    return {std::move(out), queue.empty()};
+}
+
+} // namespace
+
+std::vector<std::string_view> built_on(const IndexSnapshot& snap, std::string_view type,
+                                       std::string_view language) {
+    return walk_up(snap, type, {}, language).first;
+}
+
+bool is_built_on(const IndexSnapshot& snap, std::string_view type, std::string_view base,
+                 std::string_view language) {
+    if (type == base) {
+        return true;
+    }
+    const auto [names, all] = walk_up(snap, type, base, language);
+    return !all || std::ranges::find(names, base) != names.end();
+}
+
+bool related_types(const IndexSnapshot& snap, std::string_view a, std::string_view b,
+                   std::string_view language) {
+    return is_built_on(snap, a, b, language) || is_built_on(snap, b, a, language);
+}
+
+namespace {
+
+/// Whether type `from` is type `to`, or built on it, or may be.
+bool is_or_is_built_on(const IndexSnapshot& snap, Row from, Row to) {
+    constexpr std::size_t most_types = 256;
+    const auto& t = snap.symbols();
+    const auto& g = snap.graph();
+    std::vector<std::uint32_t> types;
+    std::set<std::uint32_t> seen;
+    const auto add = [&](std::uint32_t node) {
+        if (node != kNoIndex && seen.insert(node).second) {
+            types.push_back(node);
+        }
+    };
+    add(snap.row_node(from));
+    for (const Row part : snap.exact(t.name(from))) { // each may name other bases
+        if (names_type(t.kind[part]) && SymbolParts::possible(snap, from, part)) {
+            add(snap.row_node(part));
+        }
+    }
+    for (std::size_t i = 0; i < types.size(); ++i) {
+        const Row row = g.ref(types[i]).row;
+        if (i == most_types || row == to ||
+            (row != kNoIndex && SymbolParts::possible(snap, row, to))) {
+            return true;
+        }
+        const auto bases = snap.base_names().of(snap, types[i]);
+        const bool followed = std::ranges::any_of(bases, [&](std::uint32_t base) {
+            const Row its = g.ref(base).row;
+            return its != kNoIndex && t.name(its) == t.name(to);
+        });
+        if (!followed && row != kNoIndex && names_type(t.kind[row]) &&
+            snap.base_names().names(snap, types[i], t.name(to))) {
+            return true; // `class Low(State)`, and nothing says which
+        }
+        std::ranges::for_each(bases, add);
+    }
+    return false;
+}
+
+} // namespace
+
+bool related_rows(const IndexSnapshot& snap, Row a, Row b) {
+    return is_or_is_built_on(snap, a, b) || is_or_is_built_on(snap, b, a);
+}
+
+std::optional<bool> TypesMeant::related(std::string_view name, Row own) {
+    const auto [it, fresh] = related_.try_emplace({std::string(name), own});
+    if (!fresh) {
+        return it->second;
+    }
+    const auto known = meant_.find(name);
+    const auto& rows =
+        known != meant_.end() ? known->second : meant_.emplace(name, meant(name)).first->second;
+    if (!rows.empty()) {
+        it->second =
+            std::ranges::any_of(rows, [&](Row row) { return related_rows(snap_, row, own); });
+    }
+    return it->second;
+}
+
+std::vector<Row> TypesMeant::meant(std::string_view name) const {
+    const auto& t = snap_.symbols();
+    const auto& defs = facts_.defs;
+    const auto& refs = facts_.refs;
+    std::set<Row> out;
+    std::size_t brought =
+        0; // by a definition or an import: which of two a string means is not told
+    const auto own = snap_.rows_of_file(file_);
+    for (std::uint32_t d = 0; d < defs.size(); ++d) {
+        if (facts_.str(defs.name[d]) == name && names_type(defs.kind[d])) {
+            out.insert(own[d]);
+            ++brought;
+        }
+    }
+    for (const auto& bound : facts_.imports.bound_names) {
+        brought += facts_.str(bound) == name ? 1U : 0U;
+    }
+    if (brought > 1) {
+        return {};
+    }
+    ProvenOf proven(snap_, file_, name);
+    for (std::uint32_t r = 0; r < refs.size(); ++r) {
+        if (facts_.str(refs.name[r]) != name || refs.context[r] == RefContext::import) {
+            continue;
+        }
+        const auto& nodes = proven.of(r, refs.enclosing[r]);
+        if (nodes.empty()) {
+            return {};
+        }
+        for (const auto node : nodes) {
+            const Row row = snap_.graph().ref(node).row;
+            const Row type = row == kNoIndex ? kNoIndex : name_owner(snap_, row);
+            if (type == kNoIndex || !names_type(t.kind[type])) {
+                return {};
+            }
+            out.insert(type);
+        }
+    }
+    return {out.begin(), out.end()};
+}
 
 /// What the index proves of the type `written` names where this file writes it; `unwritten` where
 /// it does not, and where that is guessed.
@@ -187,9 +352,11 @@ bool FileNames::inherits_another(const NameSubject& subject) const {
         return analysis::graph::callable(snap_.symbols().kind[row]) &&
                !overridden.contains(g.canonical(snap_.row_node(row)));
     };
-    return std::ranges::any_of(built_on(snap_, subject.owner), [&](std::string_view base) {
-        return base != subject.owner && std::ranges::any_of(subject.namesakes_in(base), another);
-    });
+    return std::ranges::any_of(built_on(snap_, subject.owner, subject.language),
+                               [&](std::string_view base) {
+                                   return base != subject.owner &&
+                                          std::ranges::any_of(subject.namesakes_in(base), another);
+                               });
 }
 
 bool FileNames::in_its_type(const NameSubject& subject, std::uint32_t begin) {

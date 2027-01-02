@@ -8,14 +8,12 @@
 #include "analysis/resolve/whole_names.hpp"
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
-#include "index/base_names.hpp"
 #include "index/elixir_aliases.hpp"
 #include "index/name_kin.hpp"
 #include "index/workspace_words.hpp"
 
 #include <algorithm>
 #include <array>
-#include <deque>
 #include <iterator>
 #include <set>
 
@@ -213,58 +211,6 @@ std::string owner_of(const analysis::index::SymbolTable& t, Row row) {
 
 namespace {
 
-/// The names of the types `type` and of what they are built on, up to `until`, and whether those
-/// are all. Of a name that hundreds have each is asked: the bound is for what is above them.
-std::pair<std::vector<std::string_view>, bool>
-walk_up(const IndexSnapshot& snap, std::string_view type, std::string_view until) {
-    constexpr std::size_t most_bases = 256;
-    const auto& t = snap.symbols();
-    const auto& g = snap.graph();
-    std::deque<std::uint32_t> queue;
-    for (const Row row : snap.exact(type)) {
-        if (t.name(row) == type && names_type(t.kind[row])) {
-            queue.push_back(snap.row_node(row));
-        }
-    }
-    const auto most = queue.size() + most_bases;
-    std::set<std::uint32_t> seen;
-    std::vector<std::string_view> out;
-    while (!queue.empty() && out.size() < most) {
-        const auto node = queue.front();
-        queue.pop_front();
-        if (!seen.insert(node).second) {
-            continue;
-        }
-        const auto row = g.ref(node).row;
-        out.push_back(row == kNoIndex ? std::string_view{} : t.name(row));
-        if (!until.empty() && out.back() == until) {
-            break;
-        }
-        std::ranges::copy(snap.base_names().of(snap, node), std::back_inserter(queue));
-    }
-    return {std::move(out), queue.empty()};
-}
-
-} // namespace
-
-std::vector<std::string_view> built_on(const IndexSnapshot& snap, std::string_view type) {
-    return walk_up(snap, type, {}).first;
-}
-
-bool is_built_on(const IndexSnapshot& snap, std::string_view type, std::string_view base) {
-    if (type == base) {
-        return true;
-    }
-    const auto [names, all] = walk_up(snap, type, base);
-    return !all || std::ranges::find(names, base) != names.end();
-}
-
-bool related_types(const IndexSnapshot& snap, std::string_view a, std::string_view b) {
-    return is_built_on(snap, a, b) || is_built_on(snap, b, a);
-}
-
-namespace {
-
 /// Whether method `row` is proven to override `base`, or one that does.
 bool overrides(const IndexSnapshot& snap, Row row, Row base) {
     const auto& g = snap.graph();
@@ -296,7 +242,7 @@ bool told_by_labels(const IndexSnapshot& snap, Row a, Row b) {
     }
     const auto one = owner_of(t, a);
     const auto other = owner_of(t, b);
-    return !one.empty() && !other.empty() && related_types(snap, one, other) &&
+    return !one.empty() && !other.empty() && related_types(snap, one, other, "swift") &&
            !overrides(snap, a, b) && !overrides(snap, b, a); // `set(_: Int)` that of a `Base<T>`
 }
 

@@ -242,9 +242,9 @@ TEST_F(WorkspaceWords, ManyTypesOfOneNameAreNotBuiltOnWhateverThereIs) {
                            "export class State {\n  open(): void {}\n}\n");
     }
     load(files);
-    EXPECT_FALSE(indexer::related_types(*snap_, "State", "Till"));
-    EXPECT_TRUE(indexer::related_types(*snap_, "Below", "Till"));
-    EXPECT_TRUE(indexer::related_types(*snap_, "Till", "Below"));
+    EXPECT_FALSE(indexer::related_types(*snap_, "State", "Till", "typescript"));
+    EXPECT_TRUE(indexer::related_types(*snap_, "Below", "Till", "typescript"));
+    EXPECT_TRUE(indexer::related_types(*snap_, "Till", "Below", "typescript"));
     for (const auto& place : told("till.ts:Till.open")) {
         EXPECT_FALSE(place.starts_with('s')) << place;
     }

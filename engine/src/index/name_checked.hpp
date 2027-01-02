@@ -6,9 +6,9 @@
 
 #include "analysis/extract/file_facts.hpp"
 #include "engine/index/index_snapshot.hpp"
-#include "index/name_subject.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <string_view>
 
 namespace ulsp::indexer {
@@ -17,8 +17,10 @@ namespace ulsp::indexer {
 analysis::extract::Span function_around(const analysis::extract::FileFacts& facts,
                                         std::uint32_t begin, std::uint32_t size);
 
-/// Whether `code` names the type that has `subject`, or one that is related to it.
-bool names_its_type(const IndexSnapshot& snap, std::string_view code, const NameSubject& subject);
+/// Whether `code` names a type of this workspace that `related` says is the one that has the
+/// subject, or one of its kin.
+bool names_its_type(const IndexSnapshot& snap, std::string_view code,
+                    const std::function<bool(std::string_view type)>& related);
 
 } // namespace ulsp::indexer
 

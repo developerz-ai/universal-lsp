@@ -52,7 +52,7 @@ bool adds_to(const IndexSnapshot& snap, const std::filesystem::path& root,
         const auto type = type_around(added);
         const auto other = type_around(to);
         return (kind == DefKind::method || kind == DefKind::field) && !type.empty() &&
-               !other.empty() && related_types(snap, type, other);
+               !other.empty() && related_types(snap, type, other, facts.language);
     }
     const auto module = facts.str(facts.defs.name[facts.ambient_module(added.def)]);
     return ScriptExports(snap, root)

@@ -163,6 +163,8 @@ opened or closed while the answer was worked out, whichever it is, `rename` and
 `willRenameFiles` answer `ContentModified` (-32801) and nothing is to be changed: a place
 found in one text is nowhere in the next, or somewhere else. So does the `rename` of what is only
 in an open document when a file was indexed meanwhile, but not for one of which nothing is indexed.
+And so does a `rename` when a file that has the name is not on the disk as the index read it: the
+watcher tells of a write late, or not at all once its limit is reached.
 
 ### While the index is not complete
 

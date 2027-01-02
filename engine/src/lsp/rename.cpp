@@ -414,6 +414,9 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
                             "changed",
                             "ask again");
     }
+    if (snap) {
+        refuse_written_since(service, *target.folder, *snap, symbol.name, edits);
+    }
     return workspace_edit(service, context.out(), edits, texts, file);
 }
 

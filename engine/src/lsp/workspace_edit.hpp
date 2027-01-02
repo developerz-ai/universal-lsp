@@ -7,6 +7,7 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace ulsp::lsp::detail {
@@ -20,13 +21,22 @@ public:
     explicit OpenTexts(const Documents& documents)
         : documents_(documents), begun_(documents.all()) {}
 
-    /// Throws `ContentModified` when one was edited, opened or closed since.
-    void check() const;
+    /// Throws `ContentModified` when one was edited, opened or closed since, or when one of `edits`
+    /// is of another text of one: a document may be closed and opened, and have by now the text and
+    /// the version that it had at first.
+    void check(const std::vector<Edit>& edits = {}) const;
 
 private:
     const Documents& documents_;
     std::vector<ViewPtr> begun_;
 };
+
+/// Throws `ContentModified` when a file on the disk that has `name`, or that one of `edits` is of,
+/// is not what `snap`, the index of `folder`, has of it: written since, it may use the name where
+/// nothing was looked for, and something else may stand in the place of an edit.
+void refuse_written_since(Service& service, const Folder& folder,
+                          const indexer::IndexSnapshot& snap, std::string_view name,
+                          const std::vector<Edit>& edits);
 
 /// A file that the client is to call otherwise; both are URIs.
 struct FileRename {

@@ -1,10 +1,18 @@
 #include "lsp/workspace_edit.hpp"
 
+#include "analysis/extract/code_words.hpp"
+#include "engine/core/hash.hpp"
+#include "engine/core/mapped_file.hpp"
+#include "engine/core/path_encoding.hpp"
+#include "engine/index/disk_looks.hpp"
+
 #include <algorithm>
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
+#include <string_view>
 
 namespace ulsp::lsp::detail {
 
@@ -17,7 +25,7 @@ rpc::RpcError modified(const std::string& uri) {
 
 } // namespace
 
-void OpenTexts::check() const {
+void OpenTexts::check(const std::vector<Edit>& edits) const {
     const auto now = documents_.all(); // by URI, as those are
     const auto [one,
                 other] = std::ranges::mismatch(begun_, now, [](const ViewPtr& a, const ViewPtr& b) {
@@ -27,11 +35,51 @@ void OpenTexts::check() const {
     if (one != begun_.end() || other != now.end()) {
         throw modified(one != begun_.end() ? (*one)->uri() : (*other)->uri());
     }
+    std::set<const Locator*> known; // a document has one for all of its edits
+    for (const Edit& edit : edits) {
+        if (!edit.text.version || !known.insert(edit.text.locator).second) {
+            continue;
+        }
+        const auto its = std::ranges::find(begun_, edit.text.uri, &DocView::uri);
+        if (its == begun_.end() || (*its)->text() != edit.text.locator->text()) {
+            throw modified(edit.text.uri);
+        }
+    }
+}
+
+void refuse_written_since(Service& service, const Folder& folder,
+                          const indexer::IndexSnapshot& snap, std::string_view name,
+                          const std::vector<Edit>& edits) {
+    name = name.substr(name.rfind('.') + 1); // `Till` of `Shop.Desk.Till`; npos + 1 is 0
+    std::set<std::string_view> edited;
+    for (const Edit& edit : edits) {
+        if (!edit.text.version) {
+            edited.insert(edit.text.uri);
+        }
+    }
+    indexer::DiskLooks looks; // a file is read where a stat does not tell
+    for (std::uint32_t f = 0; f < snap.files().size(); ++f) {
+        const auto& record = *snap.files()[f];
+        if (record.is_config() ||
+            !(analysis::extract::may_have(record.extracted->beside().words, name) ||
+              edited.contains(service.uri_for(folder, record.path))) ||
+            open_view(service, folder, record.path) || looks.as_indexed(snap, folder.root, f)) {
+            continue;
+        }
+        const auto file =
+            core::MappedFile::open_beneath(folder.root, core::path_from_utf8(record.path));
+        if (!file || core::hash128(file.value().view()) != record.content) {
+            throw rpc::RpcError(rpc::ErrorCode::content_modified, "lsp workspace edit",
+                                record.path + " was written while the answer was worked out; "
+                                              "nothing was changed",
+                                "ask again");
+        }
+    }
 }
 
 rpc::MutVal workspace_edit(Service& service, rpc::MutDoc& out, const std::vector<Edit>& edits,
                            const OpenTexts& texts, const std::optional<FileRename>& renamed) {
-    texts.check();
+    texts.check(edits);
 
     struct File {
         std::optional<std::int64_t> version;

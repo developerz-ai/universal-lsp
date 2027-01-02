@@ -54,9 +54,12 @@ TEST(ErrorRecovery, WhatStandsAroundHalfTypedCodeIsRead) {
     const parse::TimeLimit limit(parse::kMaxFileTime);
     const auto facts = test::extract("typescript", "export function before() {}\n"
                                                    "const c = { t: r ho = { t: p ]\n"
-                                                   "export function after() {}\n");
+                                                   "export function after() {}\n"
+                                                   "export class Late {\n  go() {}\n}\n");
     EXPECT_NE(test::find_def(facts, "before"), extract::kNone);
+    // One function alone is taken for a part of the object, as behind `const c = { t: r` too.
     EXPECT_NE(test::find_def(facts, "after"), extract::kNone);
+    EXPECT_NE(test::find_def(facts, "Late"), extract::kNone);
 }
 
 // An object or a block with a label: two ways to read each level, which meet again behind it. What

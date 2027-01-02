@@ -79,5 +79,20 @@ TEST_F(LspRenamePlace, WhatNoNewNamePassesIsNotOffered) {
     }
 }
 
+// An editor shows the edits and nothing beside them: `getattr(till, 'load')` broke without a word.
+TEST_F(LspRenamePlace, WhatStaysIsSaid) {
+    show({{"a.py", "class Till:\n    def load(self):\n        return 1\n\n    def stow(self):\n"
+                   "        return 2\n\n\ndef go(till):\n    return getattr(till, 'load')()\n"}});
+    const auto message = [](const rpc::JsonValue& m) {
+        const auto method = m.field("method");
+        return method.present() && method.as_string() == "window/showMessage";
+    };
+    EXPECT_NE(renamed_at({"a.py", "stow"}), std::nullopt);
+    EXPECT_FALSE(log_.has(message)) << "nothing stays";
+    EXPECT_EQ(renamed_at({"a.py", "load"}), (std::vector<Loc>{spot("a.py", "load")}));
+    EXPECT_NE(log_.wait(message, "what stays").find("in strings that spell it (a.py:10)"),
+              std::string::npos);
+}
+
 } // namespace
 } // namespace ulsp::test

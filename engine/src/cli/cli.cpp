@@ -115,9 +115,8 @@ Exit print_help(const Parsed& parsed, const CliEnv& env, bool json) {
     return print(env, json, answer, doc, data);
 }
 
-/// `command()`'s answer about one repository. An error that is about its state, a broken
-/// ulsp.toml, ulsp.lock, .git file or cache, means it is not ready (exit 3). What the
-/// command line names is checked where it is read (`named_input`), and is exit 2.
+/// `command()`'s answer about one repository. What the command line names is checked where it is
+/// read (`named_input`); any other error with an exit code of its own gets it here (exit_of).
 template <class F>
 Answer in_repository(F&& command) {
     try {
@@ -126,22 +125,12 @@ Answer in_repository(F&& command) {
         throw;
     } catch (const VerbFailure&) {
         throw;
-    } catch (const core::FileExists& e) { // an export's or a snapshot's destination
-        throw VerbFailure(Exit::usage, e.problem(), e.fix());
     } catch (const core::Error& e) {
-        switch (e.code()) {
-        case core::ErrorCode::config:
-        case core::ErrorCode::plugin:    // what ulsp.lock pins is not installed
-        case core::ErrorCode::integrity: // or not what was pinned
-            throw VerbFailure(Exit::unusable, e.problem(), e.fix());
-        case core::ErrorCode::invariant:
-        case core::ErrorCode::protocol:
-        case core::ErrorCode::io:
-        case core::ErrorCode::budget_exceeded:
-        case core::ErrorCode::cancelled:
+        const Exit exit = exit_of(e);
+        if (exit == Exit::internal) {
             throw;
         }
-        throw;
+        throw VerbFailure(exit, e.problem(), e.fix());
     }
 }
 
@@ -228,6 +217,29 @@ Exit answer(std::span<const std::string_view> args, const CliEnv& env) {
 }
 
 } // namespace
+
+Exit exit_of(const core::Error& error) {
+    if (const auto* failure = dynamic_cast<const VerbFailure*>(&error)) {
+        return failure->exit();
+    }
+    if (dynamic_cast<const UsageError*>(&error) != nullptr ||
+        dynamic_cast<const core::FileExists*>(&error) != nullptr) { // an export's destination
+        return Exit::usage;
+    }
+    switch (error.code()) {
+    case core::ErrorCode::config:
+    case core::ErrorCode::plugin:    // what ulsp.lock pins is not installed
+    case core::ErrorCode::integrity: // or not what was pinned
+        return Exit::unusable;
+    case core::ErrorCode::invariant:
+    case core::ErrorCode::protocol:
+    case core::ErrorCode::io:
+    case core::ErrorCode::budget_exceeded:
+    case core::ErrorCode::cancelled:
+        return Exit::internal;
+    }
+    return Exit::internal;
+}
 
 std::optional<TwoEntries> two_entries(const ClientSetup& client, const ProjectEntry& project) {
     if (client.starts.empty() || project.starts.empty() || client.starts == project.starts) {

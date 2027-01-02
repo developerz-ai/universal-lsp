@@ -252,10 +252,14 @@ class LspWrittenSince : public LspBuffers {
 protected:
     void SetUp() override {
         spit(repo() / "bay/use.ts", kUse);
+        spit(repo() / "bay/late.ts", "export function late(pending: any) {\n}\n");
+        spit(repo() / "bay/known.ts", kKnown + "}\n");
         show({{"bay/gate.ts", "export class Gate {\n}\n"}});
     }
 
     const std::string kUse = "export function go(pending: any) {\n  pending.open();\n}\n";
+    const std::string kKnown = "export class Known { open() { return 1; } }\n"
+                               "export function known(it: Known, pending: any) {\n  it.open();\n";
 };
 
 // The index has not read it again yet.
@@ -264,6 +268,20 @@ TEST_F(LspWrittenSince, APlaceIsWhereTheFileHasItByNow) {
     refused_for(spot("bay/gate.ts", "open"), "bay/use.ts:2");
     spit(repo() / "bay/use.ts", "// " + std::string(60, '-') + "\n" + kUse);
     refused_for(spot("bay/gate.ts", "open"), "bay/use.ts:3");
+}
+
+// What the index has of either file says that nothing in it may mean the method: one has no such
+// word, the other has it for another's alone.
+TEST_F(LspWrittenSince, AFileMayWriteTheNameThatItHadNotOrHadForAnother) {
+    spit(repo() / "bay/use.ts", "export const go = 1;\n");
+    edit("bay/gate.ts", "{\n}", "{\n  open() { return 2; }\n}");
+    const auto open = spot("bay/gate.ts", "open");
+    EXPECT_EQ(renamed(open), Places{open}) << refusal(open);
+    spit(repo() / "bay/late.ts", "export function late(pending: any) {\n  pending.open();\n}\n");
+    refused_for(open, "bay/late.ts:2");
+    spit(repo() / "bay/late.ts", "export function late(pending: any) {\n}\n");
+    spit(repo() / "bay/known.ts", kKnown + "  pending.open();\n}\n");
+    refused_for(open, "bay/known.ts:4");
 }
 
 /// A class in two files.
@@ -421,6 +439,17 @@ TEST_F(LspRenamedByHand, AFunctionHasTheUsesOfAFileThatNobodyChanged) {
     EXPECT_EQ(references(spot("bay/row.ts", "total")), places);
     // It says `sum` there: no edit of `total` is one of it.
     EXPECT_EQ(renamed(spot("bay/row.ts", "total")), std::nullopt);
+}
+
+// The index has never read it, and it says the old name all the same.
+TEST_F(LspRenamedByHand, AFunctionHasTheUsesOfATextThatWasNeverSavedUnderItsOldName) {
+    create("bay/till.ts", "import { sum } from './row';\nexport const till = sum([]);\n");
+    create("bay/own.ts", "function sum() { return 1; }\nsum();\n");
+    edit("bay/row.ts", "function sum", "function total");
+    const auto total = spot("bay/row.ts", "total");
+    EXPECT_EQ(references(total),
+              (Places{total, spot("bay/till.ts", "sum"), spot("bay/till.ts", "sum", 1)}));
+    EXPECT_EQ(renamed(total), std::nullopt);
 }
 
 // It is as long as the one that is gone, and does something else.

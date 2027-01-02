@@ -46,6 +46,11 @@ protected:
         return labels;
     }
 
+    Places implementations(const Loc& from) {
+        const auto& [path, line, character] = from;
+        return locations(request("textDocument/implementation", at(uri(path), line, character)));
+    }
+
     /// The line of each link and the file it goes to.
     std::vector<std::pair<std::uint32_t, std::string>> links(const std::string& path) {
         const Reply r = request("textDocument/documentLink",
@@ -254,6 +259,20 @@ TEST_F(LspNeverSaved, ATypeOfAModuleIsNotTheOneThatIsImportedByItsName) {
                           "def own(g: Till):\n    return g.run()\n");
     EXPECT_EQ(jump(spot("cove/new.py", "run")), Places{spot("cove/a.py", "run")});
     EXPECT_EQ(jump(spot("cove/new.py", "run", 1)), Places{spot("cove/b.py", "run")});
+}
+
+// The scopes of Python know both names, as they know a variable.
+TEST_F(LspNeverSaved, AClassAndItsMethodAreImplementedInItsOwnText) {
+    const std::string body = "def run(self):\n        return 1\n";
+    create("cove/new.py", "class Base:\n    " + body + "\n\nclass Child(Base):\n    " + body);
+    for (const std::string name : {"Base", "run"}) {
+        const auto below = spot("cove/new.py", name == "run" ? "run" : "Child", name == "run");
+        EXPECT_EQ(implementations(spot("cove/new.py", name)), Places{below}) << name;
+    }
+    create("cove/inner.py", "def go():\n    class Inner:\n        pass\n\n"
+                            "    class Late(Inner):\n        pass\n");
+    EXPECT_EQ(implementations(spot("cove/inner.py", "Inner")),
+              Places{spot("cove/inner.py", "Late")});
 }
 
 } // namespace

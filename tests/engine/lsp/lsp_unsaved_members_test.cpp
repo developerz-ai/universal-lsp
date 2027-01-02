@@ -160,6 +160,25 @@ TEST_F(LspUnsavedMembers, ALabelBindsWhatItDidInACallThatStandsAsItDid) {
     EXPECT_EQ(jump(spot("cove/use.py", "line")), Places{});
 }
 
+// The function is the same below a comment, and what its callers name is where it stands by now.
+TEST_F(LspUnsavedMembers, ALabelBindsAParameterWhoseFileWasEdited) {
+    edit("cove/tow.py", "def tow", "# said\ndef tow");
+    const auto rope = spot("cove/tow.py", "rope");
+    const auto label = spot("cove/use.py", "rope");
+    EXPECT_EQ(jump(label), Places{rope});
+    EXPECT_EQ(references(rope), (Places{rope, spot("cove/tow.py", "rope", 1), label}));
+    EXPECT_EQ(references(label), references(rope));
+    edit("cove/use.py", "from", "# said\nfrom");
+    const auto moved = spot("cove/use.py", "rope");
+    EXPECT_EQ(jump(moved), Places{rope});
+    EXPECT_EQ(references(rope), (Places{rope, spot("cove/tow.py", "rope", 1), moved}));
+    edit("cove/tow.py", "(rope)", "(rope, /)"); // by its place alone
+    EXPECT_EQ(jump(moved), Places{});
+    EXPECT_EQ(references(rope), (Places{rope, spot("cove/tow.py", "rope", 1)}));
+    edit("cove/tow.py", "(rope, /)", "(line)");
+    EXPECT_EQ(jump(moved), Places{});
+}
+
 // Another file hands the trait on by a name that says nothing of it.
 TEST_F(LspUnsavedMembers, AnImplOfATraitByTheNameThatAnotherFileGivesIt) {
     edit("rust/src/store.rs", "pub struct Store;\n",

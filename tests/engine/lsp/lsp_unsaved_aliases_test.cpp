@@ -198,5 +198,40 @@ TEST_F(LspUnsavedAliases, ATextThatIsNoSourceAnyMoreMayUseNothing) {
     EXPECT_EQ(renamed(heave), Places{heave}) << refusal(heave);
 }
 
+/// Kotlin reads `till.level`, and Java's `getLevel()` runs: only an edge says that this is a call.
+class LspUnsavedAccessors : public LspBuffers {
+protected:
+    void SetUp() override {
+        show({{"quay/Till.java",
+               "package quay;\npublic class Till {\n  public int getLevel() { return 1; }\n}\n"},
+              {"quay/Desk.java",
+               "package quay;\npublic class Desk {\n  public int getLevel() { return 2; }\n}\n"},
+              {"quay/Use.kt", "package quay\n\nfun go(till: Till, desk: Desk): Int {\n"
+                              "    return till.level\n}\n"}});
+    }
+
+    void called(const Places& callees) {
+        const auto [path, line, character] = spot("quay/Use.kt", "go");
+        EXPECT_EQ(hierarchy_ends("outgoingCalls", path, line, character), callees);
+        for (const std::string file : {"quay/Till.java", "quay/Desk.java"}) {
+            const auto level = spot(file, "getLevel");
+            const auto& [java, row, column] = level;
+            const bool runs = std::ranges::find(callees, level) != callees.end();
+            EXPECT_EQ(hierarchy_ends("incomingCalls", java, row, column),
+                      runs ? Places{spot("quay/Use.kt", "go")} : Places{})
+                << file;
+        }
+    }
+};
+
+TEST_F(LspUnsavedAccessors, APropertyOfAnotherValueRunsTheAccessorOfTheFirstNoMore) {
+    const Places till{spot("quay/Till.java", "getLevel")};
+    called(till);
+    edit("quay/Use.kt", "fun go", "// said\nfun go");
+    called(till);
+    edit("quay/Use.kt", "till.level", "desk.level");
+    called({});
+}
+
 } // namespace
 } // namespace ulsp::test

@@ -95,14 +95,32 @@ const std::string& CalledTypes::passed(std::uint32_t call) {
     return known->second;
 }
 
-std::string CalledTypes::arguments(const PassedArguments::Call& call) const {
+std::span<const TermId> CalledTypes::types(const PassedArguments::Call& call) {
+    const auto& noted = store_.passed();
+    if (call.count != 0) {
+        return noted.types(call);
+    }
+    if (!typed_) {
+        typed_.emplace();
+        for (std::size_t i = 0; i < noted.calls().size(); ++i) {
+            if (noted.calls()[i].count != 0) {
+                typed_->insert_or_assign(noted.calls()[i].node.id, i);
+            }
+        }
+    }
+    const auto known = typed_->find(call.node.id);
+    return known == typed_->end() ? std::span<const TermId>{}
+                                  : noted.types(noted.calls()[known->second]);
+}
+
+std::string CalledTypes::arguments(const PassedArguments::Call& call) {
     constexpr std::uint32_t kMostArguments = 16;
     const auto list = field(call.node, "arguments");
     if (type_of(list) != "arguments" || ts_node_named_child_count(list) > kMostArguments ||
         !ts_node_is_null(field(call.node, "type_arguments"))) {
         return std::string(extract::kNotTold); // `make<Row>()`, and a template behind a name
     }
-    const auto types = store_.passed().types(call);
+    const auto given = types(call);
     std::string out;
     std::size_t place = 0;
     for (const TSNode each : parse::named_children(list)) {
@@ -113,7 +131,7 @@ std::string CalledTypes::arguments(const PassedArguments::Call& call) const {
             return std::string(extract::kNotTold);
         }
         out += place == 0 ? "" : std::string(1, extract::kPasses);
-        out += mark(each, place < types.size() ? types[place] : store_.unknown());
+        out += mark(each, place < given.size() ? given[place] : store_.unknown());
         ++place;
     }
     return out;

@@ -6,6 +6,8 @@
 
 #include "analysis/types/solver.hpp"
 
+#include <cstddef>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -46,7 +48,10 @@ private:
     /// What the arguments of constraint `call` are, `'a';n`; kNotTold. Read once: it is asked for
     /// the term that the call gives, and for each value that came by it.
     const std::string& passed(std::uint32_t call);
-    std::string arguments(const PassedArguments::Call& call) const;
+    std::string arguments(const PassedArguments::Call& call);
+    /// Of its arguments. What a function in them is called with is asked before all of them are
+    /// read (Expected::taken_by): the types are then those that the call itself was noted with.
+    std::span<const TermId> types(const PassedArguments::Call& call);
     std::string mark(TSNode argument, TermId type) const;
     /// The name of `t` for calls that pass one of `ways`.
     Sym named(const Term& t, const Ways& ways);
@@ -70,6 +75,9 @@ private:
     std::vector<Came> came_;                  // by the variable that it is one with now
     FlatMap<VarId, TermId> known_;
     FlatMap<std::uint32_t, std::string> passed_; // by the constraint
+    /// The place in PassedArguments::calls() of each call with types, by the id of its node; none
+    /// before types() had to look.
+    std::optional<FlatMap<const void*, std::size_t>> typed_;
 };
 
 } // namespace ulsp::analysis::types::detail

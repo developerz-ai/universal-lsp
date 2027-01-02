@@ -440,9 +440,10 @@ void refuse_unreadable(const Folder& folder, const indexer::IndexSnapshot& snap,
 void refuse_another(const Cursor& cursor, const Symbol& symbol, std::string_view uri,
                     const std::vector<Site>& sites) {
     const bool written = std::ranges::any_of(sites, [&](const Site& site) {
-        return site.text.uri == uri && site.span.begin == cursor.begin;
+        return site.text.uri == uri && site.span.begin <= cursor.begin &&
+               cursor.begin < site.span.end;
     });
-    if (cursor.kind == Cursor::Kind::reference && cursor.name == symbol.name && !written) {
+    if (cursor.kind != Cursor::Kind::definition && cursor.name == symbol.name && !written) {
         refuse("rename of `" + cursor.name +
                    "` refused: the one at the cursor is not the one of that name that is known "
                    "here; nothing was changed",

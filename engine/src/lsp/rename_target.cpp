@@ -1,5 +1,6 @@
 #include "lsp/rename_target.hpp"
 
+#include "analysis/extract/code_words.hpp"
 #include "engine/index/callers.hpp"
 #include "engine/index/fixed_names.hpp"
 #include "engine/index/name_uses.hpp"
@@ -119,6 +120,23 @@ bool is_fixed(const Symbol& symbol, const std::stop_token& stop) {
             std::ranges::find(constructors, symbol.name) != constructors.end());
 }
 
+/// Whether the word at `cursor` stands in a comment, or in a string that says more than it: a
+/// rename writes neither, and would change what is called so somewhere else.
+bool in_prose(const DocView& view, const FileFacts& facts, const Cursor& cursor) {
+    const auto tree = view.tree();
+    const auto* names = view.names({});
+    if (cursor.kind != Cursor::Kind::word || !tree || analysis::extract::is_page(facts.language) ||
+        (names != nullptr &&
+         (names->member_at(cursor.begin) != nullptr || names->at(cursor.begin) != nullptr)) ||
+        analysis::extract::names_it(view.text(), cursor.begin, cursor.end - cursor.begin)) {
+        return false;
+    }
+    const TSNode root = ts_tree_root_node(tree.get());
+    return analysis::extract::is_prose(
+        ts_node_descendant_for_byte_range(root, cursor.begin, cursor.end),
+        analysis::extract::quotes_lost_at(root, view.text()));
+}
+
 } // namespace
 
 RenameTarget rename_target(Service& service, const rpc::RequestContext& context,
@@ -134,6 +152,12 @@ RenameTarget rename_target(Service& service, const rpc::RequestContext& context,
                    "` refused: `attr_reader` and its like read an "
                    "instance variable by another name; nothing was changed",
                "edit the places that `references` lists, and the `attr_` lines of its class");
+    }
+    if (in_prose(*view, view->facts(context.stop()), *cursor)) {
+        refuse("rename of `" + cursor->name +
+                   "` refused: it stands in a comment or a string here, which no rename writes; "
+                   "nothing was changed",
+               "rename at the definition, or where it is used");
     }
     Asked ask(service, view, context.stop());
     std::vector<Symbol> symbols = resolve(ask, *cursor);

@@ -304,6 +304,10 @@ void leave_supers(Service& service, Places& places, const Symbol& symbol,
 
 rpc::MutVal prepare(Service& service, rpc::RequestContext& context, const ViewPtr& view) {
     const auto t = rename_target(service, context, view);
+    if (!t.symbol.local || t.symbol.local->shared) {
+        // It overrides a library's method, or a file is found by it: whatever the new name.
+        refuse_module_file(rename_family(service, t.symbol, context.stop()).symbol);
+    }
     rpc::MutDoc& out = context.out();
     rpc::MutVal result = out.object();
     out.set(result, "range",

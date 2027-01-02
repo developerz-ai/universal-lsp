@@ -14,7 +14,8 @@ struct RenameTarget {
 };
 
 /// The one proven definition under the cursor, or a refusal saying why not. `prepareRename` asks
-/// this alone: what no new name can pass is refused here.
+/// this, and what is renamed with it (rename_family.hpp): what no new name can pass is refused
+/// there.
 RenameTarget rename_target(Service& service, const rpc::RequestContext& context,
                            const ViewPtr& view);
 

@@ -373,8 +373,8 @@ Ruby's `area(w:)`, which hands on the variable of that name, becomes `area(width
 
 Rename never guesses: a target reached only through a candidate edge, a target
 with several equally proven definitions, a reference the resolver did not prove,
-a site whose text is no longer the old name, a place asked at that means another of the name (one
-of the two in `lib.open() + open()`), or a use of the name no edge explains
+a site whose text is no longer the old name, a place asked at that would stay as it is (one of the two
+in `lib.open() + open()`, the key of `{ open: 1 }`, a word in a comment or a string), or a use of the name no edge explains
 ([mcp.md](mcp.md#what-a-zero-says), open buffers read instead of the disk) makes it
 refuse with the sites listed and nothing changed; so does a use by an accessor of another language
 (Java's `getSize()` of Kotlin's `size`), or by a framework's rule (`belongs_to :customer`), and a new name
@@ -391,7 +391,9 @@ symbol: those in one scope are renamed together, one that another file may add r
 what overrides it. Here the two differ in one thing: a base that is not indexed stops an editor's
 rename only where the method says that it overrides one (`override`, `@Override`, a Rust `impl` of a
 trait). A base that only may declare it stops the MCP tool alone, which can be told to go on: in an
-editor no method of a class with a framework's base could be renamed.
+editor no method of a class with a framework's base could be renamed. `prepareRename` refuses what no new
+name would pass: such an override, `mod title;`, a word of a sentence. What is found with the references
+or hangs on the new name, `rename` alone says.
 
 ### Extensions
 

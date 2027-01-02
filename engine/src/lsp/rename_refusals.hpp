@@ -94,8 +94,9 @@ void refuse_mangled(Service& service, const Symbol& symbol, const std::vector<Si
 void refuse_unreadable(const Folder& folder, const indexer::IndexSnapshot& snap,
                        std::string_view family, const std::string& name);
 
-/// When the reference at `cursor` of document `uri` is none of `sites`: an edge is of a whole
-/// function, and in `lib.open() + open()` one of the two is another's.
+/// When what is at `cursor` of document `uri`, and is no definition, is none of `sites`: an edge is
+/// of a whole function, and in `lib.open() + open()` one of the two is another's. So is the key of
+/// `{ open: 1 }`, and the word in `"open"`.
 void refuse_another(const Cursor& cursor, const Symbol& symbol, std::string_view uri,
                     const std::vector<Site>& sites);
 

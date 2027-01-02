@@ -196,6 +196,7 @@ add_library(ulsp_analysis
     src/resolve/imports.cpp
     src/resolve/global_types.cpp
     src/resolve/in_place.cpp
+    src/resolve/imports_c.cpp
     src/resolve/imports_csharp.cpp
     src/resolve/imports_jvm_php.cpp
     src/resolve/variable_receivers.cpp

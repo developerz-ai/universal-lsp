@@ -40,7 +40,8 @@ std::uint32_t access_before(std::string_view s, std::uint32_t from, MemberSyntax
     if (syntax.arrow && i >= 3 && s.substr(i - 3, 3) == "?->") {
         return i - 3; // PHP's nullsafe access
     }
-    if (i >= 2 && ((s[i - 2] == '?' && s[i - 1] == '.') || (s[i - 2] == ':' && s[i - 1] == ':') ||
+    if (i >= 2 && ((s[i - 2] == '?' && s[i - 1] == '.') ||
+                   (syntax.colons && s[i - 2] == ':' && s[i - 1] == ':') ||
                    (syntax.arrow && s[i - 2] == '-' && s[i - 1] == '>'))) {
         return i - 2;
     }
@@ -205,7 +206,7 @@ Receiver receiver_before(std::string_view source, TSNode of, MemberSyntax syntax
         return {.text = name_space, .path = true};
     }
     auto i = skip_back(source, at, space);
-    const bool path = i >= 2 && source[i - 2] == ':' && source[i - 1] == ':';
+    const bool path = syntax.colons && i >= 2 && source[i - 2] == ':' && source[i - 1] == ':';
     if (syntax.arrow && i >= 3 && source.substr(i - 3, 3) == "?->") {
         i -= 3;
     } else if (i >= 2 && (path || (syntax.arrow && source[i - 2] == '-' && source[i - 1] == '>') ||

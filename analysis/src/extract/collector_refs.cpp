@@ -1,5 +1,6 @@
 // The reference rows of a file: one per name and owner, in document order, the
 // most specific context of each.
+#include "analysis/extract/code_words.hpp"
 #include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "argument_counts.hpp"
@@ -163,6 +164,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
     std::pmr::vector<std::uint32_t> stack(scratch_);
     const MemberSyntax syntax{.arrow = receivers.arrow,
                               .colon = receivers.colon,
+                              .colons = joins_a_path(f.language),
                               .type_call = receivers.type_call,
                               .backslash = f.language == "php",
                               .decorator = python || script,

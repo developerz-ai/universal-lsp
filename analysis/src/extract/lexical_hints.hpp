@@ -25,6 +25,8 @@ struct MemberSyntax {
     bool arrow = false;
     /// `obj:m` (Lua method calls).
     bool colon = false;
+    /// `a::b` is of `a` (joins_a_path, code_words.hpp).
+    bool colons = true;
     /// `Foo(...).m`: calling a type constructs it (Python, Kotlin, Swift).
     bool type_call = false;
     /// `Acme\area()` (PHP), `\area()` from the global namespace.

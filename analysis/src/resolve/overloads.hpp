@@ -112,6 +112,9 @@ public:
     /// parts and what it is built on.
     std::vector<SymRef> with_inherited(std::span<const SymRef> targets) const;
 
+    /// The class whose member `target` is; none for what stands in no class.
+    std::optional<SymRef> class_of(SymRef target) const;
+
 private:
     /// `target` is not private, or stands where the call may name it.
     bool in_sight(SymRef target) const;
@@ -119,8 +122,6 @@ private:
     void or_outgrown(Outcome& o) const;
     /// Kotlin's `constructor`: no class has those of its base beside its own.
     bool constructs(std::string_view language, Sid name) const;
-    /// The class whose member `target` is; none for what stands in no class.
-    std::optional<SymRef> class_of(SymRef target) const;
 
     /// A class, and the definition the reference to a member of it stands in.
     struct Asked {

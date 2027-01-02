@@ -42,6 +42,14 @@ bool guesses_past(std::string_view language) {
            language == "dart" || language == "php";
 }
 
+/// Whether an interface's member hides the one that it has from an interface above it, whichever of
+/// the two a class names first. TypeScript takes the first, and Python, Scala and PHP have an
+/// order.
+static bool refines_interfaces(std::string_view language) {
+    return language == "java" || language == "kotlin" || language == "csharp" ||
+           language == "swift";
+}
+
 std::vector<BaseRow> BaseOrder::rows(For what) const {
     const auto& o = in_.rec(owner_.file);
     const auto written = o.bases.find(owner_.def);
@@ -70,14 +78,76 @@ std::vector<BaseRow> BaseOrder::rows(For what) const {
 
 bool BaseOrder::hides(BaseRow row) const {
     const auto& o = in_.rec(owner_.file);
-    if (o.language == "java") {
-        return o.base(row).mixin != Mixin::included;
+    if (o.language == "java" && o.base(row).mixin == Mixin::included) {
+        return leads_past(row);
     }
-    if (o.language == "swift") { // the superclass is written first
-        return o.surface().defs.kind[owner_.def] == DefKind::class_ &&
-               row == o.bases.find(owner_.def).front();
+    if (o.language == "swift" && (o.surface().defs.kind[owner_.def] != DefKind::class_ ||
+                                  row != o.bases.find(owner_.def).front())) {
+        return leads_past(row); // the superclass is written first
     }
     return true;
+}
+
+bool BaseOrder::may_be_here(SymRef cls, BaseRow row) const {
+    const auto& of = in_.rec(cls.file);
+    const auto base = of.base(row);
+    if (in_.ws_.names.by_name(in_.consult(base.name)).empty()) {
+        return false;
+    }
+    Lookup there(in_.ws_, cls.file, of.surface(), in_.consulted_, in_.stems_);
+    there.at_ = base.begin;
+    return base.receiver.empty() &&
+           there.types_named(base.name, of.surface().defs.parent[cls.def]).found();
+}
+
+bool BaseOrder::leads_past(BaseRow row) const {
+    Lookup there(in_.ws_, owner_.file, in_.rec(owner_.file).surface(), in_.consulted_, in_.stems_);
+    const auto base = there.proven_base(row);
+    if (!base) {
+        return may_be_here(owner_, row);
+    }
+    return std::ranges::any_of(BaseOrder(in_, *base).line().gone, [&](const Line::Gone& gone) {
+        return may_be_here(gone.of, gone.row);
+    });
+}
+
+std::optional<std::vector<SymRef>> BaseOrder::most_derived(std::span<const BaseRow> later,
+                                                           std::vector<SymRef> found,
+                                                           const MembersOf& members_of) const {
+    const auto& o = in_.rec(owner_.file);
+    const auto name = in_.rec(found.front().file).def_name[found.front().def];
+    if (!refines_interfaces(o.language) || later.empty() ||
+        in_.ws_.names.by_name(name).size() <= found.size()) { // nothing else is called that
+        return found;
+    }
+    const Overloads overloads(in_);
+    Lookup there(in_.ws_, owner_.file, o.surface(), in_.consulted_, in_.stems_);
+    for (const auto row : later) {
+        const auto declared = overloads.class_of(found.front());
+        if (!declared ||
+            in_.rec(declared->file).surface().defs.kind[declared->def] != DefKind::interface) {
+            return found; // a class's own goes before any interface's
+        }
+        const auto base = there.proven_base(row);
+        if (!base && may_be_here(owner_, row)) {
+            in_.ws_.behind = std::move(found);
+            return std::nullopt;
+        }
+        if (!base || std::ranges::none_of(BaseOrder(in_, *base).line().classes,
+                                          [&](const auto& cls) { return cls.is == *declared; })) {
+            continue;
+        }
+        auto own = members_of(*base).value_or(std::vector<SymRef>{});
+        if (o.unseen_names == extract::UnseenNames::package) {
+            std::erase_if(own, [&](SymRef member) {
+                return !inherits_jvm(o, in_.rec(member.file), member.def);
+            });
+        }
+        if (!own.empty()) {
+            found = std::move(own);
+        }
+    }
+    return found;
 }
 
 bool BaseOrder::unwritten(const std::vector<SymRef>& members) const {
@@ -169,19 +239,9 @@ bool BaseOrder::hidden(const Line& line, std::size_t at, const std::vector<SymRe
     const auto in_front = [&](const Line::Gone& gone) {
         return at + gone.front >= line.classes.size();
     };
-    const auto may_be_here = [&](const Line::Gone& gone) { // several are called so
-        const auto& of = in_.rec(gone.of.file);
-        const auto base = named(gone);
-        if (in_.ws_.names.by_name(in_.consult(base.name)).empty()) {
-            return false;
-        }
-        Lookup there(in_.ws_, gone.of.file, of.surface(), in_.consulted_, in_.stems_);
-        there.at_ = base.begin;
-        return base.receiver.empty() &&
-               there.types_named(base.name, of.surface().defs.parent[gone.of.def]).found();
-    };
-    if (std::ranges::any_of(
-            line.gone, [&](const auto& gone) { return in_front(gone) && may_be_here(gone); })) {
+    if (std::ranges::any_of(line.gone, [&](const auto& gone) {
+            return in_front(gone) && may_be_here(gone.of, gone.row);
+        })) {
         return true;
     }
     if (what != For::super || !line.classes[at].open || std::ranges::none_of(line.gone, in_front) ||

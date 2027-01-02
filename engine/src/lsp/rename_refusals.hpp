@@ -83,8 +83,20 @@ void refuse_reserved(const Symbol& symbol, const DocView& view, const std::strin
 void refuse_new_name(const Symbol& symbol, const std::vector<indexer::SitePlace>& places,
                      const std::string& new_name, const indexer::NameScan& scan);
 
-/// When the reference at `cursor` of document `uri` is none of `sites`: an edge is of a whole
-/// function, and in `lib.open() + open()` one of the two is another's.
+/// Python: while one of `sites`, in a text that the index has not or of a symbol that it has not,
+/// is outside of the class that `symbol` is a member of, and `new_name` is `__load`, which is
+/// `_Till__load` there. Of the others refuse_new_name() says it.
+void refuse_mangled(Service& service, const Symbol& symbol, const std::vector<Site>& sites,
+                    const std::string& new_name, const std::stop_token& stop);
+
+/// While something of `folder`, another one of the workspace, whose index is `snap`, cannot be
+/// read, and may be of `family`: what is in it takes the name from this one, or does not.
+void refuse_unreadable(const Folder& folder, const indexer::IndexSnapshot& snap,
+                       std::string_view family, const std::string& name);
+
+/// When what is at `cursor` of document `uri`, and is no definition, is none of `sites`: an edge is
+/// of a whole function, and in `lib.open() + open()` one of the two is another's. So is the key of
+/// `{ open: 1 }`, and the word in `"open"`.
 void refuse_another(const Cursor& cursor, const Symbol& symbol, std::string_view uri,
                     const std::vector<Site>& sites);
 

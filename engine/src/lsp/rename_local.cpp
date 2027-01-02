@@ -3,12 +3,14 @@
 #include "analysis/extract/type_hints.hpp"
 #include "analysis/parse/node_parts.hpp"
 #include "engine/core/error.hpp"
+#include "index/called_variables.hpp"
 #include "lsp/features.hpp"
 #include "lsp/owners.hpp"
 #include "lsp/rename_labels.hpp"
 #include "lsp/rename_macros.hpp"
 
 #include <algorithm>
+#include <array>
 #include <iterator>
 #include <utility>
 
@@ -159,6 +161,60 @@ void check_scopes(const Local& local, const Places::Text& text, std::string_view
                          "); nothing was changed",
                      "choose a name that nothing there has");
     }
+}
+
+std::optional<std::set<std::uint32_t>> in_the_way(const DocView& view,
+                                                  const std::vector<std::uint32_t>& sites,
+                                                  std::string_view name, bool all_see, bool runs,
+                                                  const std::stop_token& stop) {
+    const LocalNames* names = view.names(stop);
+    if (names == nullptr) {
+        return std::nullopt;
+    }
+    const auto& variables = names->variables();
+    const auto language = view.language()->id();
+    constexpr std::array<std::string_view, 7> two{"bash", "elixir", "java",      "perl",
+                                                  "php",  "ruby",   "powershell"};
+    const bool apart =
+        std::ranges::find(two, language) != two.end(); // what runs has names of its own
+    const auto called = [&](const LocalNames::Use& use) {
+        return indexer::begins_arguments(std::string_view(view.text()).substr(use.end()), language);
+    };
+    std::set<std::uint32_t> out;
+    std::set<std::uint32_t> own; // what an import binds it to here
+    for (const auto begin : sites) {
+        const auto* use = names->at(begin);
+        if (use == nullptr || use->position != begin) {
+            continue; // a member of something: `till.total`
+        }
+        const bool bound = use->variable != LocalNames::kNoVariable;
+        if (bound) {
+            own.insert(use->variable);
+        }
+        all_see = all_see || !bound;
+        bool nearer = true;
+        for (const auto each : names->visible(begin)) {
+            const auto& other = variables[each];
+            nearer = nearer && !(bound && each == use->variable);
+            if (other.name == name && !(apart && runs && called(*use)) &&
+                (nearer || other.scope == variables[use->variable].scope)) {
+                out.insert(other.position);
+            }
+        }
+    }
+    for (const auto& use : names->uses()) {
+        if (use.name != name || (apart && called(use) != runs)) {
+            continue;
+        }
+        const auto seen = names->visible(use.position);
+        const auto at = std::ranges::find(seen, use.variable); // no variable: behind them all
+        if ((all_see && at == seen.end()) ||
+            std::ranges::any_of(seen.begin(), at,
+                                [&](std::uint32_t each) { return own.contains(each); })) {
+            out.insert(use.position);
+        }
+    }
+    return out;
 }
 
 void check_local_rename(Service& service, const Symbol& symbol, const std::stop_token& stop) {

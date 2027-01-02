@@ -2,11 +2,18 @@
 
 #include "analysis/extract/vocabulary.hpp"
 #include "engine/index/queries.hpp"
+#include "lsp/alike_defs.hpp"
+#include "lsp/ends.hpp"
+#include "lsp/other_names.hpp"
 #include "lsp/rename_refusals.hpp"
 #include "lsp/typed_kin.hpp"
+#include "lsp/unsaved_documents.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <iterator>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -116,6 +123,126 @@ RenameFamily rename_family(Service& service, const Symbol& symbol, const std::st
             return out;
         }
     }
+}
+
+namespace {
+
+/// The names of `type` and of each that is built on it in its folder.
+std::set<std::string> names_from(Service& service, const Symbol& type,
+                                 const std::stop_token& stop) {
+    std::set<std::string> out;
+    std::set<EndKey> seen;
+    std::vector<Symbol> open{type};
+    while (!open.empty()) {
+        const Symbol from = std::move(open.back());
+        open.pop_back();
+        if (seen.insert(key_of(from)).second) {
+            out.insert(from.name);
+            std::ranges::move(built_on(service, from, stop), std::back_inserter(open));
+        }
+    }
+    return out;
+}
+
+/// What the module of an import calls what the file calls `name`.
+std::string name_there(const FileFacts& facts, std::string_view name) {
+    const auto& imports = facts.imports;
+    for (std::size_t i = 0; i < std::min(imports.bound_names.size(), imports.exported_names.size());
+         ++i) {
+        const auto there = facts.str(imports.exported_names[i]);
+        if (facts.str(imports.bound_names[i]) == name && !there.empty()) {
+            return std::string(there);
+        }
+    }
+    return std::string(name);
+}
+
+} // namespace
+
+FarKin::FarKin(Service& service, const std::vector<Symbol>& renamed,
+               const indexer::SnapshotPtr& snap, std::stop_token stop)
+    : service_(service), stop_(std::move(stop)), places_(service) {
+    for (const Symbol& each : renamed) {
+        if (const auto def = def_of(service_, places_, snap, each, stop_); def && def->owner) {
+            types_.merge(names_from(service_, *def->owner, stop_));
+            bases_.merge(beyond(*def->owner));
+        }
+    }
+}
+
+std::set<std::string> FarKin::beyond(const Symbol& type) {
+    std::set<std::string> out;
+    std::set<EndKey> seen;
+    std::vector<Symbol> open{type};
+    while (!open.empty()) {
+        const Symbol from = std::move(open.back());
+        open.pop_back();
+        const auto at =
+            seen.insert(key_of(from)).second ? place(places_, from, stop_) : std::nullopt;
+        if (!at || at->facts == nullptr || at->def == kNone) {
+            continue;
+        }
+        std::set<std::string_view> said;
+        const auto& refs = at->facts->refs;
+        for (std::uint32_t r = 0; r < refs.size(); ++r) {
+            if (refs.context[r] == analysis::extract::RefContext::inherit &&
+                refs.enclosing[r] == at->def) {
+                said.insert(at->facts->written(r));
+            }
+        }
+        for (Symbol& base : bases_of(service_, from, stop_)) {
+            for (const auto name : names_in(*at->facts, base.name)) {
+                said.erase(name);
+            }
+            open.push_back(std::move(base));
+        }
+        for (const auto name : said) {
+            out.insert(name_there(*at->facts, name));
+        }
+    }
+    return out;
+}
+
+bool FarKin::meets(const indexer::SnapshotPtr& snap, const Symbol& other) {
+    const auto def = def_of(service_, places_, snap, other, stop_);
+    if (!def || !def->owner) {
+        return false;
+    }
+    const auto among = [](const std::set<std::string>& some, const std::set<std::string>& names) {
+        return std::ranges::any_of(some,
+                                   [&](const std::string& each) { return names.contains(each); });
+    };
+    return among(beyond(*def->owner), types_) ||
+           (!bases_.empty() && among(bases_, names_from(service_, *def->owner, stop_)));
+}
+
+std::vector<std::string> FarKin::in(const FolderPtr& folder, const indexer::SnapshotPtr& snap,
+                                    std::string_view language, const std::string& name) {
+    std::vector<std::string> out;
+    if (types_.empty()) {
+        return out; // no members
+    }
+    std::vector<Symbol> named;
+    for (const auto& document : unsaved_documents(service_, folder, *snap, language)) {
+        for (const auto def : document.view->declared(stop_).called(name)) {
+            Symbol typed =
+                asked_of(service_, folder, snap, document, stop_).symbol(def, true, name);
+            if (typed.row == kNoRow) {
+                named.push_back(std::move(typed));
+            }
+        }
+    }
+    for_same_name_rows(*snap, name, language, [&](Row row) {
+        named.push_back(symbol_for_row(service_, folder, snap, row, true, stop_));
+        return true;
+    });
+    for (const Symbol& each : named) {
+        const auto at = meets(snap, each) ? place(places_, each, stop_) : std::nullopt;
+        if (at) {
+            out.push_back(line_in(at->text, at->name.begin));
+        }
+    }
+    return out;
 }
 
 } // namespace ulsp::lsp::detail

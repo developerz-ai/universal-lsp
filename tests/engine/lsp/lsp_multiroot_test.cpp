@@ -102,12 +102,47 @@ protected:
         return request("textDocument/rename",
                        place.substr(0, place.size() - 1) + R"(,"newName":"fresh"})");
     }
+
+    /// The edits of `src/run.ts` there: `0:9 fresh`.
+    std::vector<std::string> written_in_desk(const Reply& r) const {
+        std::vector<std::string> out;
+        for (const auto& edit :
+             r.result().require("changes").require(uri("src/run.ts", desk())).elements()) {
+            const auto start = edit.require("range").require("start");
+            out.push_back(std::to_string(start.require("line").as_uint32()) + ":" +
+                          std::to_string(start.require("character").as_uint32()) + " " +
+                          std::string(edit.require("newText").as_string()));
+        }
+        return out;
+    }
 };
 
-TEST_F(LspTwoFolders, ARenameIsRefusedForWhatAnotherFolderImports) {
+// What the file does with it stays as it is.
+TEST_F(LspTwoFolders, ARenameWritesTheImportOfAnotherFolder) {
+    const Reply r = renamed(0);
+    ASSERT_EQ(r.error(), 0) << r.message();
+    EXPECT_EQ(changed(r), (std::set{uri("src/total.ts", shop()), uri("src/run.ts", desk())}));
+    EXPECT_EQ(written_in_desk(r), (std::vector<std::string>{"0:9 fresh as total"}));
+}
+
+// It hands `total` on, and who takes it from there is not asked.
+TEST_F(LspTwoFolders, ARenameWritesWhatAnotherFolderExportsAnew) {
+    spit(desk() / "src/run.ts", "export { total } from '../../shop/src/total';\n");
+    spit(desk() / "src/more.ts", "import { total } from './run';\nexport const more = total();\n");
+    settle_index();
+    const Reply r = renamed(0);
+    ASSERT_EQ(r.error(), 0) << r.message();
+    EXPECT_EQ(changed(r), (std::set{uri("src/total.ts", shop()), uri("src/run.ts", desk())}));
+    EXPECT_EQ(written_in_desk(r), (std::vector<std::string>{"0:9 fresh as total"}));
+}
+
+// No statement says it: `const { total } = require(...)`.
+TEST_F(LspTwoFolders, ARenameIsRefusedForWhatAnotherFolderRequires) {
+    spit(desk() / "src/run.js", "const { total } = require('../../shop/src/total');\ntotal();\n");
+    settle_index();
     const Reply r = renamed(0);
     EXPECT_NE(r.error(), 0);
-    EXPECT_NE(r.message().find("desk/src/run.ts:1"), std::string::npos) << r.message();
+    EXPECT_NE(r.message().find("desk/src/run.js:1"), std::string::npos) << r.message();
 }
 
 // `stow` of the other folder is its own.
@@ -137,17 +172,19 @@ TEST_F(LspTwoFolders, AnImportTakesTheNameThatTheModuleHas) {
     settle_index();
     EXPECT_EQ(renamed(0).error(), 0) << renamed(0).message();
     const Reply r = renamed(1);
-    EXPECT_NE(r.message().find("desk/src/run.ts:1"), std::string::npos) << r.message();
+    ASSERT_EQ(r.error(), 0) << r.message();
+    EXPECT_EQ(written_in_desk(r), (std::vector<std::string>{"0:9 fresh"}));
 }
 
-TEST_F(LspTwoFolders, ARenameIsRefusedForWhatWasTypedInAnotherFolder) {
+TEST_F(LspTwoFolders, ARenameWritesTheImportThatWasTypedInAnotherFolder) {
     const auto doc = uri("src/run.ts", desk());
     open(doc, slurp(desk() / "src/run.ts"), "typescript");
     notify("textDocument/didChange",
            R"({"textDocument":{"uri":")" + doc + R"(","version":2},"contentChanges":[{"text":)" +
                json_string("import { stow } from '../../shop/src/total';\nstow();\n") + "}]}");
     const Reply r = renamed(1);
-    EXPECT_NE(r.message().find("desk/src/run.ts:1"), std::string::npos) << r.message();
+    ASSERT_EQ(r.error(), 0) << r.message();
+    EXPECT_EQ(written_in_desk(r), (std::vector<std::string>{"0:9 fresh as stow"}));
 }
 
 // What the editor shows of it nobody here knows any more: it may import the name.
@@ -196,8 +233,7 @@ TEST_F(LspTwoFolders, ARenameIsRefusedForWhatCannotBeReadInAnotherFolder) {
               std::string::npos)
         << shut.message();
     // The rename itself looks again: no event says that it can be read.
-    EXPECT_NE(renamed(0).message().find("desk/src/run.ts:1"), std::string::npos)
-        << renamed(0).message();
+    EXPECT_EQ(written_in_desk(renamed(0)), (std::vector<std::string>{"0:9 fresh as total"}));
     EXPECT_EQ(renamed(1).error(), 0) << renamed(1).message();
 }
 #endif

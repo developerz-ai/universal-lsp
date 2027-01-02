@@ -163,6 +163,8 @@ opened or closed while the answer was worked out, whichever it is, `rename` and
 `willRenameFiles` answer `ContentModified` (-32801) and nothing is to be changed: a place
 found in one text is nowhere in the next, or somewhere else. So does the `rename` of what is only
 in an open document when a file was indexed meanwhile, but not for one of which nothing is indexed.
+And so does a `rename` when a file that has the name is not on the disk as the index read it: the
+watcher tells of a write late, or not at all once its limit is reached.
 
 ### While the index is not complete
 
@@ -203,12 +205,17 @@ shows each of them.
 
 Each folder has an index of its own, and `references`, the hierarchies and `rename` answer from the
 one that the document is in: what a file of another folder uses of it is not among the references.
-A rename is refused, with the places, where a file or an open document of another folder imports from
-this one and writes the name (`engine/src/lsp/other_folders.hpp`), while the index of another is not
-complete, and while something in another cannot be read. An import leads here by its path
+A rename writes in another folder one thing, the statement of a script that takes the name from the module
+that declares it with `export`: `import { sum as total } from '../shop/total'`, and nothing else in that file
+has to change. For any other way it is refused, with the places (`engine/src/lsp/other_folders.hpp`): a file or
+an open document of another folder that imports from this one, or is of its package, and writes the name where
+its own index does not know it; one that hands on all of a module, `export * from`; a method there that
+overrides one that is renamed, is overridden by it, or would be by the new name; and while the index of
+another is not complete, or something in it cannot be read. An import leads here by its path
 (`../shop/total`, or `../shop`, the folder itself), by the name of a package of this folder, or when it
 says the name of the folder, of the file or of a directory around that, and its own index does not know
-the module. To rename in both, open the folder that has both.
+the module. What a file of the other folder hands to its neighbours as a value, `export const till = new
+Till()`, is not followed. To rename in both, open the folder that has both.
 
 Every folder is a workspace leased from the process's registry until it is removed and no
 request uses it any more
@@ -366,14 +373,16 @@ Ruby's `area(w:)`, which hands on the variable of that name, becomes `area(width
 
 Rename never guesses: a target reached only through a candidate edge, a target
 with several equally proven definitions, a reference the resolver did not prove,
-a site whose text is no longer the old name, a place asked at that means another of the name (one
-of the two in `lib.open() + open()`), or a use of the name no edge explains
+a site whose text is no longer the old name, a place asked at that would stay as it is (one of the two
+in `lib.open() + open()`, the key of `{ open: 1 }`, a word in a comment or a string), or a use of the name no edge explains
 ([mcp.md](mcp.md#what-a-zero-says), open buffers read instead of the disk) makes it
 refuse with the sites listed and nothing changed; so does a use by an accessor of another language
 (Java's `getSize()` of Kotlin's `size`), or by a framework's rule (`belongs_to :customer`), and a new name
 that makes something else of the definition (`type` in Rust, `__len__`, Go's `open` where another package
-uses `Open`) or that another definition has beside it, where one of the two would hide the other: in the
-same scope, a type above or below, or the package, not an overload. The MCP `rename` tool shares both
+uses `Open`) or that something else has, where one of the two would hide the other: a definition in the
+same scope, a type above or below, or the package, and an overload that takes as many arguments, for a
+call may run that one then; and what the new name means where the old one is used, the `sum` of
+`def go(sum): return total() + sum`. In a buffer both are told by its text. The MCP `rename` tool shares both
 (`engine/index/reference_sites`, `engine/index/name_uses`) and adds `allow_heuristic` and
 `keep`; the LSP has no such switch. What is renamed with a type, from the type or from one
 of its constructors, is the same in both, and so is what makes several definitions one
@@ -382,7 +391,11 @@ symbol: those in one scope are renamed together, one that another file may add r
 what overrides it. Here the two differ in one thing: a base that is not indexed stops an editor's
 rename only where the method says that it overrides one (`override`, `@Override`, a Rust `impl` of a
 trait). A base that only may declare it stops the MCP tool alone, which can be told to go on: in an
-editor no method of a class with a framework's base could be renamed.
+editor no method of a class with a framework's base could be renamed. `prepareRename` refuses what no new
+name would pass: such an override, `mod title;`, a word of a sentence. What is found with the references
+or hangs on the new name, `rename` alone says. What a rename leaves where the name may mean the same is
+in a `window/showMessage`: the strings that spell it (`getattr(till, 'load')`), the members of a value that
+is taken to have another, the files that were not read.
 
 ### Extensions
 

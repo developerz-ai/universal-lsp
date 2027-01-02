@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <iterator>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -69,6 +70,23 @@ std::string made_of(const Symbol& symbol, const std::string& new_name,
         }
     }
     return {};
+}
+
+/// How code at byte `at` of a file of Python writes `name`, which a class mangles: `_Till__load` in
+/// one that is called `Till`, or `_Till`, and `__load` outside of any. The name of a class is none
+/// of its code.
+std::string mangled_at(const FileFacts& facts, std::uint32_t at, const std::string& name) {
+    const auto& defs = facts.defs;
+    for (auto def = enclosing_def(facts, at); def != kNone; def = defs.parent[def]) {
+        const auto& own = defs.name_range[def].bytes;
+        if (!analysis::extract::names_type(defs.kind[def]) || (own.begin <= at && at < own.end)) {
+            continue;
+        }
+        auto type = facts.str(defs.name[def]);
+        type.remove_prefix(std::min(type.find_first_not_of('_'), type.size()));
+        return type.empty() ? name : "_" + std::string(type) + name;
+    }
+    return name;
 }
 
 } // namespace
@@ -356,12 +374,76 @@ void refuse_new_name(const Symbol& symbol, const std::vector<indexer::SitePlace>
                            : ""));
 }
 
+void refuse_mangled(Service& service, const Symbol& symbol, const std::vector<Site>& sites,
+                    const std::string& new_name, const std::stop_token& stop) {
+    const bool fresh = symbol.row == kNoRow;
+    const bool mangles = new_name.starts_with("__") && !new_name.ends_with("__") &&
+                         new_name.find_first_not_of('_') != std::string::npos;
+    const auto language = !fresh        ? symbol.snap->symbols().language(symbol.row)
+                          : symbol.view ? std::string_view(symbol.view->facts(stop).language)
+                                        : std::string_view{};
+    const auto own = std::ranges::find(sites, true, &Site::declaration);
+    if (!mangles || language != "python" || own == sites.end()) {
+        return;
+    }
+    std::map<std::string_view, ViewPtr> views;
+    const auto written = [&](const Site& site) {
+        ViewPtr& view = views[site.text.uri];
+        view = view ? view : service.documents().view(site.text.uri);
+        return mangled_at(view->facts(stop), site.span.begin, new_name);
+    };
+    const auto here = written(*own);
+    std::vector<const Site*> outside;
+    for (const Site& site : sites) {
+        if ((fresh || site.text.version) && written(site) != here) {
+            outside.push_back(&site);
+        }
+    }
+    if (!outside.empty()) {
+        const auto type = std::string_view(here).substr(0, here.size() - new_name.size());
+        refuse("rename of `" + symbol.name + "` refused: `" + new_name + "` is " +
+                   (type.empty() ? "another name in every class, and one uses it"
+                                 : "`" + here + "` to all but the code of " +
+                                       std::string(type.substr(1)) + ", and it is used outside") +
+                   " (" + listed(outside) + "); nothing was changed",
+               "choose a name that they see");
+    }
+}
+
+void refuse_unreadable(const Folder& folder, const indexer::IndexSnapshot& snap,
+                       std::string_view family, const std::string& name) {
+    const auto& all = snap.status().unreadable;
+    if (all == nullptr) {
+        return;
+    }
+    const auto& languages = snap.languages();
+    std::string list;
+    std::size_t count = 0;
+    for (const auto& [path, reason, language] : *all) {
+        const bool may = language.empty() || languages.family(language) == family; // "": who knows
+        if (may && ++count <= uses_named) {
+            list += count == 1 ? "" : ", ";
+            list += path;
+            list += ": ";
+            list += reason;
+        }
+    }
+    if (count != 0) {
+        refuse("rename of `" + name + "` refused: " + std::to_string(count) + " path(s) of " +
+                   folder.uri + " cannot be read, and may take the name from this folder (" + list +
+                   (count > uses_named ? ", ..." : "") + "); nothing was changed",
+               "make it readable, or leave it out (`exclude` under [index] in that folder's "
+               "ulsp.toml)");
+    }
+}
+
 void refuse_another(const Cursor& cursor, const Symbol& symbol, std::string_view uri,
                     const std::vector<Site>& sites) {
     const bool written = std::ranges::any_of(sites, [&](const Site& site) {
-        return site.text.uri == uri && site.span.begin == cursor.begin;
+        return site.text.uri == uri && site.span.begin <= cursor.begin &&
+               cursor.begin < site.span.end;
     });
-    if (cursor.kind == Cursor::Kind::reference && cursor.name == symbol.name && !written) {
+    if (cursor.kind != Cursor::Kind::definition && cursor.name == symbol.name && !written) {
         refuse("rename of `" + cursor.name +
                    "` refused: the one at the cursor is not the one of that name that is known "
                    "here; nothing was changed",

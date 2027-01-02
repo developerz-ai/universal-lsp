@@ -304,6 +304,10 @@ void leave_supers(Service& service, Places& places, const Symbol& symbol,
 
 rpc::MutVal prepare(Service& service, rpc::RequestContext& context, const ViewPtr& view) {
     const auto t = rename_target(service, context, view);
+    if (!t.symbol.local || t.symbol.local->shared) {
+        // It overrides a library's method, or a file is found by it: whatever the new name.
+        refuse_module_file(rename_family(service, t.symbol, context.stop()).symbol);
+    }
     rpc::MutDoc& out = context.out();
     rpc::MutVal result = out.object();
     out.set(result, "range",
@@ -376,7 +380,8 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
     refuse_unseen(service, symbol, renamed, bare, stop);
     refuse_new_name(symbol, indexed_places(files, symbol, sites).places, bare,
                     name_scan(service, symbol, 0, stop));
-    refuse_taken(service, places, renamed, family, bare, stop);
+    refuse_mangled(service, symbol, sites, bare, stop);
+    refuse_taken(service, places, {renamed, family, sites, files}, bare, stop);
     const auto names = new_texts(service, files, symbol, sites, new_name, stop);
     edits.reserve(edits.size() + sites.size());
     for (std::size_t i = 0; i < sites.size(); ++i) { // before one that begins there
@@ -402,7 +407,7 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
             refuse_left(places, twin, edited, stay, stop);
         }
     }
-    refuse_other_folders(service, renamed, stop);
+    auto elsewhere = edits_elsewhere(service, places, renamed, bare, stop);
     if (own) {
         check_scopes(*own, places.doc(own->view), bare, stop);
     }
@@ -414,7 +419,14 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
                             "changed",
                             "ask again");
     }
-    return workspace_edit(service, context.out(), edits, texts, file);
+    if (snap) {
+        refuse_written_since(service, *target.folder, *snap, symbol.name, edits);
+    }
+    const auto left = what_stays(service, symbol, uses, edited);
+    std::ranges::move(elsewhere, std::back_inserter(edits));
+    const auto out = workspace_edit(service, context.out(), edits, texts, file);
+    show_info(service, left);
+    return out;
 }
 
 } // namespace

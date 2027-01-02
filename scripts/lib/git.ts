@@ -59,8 +59,15 @@ export async function changedFiles(baseRef = 'origin/main', root = REPO_ROOT): P
   if (base.code !== 0) return [UNKNOWN_BASE];
   add(base.stdout);
 
-  add((await run(['git', 'diff', '-z', '--no-renames', '--name-only', 'HEAD'], root)).stdout);
-  add((await run(['git', 'ls-files', '-z', '--others', '--exclude-standard'], root)).stdout);
+  // Nor are these two skipped: without them what nobody committed yet is checked by nothing.
+  for (const argv of [
+    ['diff', '-z', '--no-renames', '--name-only', 'HEAD'],
+    ['ls-files', '-z', '--others', '--exclude-standard'],
+  ]) {
+    const local = await run(['git', ...argv], root);
+    if (local.code !== 0) return [UNKNOWN_BASE];
+    add(local.stdout);
+  }
 
   return [...merged].sort();
 }
@@ -118,7 +125,8 @@ export async function filesAt(
   return (path) => files.get(path);
 }
 
-export async function trackedFiles(globs: string[] = []): Promise<string[]> {
-  const res = await run(['git', 'ls-files', ...globs], REPO_ROOT);
-  return res.stdout.split('\n').filter(Boolean);
+export async function trackedFiles(globs: string[] = [], root = REPO_ROOT): Promise<string[]> {
+  const res = await run(['git', 'ls-files', '-z', ...globs], root);
+  if (res.code !== 0) throw new GitListError(res.code, res.stderr);
+  return splitPaths(res.stdout);
 }

@@ -89,7 +89,9 @@ void Collector::title_tests() {
     }
     std::pmr::unordered_set<std::string_view> own(scratch_);
     for (const auto& d : defs_) {
-        own.insert(parse::node_text(d.name, source_));
+        if (!no_defs_.contains(d.node.id)) { // `const test = require("node:test")` is an import
+            own.insert(parse::node_text(d.name, source_));
+        }
     }
     for (const auto& t : tests_) {
         const bool named = !ts_node_is_null(t.name) && !zero_width(t.name);

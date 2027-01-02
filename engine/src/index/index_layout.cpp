@@ -1,15 +1,26 @@
 #include "index/index_layout.hpp"
 
+#include "analysis/extract/code_words.hpp"
 #include "analysis/search/query_parse.hpp"
 #include "index/workspace_words.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <utility>
 
 namespace ulsp::indexer {
 namespace {
 
 using analysis::search::normalize;
+
+/// What PathWords::letters() keeps.
+bool in_a_word(char c) {
+    return analysis::extract::name_byte(c) && c != '_';
+}
+
+char upper(char c) {
+    return c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c;
+}
 
 /// Every quoted string that follows `key` in a config document.
 template <class Fn>
@@ -40,6 +51,7 @@ void read_config(const FileRecord& record, PathWords& out) {
     const auto declare = [&](std::string_view name) {
         if (const auto parts = spec_components(name); !parts.empty()) {
             out.declared.insert(PathWords::key(normalize(parts.front())));
+            out.spelled.insert(PathWords::key(PathWords::letters(parts.front())));
         }
     };
     if (record.path.ends_with("package.json") || record.path.ends_with("composer.json")) {
@@ -54,6 +66,63 @@ void read_config(const FileRecord& record, PathWords& out) {
                 out.declared.insert(PathWords::key(normalize(part)));
             }
         }
+    }
+}
+
+/// `tillBox` of `till-box`.
+std::string camel(std::string_view written) {
+    std::string name;
+    bool begins = false;
+    for (const char c : written) {
+        if (in_a_word(c)) {
+            name += begins ? upper(c) : c;
+            begins = false;
+        } else {
+            begins = !name.empty();
+        }
+    }
+    return name;
+}
+
+/// `TillBox` of `till-box`.
+std::string pascal(std::string_view written) {
+    std::string name = camel(written);
+    if (!name.empty()) {
+        name.front() = upper(name.front());
+    }
+    return name;
+}
+
+/// Adds what a framework calls a file of scripts where nothing in the code imports it: `tillBox`
+/// and `TillBox` for till-box.ts.
+void add_handed_names(std::string_view stem, PathWords& out) {
+    if (!std::ranges::all_of(stem, in_a_word)) {
+        out.spelled.insert(PathWords::key(camel(stem)));
+        out.spelled.insert(PathWords::key(pascal(stem)));
+    }
+}
+
+/// The same of a component: `Till` for till.vue, and as Nuxt has it `StoreTill` and `TillBox` for
+/// components/store/till.vue and components/till-box/index.vue.
+void add_component_names(std::string_view path, PathWords& out) {
+    constexpr std::string_view root = "components/";
+    const auto last = path.rfind('/') + 1; // npos + 1 is 0
+    const auto stem = path.substr(last, path.substr(last).find('.'));
+    std::string name = pascal(stem);
+    out.spelled.insert(PathWords::key(name));
+    const auto at = path.starts_with(root) ? 0 : path.find("/components/") + 1;
+    if (last == 0 || (at == 0 && !path.starts_with(root))) {
+        return;
+    }
+    name = stem == "index" ? std::string{} : name;
+    auto folders = path.substr(at + root.size(), last - at - root.size());
+    while (!folders.empty()) { // each ends in its slash
+        folders.remove_suffix(1);
+        const auto begin = folders.rfind('/') + 1;
+        name.insert(0, pascal(folders.substr(begin)));
+        out.spelled.insert(PathWords::key(name));
+        out.declared.insert(PathWords::key(normalize(name))); // no file is called so
+        folders = folders.substr(0, begin);
     }
 }
 
@@ -77,7 +146,16 @@ PathWords words_of(std::span<const RecordPtr> files, std::string_view group) {
             }
             const auto segment = path.substr(begin, slash - begin);
             const bool last = slash == path.size();
-            std::string word = normalize(last ? segment.substr(0, segment.find('.')) : segment);
+            const auto called = last ? segment.substr(0, segment.find('.')) : segment;
+            std::string word = normalize(called);
+            out.spelled.insert(PathWords::key(PathWords::letters(called)));
+            if (last && group == "typescript") {
+                add_handed_names(called, out);
+                if (const auto language = record->language();
+                    language == "vue" || language == "svelte" || language == "astro") {
+                    add_component_names(path, out);
+                }
+            }
             if (!above.empty()) {
                 out.pairs.insert(PathWords::key(above.append("/").append(word)));
             }
@@ -90,6 +168,12 @@ PathWords words_of(std::span<const RecordPtr> files, std::string_view group) {
 }
 
 } // namespace
+
+std::string PathWords::letters(std::string_view word) {
+    std::string out;
+    std::ranges::copy_if(word, std::back_inserter(out), in_a_word);
+    return out;
+}
 
 std::vector<std::string_view> spec_components(std::string_view spec) {
     std::vector<std::string_view> out;

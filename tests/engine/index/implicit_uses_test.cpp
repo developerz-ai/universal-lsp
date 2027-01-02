@@ -312,7 +312,8 @@ TEST_F(ImplicitUsesOfOthers, NorAreTheyInTheOtherLanguages) {
 using SaveEquivalence = IndexFixture;
 
 TEST_F(SaveEquivalence, PhpTraitQueryDoesNotCountAPrefix) {
-    // At the query bound: the trait, 128 users and 127 distinct bases make 256 types.
+    // The trait, 128 users and 127 distinct bases make 256 types: as many as the bound that is
+    // asked for here. Without one a class that is built on by more is gone through to its end.
     constexpr int kBases = 127;
     fs::remove_all(repo());
     spit(repo() / "Soft.php", "<?php\ntrait Soft { function perform() {} }\n"
@@ -340,7 +341,7 @@ TEST_F(SaveEquivalence, PhpTraitQueryDoesNotCountAPrefix) {
     fresh.cache_dir.reset();
     const auto extracted = open(std::move(fresh))->settle().snapshot;
     const auto check = [&](bool rank, bool reverse, std::size_t shards, const Names& expected,
-                           bool complete) {
+                           bool within) {
         SCOPED_TRACE(testing::Message() << rank << '/' << reverse << '/' << shards);
         std::vector<std::shared_ptr<indexer::FileRecord>> upserts;
         for (const auto& record : extracted->files()) {
@@ -363,8 +364,11 @@ TEST_F(SaveEquivalence, PhpTraitQueryDoesNotCountAPrefix) {
         const auto rows = indexer::resolve_symbol(*snap, "Soft::perform");
         ASSERT_EQ(rows.size(), 1U);
         const auto node = snap->row_node(rows.front());
+        const auto bounded = indexer::overridden_beside(*snap, node, 256);
+        EXPECT_EQ(bounded.complete, within);
+        EXPECT_EQ(bounded.targets.empty(), !within); // no prefix of them
         const auto beside = indexer::overridden_beside(*snap, node);
-        EXPECT_EQ(beside.complete, complete);
+        EXPECT_TRUE(beside.complete);
         Names targets;
         for (const auto target : beside.targets) {
             targets.push_back(indexer::view(*snap, target).name);
@@ -375,12 +379,8 @@ TEST_F(SaveEquivalence, PhpTraitQueryDoesNotCountAPrefix) {
         const indexer::NameScan scan{.root = repo()};
         indexer::ScanTime time(scan);
         indexer::ThroughBases(*snap, scan, time).tell(node, uses);
-        EXPECT_EQ(uses.complete, complete);
-        EXPECT_EQ(uses.relationship_limited, !complete);
-        if (!complete) {
-            EXPECT_TRUE(uses.overridden.empty());
-            EXPECT_EQ(uses.through, 0U);
-        }
+        EXPECT_TRUE(uses.complete);
+        EXPECT_FALSE(uses.relationship_limited);
         const auto unused = indexer::unreferenced(*snap, snap->languages(), {true, {"Soft.php"}});
         EXPECT_EQ(std::ranges::find(unused, rows.front()), unused.end());
         const auto control = indexer::resolve_symbol(*snap, "Control::never");
@@ -396,7 +396,7 @@ TEST_F(SaveEquivalence, PhpTraitQueryDoesNotCountAPrefix) {
     for (bool rank : {false, true}) {
         for (bool reverse : {false, true}) {
             check(rank, reverse, 3, at_limit, true);
-            check(rank, reverse, paths.size(), {}, false);
+            check(rank, reverse, paths.size(), at_limit, false);
         }
     }
 }

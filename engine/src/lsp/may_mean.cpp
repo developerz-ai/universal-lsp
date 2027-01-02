@@ -209,7 +209,9 @@ bool MayMean::behind(const Writer& in, const Behind& what) {
         return true;
     }
     if (what.path) {
-        return here(in, {root}); // `std::run()` is not
+        // `std::run()` is not, but for what a std.rs has.
+        return names_its_file({root}) ||
+               (!words_->outside_name(root, language) && here(in, {root}));
     }
     if (scope_named(indexer::last_part(what.receiver))) {
         return true;

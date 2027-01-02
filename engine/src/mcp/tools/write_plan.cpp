@@ -3,6 +3,7 @@
 #include "analysis/parse/language_registry.hpp"
 #include "engine/core/count.hpp"
 #include "engine/core/hash.hpp"
+#include "engine/core/helpers.hpp"
 #include "engine/core/one_line.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/edit/move_files.hpp"
@@ -108,9 +109,6 @@ namespace {
 /// A longer call is not repeated in an answer: its caller has it.
 constexpr std::size_t max_repeated = 4000;
 
-/// The lines above the body, and a few places to keep in a call that is offered.
-constexpr std::size_t around = 3000;
-
 /// The frame of an apply that did not write every file: refused (a file
 /// drifted) or error, and which files have the new text all the same.
 render::Frame unfinished(const WriteRequest& request, const std::vector<std::string>& paths,
@@ -158,52 +156,6 @@ std::string moved_diff(const std::string& from, const std::string& to, const Fil
 
 } // namespace
 
-bool refuses(const ToolEnv& env, const WriteRequest& request, const FilePlan& plan,
-             std::string_view after_text, render::Frame& f) {
-    const auto& languages = env.snap->languages();
-    const auto& language = language_of(*env.snap, plan.file);
-    const auto& path = env.snap->files()[plan.file]->path;
-    const auto stop = env.deadline.stop();
-    const auto before =
-        edit::read_definitions(languages, language, plan.before, plan.aim.row, stop);
-    const auto after =
-        edit::read_definitions(languages, language, after_text, analysis::extract::kNone, stop);
-    std::string why;
-    if (after.syntax_errors > before.syntax_errors) {
-        why = "parse_errors";
-        f.summary = "the edit would add " +
-                    std::to_string(after.syntax_errors - before.syntax_errors) +
-                    " parse errors to " + path + "; nothing was written";
-        f.body = "\nfix: write a text that parses, then make the call again\n";
-    } else if (const auto harmed = edit::harm(before, plan.edits, after, plan.aim);
-               !harmed.empty()) {
-        why = "other_definitions";
-        f.summary = request.target + ": it would change " + std::to_string(harmed.size()) +
-                    (harmed.size() == 1 ? " other definition" : " other definitions") + " of " +
-                    path + "; nothing was written";
-        f.body = "\nother definitions it would change (" + std::to_string(harmed.size()) + "):\n";
-        constexpr std::size_t listed = 20;
-        for (std::size_t i = 0; i < std::min(harmed.size(), listed); ++i) {
-            f.body += definition_line(before, path, harmed[i].row) + "  " +
-                      (harmed[i].change.empty() ? "would be gone" : harmed[i].change) + "\n";
-        }
-        if (harmed.size() > listed) {
-            f.body += "- +" + std::to_string(harmed.size() - listed) + " more\n";
-        }
-        f.body += "fix: write a text that leaves them as they are, or edit the file by hand\n";
-    } else {
-        return false;
-    }
-    f.status = "refused";
-    const auto taken = f.body.size() + around;
-    BoundedDiff shown(f.cap > taken ? f.cap - taken : 0);
-    shown.add(path, core::visible(edit::unified_diff(path, plan.before, plan.edits)),
-              plan.edits.size());
-    f.body = shown.text() + f.body;
-    audit(env, request, "refused_" + why + " file=" + path);
-    return true;
-}
-
 void audit(const ToolEnv& env, const WriteRequest& request, const std::string& result) {
     if (env.host != nullptr) {
         env.host->audit("tool=" + request.tool + " target=" + request.target +
@@ -247,7 +199,7 @@ void offer_apply(render::Frame& frame, const render::Call& again) {
 
 std::size_t room_beside(const render::Frame& frame, const render::Call& again) {
     const auto size = render::to_string(again).size();
-    const auto taken = around + (size > max_repeated ? 0 : 2 * size);
+    const auto taken = around_the_body + (size > max_repeated ? 0 : 2 * size);
     return frame.cap > taken ? frame.cap - taken : 0;
 }
 
@@ -373,16 +325,26 @@ render::Frame commit(const ToolEnv& env, const WriteRequest& request) {
     std::optional<edit::FileMove> moved;
     std::vector<std::string> writes;
     std::size_t edits = 0;
-    for (const auto& plan : request.files) {
+    // Both texts of each file are read for it, which for a name in thousands of files is nearly all
+    // the time that the answer takes.
+    std::vector<std::string> texts(request.files.size());
+    std::vector<char> stand(request.files.size()); // no vector<bool>: each has a byte of its own
+    core::Helpers(env.threads_to_use()).each(request.files.size(), [&](std::size_t i) {
+        const auto& plan = request.files[i];
+        texts[i] = edit::apply_edits(plan.before, plan.edits);
+        stand[i] = stands(env, plan, texts[i]) ? 1 : 0;
+    });
+    for (std::size_t i = 0; i < request.files.size(); ++i) {
+        const auto& plan = request.files[i];
         const auto& rec = *snap.files()[plan.file];
         const bool moves = request.last == plan.file && !request.last_to.empty();
         const auto on_disk = env.root / core::path_from_utf8(rec.path);
-        auto after = edit::apply_edits(plan.before, plan.edits);
+        auto& after = texts[i];
         paths.push_back(rec.path);
         writes.push_back(written_in(rec.path, plan.before, plan.edits) +
                          (moves ? "\n" + request.last_to : std::string()));
         edits += plan.edits.size();
-        if (refuses(env, request, plan, after, f)) {
+        if (stand[i] == 0 && refuses(env, request, plan, after, f)) {
             return f;
         }
         diffs.push_back(core::visible(moves

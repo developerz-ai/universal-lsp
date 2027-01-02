@@ -80,6 +80,16 @@ bool FileNames::given_anew(const NameSubject& subject, Row row) const {
         (language_->id() == "php" && t.kind[row] != t.kind[ours])) {
         return false;
     }
+    // In Rust only what a trait has is given anew, whatever the names of two structs are related
+    // by.
+    const auto of_a_struct = [&](Row each) {
+        const Row type = type_of_member(snap_, each);
+        return type != kNoIndex && analysis::graph::names_type(t.kind[type]) &&
+               t.kind[type] != NodeKind::interface;
+    };
+    if (language_->id() == "rust" && of_a_struct(row) && of_a_struct(ours)) {
+        return false;
+    }
     // The body of an enum's constant is a class below the enum.
     const auto of_a_constant = [&](Row each) {
         return enum_around(t, each) != analysis::index::SymbolTable::kNoRow;

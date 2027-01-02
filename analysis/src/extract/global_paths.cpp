@@ -4,8 +4,106 @@
 
 #include <algorithm>
 #include <array>
+#include <span>
 
 namespace ulsp::analysis::extract::detail {
+namespace {
+
+// What is reserved and is no scope, sorted. `crate`, `self` and `super` of Rust are one; `final`
+// and `override` of C++ may be a name.
+constexpr auto kCpp = std::to_array<std::string_view>({"alignas",
+                                                       "alignof",
+                                                       "and",
+                                                       "asm",
+                                                       "auto",
+                                                       "bool",
+                                                       "break",
+                                                       "case",
+                                                       "catch",
+                                                       "char",
+                                                       "char16_t",
+                                                       "char32_t",
+                                                       "char8_t",
+                                                       "class",
+                                                       "co_await",
+                                                       "co_return",
+                                                       "co_yield",
+                                                       "concept",
+                                                       "const",
+                                                       "const_cast",
+                                                       "consteval",
+                                                       "constexpr",
+                                                       "constinit",
+                                                       "continue",
+                                                       "decltype",
+                                                       "default",
+                                                       "delete",
+                                                       "do",
+                                                       "double",
+                                                       "dynamic_cast",
+                                                       "else",
+                                                       "enum",
+                                                       "explicit",
+                                                       "export",
+                                                       "extern",
+                                                       "false",
+                                                       "float",
+                                                       "for",
+                                                       "friend",
+                                                       "goto",
+                                                       "if",
+                                                       "inline",
+                                                       "int",
+                                                       "long",
+                                                       "mutable",
+                                                       "namespace",
+                                                       "new",
+                                                       "noexcept",
+                                                       "not",
+                                                       "nullptr",
+                                                       "operator",
+                                                       "or",
+                                                       "private",
+                                                       "protected",
+                                                       "public",
+                                                       "register",
+                                                       "reinterpret_cast",
+                                                       "requires",
+                                                       "return",
+                                                       "short",
+                                                       "signed",
+                                                       "sizeof",
+                                                       "static",
+                                                       "static_assert",
+                                                       "static_cast",
+                                                       "struct",
+                                                       "switch",
+                                                       "template",
+                                                       "this",
+                                                       "thread_local",
+                                                       "throw",
+                                                       "true",
+                                                       "try",
+                                                       "typedef",
+                                                       "typeid",
+                                                       "typename",
+                                                       "union",
+                                                       "unsigned",
+                                                       "using",
+                                                       "virtual",
+                                                       "void",
+                                                       "volatile",
+                                                       "wchar_t",
+                                                       "while",
+                                                       "xor"});
+constexpr auto kRust = std::to_array<std::string_view>(
+    {"as",     "async", "await", "break",  "const", "continue", "dyn",    "else",   "enum",
+     "extern", "false", "fn",    "for",    "if",    "impl",     "in",     "let",    "loop",
+     "match",  "mod",   "move",  "mut",    "pub",   "ref",      "return", "static", "struct",
+     "trait",  "true",  "type",  "unsafe", "use",   "where",    "while",  "yield"});
+static_assert(std::ranges::is_sorted(kCpp) && std::ranges::is_sorted(kRust));
+
+} // namespace
 
 bool starts_global(std::string_view s, std::uint32_t at, GlobalPath how) {
     if (how == GlobalPath::none) {
@@ -23,11 +121,11 @@ bool starts_global(std::string_view s, std::uint32_t at, GlobalPath how) {
     if (word.empty()) {
         return before == 0 || (s[before - 1] != '>' && s[before - 1] != ')');
     }
-    constexpr std::array keywords{
-        std::string_view{"return"},    std::string_view{"case"},     std::string_view{"else"},
-        std::string_view{"do"},        std::string_view{"throw"},    std::string_view{"new"},
-        std::string_view{"co_return"}, std::string_view{"co_await"}, std::string_view{"co_yield"}};
-    return before < at && std::ranges::find(keywords, word) != keywords.end();
+    const std::span<const std::string_view> reserved =
+        how == GlobalPath::rust ? std::span<const std::string_view>(kRust) : kCpp;
+    const auto front = s.substr(0, before - word.size());
+    const bool raw = how == GlobalPath::rust && front.ends_with("r#"); // `r#dyn` is a name
+    return before < at && !raw && std::ranges::binary_search(reserved, word);
 }
 
 } // namespace ulsp::analysis::extract::detail

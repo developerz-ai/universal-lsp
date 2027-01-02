@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <optional>
+#include <utility>
 
 namespace ulsp::indexer {
 
@@ -30,6 +31,15 @@ std::string_view speech(std::string_view language) noexcept {
     return language;
 }
 
+namespace {
+
+/// What a path of Rust into its own crate begins with.
+bool is_rust_root(std::string_view word) {
+    return word == "crate" || word == "self" || word == "super";
+}
+
+} // namespace
+
 bool WorkspaceWords::scope_named(std::string_view word) const {
     const auto& t = snap_.symbols();
     return std::ranges::any_of(snap_.exact(word), [&](analysis::index::Row row) {
@@ -37,6 +47,35 @@ bool WorkspaceWords::scope_named(std::string_view word) const {
         return (kind == analysis::graph::NodeKind::module || analysis::graph::names_type(kind)) &&
                speech(t.language(row)) == speech_;
     });
+}
+
+bool WorkspaceWords::outside_name(std::string_view name, std::string_view language) {
+    if (language == "rust") {
+        if (name.starts_with('$')) {
+            return false; // `$crate`, and what a macro is given may be anything
+        }
+        name.remove_prefix(name.starts_with("r#") ? 2 : 0); // `r#type` is called `type`
+    }
+    if (outside(name, language)) {
+        return true;
+    }
+    // By speech(). Ruby loads `JSON` from json.rb, `Till` of OCaml is the file till.ml, and a class
+    // of PHP has no case.
+    constexpr std::array<std::string_view, 9> exact{
+        "c", "csharp", "dart", "go", "java", "python", "rust", "swift", "typescript"};
+    if (std::ranges::find(exact, speech(language)) == exact.end() || name.empty() ||
+        (language == "rust" && is_rust_root(name))) {
+        return false;
+    }
+    const auto& t = snap_.symbols();
+    const auto called = PathWords::letters(name);
+    const auto called_so = [&](analysis::index::Row row) {
+        const auto kind = t.kind[row];
+        return PathWords::letters(t.name(row)) == called && speech(t.language(row)) == speech_ &&
+               (kind == analysis::graph::NodeKind::module || analysis::graph::names_type(kind));
+    };
+    return !paths().spelled.contains(PathWords::key(called)) &&
+           std::ranges::none_of(snap_.exact(analysis::search::normalize(name)), called_so);
 }
 
 bool WorkspaceWords::inside(const std::vector<std::string>& parts) const {
@@ -49,6 +88,19 @@ bool WorkspaceWords::inside(const std::vector<std::string>& parts) const {
     // `org.junit` under `src/main/java/org/acme`: a shared first directory only.
     return paths_->dirs.contains(key) &&
            (parts.size() == 1 || paths_->pairs.contains(PathWords::key(first + "/" + parts[1])));
+}
+
+bool WorkspaceWords::related(std::string_view a, std::string_view b) {
+    std::pair<std::string, std::string> both{a, b};
+    {
+        const std::scoped_lock lock(related_mutex_);
+        if (const auto known = related_.find(both); known != related_.end()) {
+            return known->second;
+        }
+    }
+    const bool are = related_types(snap_, a, b); // two that ask at once both find out
+    const std::scoped_lock lock(related_mutex_);
+    return related_.try_emplace(std::move(both), are).first->second;
 }
 
 const std::vector<HandedAlias>& WorkspaceWords::aliases_handed() {
@@ -103,9 +155,8 @@ bool WorkspaceWords::outside(std::string_view spec, std::string_view language) {
         return false;
     }
     if (language == "rust") {
-        constexpr std::array<std::string_view, 3> own{"crate", "self", "super"};
         constexpr std::array<std::string_view, 4> standard{"std", "core", "alloc", "procmacro"};
-        if (std::ranges::find(own, parts.front()) != own.end()) {
+        if (is_rust_root(parts.front())) {
             return false;
         }
         if (std::ranges::find(standard, parts.front()) != standard.end()) {

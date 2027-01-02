@@ -29,6 +29,31 @@ void PrintTo(const QualifiedRename& c, std::ostream* out) {
 
 const std::vector<QualifiedRename>& qualified_renames() {
     static const std::vector<QualifiedRename> kCases{
+        // `ns ::Till` is a path and `const ::Till` is none: what stands before the sign tells.
+        {"CppFromTheGlobalNamespaceBehindAWord",
+         {{"till.h", "#pragma once\nstruct Till { int id; };\n"},
+          {"use.cpp", "#include \"till.h\"\n#include <vector>\n"
+                      "typedef ::Till A;\ntypedef const ::Till B;\ntypedef ::Till *C;\n"
+                      "typedef ::Till (*D)(const ::Till &);\ntypedef std::vector<::Till> E;\n"
+                      "using ::Till;\nextern ::Till one;\nstatic\n    ::Till two;\n"
+                      "const ::Till &get(const ::Till &a);\n"
+                      "struct S : public ::Till { friend struct ::Till; };\n"
+                      "int f(void *m) {\n  try { } catch (const ::Till &e) { return e.id; }\n"
+                      "  return sizeof(::Till) + (new ::Till())->id;\n}\n"}},
+         true},
+        {"RustFromTheRootBehindAWord",
+         {{"src/lib.rs", "pub trait Till {}\n"},
+          {"Cargo.toml", "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"},
+
+          {"src/main.rs", "struct Desk;\nimpl ::shop::Till for Desk {}\n"
+                          "fn run(t: &dyn ::shop::Till) -> Box<dyn ::shop::Till> {\n"
+                          "    Box::new(Desk)\n}\nfn main() {}\n"}},
+         true},
+        {"RubyFromTheRootBehindAWord",
+         {{"till.rb", "class Till\nend\n"},
+          {"desk.rb", "class Desk < ::Till\n  def run\n    return ::Till if ::Till\n"
+                      "    raise ::Till unless is_a? ::Till\n  end\nend\n"}},
+         true},
         {"Java",
          {{"shop/Till.java", "package shop;\npublic class Till {\n"
                              "  public static int make() { return 1; }\n"

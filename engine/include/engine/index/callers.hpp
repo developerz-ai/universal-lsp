@@ -80,7 +80,13 @@ struct BesideOverrides {
     bool complete = true;
 };
 
-BesideOverrides overridden_beside(const IndexSnapshot& snap, std::uint32_t node);
+/// More classes than this, with the method's own, are not gone through. Far past what is built on
+/// one class in any repository: `Disposable` of vscode has some thousands, and a method of it that
+/// is not looked for to the end can never be renamed.
+inline constexpr std::size_t kMostBeside = std::size_t{1} << 16U;
+
+BesideOverrides overridden_beside(const IndexSnapshot& snap, std::uint32_t node,
+                                  std::size_t most_classes = kMostBeside);
 
 /// What overrides or implements `node`, and what overrides that, the nearest first; of an attribute
 /// attribute_below(). A change of the method is one of them all. Of a method that only runs the
@@ -169,7 +175,8 @@ std::vector<ReferenceSite> short_sites(const IndexSnapshot& snap, std::uint32_t 
 
 /// Those of alias_sites, and the accessors in another language that override `node` or that
 /// it overrides: each is wrong once `node` alone has another name.
-std::vector<ReferenceSite> accessor_sites(const IndexSnapshot& snap, std::uint32_t node);
+std::vector<ReferenceSite> accessor_sites(const IndexSnapshot& snap, std::uint32_t node,
+                                          FileRefs* read = nullptr);
 
 } // namespace ulsp::indexer
 

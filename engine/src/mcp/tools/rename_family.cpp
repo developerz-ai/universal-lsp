@@ -1,5 +1,7 @@
 #include "mcp/tools/rename_family.hpp"
 
+#include "engine/core/hash.hpp"
+#include "engine/core/path_encoding.hpp"
 #include "engine/index/symbol_parts.hpp"
 #include "mcp/tools/common.hpp"
 
@@ -103,6 +105,9 @@ std::string outside_reason(const indexer::IndexSnapshot& snap, const indexer::Na
                      method_of(snap, family);
 }
 
+namespace {
+
+/// Those among `uses` that `keep` does not name.
 std::vector<std::uint32_t> open_definitions(const indexer::IndexSnapshot& snap,
                                             const std::string& name,
                                             const std::vector<indexer::NameUse>& uses,
@@ -125,6 +130,36 @@ std::vector<std::uint32_t> open_definitions(const indexer::IndexSnapshot& snap,
         }
     }
     return out;
+}
+
+} // namespace
+
+indexer::NameUses uses_in_rounds(const ToolEnv& env, const RenameParams& params, std::uint32_t node,
+                                 indexer::NameFamily& family, const indexer::NameScan& scan) {
+    const auto& snap = *env.snap;
+    const std::string name(snap.symbols().name(snap.graph().ref(node).row));
+    const auto of_one = name_scan(env, rename_limit);
+    const auto call =
+        core::hash128(core::path_to_utf8(env.root) + '\n' + std::to_string(snap.status().epoch) +
+                      ' ' + std::to_string(node) + params.keep.json());
+    auto rounds = env.session == nullptr ? SessionState::Rounds{} : env.session->rounds_of(call);
+    for (const auto& taken : rounds) {
+        indexer::take_in(snap, family, taken, of_one);
+    }
+    while (true) {
+        auto uses = indexer::family_uses(snap, family, scan);
+        if (!uses.complete && env.deadline.passed()) {
+            return uses;
+        }
+        auto open = open_definitions(snap, name, uses.unexplained, params.keep);
+        if (!indexer::take_in(snap, family, open, of_one)) {
+            return uses;
+        }
+        rounds.push_back(std::move(open));
+        if (env.session != nullptr) {
+            env.session->note_rounds(call, rounds);
+        }
+    }
 }
 
 std::string renamed_all_the_same(const indexer::IndexSnapshot& snap,

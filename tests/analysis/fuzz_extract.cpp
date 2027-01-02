@@ -11,8 +11,11 @@
 // `--gcc-install-dir=<older gcc>` to CMAKE_CXX_FLAGS and CMAKE_EXE_LINKER_FLAGS.
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/parse/language_registry.hpp"
+#include "analysis/parse/time_limit.hpp"
 #include "engine/core/arena.hpp"
+#include "engine/core/error.hpp"
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -32,13 +35,28 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     const ulsp::core::ArenaScope scope;
     std::string words; // as an index asks for both
     std::string prose;
-    auto facts = extract::extract_file_facts(language, text,
-                                             {.registry = &registry,
-                                              .stop = {},
-                                              .scratch = scope.resource(),
-                                              .skip = {},
-                                              .words = &words,
-                                              .prose = &prose});
+    // The engine gives each file a limit too. On noise tree-sitter's error recovery has no end of
+    // its own: 150 bytes of TSX, most of them quotes, had taken 5 GB after ten minutes.
+    const parse::TimeLimit limit(std::chrono::seconds{2});
+    const auto facts = [&]() -> ulsp::core::Result<extract::FileFacts> {
+        try {
+            return extract::extract_file_facts(language, text,
+                                               {.registry = &registry,
+                                                .stop = {},
+                                                .scratch = scope.resource(),
+                                                .skip = {},
+                                                .words = &words,
+                                                .prose = &prose});
+        } catch (const ulsp::core::Cancelled& stopped) {
+            return ulsp::core::fail(stopped);
+        }
+    }();
+    if (!facts) {
+        if (!limit.over()) { // nothing else may stop it
+            std::abort();
+        }
+        return 0;
+    }
     const auto& f = facts.value();
     for (const auto& r : f.defs.range) {
         if (r.bytes.end > text.size() || r.bytes.begin > r.bytes.end) {

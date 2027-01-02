@@ -325,6 +325,57 @@ TEST_F(MutationSafety, CsharpTypeSkipsUnrelatedEvidenceParsing) {
     EXPECT_FALSE(indexer::mutation_uses(*snap, family, scan));
 }
 
+// The name of a type stands in thousands of files of C#, and nearly each has a `[`. Only one that
+// holds `Shop.Audit` can be evidence, or the own one with `Audit<`: the others are not parsed.
+TEST_F(MutationSafety, CsharpTypeIsParsedForWhereItCanBeAnAttribute) {
+    fs::remove_all(repo());
+    const std::string text = "namespace Shop;\npublic class Audit { public int[] Rows; }\n";
+    const std::string use = "class Use { Audit Get(Audit[] all) { return all[0]; } }\n";
+    spit(repo() / "App.cs", text);
+    spit(repo() / "Use.cs", "using Shop;\n" + use);
+    start();
+    const auto snap = session_->workspace("").settle({}, std::chrono::minutes{1}).snapshot;
+    ASSERT_TRUE(snap);
+    std::vector<indexer::MutationDefinition> family;
+    for (const auto& rec : snap->files()) {
+        const auto& facts = rec->extracted->facts();
+        for (std::uint32_t def = 0; rec->path == "App.cs" && def < facts.defs.size(); ++def) {
+            if (facts.str(facts.defs.name[def]) == "Audit") {
+                family.push_back({facts, def, rec->path, text});
+            }
+        }
+    }
+    ASSERT_EQ(family.size(), 1U);
+    std::string now = "using Shop;\n" + use;
+    indexer::NameScan scan{.root = repo()};
+    scan.buffer = [&](std::string_view path) -> std::optional<std::string> {
+        return path == "App.cs" ? text : now;
+    };
+    scan.most_parsed = 0;
+    EXPECT_FALSE(indexer::mutation_uses(*snap, family, scan));
+    // However much there is of it, what it is asked about is read: there is no size past which a
+    // name cannot be changed.
+    scan.most_parsed = indexer::NameScan{}.most_parsed;
+    const auto long_comment = "/* Shop.Audit" + std::string(std::size_t{17} << 20U, ' ') + "*/\n";
+    now = "[Other]\n" + use + long_comment;
+    EXPECT_FALSE(indexer::mutation_uses(*snap, family, scan));
+    for (const auto* written :
+         {"[Shop.Audit]\n", "[assembly: Shop.Audit]\n", "[Other, Shop.Audit]\n",
+          "[Other /* and */ ,\nShop.Audit(1)]\n", "[Shop . Audit]\n", "[Shop\n    .Audit]\n",
+          "[Shop. /* ours */ Audit]\n", "[Shop/**/.Audit]\n", "[Shop. /*/ note */ Audit]\n",
+          "/* a */ [Shop. /* of: /* */ Audit]\n",
+          "class Mark { string s = \"/*\"; }\n[Shop. /* ours */ Audit]\n",
+          "class Mark { string s = \"//\"; } [Shop.\n Audit]\n",
+          "class Mark { string s = \"//\"; } [Shop. // ours\n Audit]\n",
+          "[Shop. // see */\n Audit]\n", "[Shop. // a/b\n Audit]\n"}) {
+        now = written + use;
+        const auto blocked = indexer::mutation_uses(*snap, family, scan);
+        ASSERT_TRUE(blocked) << written;
+        EXPECT_EQ(blocked->reason, "attribute spelling has no proven exact edit") << written;
+        EXPECT_EQ(blocked->path, "Use.cs") << written;
+    }
+}
+
 TEST_F(MutationSafety, ModuleLocalMemberWithGlobalAugmentation) {
     const Files input{
         {"base.ts", "export interface Window { launch(): void; }\n"},
@@ -346,8 +397,7 @@ TEST_F(MutationSafety, SelectedGlobalAugmentationMemberStillRefuses) {
           "launch", "base.ts:2", "global augmentation", "start");
 }
 
-// A file that adds to other global types than this one is not parsed for it: past 16 MiB of them no
-// name could be changed.
+// A file that adds to other global types than this one is not parsed for it.
 TEST_F(MutationSafety, AnotherGlobalAugmentationIsNotParsedForIt) {
     fs::remove_all(repo());
     const std::string text = "interface Till { open(): void; }\n";

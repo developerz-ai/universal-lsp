@@ -230,7 +230,7 @@ private:
 /// shared rule index (builtin_rule_index). Never throws on input: a construct
 /// the rules do not describe is unknown, a pathological file exhausts its
 /// budget. Throws InvariantError when `root` is null or no tree of `index`'s
-/// grammar.
+/// grammar, and where rules with doc_types are read with no parse::ParentCache open.
 std::unique_ptr<FileTypes> infer(const RuleIndex& index, TSNode root, std::string_view source,
                                  const InferOptions& options = {});
 

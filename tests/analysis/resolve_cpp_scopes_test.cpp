@@ -273,6 +273,21 @@ TEST(CppScopes, ACommentBeforeColonColonDoesNotMakeItGlobal) {
               (Found{"m.cpp:f"}));
 }
 
+// A word of the language is no scope: `const ::Till &` is the one at the top, which took `const`
+// for what qualifies it, and had no edge.
+TEST(CppScopes, AWordOfTheLanguageQualifiesNothing) {
+    const std::string types =
+        "struct Till { int id; };\nnamespace a { struct Till {}; }\nnamespace a {\n";
+    for (const std::string use : {"int run(const ::Till &t) { return t.id; }",
+                                  "int run() { extern ::Till t; return t.id; }",
+                                  "int run(struct ::Till t) { return t.id; }",
+                                  "int run() { static\n  ::Till t; return t.id; }"}) {
+        const auto found = targets(types + use + "\n}\n", "a::run");
+        EXPECT_TRUE(found.contains("m.cpp:Till")) << use;
+        EXPECT_FALSE(found.contains("m.cpp:a::Till")) << use;
+    }
+}
+
 TEST(CppScopes, TheFirstSegmentIsTheNearestNamespace) {
     // `a` is `app::a`, though only the outer one has `g`.
     EXPECT_FALSE(targets("namespace a { void g(); }\n"

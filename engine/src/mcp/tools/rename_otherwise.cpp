@@ -60,6 +60,9 @@ std::string not_read_reason(const indexer::IndexSnapshot& snap, const indexer::N
     if (const std::size_t pending = snap.status().pending; pending != 0) {
         return std::to_string(pending) + " files are not indexed yet";
     }
+    if (uses.only_beside_unknown()) {
+        return "what else it runs instead of was not worked out";
+    }
     if (!uses.complete || uses.more) {
         return "the search for other uses of the name did not finish";
     }
@@ -77,7 +80,12 @@ std::string not_read_lines(const indexer::IndexSnapshot& snap, const indexer::Na
         out += "the search for other uses stopped early: there may be more\n"
                "fix: with keep or allow_heuristic it goes to the end\n";
     }
-    if (!uses.complete) {
+    if (uses.only_beside_unknown()) {
+        out +=
+            std::string(indexer::beside_unknown) +
+            "\nfix: to ask again changes nothing: rename it by hand, with what it may run instead "
+            "of\n";
+    } else if (!uses.complete) {
         out += "the search for other uses stopped early: " + core::counted(uses.unread, "file") +
                " not read to the end\nfix: ask again: the search goes on where it stopped\n";
     }

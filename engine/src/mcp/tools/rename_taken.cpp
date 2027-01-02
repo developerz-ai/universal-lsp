@@ -87,9 +87,7 @@ std::string unread_lines(const ToolEnv& env, const std::vector<std::uint32_t>& u
     if (unread.size() > listed) {
         out += "- +" + std::to_string(unread.size() - listed) + " more\n";
     }
-    return out +
-           "fix: ask again: what was read for the uses is kept, and leaves this more time; or "
-           "look for one there, and list the file in keep\n";
+    return out + "fix: settle, then ask again; or look for one there, and list the file in keep\n";
 }
 
 /// The nodes of `family`, each by the definition that says how much it takes. In Elixir that is its
@@ -161,8 +159,10 @@ TakenName taken_name(const ToolEnv& env, const RenameParams& params,
                      std::span<const indexer::SitePlace> places) {
     const auto& snap = *env.snap;
     const auto nodes = heads_of(snap, family);
-    auto scan = name_scan(env, listed);
-    scan.expired = half_the_time(env); // the edits are still to be made
+    // To the end, as the edits: it reads no other files than they do. With what the search left of
+    // the time, which is nothing for a name in thousands of files, each call would leave the same
+    // ones and say to ask again.
+    const auto scan = name_scan_to_the_end(env, listed);
     const auto row = snap.graph().ref(family.nodes.front()).row;
     const auto name = bare(snap, row, params);
     const auto kind =

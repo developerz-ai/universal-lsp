@@ -10,7 +10,9 @@
 #include "engine/core/one_line.hpp"
 #include "engine/core/utf8.hpp"
 #include "engine/index/callers.hpp"
+#include "engine/index/name_family.hpp"
 #include "engine/index/queries.hpp"
+#include "index/file_refs.hpp"
 #include "index/file_text.hpp"
 #include "index/known_words.hpp"
 #include "index/name_syntax.hpp"
@@ -19,7 +21,9 @@
 
 #include <algorithm>
 #include <functional>
+#include <iterator>
 #include <map>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -327,19 +331,26 @@ private:
             const NameUse use{file, at.begin, at.end, range.start_line,
                               line_at(text.view(), at.begin)};
             const bool attribute = facts.refs.context[i] == RefContext::decorate;
+            bool told = false; // for one of those that are renamed together
             for (const auto k : named->second) {
                 const NamedElsewhere& each = asked_[k];
                 if (record.language() == each.language ? attribute && name == each.brief
                                                        : speaks_of(each, record.language(), name)) {
-                    add(each, name, use);
+                    add(each, name, use, told);
+                    told = scan_.as_one;
                 }
             }
         }
     }
 
-    void add(const NamedElsewhere& each, std::string_view name, const NameUse& use) {
+    /// `told`: another has the place already.
+    void add(const NamedElsewhere& each, std::string_view name, const NameUse& use, bool told) {
         NameUses& uses = out_[each.at];
         const bool here = name == each.brief; // `[Audit]`, a use like any other in its language
+        uses.accessors = uses.accessors || (!here && !is_given(each, name));
+        if (told) {
+            return;
+        }
         if ((here ? uses.unexplained : uses.elsewhere).size() >= scan_.limit) {
             uses.more = true;
             return;
@@ -348,7 +359,6 @@ private:
             uses.unexplained.push_back(use);
             return;
         }
-        uses.accessors = uses.accessors || !is_given(each, name);
         uses.elsewhere.push_back(use);
     }
 
@@ -374,12 +384,13 @@ bool by_accessor(const IndexSnapshot& snap, const analysis::extract::FileFacts& 
     return accessor_name(snap, facts.language, facts.str(facts.refs.name[ref]), target);
 }
 
-std::vector<ReferenceSite> accessor_sites(const IndexSnapshot& snap, std::uint32_t node) {
+std::vector<ReferenceSite> accessor_sites(const IndexSnapshot& snap, std::uint32_t node,
+                                          FileRefs* read) {
     const auto row = snap.graph().ref(node).row;
     if (row == kNoIndex) {
         return {};
     }
-    auto out = alias_sites(snap, node);
+    auto out = alias_sites(snap, node, read);
     std::erase_if(out, [&](const ReferenceSite& site) {
         return !accessor_name(snap, snap.files()[site.file]->language(), site.as, row);
     });
@@ -406,6 +417,20 @@ std::vector<ReferenceSite> accessor_sites(const IndexSnapshot& snap, std::uint32
     add(snap.graph().entity_in(node, EdgeKind::overrides));
     add(snap.graph().entity_out(node, EdgeKind::overrides));
     std::ranges::sort(out, {}, [](const ReferenceSite& s) { return std::tie(s.file, s.begin); });
+    return out;
+}
+
+std::vector<ReferenceSite> family_accessors(const IndexSnapshot& snap, const NameFamily& family) {
+    std::map<std::pair<std::uint32_t, std::uint32_t>, ReferenceSite> found;
+    FileRefs read(snap); // what a file imports is asked of each: a family may have thousands
+    for (const auto node : family.nodes) {
+        for (auto& site : accessor_sites(snap, node, &read)) {
+            const std::pair place{site.file, site.begin};
+            found.try_emplace(place, std::move(site));
+        }
+    }
+    std::vector<ReferenceSite> out;
+    std::ranges::move(found | std::views::values, std::back_inserter(out));
     return out;
 }
 

@@ -323,8 +323,7 @@ private:
     /// neither, or takes a value that has no name there.
     std::optional<Has> linked(const NameSubject& subject, std::uint32_t import);
     /// What the place at bytes [begin, end), of an import statement or `__all__`, takes.
-    Has takes(const NameSubject& subject, const Place& place, std::uint32_t begin,
-              std::uint32_t end);
+    Has takes(const NameSubject&, const Place&, std::uint32_t begin, std::uint32_t end);
     /// Whether the name at bytes [begin, end) of a Rust `use`, also on the way of a path, is the
     /// subject; nothing for any other place, and where nobody says.
     std::optional<bool> by_use(const NameSubject& subject, const Place& place, std::uint32_t begin,
@@ -339,14 +338,16 @@ private:
     /// another too, which no code may use then.
     bool used_through(const NameSubject& subject, std::uint32_t import, bool either);
     /// The same where the language says it by its files (name_handed_on.cpp).
-    Has handed(const NameSubject& subject, const Place& place, std::uint32_t begin,
-               std::uint32_t end);
+    Has handed(const NameSubject&, const Place&, std::uint32_t begin, std::uint32_t end);
     /// Whether import statement `import` may bring `subject` in.
     bool brings(const NameSubject& subject, std::uint32_t import);
-    /// The files import statement `import` may name; `sure`: only those its
-    /// spelling names.
+    /// The files import statement `import` may name; `sure`: only those its spelling names.
     const std::vector<std::uint32_t>& targets(std::uint32_t import, bool sure = false);
     bool outside(std::string_view spec);
+    bool outside_name(std::string_view name); // WorkspaceWords'
+    std::optional<NameVerdict> embedded(const NameSubject&, const Place&, std::uint32_t begin);
+    bool names_others_alone(const NameSubject& subject);
+    std::set<std::string_view> packages(std::string_view qualifier, std::uint32_t begin);
     // name_bodies.cpp
     /// The types around `offset`, innermost first: a C++ out-of-line method's too, and the
     /// fixture of a test, whose members its body has.
@@ -402,8 +403,7 @@ private:
     /// `this IServices services`, "" where no one name says it. Of Swift's, one whose type is not
     /// of this workspace. Nothing for any other.
     std::optional<std::string_view> written_on(const NameSubject& subject) const;
-    /// Whether the subject is a method that others of its name may stand beside in a type: for
-    /// other arguments, which nobody compares.
+    /// Whether others of its name may stand beside the subject, a method: for other arguments.
     bool overloads(const NameSubject& subject) const;
     /// Whether `type`, which has a method of the name, inherits the subject beside it.
     bool beside_its_own(std::string_view type, const NameSubject& subject) const;
@@ -435,7 +435,7 @@ private:
     bool in_own_body(const NameSubject& subject, std::uint32_t begin) const;
     /// Whether `name`, which nothing in this file declares or imports by that name, may
     /// come from elsewhere in the workspace all the same.
-    bool brought_unseen(std::string_view name, const NameSubject& subject);
+    bool brought_unseen(std::string_view name, const NameSubject& subject, bool path);
     /// Whether `qualified`, another symbol's, is a case of the subject's template.
     bool same_template(std::string_view qualified, const NameSubject& subject) const;
 
@@ -464,7 +464,7 @@ private:
     std::optional<std::map<std::uint32_t, std::uint32_t>> handed_on_; // by where the name stands
     std::optional<std::set<std::string_view>> written_;               // the names assigned to, bare
     std::map<std::uint32_t, std::vector<std::uint32_t>> named_files_; // targets(), by import
-    std::map<std::string, bool> outside_;
+    std::map<std::pair<bool, std::string>, bool> outside_;            // true: a name, else a spec
     NamedFiles files_;
     std::unique_ptr<PythonFiles> python_;
     std::shared_ptr<IndexedRust> rust_;         // rust(), where the file is not what was indexed
@@ -489,7 +489,8 @@ private:
     std::map<std::pair<const NameSubject*, std::uint32_t>, Reach> reach_;
     std::map<std::pair<const AskedName*, std::uint32_t>, std::vector<Row>> meant_;
     std::map<std::pair<const NameSubject*, std::string>, ByType> typed_;
-    std::map<const NameSubject*, bool> alone_;            // alone_in_its_type()
+    std::map<std::pair<const NameSubject*, std::string>, Has> fields_; // embedded(), by type
+    std::map<const NameSubject*, bool> alone_;                         // alone_in_its_type()
     std::map<std::pair<Row, std::string>, Owner> owners_; // by type and what is written
 };
 

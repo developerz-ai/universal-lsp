@@ -144,6 +144,10 @@ public:
     NameSyntax(NameSyntax&&) = delete;
     NameSyntax& operator=(NameSyntax&&) = delete;
 
+    /// What a key of Go has as its receiver where `struct{ Spec int }{Spec: 1}` says the field: a
+    /// word that no type is called.
+    static constexpr std::string_view kOwnField = "struct";
+
     /// Something is known of the place that begins at `begin`.
     bool knows(std::uint32_t begin) const { return answers_->knows(begin); }
 

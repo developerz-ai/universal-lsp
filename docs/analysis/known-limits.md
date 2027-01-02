@@ -346,9 +346,9 @@ a rename of one neither takes the other along nor refuses for it:
   PHP resolution inspects at most 256 inclusion rows per trait and visits at most 64 distinct
   traits, including the starting trait. Crossing either bound, directly or in a nested branch,
   marks the walk over budget and adds none of its edges.
-  The engine's beside query separately counts up to 256 distinct canonical types, including
-  the method's owner and types walked below and above it, not just trait users. That query is
-  incomplete if it crosses its bound or finds competing PHP methods in an owner. Neither
+  The engine's beside query goes through every type below and above the method's owner, not just
+  trait users, up to 65,536 distinct ones (`kMostBeside`). That query is incomplete if it crosses
+  its bound or finds competing PHP methods in an owner, and then a rename is refused. Neither
   walk returns an order-selected prefix; independently recorded edges remain, and an incomplete
   beside query does not prove dead code.
   Pinned: `MixinOverrides`, `AMethodOfAMixinNamesTheCallersOfTheOneItRunsInsteadOf`.
@@ -632,6 +632,14 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   decides (`map()`, `collect()`, `zip()`); Kotlin's `it` and Swift's `$0`; in TypeScript
   `find()` and `filter()`, which a type guard may make a list of another type.
   Pinned: `LoopElements`, `HandedOn`, `NotHandedOn`.
+- **Go: a rename of a type takes the field along that a struct has by embedding it**, `Meta:` in
+  `api.Pod{..}` and `pod.Meta`, by Go's own rule: what is the fewest structs down is meant
+  (`indexer::FileNames::embedded`). It asks where the type before it is not told: `pods[0].Meta`, what a
+  channel gives, a `tc.Meta` of a `tc` from a list of structs without a name, `type Case = api.Pod`. So it
+  does where an import leads to no indexed package, and where a struct on the way embeds one that is not
+  here. In a file that names a struct with a field `Meta` of its own, and none that embeds the type, it
+  does not ask: the line is left as it is, and told. In an unsaved document the structs are those of the
+  last save. Generated files are not indexed, so they are to be generated anew.
 - **Rust: `rows[span]` is taken for one row where `span` is a variable.** Only a range written
   there (`rows[1..]`) is seen to give a part of the list. It matters for a type that has a method
   a slice has too.

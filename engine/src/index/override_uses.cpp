@@ -158,8 +158,8 @@ std::vector<std::uint32_t> overridden_by(const IndexSnapshot& snap, std::uint32_
     return out;
 }
 
-BesideOverrides overridden_beside(const IndexSnapshot& snap, std::uint32_t node) {
-    constexpr std::size_t kMostClasses = 256; // distinct canonical types, including the owner
+BesideOverrides overridden_beside(const IndexSnapshot& snap, std::uint32_t node,
+                                  std::size_t most_classes) {
     const auto& g = snap.graph();
     const auto& t = snap.symbols();
     std::vector<std::uint32_t> out;
@@ -187,7 +187,7 @@ BesideOverrides overridden_beside(const IndexSnapshot& snap, std::uint32_t node)
             }
             const auto candidate = g.canonical(e.node);
             if (known.insert(candidate).second) {
-                if (known.size() > kMostClasses) {
+                if (known.size() > most_classes) {
                     return false;
                 }
                 classes.push_back(candidate);

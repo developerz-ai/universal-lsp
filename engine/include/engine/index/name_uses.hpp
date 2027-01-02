@@ -58,6 +58,12 @@ struct NameUse {
     friend bool operator==(const NameUse&, const NameUse&) = default;
 };
 
+/// Why NameUses::only_beside_unknown(), of both ways to it.
+inline constexpr std::string_view beside_unknown =
+    "what it may run instead of was not worked out: of the classes that a subclass joins to its "
+    "own "
+    "one has the name more than once, or they are too many to go through";
+
 struct NameUses {
     /// By path, then offset; at most NameScan::limit. The name stands there, but for an attribute
     /// written without the end of it: C#'s `[Audit]` of an `AuditAttribute`.
@@ -141,6 +147,11 @@ struct NameUses {
     /// mean a file was skipped.
     bool relationship_limited = false;
 
+    /// Whether that is all that is missing: each file was read, and the next scan finds no more.
+    bool only_beside_unknown() const noexcept {
+        return relationship_limited && unread == 0 && !more;
+    }
+
     /// Nothing in the code spells it that is not known to mean it or something else. Not where
     /// the limit ended the scan: of what it found some may be told as something else since
     /// (drop_guessed), and what comes after it was never judged.
@@ -212,6 +223,10 @@ struct NameScan {
     /// or changes them, and half of it breaks the code. A module opened in thousands of files has
     /// as many for each of its definitions asked about, so who does not read it does not ask.
     bool again = false;
+    /// The symbols are renamed together, and with them whatever may mean one of them. A place that
+    /// is unexplained for one is not judged for those after it, and no list has it for two: of the
+    /// 2,600 `new` of a repository each line would be kept as often for every one of its places.
+    bool as_one = false;
     /// True for a place that whoever asks learns nothing from: it is not judged, for any of the
     /// symbols of its name. Null: each is.
     std::function<bool(std::uint32_t file, std::uint32_t begin)> settled{};
@@ -298,9 +313,13 @@ std::vector<RenamedSpelling> renamed_spellings(const IndexSnapshot& snap, std::u
                                                std::span<const SitePlace> places,
                                                const std::string& new_name, const NameScan& scan);
 
+/// Whether any module may give the symbol another name: none gives a method one.
+bool may_have_another_name(const IndexSnapshot& snap, std::uint32_t node);
+
 /// Which of `sites`, places of the symbol, write another name of it that is spelled like its own:
 /// `open()` behind a module that says `export { inner as open }`. Each is a use, and stays as it is
 /// when the symbol is renamed, for the module goes on calling it so.
+/// None of any where the symbol has none (may_have_another_name()).
 std::vector<bool> by_another_name(const IndexSnapshot& snap, std::uint32_t node,
                                   std::span<const ReferenceSite> sites, const NameScan& scan);
 

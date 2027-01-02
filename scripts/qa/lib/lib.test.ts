@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { run } from '../../lib/cmd.ts';
@@ -7,7 +7,7 @@ import { scratchDir } from '../../lib/scratch.ts';
 import { intFlag, parseArgs } from './args.ts';
 import { scipGitOverrides } from './checkout.ts';
 import { corpusDir, resolveLocal } from './paths.ts';
-import { parseProcStatus, parseTimeFile, type Timed, timed } from './proc.ts';
+import { hasGnuTime, parseProcStatus, parseTimeFile, type Timed, timed } from './proc.ts';
 import { candidatesFrom, type Picked, pickTop, seedWords } from './sample.ts';
 import { argvFor, at, classify, list, num, parseEnvelope, refusals } from './ulsp.ts';
 import {
@@ -47,6 +47,14 @@ it('ends a hanging command at its deadline, not only the GNU time around it', as
   expect(state.stdout.toString()).not.toMatch(/^[^Z]/);
 }, 20_000);
 
+it('measures a command where GNU time is, and runs it where it is not', async () => {
+  using scratch = scratchDir('ulsp-timed-');
+  const done = await timed([process.execPath, '-e', 'console.log(1)'], { scratch: scratch.dir });
+  expect(done).toMatchObject({ code: 0, stdout: '1\n', stderr: '' });
+  expect([done.rssKib !== null, done.cpuMs !== null]).toEqual([hasGnuTime(), hasGnuTime()]);
+  if (process.platform === 'linux') expect(hasGnuTime()).toBe(existsSync('/usr/bin/time'));
+});
+
 describe('GNU time side file', () => {
   it('reads RSS and the exit, and a signal note', () => {
     expect(parseTimeFile('4096 0 1.25 0.50\n')).toEqual({
@@ -65,6 +73,7 @@ describe('GNU time side file', () => {
       signal: 'SIG11',
     });
     expect(parseTimeFile('')).toEqual({ rssKib: null, cpuMs: null, signal: null });
+    expect([hasGnuTime('darwin'), hasGnuTime('win32')]).toEqual([false, false]);
   });
 });
 

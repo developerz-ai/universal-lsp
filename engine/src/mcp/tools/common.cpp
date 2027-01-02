@@ -92,6 +92,12 @@ indexer::NameScan name_scan_step(const ToolEnv& env, std::size_t limit, std::ato
     return scan;
 }
 
+indexer::NameScan name_scan_to_the_end(const ToolEnv& env, std::size_t limit) {
+    auto scan = name_scan(env, limit);
+    scan.expired = [&env] { return env.deadline.stop().stop_requested(); };
+    return scan;
+}
+
 indexer::NameScan name_scan_to_write(const ToolEnv& env, std::size_t limit) {
     auto scan = name_scan(env, limit);
     scan.indexed_words = false;

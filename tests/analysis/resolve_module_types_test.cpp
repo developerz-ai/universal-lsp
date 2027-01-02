@@ -428,6 +428,26 @@ INSTANTIATE_TEST_SUITE_P(
                  script("js", "import { Repo } from './api.js'\n/** @param {Repo} r */\n"
                               "export function run(r) { r.find() }\n"),
                  "use.js:run", "api.js:Repo.find", "certain"},
+        EdgeCase{"JavaScript: and that says which files it is of",
+                 script("js", "import { Repo } from './api.js'\n/* all */\n"
+                              "/** Of src/*.js, and of '/*'. @param {Repo} r */\n"
+                              "export function run(r) { r.find() }\n"),
+                 "use.js:run", "api.js:Repo.find", "certain"},
+        EdgeCase{"JavaScript: and a string is none, before it",
+                 script("js", "import { Repo } from './api.js'\nclass Other { find() {} }\n"
+                              "const s = \"/** @param {Other} r\";\n/** @param {Repo} r */\n"
+                              "export function run(r) { r.find() }\n"),
+                 "use.js:run", "api.js:Repo.find", "certain"},
+        EdgeCase{"JavaScript: nor in the place of one",
+                 script("js", "import { Repo } from './api.js'\n"
+                              "const s = \"/** @param {Repo} r\";\n/* note */\n"
+                              "export function run(r) { r.find() }\n"),
+                 "use.js:run", "api.js:Repo.find", "candidate"},
+        EdgeCase{"JavaScript: and the one before it, which is another's",
+                 script("js", "import { Repo } from './api.js'\n/** @param {Repo} r */\n"
+                              "export const a = 1;\n/** Of src/*.js. */\n"
+                              "export function run(r) { r.find() }\n"),
+                 "use.js:run", "api.js:Repo.find", "candidate"},
         EdgeCase{"JavaScript: a type named nowhere in the file is a guess",
                  script("js", "/** @param {Repo} r */\nexport function run(r) { r.find() }\n"),
                  "use.js:run", "api.js:Repo.find", "candidate"},

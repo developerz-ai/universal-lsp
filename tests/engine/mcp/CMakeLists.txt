@@ -76,6 +76,8 @@ set(_suites
     rails_rename
     rank_lower
     reopened
+    rename_rounds
+    go_embedded
     rival_members
     rival_outside
     rival_scopes
@@ -98,6 +100,7 @@ set(_suites
     unseen_write
     verdicts
     whole_answers
+    wide_base
     wide_rename
     write
     write_guard

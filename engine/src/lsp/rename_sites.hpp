@@ -3,13 +3,16 @@
 #ifndef ULSP_ENGINE_SRC_LSP_RENAME_SITES_HPP
 #define ULSP_ENGINE_SRC_LSP_RENAME_SITES_HPP
 
+#include "engine/index/name_family.hpp"
 #include "engine/index/name_uses.hpp"
 #include "lsp/navigation.hpp"
+#include "lsp/unsaved_documents.hpp"
 
 #include <cstddef>
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <set>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -68,6 +71,20 @@ void add_trusted(Places& places, const FilesByUri& files, const Symbol& symbol,
 /// say of `own` stays.
 void leave_proven_elsewhere(const FilesByUri& files, const Symbol& symbol,
                             const std::optional<Local>& own, std::vector<Site>& sites);
+
+/// What is called by the new name already where the old one is used.
+struct NameTaken {
+    std::set<std::string> lines;   // `file:///till.py:4`
+    std::vector<Symbol> elsewhere; // that no text there declares, and that is seen all the same
+};
+
+/// That of `symbol` and of what is renamed with it, `family`, whose names stand at `sites`: by the
+/// index where a file is as it was read (index/taken_names.hpp), and by its own text in each of
+/// `documents`, those that are not saved, and for a symbol that the index has not.
+NameTaken taken_at_sites(Service& service, Places& places, const Symbol& symbol,
+                         const indexer::NameFamily& family, const FilesByUri& files,
+                         const std::vector<Site>& sites, const std::vector<Unsaved>& documents,
+                         const std::string& new_name, const std::stop_token& stop);
 
 } // namespace ulsp::lsp::detail
 

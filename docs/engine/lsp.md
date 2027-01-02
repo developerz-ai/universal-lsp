@@ -375,8 +375,9 @@ refuse with the sites listed and nothing changed; so does a use by an accessor o
 (Java's `getSize()` of Kotlin's `size`), or by a framework's rule (`belongs_to :customer`), and a new name
 that makes something else of the definition (`type` in Rust, `__len__`, Go's `open` where another package
 uses `Open`) or that something else has, where one of the two would hide the other: a definition in the
-same scope, a type above or below, or the package, not an overload; and what the new name means where the
-old one is used, the `sum` of `def go(sum): return total() + sum`. In a buffer both are told by its text. The MCP `rename` tool shares both
+same scope, a type above or below, or the package, and an overload that takes as many arguments, for a
+call may run that one then; and what the new name means where the old one is used, the `sum` of
+`def go(sum): return total() + sum`. In a buffer both are told by its text. The MCP `rename` tool shares both
 (`engine/index/reference_sites`, `engine/index/name_uses`) and adds `allow_heuristic` and
 `keep`; the LSP has no such switch. What is renamed with a type, from the type or from one
 of its constructors, is the same in both, and so is what makes several definitions one

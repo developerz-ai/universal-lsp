@@ -1,10 +1,13 @@
 #include "lsp/rename_sites.hpp"
 
+#include "analysis/extract/vocabulary.hpp"
 #include "engine/core/hash.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/lsp/uri.hpp"
 #include "index/mutation_safety.hpp"
+#include "index/name_syntax.hpp"
 #include "index/proven_elsewhere.hpp"
+#include "index/taken_names.hpp"
 #include "index/trusted_sites.hpp"
 #include "lsp/rename_local.hpp"
 #include "lsp/rename_refusals.hpp"
@@ -12,6 +15,8 @@
 #include <algorithm>
 #include <cstdint>
 #include <set>
+#include <span>
+#include <utility>
 #include <vector>
 
 namespace ulsp::lsp::detail {
@@ -178,6 +183,113 @@ void leave_proven_elsewhere(const FilesByUri& files, const Symbol& symbol,
         left[site[k]] = !at.declaration && own_use(own, at.text.uri, at.span.begin) == nullptr;
     }
     leave(sites, left);
+}
+
+namespace {
+
+/// For taken_at_sites().
+class AtSites {
+public:
+    AtSites(Service& service, Places& places, const Symbol& symbol, const std::string& new_name,
+            const std::vector<Unsaved>& documents, std::stop_token stop)
+        : service_(service), places_(places), symbol_(symbol), name_(new_name),
+          documents_(documents), stop_(std::move(stop)) {}
+
+    NameTaken find(const indexer::NameFamily& family, const FilesByUri& files,
+                   const std::vector<Site>& sites) {
+        std::string own; // the document that all see it in by its bare name
+        if (const auto at = place(places_, symbol_, stop_);
+            at && at->facts != nullptr && at->def != kNone) {
+            const auto& defs = at->facts->defs;
+            runs_ = analysis::extract::callable(defs.kind[at->def]);
+            own = defs.parent[at->def] == kNone ? at->text.uri : own;
+        }
+        std::map<std::string_view, std::vector<std::uint32_t>> others;
+        std::vector<Site> told;
+        for (const Site& site : sites) {
+            const auto file = files.find(site.text.uri);
+            if (file != files.end() && !shown_otherwise(documents_, file->second)) {
+                told.push_back(site);
+            } else {
+                others[site.text.uri].push_back(site.span.begin);
+            }
+        }
+        for (const auto& [uri, begins] : others) {
+            in_text(service_.documents().view(uri), begins, uri == own);
+        }
+        if (symbol_.snap && symbol_.row != kNoRow) {
+            by_index(family, indexed_places(files, symbol_, told).places, others);
+        }
+        return std::move(out_);
+    }
+
+private:
+    void in_text(const ViewPtr& view, const std::vector<std::uint32_t>& sites, bool all_see) {
+        if (view->language() == nullptr || !indexer::has_word(view->text(), name_)) {
+            return;
+        }
+        const auto text = places_.doc(view);
+        if (const auto ways = in_the_way(*view, sites, name_, all_see, runs_, stop_)) {
+            for (const auto at : *ways) {
+                out_.lines.insert(line_in(text, at));
+            }
+        } else { // nobody can tell
+            out_.lines.insert(line_in(text, static_cast<std::uint32_t>(view->text().find(name_))));
+        }
+    }
+
+    void by_index(const indexer::NameFamily& family, const std::vector<indexer::SitePlace>& at,
+                  const auto& read) {
+        const auto& snap = *symbol_.snap;
+        const auto found = indexer::taken_names(snap, family.nodes.front(), at, name_,
+                                                name_scan(service_, symbol_, 0, stop_),
+                                                std::span(family.nodes).subspan(1));
+        for (const auto& use : found.declared) {
+            if (const auto text = places_.file(*symbol_.folder, snap.files()[use.file]->path)) {
+                out_.lines.insert(line_in(*text, use.begin));
+            }
+        }
+        for (const auto& each : found.elsewhere) {
+            Symbol other =
+                symbol_for_row(service_, symbol_.folder, symbol_.snap, each.row, true, stop_);
+            if (each.one && (!other.view || other.def != kNone)) {
+                out_.elsewhere.push_back(std::move(other));
+            }
+        }
+        std::string unread;
+        for (const auto file : found.unread) {
+            const auto& path = snap.files()[file]->path;
+            const auto uri = service_.uri_for(*symbol_.folder, path);
+            if (!shown_otherwise(documents_, file)) {
+                unread += (unread.empty() ? "" : ", ") + path;
+            } else if (!read.contains(uri)) { // it sees the renamed one, and names it nowhere
+                in_text(service_.documents().view(uri), {}, true);
+            }
+        }
+        if (!unread.empty() && out_.lines.empty()) {
+            refuse("rename of `" + symbol_.name + "` refused: what `" + name_ +
+                       "` means could not be read in " + unread + "; nothing was changed",
+                   "ask again, or choose another name");
+        }
+    }
+
+    Service& service_;
+    Places& places_;
+    const Symbol& symbol_;
+    const std::string& name_;
+    const std::vector<Unsaved>& documents_;
+    std::stop_token stop_;
+    bool runs_ = false;
+    NameTaken out_;
+};
+
+} // namespace
+
+NameTaken taken_at_sites(Service& service, Places& places, const Symbol& symbol,
+                         const indexer::NameFamily& family, const FilesByUri& files,
+                         const std::vector<Site>& sites, const std::vector<Unsaved>& documents,
+                         const std::string& new_name, const std::stop_token& stop) {
+    return AtSites(service, places, symbol, new_name, documents, stop).find(family, files, sites);
 }
 
 } // namespace ulsp::lsp::detail

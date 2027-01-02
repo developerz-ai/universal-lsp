@@ -2,13 +2,12 @@
 
 #include "analysis/extract/block_scopes.hpp"
 #include "analysis/extract/vocabulary.hpp"
+#include "engine/index/symbol_parts.hpp"
 #include "index/elixir_files.hpp"
 #include "index/name_subject.hpp"
-#include "index/name_syntax.hpp"
 #include "index/seen_packages.hpp"
 #include "index/side_by_side.hpp"
 #include "index/taken_beside.hpp"
-#include "index/taken_names.hpp"
 #include "index/type_scopes.hpp"
 #include "lsp/alike_defs.hpp"
 #include "lsp/asked.hpp"
@@ -23,8 +22,8 @@
 #include <iterator>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <set>
-#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -51,6 +50,18 @@ void add_typed(Service& service, const Symbol& symbol, const std::string& new_na
             out.add(std::move(other));
         }
     }
+}
+
+/// Whether a call of one of the two by one name may run the other, as far as their files tell: one
+/// hides the other, or both take as many arguments, and which of them fits better nobody has asked.
+bool may_run_the_other(const indexer::DefinedIn& a, const indexer::DefinedIn& b) {
+    const auto side = indexer::side_by_side(a, b);
+    constexpr unsigned most = 32; // that anybody passes
+    return side == indexer::SideBySide::hidden ||
+           (side == indexer::SideBySide::perhaps &&
+            std::ranges::any_of(std::views::iota(0U, most), [&](unsigned passed) {
+                return indexer::can_take(a, passed) && indexer::can_take(b, passed);
+            }));
 }
 
 /// Whether both are members of one type, which may have a part in the file of each: `partial class
@@ -140,9 +151,10 @@ public:
             return true;
         }
         return std::ranges::any_of(renamed_, [&](const Def& own) {
-            // In one text add_typed() has looked.
-            const bool elsewhere = !symbol.view || symbol.view != own.symbol.view;
-            return elsewhere && (typed_alone(own) || symbol.row == kNoRow) &&
+            // In one text add_typed() has looked, but for overloads.
+            const bool left = !symbol.view || symbol.view != own.symbol.view ||
+                              indexer::overloads(own.language());
+            return left && (typed_alone(own) || symbol.row == kNoRow) &&
                    (of_one_type(own, *other) || of_one_package(own, *other, snap_->languages())) &&
                    one_name(own, *other);
         });
@@ -173,8 +185,7 @@ private:
     static bool typed_alone(const Def& of) { return of.symbol.row == kNoRow; }
 
     static bool one_name(const Def& a, const Def& b) {
-        return indexer::side_by_side({a.facts, a.def}, {b.facts, b.def}) ==
-               indexer::SideBySide::hidden;
+        return may_run_the_other({a.facts, a.def}, {b.facts, b.def});
     }
 
     EndKey key_of(Row row) const {
@@ -288,9 +299,19 @@ void add_indexed(Service& service, const Symbol& symbol, const indexer::NameFami
     if (!symbol.snap || symbol.row == kNoRow || family.nodes.empty()) {
         return;
     }
-    for (const auto& each : indexer::taken_beside(*symbol.snap, family.nodes, new_name)) {
-        if (!each.one) {
-            continue; // both may stand side by side
+    const auto& snap = *symbol.snap;
+    const auto defined = [&](Row row) {
+        return indexer::DefinedIn{&snap.files()[snap.row_file(row)]->extracted->surface(),
+                                  snap.row_def(row)};
+    };
+    for (const auto& each : indexer::taken_beside(snap, family.nodes, new_name)) {
+        if (!each.one && std::ranges::none_of(family.nodes, [&](std::uint32_t node) {
+                const auto one = defined(snap.graph().ref(node).row);
+                const auto other = defined(each.row);
+                return indexer::side_by_side(one, other) == indexer::SideBySide::perhaps &&
+                       may_run_the_other(one, other);
+            })) {
+            continue; // both may stand side by side, or it is not told whether they do
         }
         Symbol other = symbol_for_row(service, symbol.folder, symbol.snap, each.row, true, stop);
         if (other.view && other.def == kNone) {
@@ -302,105 +323,6 @@ void add_indexed(Service& service, const Symbol& symbol, const indexer::NameFami
         }
     }
 }
-
-/// The lines where something else has the new name in the way of one of the places of what is
-/// renamed: by the index in the files that are as it read them, and by its own text in any other.
-class InTheWay {
-public:
-    InTheWay(Service& service, Places& places, const Renamed& renamed, const std::string& new_name,
-             const std::vector<Unsaved>& documents, std::stop_token stop)
-        : service_(service), places_(places), symbol_(renamed.symbols.front()), name_(new_name),
-          documents_(documents), stop_(std::move(stop)) {
-        std::string own; // the document that all see it in by its bare name
-        if (const auto at = place(places_, symbol_, stop_);
-            at && at->facts != nullptr && at->def != kNone) {
-            const auto& defs = at->facts->defs;
-            runs_ = analysis::extract::callable(defs.kind[at->def]);
-            own = defs.parent[at->def] == kNone ? at->text.uri : own;
-        }
-        std::map<std::string_view, std::vector<std::uint32_t>> others;
-        std::vector<Site> told;
-        for (const Site& site : renamed.sites) {
-            const auto file = renamed.files.find(site.text.uri);
-            if (file != renamed.files.end() && !shown_otherwise(documents, file->second)) {
-                told.push_back(site);
-            } else {
-                others[site.text.uri].push_back(site.span.begin);
-            }
-        }
-        for (const auto& [uri, sites] : others) {
-            in_text(service_.documents().view(uri), sites, uri == own);
-        }
-        if (symbol_.snap && symbol_.row != kNoRow) {
-            by_index(renamed.family, indexed_places(renamed.files, symbol_, told).places, others);
-        }
-    }
-
-    /// The definitions that no text there declares, and that are seen all the same.
-    std::vector<Symbol> take_elsewhere() { return std::move(elsewhere_); }
-
-    const std::set<std::string>& lines() const noexcept { return lines_; }
-
-private:
-    void in_text(const ViewPtr& view, const std::vector<std::uint32_t>& sites, bool all_see) {
-        if (view->language() == nullptr || !indexer::has_word(view->text(), name_)) {
-            return;
-        }
-        const auto text = places_.doc(view);
-        if (const auto ways = in_the_way(*view, sites, name_, all_see, runs_, stop_)) {
-            for (const auto at : *ways) {
-                lines_.insert(line_in(text, at));
-            }
-        } else { // nobody can tell
-            lines_.insert(line_in(text, static_cast<std::uint32_t>(view->text().find(name_))));
-        }
-    }
-
-    void by_index(const indexer::NameFamily& family, const std::vector<indexer::SitePlace>& at,
-                  const auto& read) {
-        const auto& snap = *symbol_.snap;
-        const auto found = indexer::taken_names(snap, family.nodes.front(), at, name_,
-                                                name_scan(service_, symbol_, 0, stop_),
-                                                std::span(family.nodes).subspan(1));
-        for (const auto& use : found.declared) {
-            if (const auto text = places_.file(*symbol_.folder, snap.files()[use.file]->path)) {
-                lines_.insert(line_in(*text, use.begin));
-            }
-        }
-        for (const auto& each : found.elsewhere) {
-            Symbol other =
-                symbol_for_row(service_, symbol_.folder, symbol_.snap, each.row, true, stop_);
-            if (each.one && (!other.view || other.def != kNone)) {
-                elsewhere_.push_back(std::move(other));
-            }
-        }
-        std::string unread;
-        for (const auto file : found.unread) {
-            const auto& path = snap.files()[file]->path;
-            const auto uri = service_.uri_for(*symbol_.folder, path);
-            if (!shown_otherwise(documents_, file)) {
-                unread += (unread.empty() ? "" : ", ") + path;
-            } else if (!read.contains(uri)) { // it sees the renamed one, and names it nowhere
-                in_text(service_.documents().view(uri), {}, true);
-            }
-        }
-        if (!unread.empty() && lines_.empty()) {
-            refuse("rename of `" + symbol_.name + "` refused: what `" + name_ +
-                       "` means could not be read in " + unread + "; nothing was changed",
-                   "ask again, or choose another name");
-        }
-    }
-
-    Service& service_;
-    Places& places_;
-    const Symbol& symbol_;
-    const std::string& name_;
-    const std::vector<Unsaved>& documents_;
-    std::stop_token stop_;
-    bool runs_ = false;
-    std::set<std::string> lines_;
-    std::vector<Symbol> elsewhere_;
-};
 
 } // namespace
 
@@ -457,9 +379,10 @@ void refuse_taken(Service& service, Places& places, const Renamed& what,
                         indexer::elixir_module(first.snap->symbols(), first.row);
     std::set<std::string> lines;
     if (!module) {
-        InTheWay there(service, places, what, new_name, documents, stop);
-        lines = there.lines();
-        for (Symbol& each : there.take_elsewhere()) {
+        auto there = taken_at_sites(service, places, first, what.family, what.files, what.sites,
+                                    documents, new_name, stop);
+        lines = std::move(there.lines);
+        for (Symbol& each : there.elsewhere) {
             found.add(std::move(each));
         }
     }
@@ -471,7 +394,8 @@ void refuse_taken(Service& service, Places& places, const Renamed& what,
     if (!lines.empty()) {
         refuse("rename of `" + first.name + "` refused: `" + new_name +
                    "` is something else there already (" + first_ten({lines.begin(), lines.end()}) +
-                   "), and one of the two would hide the other; nothing was changed",
+                   "), and one of the two would hide the other, or be called in its place; nothing "
+                   "was changed",
                "choose another name, or rename those first; or use the MCP rename tool, whose keep "
                "says that this is meant");
     }

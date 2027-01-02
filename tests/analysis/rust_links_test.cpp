@@ -96,6 +96,22 @@ TEST(RustTakenOfAFolder, IsThatOfTheFileThatAPathNames) {
               "src/actual/child.rs:T");
 }
 
+// `mod r#type;` is type.rs, and what lies in `mod r#in { }` is in the folder in.
+TEST(RustTakenOfAFolder, IsCalledAsTheModuleWithoutItsEscape) {
+    const auto said = [](const std::string& lib, const std::string& file, const std::string& path) {
+        Given given({{"Cargo.toml", kEdition2021},
+                     {"src/lib.rs", lib + "pub mod user;\n"},
+                     {file, "pub struct T;\n"},
+                     {"src/user.rs", "use " + path + "::T;\n"}});
+        return given.said(resolve::RustLinks(given).taken(*given.file("src/user.rs"), 0, "T"));
+    };
+    EXPECT_EQ(said("pub mod r#type;\n", "src/type.rs", "crate::r#type"), "src/type.rs:T");
+    EXPECT_EQ(said("pub mod r#type;\n", "src/type/mod.rs", "crate::r#type"), "src/type/mod.rs:T");
+    EXPECT_EQ(
+        said("pub mod r#in {\n    pub mod r#move;\n}\n", "src/in/move.rs", "crate::r#in::r#move"),
+        "src/in/move.rs:T");
+}
+
 // The file that a `#[path]` in `mod a { }` names is a module of that: its `super` is `a`.
 TEST(RustTakenOfAFolder, IsWhatIsAroundTheModuleThatNamesTheFile) {
     Given given({{"Cargo.toml", kEdition2021},

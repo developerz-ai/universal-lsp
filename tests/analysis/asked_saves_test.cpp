@@ -355,6 +355,10 @@ const std::vector<test::Save> kSaves{
       {"src/net.rs", "on! {\n    pub fn dial() {}\n}\n"},
       {"src/rules/deeper.rs", "macro_rules! on { ($($i:item)*) => { $($i)* } }\n"}},
      {{"src/rules.rs", "#[macro_use]\nmod deeper;\n"}}},
+    // type.rs asks who declares it by the name of the file, and what comes is called `r#type`.
+    {"RustAModuleWithAnEscapedNameIsDeclared",
+     {{"src/lib.rs", "pub fn go() {}\n"}, {"src/type.rs", "fn run() { super::go(); }\n"}},
+     {{"src/lib.rs", "mod r#type;\npub fn go() {}\n"}}},
     // Of a macro that nobody here has, the items may be any: which of two is asked first does not
     // hang on the one that is written first.
     {"RustCallsThatAreGivenItemsTradePlaces",

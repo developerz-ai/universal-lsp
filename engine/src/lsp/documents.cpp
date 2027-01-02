@@ -258,7 +258,11 @@ ViewPtr Documents::open(std::string_view uri, std::string_view language_id, std:
     entry->registry = std::move(registry);
     ViewPtr view = entry->view;
     const std::scoped_lock lock(mutex_);
-    live_.insert_or_assign(std::string(uri), std::move(entry));
+    drop(uri);
+    if (view->path()) {
+        by_path_[*view->path()].emplace(uri);
+    }
+    live_.emplace(uri, std::move(entry));
     if (const auto lost = lost_.find(uri); lost != lost_.end()) {
         lost_.erase(lost);
     }
@@ -317,16 +321,28 @@ ViewPtr Documents::save(std::string_view uri) {
 void Documents::close(std::string_view uri) {
     const std::scoped_lock lock(mutex_);
     const auto lost = lost_.find(uri);
-    const auto found = live_.find(uri);
-    if (found == live_.end() && lost == lost_.end()) {
+    if (!live_.contains(uri) && lost == lost_.end()) {
         throw not_open(uri);
     }
     if (lost != lost_.end()) {
         lost_.erase(lost);
     }
-    if (found != live_.end()) {
-        live_.erase(found);
+    drop(uri);
+}
+
+void Documents::drop(std::string_view uri) {
+    const auto found = live_.find(uri);
+    if (found == live_.end()) {
+        return;
     }
+    if (const auto& path = found->second->view->path()) {
+        const auto its = by_path_.find(*path);
+        its->second.erase(std::string(uri));
+        if (its->second.empty()) {
+            by_path_.erase(its);
+        }
+    }
+    live_.erase(found);
 }
 
 void Documents::lose(std::string_view uri) {
@@ -366,9 +382,12 @@ ViewPtr Documents::find(std::string_view uri) const {
 
 ViewPtr Documents::find_path(const fs::path& path) const {
     const std::scoped_lock lock(mutex_);
-    for (const auto& [uri, entry] : live_) {
-        if (entry->view->path() == path && !lost_.contains(uri)) {
-            return entry->view;
+    const auto its = by_path_.find(path);
+    if (its != by_path_.end()) {
+        for (const auto& uri : its->second) {
+            if (!lost_.contains(uri)) {
+                return live_.find(uri)->second->view;
+            }
         }
     }
     return nullptr;

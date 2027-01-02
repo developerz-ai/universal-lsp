@@ -6,6 +6,7 @@
 #include "analysis/extract/file_facts.hpp"
 
 #include <cstdint>
+#include <optional>
 
 namespace ulsp::indexer {
 
@@ -30,6 +31,14 @@ SideBySide beside_a_member(const DefinedIn& extension, const DefinedIn& member);
 
 /// Whether function `of` can be given `passed` arguments; true where its file does not tell.
 bool can_take(const DefinedIn& of, unsigned passed);
+
+/// Whether a call of one of the two may run the other once both have one name: what hides the other
+/// has its calls, and of two that may stand side by side both have those that pass as many
+/// arguments as either takes. Which of them fits such a call better nobody asks. Nothing where that
+/// number does not say it: one is no function, or an extension, which is given what it extends as
+/// well, or they are of Rust, where no call chooses by it. Of C++ it is of two in one type: one
+/// below hides the other whatever it takes.
+std::optional<bool> may_take_one_call(const DefinedIn& a, const DefinedIn& b);
 
 } // namespace ulsp::indexer
 

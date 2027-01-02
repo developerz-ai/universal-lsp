@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -394,6 +395,66 @@ TEST_F(SideBySide, WhatATypeOfRustHasItselfHidesWhatATraitGivesIt) {
         const auto found = indexer::taken_beside(*snap_, renamed, "fetch");
         ASSERT_EQ(found.size(), 1U);
         EXPECT_EQ(found[0].one, pair.side == Side::hidden);
+    }
+}
+
+// Who renames is told whether a call of the one may run the other from then on.
+TEST_F(SideBySide, ACallMayRunWhatTakesAsManyArguments) {
+    load({{"Till.java", "class Till {\n  int size;\n  int load(Object a) { return 1; }\n"
+                        "  int fetch(String a) { return 2; }\n"
+                        "  int stow(String a, int b) { return 3; }\n"
+                        "  int many(Integer... a) { return 4; }\n"
+                        "  int same(Object b) { return 5; }\n}\n"},
+          {"Shed.cs", "class Shed {\n  int Load(int a) { return 1; }\n"
+                      "  int Fetch(string a, int b = 1) { return 2; }\n"
+                      "  int Stow(string a, int b) { return 3; }\n}\nstatic class More {\n"
+                      "  public static int Far(this Shed shed, string a) { return 4; }\n}\n"},
+          {"Quay.kt", "class Quay {\n    val size: () -> Int = { 1 }\n"
+                      "    fun load(a: Int): Int = a\n"
+                      "    fun fetch(a: String, b: Int = 1): Int = b\n"
+                      "    fun stow(a: String, b: Int): Int = b\n}\n"},
+          {"dock.hpp", "struct Dock {\n  int load(int a) { return a; }\n"
+                       "  int stow(int a, char b) { return a; }\n"
+                       "  int any(char a, ...) { return a; }\n};\n"},
+          {"a.py", "class Box:\n    def load(self):\n        return 1\n\n"
+                   "    def stow(self, a):\n        return 2\n"},
+          {"Cargo.toml", "[package]\nname = \"shop\"\nversion = \"0.1.0\"\n"},
+          {"src/lib.rs", "pub struct Desk;\npub trait One {\n    fn load(&self);\n}\n"
+                         "pub trait Two {\n    fn stow(&self);\n}\nimpl One for Desk {\n"
+                         "    fn load(&self) {}\n}\nimpl Two for Desk {\n    fn stow(&self) {}\n}\n"
+                         "impl Desk {\n    pub fn shut(&self, a: i32) {}\n}\n"}});
+
+    struct Call {
+        std::string one;
+        std::string other;
+        std::optional<bool> may;
+    };
+
+    const std::vector<Call> calls{
+        {"Till.java:Till.load", "Till.java:Till.fetch", true},
+        {"Till.java:Till.load", "Till.java:Till.stow", false},
+        {"Till.java:Till.stow", "Till.java:Till.many", true},
+        {"Till.java:Till.load", "Till.java:Till.same", true},  // one hides the other
+        {"Till.java:Till.load", "Till.java:Till.size", false}, // a field is another name
+        {"Shed.cs:Shed.Load", "Shed.cs:Shed.Fetch", true},
+        {"Shed.cs:Shed.Load", "Shed.cs:Shed.Stow", false},
+        {"Shed.cs:Shed.Load", "Shed.cs:More.Far", std::nullopt}, // it is given a Shed too
+        {"Quay.kt:Quay.load", "Quay.kt:Quay.fetch", true},
+        {"Quay.kt:Quay.load", "Quay.kt:Quay.stow", false},
+        {"Quay.kt:Quay.load", "Quay.kt:Quay.size", std::nullopt}, // it holds a function
+        {"dock.hpp:Dock::load", "dock.hpp:Dock::stow", false},
+        {"dock.hpp:Dock::load", "dock.hpp:Dock::any", true},
+        {"a.py:Box.load", "a.py:Box.stow", true}, // the later one is all that is left
+        {"src/lib.rs:Desk::load", "src/lib.rs:Desk::stow", std::nullopt},
+        {"src/lib.rs:Desk::load", "src/lib.rs:Desk::shut", true},
+    };
+    for (const Call& call : calls) {
+        const auto one = defined(call.one);
+        const auto other = defined(call.other);
+        EXPECT_EQ(indexer::may_take_one_call(one, other), call.may)
+            << call.one << " " << call.other;
+        EXPECT_EQ(indexer::may_take_one_call(other, one), call.may)
+            << call.other << " " << call.one;
     }
 }
 

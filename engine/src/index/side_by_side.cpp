@@ -121,6 +121,27 @@ bool take_alike(const DefinedIn& a, const DefinedIn& b) {
     return !said.empty() && said == b.facts->parameters_of(b.def);
 }
 
+/// Rust: whether what a type has itself takes every call of what a trait gives it. `till.open()`
+/// tries the value, then `&` of it, then `&mut`, and with each the type's own first: of two that
+/// take `self` alike it is never the trait's, and else what `till` is decides. One of a trait that
+/// takes none is called by its path alone, where the type's own comes first as well.
+bool wins_over_a_trait(const DefinedIn& own, const DefinedIn& of_a_trait) {
+    const auto its = own.facts->parameters_of(own.def); // empty: not told, or not of every value
+    const auto given = of_a_trait.facts->parameters_of(of_a_trait.def);
+    return !its.empty() && (given == its || given == "()");
+}
+
+/// The fewest and the most arguments that `of` can be given; nothing where its file does not tell.
+std::optional<analysis::extract::Takes> taken_by(const DefinedIn& of) {
+    if (const auto takes = analysis::extract::takes_of(*of.facts, of.def)) {
+        return takes;
+    }
+    const auto row = counted(of);
+    const auto& arity = *of.facts->arity;
+    return row ? std::optional(analysis::extract::Takes{arity.least[*row], arity.most[*row]})
+               : std::nullopt;
+}
+
 /// `(int)` of `(Till,int)`: what C#'s extension is called with.
 std::string without_first(std::string_view types) {
     int depth = 0;
@@ -170,18 +191,38 @@ SideBySide side_by_side(const DefinedIn& a, const DefinedIn& b) {
     if (!callable(one) || !callable(other) || one_meaning(language)) {
         return SideBySide::hidden;
     }
-    const bool traits = a.facts->receiver_of(a.def) != b.facts->receiver_of(b.def); // of Rust
+    const auto trait = a.facts->receiver_of(a.def); // of Rust
+    const auto other_trait = b.facts->receiver_of(b.def);
+    if (language == "rust" && trait.empty() != other_trait.empty()) {
+        const bool wins = trait.empty() ? wins_over_a_trait(a, b) : wins_over_a_trait(b, a);
+        return wins ? SideBySide::hidden : SideBySide::perhaps;
+    }
+    const bool traits = trait != other_trait;
     return !traits && (!overloads(language) || take_alike(a, b)) ? SideBySide::hidden
                                                                  : SideBySide::perhaps;
 }
 
 bool can_take(const DefinedIn& of, unsigned passed) {
-    if (const auto takes = analysis::extract::takes_of(*of.facts, of.def)) {
-        return takes->least <= passed && passed <= takes->most;
+    const auto takes = taken_by(of);
+    return !takes || (takes->least <= passed && passed <= takes->most); // kAnyArity is most
+}
+
+std::optional<bool> may_take_one_call(const DefinedIn& a, const DefinedIn& b) {
+    const auto side = side_by_side(a, b);
+    if (side != SideBySide::perhaps) {
+        return side == SideBySide::hidden;
     }
-    const auto row = counted(of);
-    const auto& arity = *of.facts->arity;
-    return !row || (arity.least[*row] <= passed && passed <= arity.most[*row]); // kAnyArity is most
+    const auto plain = [](const DefinedIn& of) {
+        const auto& defs = of.facts->defs;
+        return callable(defs.kind[of.def]) &&
+               (defs.modifiers[of.def] & analysis::extract::modifier::receiver) == 0;
+    };
+    if (a.facts->language == "rust" || !plain(a) || !plain(b)) {
+        return std::nullopt;
+    }
+    const auto one = taken_by(a);
+    const auto other = taken_by(b);
+    return !one || !other || (one->least <= other->most && other->least <= one->most);
 }
 
 SideBySide beside_a_member(const DefinedIn& extension, const DefinedIn& member) {

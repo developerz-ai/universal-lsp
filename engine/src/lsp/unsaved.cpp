@@ -5,6 +5,7 @@
 #include "lsp/ends.hpp"
 #include "lsp/in_sight.hpp"
 #include "lsp/members.hpp"
+#include "lsp/other_names.hpp"
 #include "lsp/owners.hpp"
 #include "lsp/unsaved_documents.hpp"
 
@@ -261,7 +262,7 @@ public:
 
     /// Whether `ref` means the symbol; `left_out`: to the index it does not. nullopt: nobody says.
     std::optional<bool> operator()(std::uint32_t ref, bool left_out) {
-        const auto cursor = ask_.cursor(ref);
+        const auto cursor = ask_.cursor(ref, symbol_.name);
         if (in_a_string(ask_.view->tree(), cursor.begin)) {
             return names_it(path_of(ask_.facts, ref));
         }
@@ -343,7 +344,7 @@ std::vector<LiveUse> live_uses(Asked& ask, const Symbol& symbol,
     std::set<std::size_t> edged;   // those of `untold` that the index has an edge for
     std::set<std::size_t> guessed; // and those that it guessed, which say less than they look like
     for (std::uint32_t r = 0; r < live.refs.size(); ++r) {
-        if (live.refs.keyword_owner(r) != nullptr || live.written(r) != symbol.name) {
+        if (live.refs.keyword_owner(r) != nullptr || !writes(live, r, symbol.name)) {
             continue;
         }
         const auto* const were = compared->as(r);

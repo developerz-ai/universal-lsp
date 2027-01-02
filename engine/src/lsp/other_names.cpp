@@ -59,6 +59,32 @@ bool may_hand_on(FilesNow& files, const std::string& path, std::string_view expo
 
 } // namespace
 
+std::string_view spelling(std::string_view name, std::string_view language) {
+    constexpr std::string_view sigil = "sigil_";
+    if (language == "elixir" && name.starts_with(sigil) && name.size() > sigil.size()) {
+        return name.substr(sigil.size());
+    }
+    return language == "ruby" && name.size() > 1 && name.ends_with('=')
+               ? name.substr(0, name.size() - 1)
+               : name;
+}
+
+bool may_use(std::string_view text, std::string_view name, std::string_view language) {
+    return text.find(spelling(name, language)) != std::string_view::npos;
+}
+
+bool sets(const FileFacts& facts, std::uint32_t ref) {
+    return facts.language == "ruby" &&
+           facts.refs.context[ref] == analysis::extract::RefContext::write &&
+           facts.refs.receiver[ref].length != 0;
+}
+
+bool writes(const FileFacts& facts, std::uint32_t ref, std::string_view name) {
+    const auto written = facts.written(ref);
+    return written == name || (name.ends_with('=') && name.size() == written.size() + 1 &&
+                               name.starts_with(written) && sets(facts, ref));
+}
+
 std::set<std::string_view> names_in(const FileFacts& facts, std::string_view name) {
     std::set<std::string_view> out{name};
     const auto& imports = facts.imports;
@@ -74,7 +100,7 @@ std::set<std::string_view> names_in(const FileFacts& facts, std::string_view nam
 std::set<std::string_view> names_of(Asked& ask, const Symbol& symbol,
                                     const std::set<std::string_view>& used) {
     const FileFacts& facts = ask.facts;
-    const bool spelled = ask.view->text().find(symbol.name) != std::string::npos;
+    const bool spelled = may_use(ask.view->text(), symbol.name, facts.language);
     auto out = spelled ? names_in(facts, symbol.name) : std::set<std::string_view>{};
     const bool followed = script(facts.language) || facts.language == "python";
     if (used.empty() || !followed || !ask.ctx.snap || !ask.ctx.folder ||

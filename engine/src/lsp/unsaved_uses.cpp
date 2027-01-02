@@ -12,6 +12,7 @@
 #include "lsp/led_files.hpp"
 #include "lsp/may_mean.hpp"
 #include "lsp/members.hpp"
+#include "lsp/other_names.hpp"
 #include "lsp/owners.hpp"
 #include "lsp/receivers.hpp"
 #include "lsp/unsaved.hpp"
@@ -284,7 +285,7 @@ std::vector<Site> uses_ahead(Service& service, Places& places, const Symbol& sym
         }
         if (!looks.as_indexed(*snap, symbol.folder->root, f)) {
             const auto now = places.file(*symbol.folder, record.path);
-            if (!now || now->locator->text().find(symbol.name) == std::string_view::npos) {
+            if (!now || !may_use(now->locator->text(), symbol.name, uses.language())) {
                 continue; // it is gone from the disk, or has no use of it
             }
             if (now->content != record.content) {
@@ -308,7 +309,7 @@ std::vector<Site> uses_ahead(Service& service, Places& places, const Symbol& sym
         indexer::ProvenOf proven(*snap, f, symbol.name);
         Places::Text text{};
         for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
-            if (facts.written(r) != symbol.name || facts.refs.keyword_owner(r) != nullptr ||
+            if (!writes(facts, r, symbol.name) || facts.refs.keyword_owner(r) != nullptr ||
                 !proven.of(r, facts.refs.enclosing[r]).empty()) {
                 continue;
             }

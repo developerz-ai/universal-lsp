@@ -64,7 +64,7 @@ public:
                 continue;
             }
             for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
-                if (facts.written(r) == name && facts.refs.keyword_owner(r) == nullptr &&
+                if (writes(facts, r, name) && facts.refs.keyword_owner(r) == nullptr &&
                     facts.refs.context[r] != RefContext::import && means_it(r)) {
                     add(ask, r, itself);
                 }
@@ -112,7 +112,8 @@ private:
         }
         const auto cursor = ask.cursor(ref);
         At& at = found_[refs.enclosing[ref]];
-        (calls(ask.facts, ref) ? at.calls : at.reads).emplace(cursor.begin, cursor.end);
+        const bool called = calls(ask.facts, ref) || sets(ask.facts, ref);
+        (called ? at.calls : at.reads).emplace(cursor.begin, cursor.end);
     }
 
     std::map<std::uint32_t, At> found_; // kNone: outside of any definition

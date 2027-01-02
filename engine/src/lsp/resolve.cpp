@@ -10,6 +10,7 @@
 #include "lsp/asked.hpp"
 #include "lsp/compared.hpp"
 #include "lsp/included_files.hpp"
+#include "lsp/other_names.hpp"
 #include "lsp/patterns.hpp"
 #include "lsp/unsaved.hpp"
 #include "lsp/unsaved_documents.hpp"
@@ -210,6 +211,12 @@ Cursor Asked::cursor(std::uint32_t ref) const {
             facts.refs.enclosing[ref]};
 }
 
+Cursor Asked::cursor(std::uint32_t ref, std::string name) const {
+    Cursor out = cursor(ref);
+    out.name = std::move(name);
+    return out;
+}
+
 /// The parameter that keyword label `ref` of the document binds, as the index has it of the calls
 /// that stood as the one around it does.
 static std::optional<indexer::ParameterRef> bound_by(const Asked& ask, std::uint32_t ref) {
@@ -271,6 +278,14 @@ std::vector<Symbol> resolve_past_locals(Asked& ask, const Cursor& cursor) {
             }
         }
         return out;
+    }
+    // `till.level = 1` calls `level=`, where a class has one: an `attr_accessor :level` is `level`.
+    if (cursor.kind == Cursor::Kind::reference && sets(facts, cursor.index) &&
+        cursor.name == facts.written(cursor.index)) {
+        auto setters = resolve_past_locals(ask, ask.cursor(cursor.index, cursor.name + "="));
+        if (std::ranges::any_of(setters, std::logical_not{}, &Symbol::namesake)) {
+            return setters;
+        }
     }
     // What the file itself has of the name, where the place sees it.
     const auto declared_here = [&] {

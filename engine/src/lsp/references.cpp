@@ -7,6 +7,7 @@
 #include "lsp/ends.hpp"
 #include "lsp/led_files.hpp"
 #include "lsp/navigation.hpp"
+#include "lsp/other_names.hpp"
 #include "lsp/renamed_defs.hpp"
 #include "lsp/type_imports.hpp"
 #include "lsp/unsaved.hpp"
@@ -129,10 +130,10 @@ void indexed_parameter_sites(Service& service, Places& places, const Symbol& sym
 /// Those that it has not are unsaved_uses()'s.
 std::set<std::uint32_t> changed_files(Service& service, const Symbol& symbol) {
     const indexer::IndexSnapshot& snap = *symbol.snap;
+    const auto language = snap.symbols().language(symbol.row);
     std::set<std::uint32_t> out;
-    for (const auto& document :
-         unsaved_documents(service, symbol.folder, snap, snap.symbols().language(symbol.row))) {
-        if (document.file && document.view->text().find(symbol.name) != std::string::npos) {
+    for (const auto& document : unsaved_documents(service, symbol.folder, snap, language)) {
+        if (document.file && may_use(document.view->text(), symbol.name, language)) {
             out.insert(*document.file);
         }
     }

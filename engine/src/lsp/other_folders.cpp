@@ -10,6 +10,7 @@
 #include "lsp/ends.hpp"
 #include "lsp/imported.hpp"
 #include "lsp/module_exports.hpp"
+#include "lsp/other_names.hpp"
 #include "lsp/rename_refusals.hpp"
 #include "lsp/unsaved_documents.hpp"
 
@@ -295,7 +296,7 @@ void refuse_other_folders(Service& service, const std::vector<Symbol>& symbols,
             if (document.file) {
                 shown.insert(*document.file);
             }
-            if (document.view->text().find(symbol.name) == std::string::npos) {
+            if (!may_use(document.view->text(), symbol.name, language)) {
                 continue;
             }
             Asked ask = asked_of(service, folder, snap, document, stop);

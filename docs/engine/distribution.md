@@ -270,7 +270,8 @@ untouched:
    version it is removed, and the error says how it ended.
 6. Replaces the binary atomically: written beside it and synced, the old one kept
    as `.ulsp.previous` (hard link on POSIX; on Windows the running image is renamed
-   aside, which Windows allows), then renamed into place.
+   aside, which Windows allows), then renamed into place. On Windows nothing is synced: a power
+   loss right after may leave an `ulsp.exe` that is not whole, and the old one beside it.
 
 HTTPS goes through vendored mbedTLS with the OS trust store (`SSL_CERT_FILE`
 overrides), and a redirect out of it is refused. TLS is not what makes the update safe; the signature is.

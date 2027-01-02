@@ -158,10 +158,11 @@ inline std::optional<Sym> nominal_seen(const std::vector<Scope>& scopes, const T
 }
 
 /// Python: whether code at `at` runs before the module declares `name`, and below a star: what it
-/// finds there is the star's. The body of a function runs later.
+/// finds there is the star's. The body of a function runs later, and its head where it stands:
+/// `def go(till=Till()):`.
 inline bool of_star(std::span<const Scope> scopes, const Binding& name, std::uint32_t at) {
     return at < name.ends && scopes.front().imported.contains("*") &&
-           std::ranges::none_of(scopes, &Scope::function);
+           std::ranges::none_of(scopes, [](const Scope& s) { return s.function && !s.head; });
 }
 
 struct Fn {

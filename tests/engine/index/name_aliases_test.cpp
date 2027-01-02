@@ -1,6 +1,8 @@
 // A definition its file hands out by another name (NameUses::aliases): who imports it never
 // writes its name, so no search for it finds them, and "none found in the indexed files" was
 // said of functions the whole program starts from.
+#include "engine/index/callers.hpp"
+#include "index/named_files.hpp"
 #include "name_uses_fixture.hpp"
 
 #include <algorithm>
@@ -202,6 +204,22 @@ TEST_F(NameUses, AnAliasIsReadFromTheTextAFileHasNow) {
     ASSERT_EQ(uses.aliases.size(), 1U);
     EXPECT_EQ(at(uses.aliases[0].file, uses.aliases[0].line), "src/boot.js:2");
     EXPECT_EQ(uses.aliases[0].code, "import make from './store';");
+}
+
+// `myapp.app` names an app.py: what stands before the dot ends in the same letters, and was taken
+// for the name without an extension.
+TEST_F(NameUses, AModuleBehindAPackageThatEndsInItsName) {
+    for (const std::string package : {"myapp", "shop"}) {
+        load({{package + "/app.py", "def run():\n    return 1\n"},
+              {"other/box.py", "def run():\n    return 2\n"},
+              {"use.py", "from " + package +
+                             ".app import run as one\nfrom other.box import run as two\n\n\n"
+                             "def main():\n    return one() + two()\n"}});
+        const auto sites = indexer::alias_sites(*snap_, node(package + "/app.py:run"));
+        ASSERT_EQ(sites.size(), 1U) << package;
+        EXPECT_EQ(at(sites[0].file, sites[0].line), "use.py:6") << package;
+        EXPECT_TRUE(sites[0].certain) << package;
+    }
 }
 
 } // namespace

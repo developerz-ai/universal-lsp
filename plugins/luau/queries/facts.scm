@@ -55,7 +55,7 @@
 ; `pcall(require, "a")`, of a module that may be missing: what the call gives for it is its second
 ; value, and no name here either.
 ((function_call
-  name: (_) @_p (#match? @_p "pcall$")
+  name: (identifier) @_p (#eq? @_p "pcall")
   arguments: (arguments
     . (identifier) @_r (#eq? @_r "require")
     . (string content: (string_content) @import.source))) @import)

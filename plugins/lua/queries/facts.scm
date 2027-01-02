@@ -49,10 +49,11 @@
 (for_generic_clause (expression_list (function_call
   name: (identifier) @_r (#eq? @_r "require")
   arguments: (arguments . (string content: (string_content) @import.source))) @import))
-; `pcall(require, "a")`, of a module that may be missing; `vim.F.npcall` of Neovim. What the call
-; gives for the module is its second value, and no name here either.
+; `pcall(require, "a")`, of a module that may be missing; `vim.npcall` of Neovim, `vim.F.npcall` of an
+; older one. What the call gives for the module is its second value, and no name here either. What
+; any other function does with a `require` that it is given is not known.
 ((function_call
-  name: (_) @_p (#match? @_p "pcall$")
+  name: (_) @_p (#any-of? @_p "pcall" "vim.npcall" "vim.F.npcall")
   arguments: (arguments
     . (identifier) @_r (#eq? @_r "require")
     . (string content: (string_content) @import.source))) @import)

@@ -45,7 +45,9 @@ std::uint16_t candidate_count(std::uint32_t count) {
 /// What a reference of kind `edge` to `to` is. Where a type is no value, a read of one
 /// (`Item` in `Item.Limit`) references it; a class may be one (Python), and a SQL table. What C++
 /// writes behind a constructor's `:` is a field, or a type (Lookup::cpp_initialized), which is
-/// called there as `Shape(1)` calls it.
+/// called there as `Shape(1)` calls it. In JavaScript a function makes what `new Box()` is, what a
+/// variable or a field holds is read, and so is a base that is a value: which class that is, and
+/// what it has, is not known.
 EdgeKind edge_to(Workspace& ws, const FileRecord& from, std::string_view name, EdgeKind edge,
                  SymRef to) {
     const std::string_view language = from.language;
@@ -58,16 +60,19 @@ EdgeKind edge_to(Workspace& ws, const FileRecord& from, std::string_view name, E
         edge == EdgeKind::reads &&
         (language == "csharp" || language == "java" || language == "kotlin" || language == "swift");
     const bool initialized = edge == EdgeKind::writes && language == "cpp";
-    const bool made = edge == EdgeKind::instantiates; // or a field is read: `new this.model()`
-    if (to.def == kNone || !(rust || read_of_a_type || initialized || made)) {
+    const bool made = edge == EdgeKind::instantiates;
+    const bool built_on =
+        edge == EdgeKind::extends && from.unseen_names == extract::UnseenNames::es_module;
+    if (to.def == kNone || !(rust || read_of_a_type || initialized || made || built_on)) {
         return edge;
     }
     const auto kind = ws.records[to.file].surface().defs.kind[to.def];
     if (rust) {
         return rust_edge(edge, kind);
     }
-    if (made) {
-        return extract::names_type(kind) ? edge : EdgeKind::reads;
+    if (made || built_on) {
+        const bool makes = made && kind == extract::DefKind::function;
+        return makes || extract::names_type(kind) ? edge : EdgeKind::reads;
     }
     const auto of_a_type = initialized ? EdgeKind::calls : EdgeKind::references;
     return extract::names_type(kind) ? of_a_type : edge;

@@ -314,6 +314,9 @@ suite that pins it.
 - **What `new Till()` makes beside an interface of that name**: where a function or a callback has its
   own `interface Till {}` and the class is imported, `till.open()` after `const till = new Till()` is a
   guess: the type is looked up by its name, and that is the interface's there. Pinned: `BlockItems`.
+- **`export = Kit` with an `interface Kit` beside a `const Kit`** hands on both, and only the use of the
+  constant is known: the facts do not tell it from `wrap(Kit)`, as they do `export { Kit }` and `export
+  default Kit`. Pinned: `Meanings`, `resolve_meanings_test.cpp`.
 
 ## Bases
 

@@ -74,6 +74,7 @@ public:
         request.tool = "rename";
         request.target = target_;
         request.apply = p_.apply;
+        request.ask_first = taken_for(env_, p_.spec, row_);
         request.again = again();
         request.keeps_edits = std::ranges::any_of(
             kept_, [](const auto& each) { return each.second.kind == Site::Kind::proven; });

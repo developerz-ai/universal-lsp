@@ -38,6 +38,14 @@ std::optional<std::string> fresh_text(const ToolEnv& env, std::uint32_t file,
     return std::nullopt;
 }
 
+std::string taken_for(const ToolEnv& env, std::string_view spec, analysis::index::Row row) {
+    if (spec.empty() || is_named_whole(*env.snap, spec, row)) {
+        return {};
+    }
+    return render::quote(spec) + " is taken for " +
+           std::string(env.snap->symbols().qualified_name(row)) + ", and so shown first";
+}
+
 namespace {
 
 /// `place` as the index spells its path, with its `:line` if it has one.
@@ -266,6 +274,11 @@ static render::Call asked_for(const render::Call& call) {
 std::string_view to_show_first(const ToolEnv& env, const WriteRequest& request,
                                std::vector<std::string> writes) {
     using Preview = SessionState::Preview;
+    if (env.deadline.stop().stop_requested()) {
+        audit(env, request, "cancelled");
+        throw core::Cancelled("mcp::to_show_first", request.target + ": nobody waits for it",
+                              "none: nothing was written");
+    }
     if (env.session == nullptr) {
         return {};
     }
@@ -293,7 +306,8 @@ std::string_view to_show_first(const ToolEnv& env, const WriteRequest& request,
     const auto known = is(Preview::same)    ? Preview::same
                        : is(Preview::other) ? Preview::other
                                             : env.session->preview_of(calls.front(), shown);
-    if (request.apply && (known == Preview::none || known == Preview::same)) {
+    if (request.apply &&
+        (known == Preview::same || (known == Preview::none && request.ask_first.empty()))) {
         return {};
     }
     for (const auto& call : calls) {
@@ -304,6 +318,8 @@ std::string_view to_show_first(const ToolEnv& env, const WriteRequest& request,
     }
     return known == Preview::other
                ? "the project changed since the preview, and this would write something else"
+           : known == Preview::none
+               ? std::string_view(request.ask_first)
                : "another daemon began this session, and what it showed is not known, so this is "
                  "shown first";
 }

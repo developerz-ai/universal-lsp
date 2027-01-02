@@ -2,8 +2,11 @@
 
 #include "analysis/extract/operator_names.hpp"
 #include "analysis/index/symbol_table.hpp"
+#include "engine/index/callers.hpp"
 #include "engine/index/unread_files.hpp"
 #include "engine/render/choices.hpp"
+
+#include <algorithm>
 
 namespace ulsp::mcp::detail {
 
@@ -272,6 +275,15 @@ std::optional<indexer::Row> one_to_write(const ToolEnv& env, std::string_view sp
         return std::nullopt;
     }
     return each.front().front();
+}
+
+bool is_named_whole(const indexer::IndexSnapshot& snap, std::string_view spec, indexer::Row row) {
+    const auto symbols = indexer::exactly_qualified_symbols(snap, bare(spec));
+    return std::ranges::any_of(symbols, [&](const std::vector<indexer::Row>& symbol) {
+        return std::ranges::any_of(symbol, [&](indexer::Row each) {
+            return each == row || indexer::name_owner(snap, each) == row; // `Till.Till`, of Java
+        });
+    });
 }
 
 render::Call impact_of(const std::vector<std::string>& handles) {

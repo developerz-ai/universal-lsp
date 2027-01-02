@@ -279,6 +279,7 @@ render::Frame edit_symbol(const ToolEnv& env, const EditParams& p) {
     request.target = p.op + " " + v.name + " " + indexer::symbol_handle(snap, *row) + " (" +
                      v.path + ":" + std::to_string(v.line) + ")";
     request.apply = p.apply;
+    request.ask_first = detail::taken_for(env, p.spec, *row);
     const auto plan =
         detail::plan_symbol_edit(snap.languages(), language, was, {p.op, p.text}, stop);
     if (!plan.refused.empty()) {

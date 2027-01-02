@@ -72,6 +72,9 @@ INSTANTIATE_TEST_SUITE_P(
             "function go(row: Row) { let one = far(); one = row; row.run(); }"),
         row("in a variable that had something else",
             "function go(row: Row) { let one = new Map(); one = row; row.run(); }"),
+        row("that is called as Python's class is, and has another value",
+            "function go() { let cls: Row = new Row(); cls = new Row(); const one = cls; "
+            "one.run(); }"),
         row("and the variable has one of two",
             "function go(row: Row) { let one = row; one = new Desk(); one.run(); }", "go", "none"),
         row("and the list as well",

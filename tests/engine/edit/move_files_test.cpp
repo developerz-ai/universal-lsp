@@ -3,6 +3,7 @@
 #include "edit_files.hpp"
 #include "engine/core/error.hpp"
 #include "engine/edit/move_files.hpp"
+#include "stopped_calls.hpp"
 
 #include <gtest/gtest.h>
 
@@ -229,7 +230,8 @@ TEST_F(EngineMoveFiles, WhereThatCannotBeBothAreThereAndTheSameCallGoesOn) {
     EXPECT_EQ(slurp(kept), "import './util'\n") << stopped.stuck[0].problem;
 
     auto rest = edits();
-    rest.erase(rest.begin()); // what a new plan has: a.ts leads to the new file
+    // What a new plan has: a.ts leads to the new file.
+    rest.erase(rest.begin());
     const auto done = move_files(dir_.path(), moves(), rest); // which lets the kept one go
     EXPECT_TRUE(done.moved);
     EXPECT_FALSE(done.failed);
@@ -376,7 +378,7 @@ TEST_F(EngineMoveFiles, ADirectoryGoesWithWhatWasInIt) {
     EXPECT_EQ(out.left[0].path, at("new"));
 }
 
-// Nothing says after a kill what was planned but the name of the directory that the old file is in.
+// A kill with the old file out of place leaves both its receipt and the publication receipt.
 TEST_F(EngineMoveFiles, ACallKilledWithAnOldFileOutOfItsPlace) {
     const auto killed = [&](const std::string& new_text) {
         fs::path aside;
@@ -394,6 +396,9 @@ TEST_F(EngineMoveFiles, ACallKilledWithAnOldFileOutOfItsPlace) {
         }));
         EXPECT_FALSE(aside.empty());
         fs::rename(kept, aside);
+        const auto receipt = ulsp::test::new_name("import './log'\n", "import '../../log'\n",
+                                                  "util.ts", "../../util.ts");
+        fs::create_directories(at("lib/deep") / receipt);
         if (!new_text.empty()) {
             dir_.write("lib/deep/util.ts", new_text);
         }
@@ -402,6 +407,7 @@ TEST_F(EngineMoveFiles, ACallKilledWithAnOldFileOutOfItsPlace) {
     auto resumed = ulsp::edit::finish_move(dir_.path(), at("util.ts"), at("lib/deep/util.ts"));
     EXPECT_EQ(resumed.finished, 1U);
     EXPECT_TRUE(resumed.back.empty());
+    EXPECT_TRUE(resumed.pending.empty());
     expect_moved(); // and the directory it was in is gone
 
     fs::remove_all(at("lib"));

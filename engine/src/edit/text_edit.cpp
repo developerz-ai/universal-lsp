@@ -243,8 +243,8 @@ std::vector<ReplaceOutcome::Problem> take_back(std::span<const Replacement> file
     // and what it took the place of could not go back. One that was to hold what it held is as it
     // was where it has that.
     const bool in_doubt = staged[stopped.file]->in_doubt() && !holds(last.path, last.before);
-    if (!stopped.drifted &&
-        (in_doubt || (last.before != last.after && holds(last.path, last.after)))) {
+    if (!stopped.drifted && (staged[stopped.file]->retained() || in_doubt ||
+                             (last.before != last.after && holds(last.path, last.after)))) {
         left.push_back(stopped);
     }
     for (std::size_t i = stopped.file; i-- > 0;) {
@@ -262,10 +262,8 @@ std::vector<ReplaceOutcome::Problem> take_back(std::span<const Replacement> file
     return left;
 }
 
-} // namespace
-
-ReplaceOutcome replace_files(std::span<const Replacement> files, const ReplaceFault& fault,
-                             const fs::path& root) {
+ReplaceOutcome replace(std::span<const Replacement> files, const ReplaceFault& fault,
+                       const fs::path& root, const std::function<bool()>& place) {
     ReplaceOutcome out;
     Staged staged(files.size()); // null: blocked
     // core::Error below, not IoError: a read that fails throws its base (Result).
@@ -277,12 +275,12 @@ ReplaceOutcome replace_files(std::span<const Replacement> files, const ReplaceFa
             continue;
         }
         try {
-            detail::require_writable(files[i].path);
-            staged[i] = std::make_unique<detail::StagedWrite>(
-                files[i].path, files[i].after,
-                detail::staging_tag(detail::Staged::written, files[i].before, files[i].after,
-                                    files[i].path),
-                root);
+            const auto& file = files[i];
+            detail::require_writable(file.path);
+            const auto tag =
+                detail::staging_tag(detail::Staged::written, file.before, file.after, file.path);
+            staged[i] = std::make_unique<detail::StagedWrite>(file.path, file.after, tag, root,
+                                                              static_cast<bool>(place));
         } catch (const core::Error& e) {
             out.blocked.push_back({i, e.problem(), e.fix()});
         }
@@ -300,12 +298,22 @@ ReplaceOutcome replace_files(std::span<const Replacement> files, const ReplaceFa
             out.blocked.push_back({i, e.problem(), e.fix()});
         }
     }
-    if (!out.blocked.empty()) {
+    if (!out.blocked.empty() || (place && !place())) {
         return out;
     }
     auto stopped = publish(files, staged, fault);
     if (!stopped) {
         out.written = files.size();
+        for (std::size_t i = 0; i < files.size(); ++i) {
+            try {
+                staged[i]->finish(files[i].before);
+            } catch (const core::Error& e) {
+                out.left.push_back({i, e.problem(), e.fix()});
+            }
+        }
+        if (!out.left.empty()) {
+            out.failed = out.left.front();
+        }
         return out;
     }
     out.left = take_back(files, staged, *stopped, fault);
@@ -317,5 +325,77 @@ ReplaceOutcome replace_files(std::span<const Replacement> files, const ReplaceFa
     }
     return out;
 }
+
+} // namespace
+
+ReplaceOutcome replace_files(std::span<const Replacement> files, const ReplaceFault& fault,
+                             const fs::path& root) {
+    return replace(files, fault, root, {});
+}
+
+ReplaceOutcome detail::replace_for_move(std::span<const Replacement> files,
+                                        const ReplaceFault& fault, const fs::path& root,
+                                        const std::function<bool()>& place) {
+    return replace(files, fault, root, place);
+}
+
+#if defined(_WIN32)
+namespace detail {
+
+std::optional<BY_HANDLE_FILE_INFORMATION> information(const fs::path& path) {
+    const auto file = opened(path, FILE_READ_ATTRIBUTES);
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (!file || !::GetFileInformationByHandle(file.get(), &info)) {
+        return std::nullopt;
+    }
+    return info;
+}
+
+std::optional<std::string> file_security(const fs::path& path) {
+    const auto file = opened(path, READ_CONTROL);
+    constexpr DWORD wanted =
+        OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION;
+    DWORD size = 0;
+    if (!file || ::GetKernelObjectSecurity(file.get(), wanted, nullptr, 0, &size) ||
+        ::GetLastError() != ERROR_INSUFFICIENT_BUFFER || size > 65536) {
+        return std::nullopt;
+    }
+    std::string bytes(size, '\0');
+    if (!::GetKernelObjectSecurity(file.get(), wanted, bytes.data(), size, &size)) {
+        return std::nullopt;
+    }
+    return bytes;
+}
+
+bool StagedFile::preserved(const fs::path& path) const {
+    const auto file = opened(path, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE);
+    return file && replaceable(path) && file_security(path) == access_;
+}
+
+bool StagedFile::matches(const fs::path& path) const {
+    const auto file = opened(path, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE);
+    return file && original_ && file_id(path) == original_ && preserved(path);
+}
+
+Swap StagedFile::exchange_strict() {
+    // ReplaceFile can merge late streams or security into the replacement.
+    if (const auto error = move_new(target_, free_)) {
+        cannot("replace", target_, error.value(), replace_fix);
+    }
+    if (const auto error = move_new(held_, target_)) {
+        if (move_new(free_, target_)) {
+            std::swap(held_, free_);
+            keep();
+            cannot("restore", target_, error.value(),
+                   "the displaced file is in " + core::path_to_utf8(held_));
+        }
+        cannot("replace", target_, error.value(), replace_fix);
+    }
+    std::swap(held_, free_);
+    return Swap::done;
+}
+
+} // namespace detail
+#endif
 
 } // namespace ulsp::edit

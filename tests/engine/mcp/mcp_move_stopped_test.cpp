@@ -34,11 +34,15 @@ protected:
         fs::create_hard_link(repo() / old, repo() / now);
     }
 
-    /// Where a call that was stopped has the file `file` of src/, which goes for the one at `now`
-    /// as that is there at this moment.
+    /// Record a published copy and return the displaced source's path, keyed to that copy.
     std::string out_of_place(const std::string& before, const std::string& after,
                              const std::string& file, const std::string& now) const {
-        return "src/" + aside_name(before, after, file, "../" + now, repo() / now) + "/" + file;
+        const auto target = repo() / now;
+        const auto source = repo() / "src" / file;
+        const auto back = source.lexically_relative(target.parent_path()).generic_string();
+        fs::create_directories(target.parent_path() /
+                               new_name(before, after, target.filename().string(), back));
+        return "src/" + aside_name(before, after, file, "../" + now, target) + "/" + file;
     }
 
     std::vector<std::string> names(const std::string& dir) const {
@@ -138,7 +142,7 @@ TEST_F(EngineMcpMoveStopped, WithTheDeclarationsAtTheirOldPlace) {
     EXPECT_EQ(names("lib"), (std::vector<std::string>{"till.d.ts", "till.js"})) << r.text;
 
     // Not where the new declarations are somebody else's.
-    write_all({{aside, script},
+    write_all({{out_of_place(script, script, "till.js", "lib/till.js"), script},
                {"src/till.d.ts", types},
                {"lib/till.d.ts", "export const till: string;\n"}});
     settle_disk();

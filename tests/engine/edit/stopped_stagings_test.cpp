@@ -1,6 +1,4 @@
-// What a later call removes of one that was stopped: only what a record says is ours, and only
-// while nobody needs it. A prefix of a name and equal bytes say neither
-// (engine/src/edit/stagings.hpp).
+// Staging cleanup needs ownership and disuse proofs, not a prefix or equal bytes (stagings.hpp).
 #include "edit_files.hpp"
 #include "engine/edit/move_files.hpp"
 #include "stopped_calls.hpp"
@@ -107,6 +105,18 @@ TEST_F(EngineStoppedStagings, AnOldFileStaysWhereTheNewOneLetsInOthers) {
     EXPECT_FALSE(stays(held));
 }
 #endif
+
+TEST_F(EngineStoppedStagings, ADisplacedOriginalWithAnotherNameStays) {
+    const auto original = staging_name('w', kOld, kNew, "main.ts") + "/main.ts";
+    dir_.write(original, kOld);
+    dir_.write("main.ts", kNew);
+    fs::create_hard_link(at(original), at("alias.ts"));
+    const std::vector<fs::path> all{at(original).parent_path()};
+    EXPECT_EQ(ulsp::edit::left_by_stopped(dir_.path(), all), all);
+    ASSERT_EQ(ulsp::edit::clear_stopped(dir_.path(), all), all);
+    EXPECT_EQ(slurp(at(original)), kOld);
+    EXPECT_TRUE(fs::equivalent(at(original), at("alias.ts")));
+}
 
 TEST_F(EngineStoppedStagings, WhatNoRecordIsOfStays) {
     const auto name = [](const std::string& before, const std::string& after) {
@@ -284,7 +294,8 @@ TEST_F(EngineStoppedStagings, ACallOfTheSameProcessIsAtWork) {
         EXPECT_FALSE(second.blocked.empty());
         EXPECT_EQ(ulsp::test::stagings_below(dir_.path()), before);
     });
-    EXPECT_EQ(before.size(), 1U);
+    // Both the destination and the importer are staged before publication.
+    EXPECT_EQ(before.size(), 2U);
     EXPECT_TRUE(out.moved) << (out.blocked.empty() ? "" : out.blocked[0].problem);
     EXPECT_EQ(slurp(at("main.ts")), kNew);
     EXPECT_TRUE(ulsp::test::stagings_below(dir_.path()).empty());

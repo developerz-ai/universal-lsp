@@ -55,6 +55,8 @@ struct MoveSources {
     /// The time is up; or what is left of it is not for mentions. Both may be empty.
     std::function<bool()> expired;
     std::function<bool()> enough_told;
+    /// Open text, if any, for a workspace-owned path without source facts.
+    std::function<std::optional<std::string>(std::string_view)> open_text = {};
 };
 
 /// A text that an editor has open, of a file that the index has not: one that was never saved, or
@@ -105,6 +107,13 @@ struct MoveRefusal {
 };
 
 struct MovePlan {
+    struct PathEdits {
+        std::string path;            // workspace-relative, even if not indexed
+        std::string text;            // exact preimage used by the planner
+        std::vector<TextEdit> edits; // disjoint byte spans into text
+    };
+
+    std::vector<PathEdits> path_edits;
     std::vector<ImportEdits> files; // by file, and no two edits of one meet
     std::vector<OpenImport> open;   // by file, then line
     /// Imports that name nothing now and what moves then: they were written ahead of it. `why` is

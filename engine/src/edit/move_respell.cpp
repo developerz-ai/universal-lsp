@@ -1,5 +1,6 @@
 #include "edit/move_respell.hpp"
 
+#include "edit/move_path_users.hpp"
 #include "edit/text_places.hpp"
 
 #include <algorithm>
@@ -25,9 +26,9 @@ std::optional<Span> written(const FileFacts& facts, std::uint32_t row, std::stri
     for (auto at = statement.rfind(spec); at != std::string_view::npos && at != 0;
          at = statement.rfind(spec, at - 1)) {
         const auto end = at + spec.size();
-        if (std::string_view("\"'`<").find(statement[at - 1]) != std::string_view::npos &&
-            end < statement.size() &&
-            std::string_view("\"'`>").find(statement[end]) != std::string_view::npos) {
+        const auto quote = statement[at - 1];
+        if (std::string_view("\"'`<").find(quote) != std::string_view::npos &&
+            end < statement.size() && statement[end] == (quote == '<' ? '>' : quote)) {
             return Span{range.begin + static_cast<std::uint32_t>(at),
                         range.begin + static_cast<std::uint32_t>(end)};
         }
@@ -196,7 +197,13 @@ std::string Respelling::respell(const FileFacts& facts, const Stale& stale, std:
     }
     StaleImport import{was, there, known ? stale.was.files[0] : stale.was.at,
                        known ? stale.expected.files[0] : stale.expected.at};
-    import.was.spec = path;
+    const auto cooked = style == ImportStyle::script && facts.language == "javascript"
+                            ? cooked_script_path(was.spec)
+                            : std::nullopt;
+    if (cooked && (!known || stale.was.perhaps)) {
+        return "the escaped import does not identify one local file";
+    }
+    import.was.spec = cooked ? std::string_view(*cooked) : path;
     if (style == ImportStyle::include && known) {
         if (const auto dir = moved_include_directory(import); !dir.empty()) {
             return "it is found in the include directory " + dir +
@@ -212,8 +219,9 @@ std::string Respelling::respell(const FileFacts& facts, const Stale& stale, std:
     std::string escaped;
     if (const auto spelling = chosen(import, stale, style, text[at->begin - 1], escaped)) {
         const bool here = is_php_here(was, *spelling);
-        TextEdit edit{at->begin, at->begin + static_cast<std::uint32_t>(path.size() - skip),
-                      spelling->substr(here ? kHere.size() : 0)};
+        const auto end =
+            cooked ? at->end : at->begin + static_cast<std::uint32_t>(path.size() - skip);
+        TextEdit edit{at->begin, end, spelling->substr(here ? kHere.size() : 0)};
         if (here && !from_here) { // before the quote: `"dep.php"` is `__DIR__ . "/../dep.php"`
             --edit.begin;
             edit.text.insert(0, std::string(kHere) + " . " + text[edit.begin]);

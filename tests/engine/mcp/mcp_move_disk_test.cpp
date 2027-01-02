@@ -12,6 +12,8 @@
 
 #if !defined(_WIN32)
 #include <unistd.h>
+#else
+#include "engine/core/handles.hpp"
 #endif
 
 namespace {
@@ -316,19 +318,44 @@ TEST_F(EngineMcpMoveDisk, ADirectoryThatDiffersInItsCaseAlone) {
 // A log, a database: nothing is planned on what is in it, so a write to it stops nothing.
 TEST_F(EngineMcpMoveDisk, AFileThatAProcessWritesTo) {
     begin({{"src/a/x.ts", "export const x = 1\n"}, {"src/a/dev.log", "one\n"}});
-    std::ofstream process(repo() / "src/a/dev.log", std::ios::app | std::ios::binary);
-    const auto r = call("rename", to_move("src/a", "lib/a", kApply));
-    EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
 #if defined(_WIN32) // which lets nobody take a name of a file that is open so
+    const auto old = repo() / "src/a/dev.log";
+    const auto now = repo() / "lib/a/dev.log";
+    const auto witness = repo() / "identity.log";
+    fs::create_hard_link(old, witness);
+    auto process = ulsp::core::own_handle(::CreateFileW(old.c_str(), FILE_APPEND_DATA,
+                                                        FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                                                        OPEN_EXISTING, 0, nullptr));
+    ASSERT_TRUE(process);
+    const auto r = call("rename", to_move("src/a", "lib/a", kApply));
+    EXPECT_TRUE(r.text.starts_with("status: error\n")) << r.text;
+    ASSERT_TRUE(fs::equivalent(old, now)) << r.text;
     EXPECT_NE(r.text.find("; 1 path could not go"), std::string::npos) << r.text;
     EXPECT_NE(r.text.find("still there (1):\n- src/a/dev.log  it cannot be moved: "),
               std::string::npos)
         << r.text;
     EXPECT_NE(r.text.find("the two names are one file"), std::string::npos) << r.text;
+    const auto held = call("rename", to_move("src/a", "lib/a", kApply));
+    EXPECT_FALSE(held.text.starts_with("status: applied\n")) << held.text;
+    EXPECT_TRUE(fs::equivalent(old, now));
+    DWORD written = 0;
+    ASSERT_TRUE(::WriteFile(process.get(), "two\n", 4, &written, nullptr));
+    EXPECT_EQ(written, 4U);
+    process = {};
+    settle_disk();
+    const auto done = move("src/a", "lib/a", kApply, 1);
+    EXPECT_TRUE(done.text.starts_with("status: applied\n")) << done.text;
+    EXPECT_FALSE(fs::exists(old));
+    EXPECT_FALSE(there("src/a"));
+    EXPECT_TRUE(fs::equivalent(now, witness));
+    EXPECT_EQ(fs::hard_link_count(now), 2U);
 #else
+    std::ofstream process(repo() / "src/a/dev.log", std::ios::app | std::ios::binary);
+    const auto r = call("rename", to_move("src/a", "lib/a", kApply));
+    EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
     EXPECT_FALSE(there("src/a")) << r.text;
-#endif
     process << "two\n" << std::flush;
+#endif
     EXPECT_EQ(slurp(repo() / "lib/a/dev.log"), "one\ntwo\n");
 }
 

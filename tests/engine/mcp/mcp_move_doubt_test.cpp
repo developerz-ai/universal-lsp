@@ -61,14 +61,6 @@ const Doubt kStops[] = {
                {"src/till.js", kTill},
                {"src/main.js", "import { till } from \"ui/till\";\n"}},
      .told = {"- src/main.js:1  import { till } from \"ui/till\";\n"}},
-    {.test = "PathsOfATsconfigThatIsExtended",
-     .from = "src/till.ts",
-     .to = "src/lib/till.ts",
-     .files = {{"tsconfig.base.json", R"({"compilerOptions":{"paths":{"@/*":["./src/*"]}}})"},
-               {"tsconfig.json", R"({"extends":"./tsconfig.base.json"})"},
-               {"src/till.ts", kTill},
-               {"src/main.ts", kUse}},
-     .told = {"- src/main.ts:1  import { till } from \"@/till\";\n"}},
     {.test = "PathsOfATsconfigThatIsReferenced",
      .from = "src/till.ts",
      .to = "src/lib/till.ts",
@@ -230,14 +222,19 @@ TEST_F(EngineMcpMoveTold, APackageThatOneOfTwoFilesHas) {
           {"- a/main.js"});
 }
 
-// `rootDirs` lays two directories over another, and is not read here.
+// `rootDirs` lays one directory over another, so the virtual path is not proved.
 TEST_F(EngineMcpMoveTold, APathThatLeadsNowhereAndHasTheName) {
-    moves({{"tsconfig.json", R"({"compilerOptions":{"rootDirs":["src","made"]}})"},
-           {"made/a/till.ts", kTill},
-           {"src/a/main.ts", "import { till } from \"./till\";\nimport \"./lamp\";\n"}},
-          "made/a/till.ts", "made/a/desk.ts",
-          {"imports that nothing here can place, and that may be of it (1):\n"
-           "- src/a/main.ts:1  import { till } from \"./till\";\n"});
+    const std::map<std::string, std::string> files{
+        {"tsconfig.json", R"({"compilerOptions":{"rootDirs":["src","made"]}})"},
+        {"made/a/till.ts", kTill},
+        {"src/a/main.ts", "import { till } from \"./till\";\nimport \"./lamp\";\n"},
+    };
+    write_only(files);
+    start();
+    const auto result = move("made/a/till.ts", "made/a/desk.ts", kApply);
+    EXPECT_TRUE(result.text.starts_with("status: refused\n")) << result.text;
+    EXPECT_NE(result.text.find("tsconfig.json:1"), std::string::npos) << result.text;
+    expect_all(files, result.text);
 }
 
 // A directory is what `./till` means where something in it is a module, indexed or not.
@@ -373,8 +370,10 @@ TEST_F(EngineMcpMoveTold, APartialThatSassIsToldToLoad) {
 // A list of the places that nobody looked at would be longer than the answer.
 TEST_F(EngineMcpMoveTold, WhereNobodySearched) {
     const std::string line =
-        "not searched for it: ignored files, binary ones (UTF-16 is to git), files over 4 MiB, "
-        "and kinds that ulsp does not read (.txt, .ini, justfile)\n";
+        "mention search excludes ignored files, binary ones (UTF-16 is to git), files over 4 MiB, "
+        "and other file kinds (.txt, .ini). The move separately checks supported literal paths "
+        "in TypeScript configs, justfiles, Procfiles, setup.cfg and CODEOWNERS; computed forms "
+        "are not fully covered.\n";
     const auto text = moves({{"src/till.ts", kTill}, {"justfile", "run:\n  node src/till.ts\n"}},
                             "src/till.ts", "src/desk.ts", {line});
     EXPECT_EQ(text.find(line), text.rfind(line)) << text;

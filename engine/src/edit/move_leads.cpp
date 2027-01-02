@@ -1,5 +1,6 @@
 #include "edit/move_leads.hpp"
 
+#include "edit/move_path_users.hpp"
 #include "edit/python_roots.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/core/utf8.hpp"
@@ -99,6 +100,40 @@ std::string url_path(std::string_view spec) {
 
 } // namespace
 
+std::optional<std::string> cooked_script_path(std::string_view raw) {
+    if (raw.find('\\') == raw.npos || raw.find_first_of("%?#") != raw.npos) {
+        return std::nullopt;
+    }
+    std::string out;
+    while (!raw.empty()) {
+        const auto plain = raw.substr(0, raw.find('\\'));
+        out += plain;
+        raw.remove_prefix(plain.size());
+        if (raw.empty()) {
+            break;
+        }
+        raw.remove_prefix(1);
+        const auto end = raw.find('}');
+        const bool wide = raw.starts_with("u{") && end != raw.npos && end >= 3 && end <= 8;
+        const auto length = raw.starts_with('x') ? 2U : raw.starts_with('u') ? 4U : 0U;
+        const auto digits = wide                                 ? raw.substr(2, end - 2)
+                            : length != 0 && raw.size() > length ? raw.substr(1, length)
+                                                                 : std::string_view{};
+        const auto point = hex(digits);
+        if (!point || *point < 32 || *point == 127 || *point > 0x10ffff ||
+            (*point >= 0xd800 && *point <= 0xdfff)) {
+            return std::nullopt;
+        }
+        core::utf8::append(out, *point);
+        raw.remove_prefix(wide ? end + 1 : length + 1);
+    }
+    if ((!out.starts_with("./") && !out.starts_with("../")) ||
+        out.find_first_of("\\%?#") != out.npos) {
+        return std::nullopt;
+    }
+    return out;
+}
+
 ImportText Leads::text_of(const FileFacts& facts, std::uint32_t row, std::string_view importer,
                           std::span<const std::string_view> taken) {
     return {.language = import_language(facts.language),
@@ -111,6 +146,13 @@ ImportText Leads::text_of(const FileFacts& facts, std::uint32_t row, std::string
 }
 
 Lead Leads::lead(const ImportFiles& files, ImportText text, ImportStyle style, bool by_path) {
+    const auto cooked =
+        style == ImportStyle::script && text.facts && text.facts->language == "javascript"
+            ? cooked_script_path(text.spec)
+            : std::nullopt;
+    if (cooked) {
+        text.spec = *cooked;
+    }
     text.spec = path_in(text.spec, style);
     // A component's script may be TypeScript, where `./till.js` is till.ts.
     std::string typed;
@@ -349,8 +391,24 @@ std::vector<Stale> Leads::stale_in(const FileFacts& facts, std::string_view impo
         if (text.spec.empty() || !of_a_file(facts, taken)) {
             continue;
         }
+        const auto cooked = style == ImportStyle::script && facts.language == "javascript"
+                                ? cooked_script_path(text.spec)
+                                : std::nullopt;
         const bool place = there != importer && by_path(text, style);
         auto was = lead(layouts_.before, text, style, place || is_a_place(text));
+        if (cooked) {
+            // Do not let a raw spelling and a cooked spelling select different workspace files.
+            const auto raw = layouts_.before.named(text);
+            const auto moves = [&](const auto& file) { return now(file) != file; };
+            if ((was.perhaps || was.files.size() > 1 ||
+                 (!raw.files.empty() && raw.files != was.files)) &&
+                (there != importer || std::ranges::any_of(was.files, moves) ||
+                 std::ranges::any_of(raw.files, moves))) {
+                out.push_back(
+                    {row, std::move(was), {}, "escaped import has ambiguous local targets"});
+                continue;
+            }
+        }
         if (auto why = style == ImportStyle::script ? parted(was) : std::string{}; !why.empty()) {
             out.push_back({row, std::move(was), {}, std::move(why)});
             continue;

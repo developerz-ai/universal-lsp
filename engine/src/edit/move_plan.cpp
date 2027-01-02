@@ -1,6 +1,7 @@
 #include "engine/edit/move_plan.hpp"
 
 #include "edit/disjoint_edits.hpp"
+#include "edit/move_path_users.hpp"
 #include "edit/move_respell.hpp"
 #include "edit/python_uses.hpp"
 #include "edit/text_places.hpp"
@@ -51,6 +52,10 @@ ProjectConfig read_project(const indexer::IndexSnapshot& snap, const std::filesy
                    path_after(request.moves, file->path) != file->path;
         });
     for (const auto& file : snap.files()) {
+        if (file->is_config() &&
+            (name_of(file->path) == "tsconfig.json" || name_of(file->path) == "jsconfig.json")) {
+            project.remove(file->path); // mandatory discovery owns both TypeScript layouts
+        }
         if (c && file->is_config() && name_of(file->path) == "compile_commands.json") {
             static_cast<void>(project.set(file->path, file->config)); // as in moved_project
         }
@@ -62,7 +67,8 @@ ProjectConfig moved_project(const indexer::IndexSnapshot& snap, ProjectConfig pr
                             const std::vector<PathMove>& moves) {
     std::vector<std::pair<std::string, const std::string*>> documents;
     for (const auto& file : snap.files()) {
-        if (file->is_config() && ProjectConfig::is_config(file->path)) {
+        if (file->is_config() && ProjectConfig::is_config(file->path) &&
+            name_of(file->path) != "tsconfig.json" && name_of(file->path) != "jsconfig.json") {
             if (auto now = path_after(moves, file->path); now != file->path) {
                 project.remove(file->path);
                 documents.emplace_back(std::move(now), &file->config);
@@ -79,10 +85,10 @@ ProjectConfig moved_project(const indexer::IndexSnapshot& snap, ProjectConfig pr
 class Planner {
 public:
     Planner(const indexer::IndexSnapshot& snap, const std::filesystem::path& root,
-            const MoveRequest& request, const MoveSources& sources)
+            const MoveRequest& request, const MoveSources& sources, ProjectConfig project,
+            ProjectConfig project_after, MovePlan plan)
         : snap_(snap), root_(root), request_(request), moves_(request.moves), sources_(sources),
-          project_(read_project(snap, root, request)),
-          project_after_(moved_project(snap, project_, moves_)),
+          project_(std::move(project)), project_after_(std::move(project_after)),
           before_(snap.languages(), project_), after_(snap.languages(), project_after_),
           layouts_{root,
                    snap.languages(),
@@ -97,9 +103,10 @@ public:
                                                                          : nullptr;
                    }},
           names_(filled(), root, layouts_, request), leads_(layouts_, root, names_, links_),
-          respelling_(layouts_, leads_) {}
+          respelling_(layouts_, leads_), out_(std::move(plan)) {}
 
     MovePlan run() {
+        PathUsers users{root_, moves_, sources_, out_};
         const auto& files = snap_.files();
         if (!read_unread()) {
             return std::move(out_);
@@ -147,6 +154,16 @@ public:
         for (std::uint32_t d = 0; const auto& draft : request_.drafts) {
             follow(static_cast<std::uint32_t>(files.size()) + d++, draft.path, *draft.facts,
                    [&] { return std::optional(draft.text); });
+        }
+        for (const auto& file : out_.files) {
+            const auto& path = file.file < files.size()
+                                   ? files[file.file]->path
+                                   : request_.drafts[file.file - files.size()].path;
+            if (std::ranges::find(out_.path_edits, path, &MovePlan::PathEdits::path) !=
+                out_.path_edits.end()) {
+                users.refuse(path, 1, "source and config edits overlap");
+                return std::move(out_);
+            }
         }
         std::ranges::stable_sort(
             out_.open, {}, [](const OpenImport& each) { return std::pair(each.file, each.line); });
@@ -407,7 +424,17 @@ private:
 
 MovePlan plan_move(const indexer::IndexSnapshot& snap, const std::filesystem::path& root,
                    const MoveRequest& request, const MoveSources& sources) {
-    return Planner(snap, root, request, sources).run();
+    auto before = read_project(snap, root, request);
+    auto after = moved_project(snap, before, request.moves);
+    MovePlan plan;
+    PathUsers users{root, request.moves, sources, plan};
+    read_path_users(users, before, after);
+    if (plan.refusal) {
+        return plan;
+    }
+    return Planner(snap, root, request, sources, std::move(before), std::move(after),
+                   std::move(plan))
+        .run();
 }
 
 } // namespace ulsp::edit

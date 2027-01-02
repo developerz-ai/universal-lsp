@@ -5,27 +5,127 @@
 #define ULSP_ENGINE_SRC_EDIT_FILE_ACCESS_POSIX_HPP
 
 #if !defined(_WIN32)
+#include "engine/core/beneath.hpp"
 #include "engine/core/handles.hpp"
+#include "engine/core/path_encoding.hpp"
 #include "file_names_posix.hpp"
 
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <array>
 #include <cerrno>
 #include <cstddef>
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <system_error>
 
 #if defined(__linux__)
 #include <sys/xattr.h>
 #elif defined(__APPLE__)
 #include "core/private_dir_acl_mac.hpp"
+
+#include <sys/xattr.h>
 #endif
 
 namespace ulsp::edit::detail {
+
+inline bool replaceable(int fd) {
+    struct stat st {};
+
+    if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_nlink != 1) {
+        return false;
+    }
+#if defined(__linux__) || defined(__APPLE__)
+    const auto list = [fd](char* out, std::size_t size) {
+#if defined(__APPLE__)
+        return ::flistxattr(fd, out, size, 0);
+#else
+        return ::flistxattr(fd, out, size);
+#endif
+    };
+    const auto needed = list(nullptr, 0);
+    if (needed <= 0) {
+        return needed == 0 || errno == ENOTSUP || errno == EOPNOTSUPP;
+    }
+    constexpr char acl[] = "system.posix_acl_access";
+    char only_acl[sizeof(acl)]{};
+    constexpr auto acl_size = static_cast<decltype(list(nullptr, 0))>(sizeof(acl));
+    return needed == acl_size && list(only_acl, sizeof(only_acl)) == needed &&
+           std::string_view(only_acl, sizeof(only_acl)) == std::string_view(acl, sizeof(acl));
+#else
+    return false;
+#endif
+}
+
+inline core::UniqueFd open_entry_at(int dir, const fs::path& name) {
+    constexpr int flags = O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC;
+    return core::UniqueFd(::openat(dir, name.c_str(), flags));
+}
+
+inline bool replaceable(const fs::path& path) {
+    return replaceable(open_entry_at(AT_FDCWD, path).get());
+}
+
+inline core::UniqueFd open_move_entry(const fs::path& root, const fs::path& path) {
+    const auto parent = open_dir(root, path.parent_path());
+    return parent.valid() ? open_entry_at(parent.get(), path.filename()) : core::UniqueFd{};
+}
+
+inline void require_replaceable(const fs::path& root, const fs::path& path) {
+    if (!replaceable(open_move_entry(root, path).get())) {
+        throw core::IoError("edit::move_files",
+                            core::path_to_utf8(path) +
+                                " has another link or metadata that cannot be preserved",
+                            "move it without changing its bytes or edit it by hand");
+    }
+}
+
+inline std::optional<Held> eligible_entry(int fd) {
+    struct stat info {};
+
+    if (!replaceable(fd) || ::fstat(fd, &info) != 0 || info.st_nlink != 1) {
+        return std::nullopt;
+    }
+    return held_of(info);
+}
+
+/// A mount point cannot be renamed over: a container mounts single files.
+inline void require_movable(const fs::path& target) {
+#if defined(__linux__)
+    constexpr std::uint64_t mount_root = 0x2000; // STATX_ATTR_MOUNT_ROOT
+
+    struct statx info {};
+
+    if (::statx(AT_FDCWD, target.c_str(), AT_SYMLINK_NOFOLLOW, 0, &info) == 0 &&
+        (info.stx_attributes & info.stx_attributes_mask & mount_root) != 0) {
+        cannot("replace", target, EBUSY, "it is a mount point: edit the file it mounts");
+    }
+#else
+    static_cast<void>(target);
+#endif
+}
+
+inline bool entry_has_text(int fd, std::string_view text) {
+    std::array<char, std::size_t{64} * 1024> chunk{};
+    for (;;) {
+        const auto n = ::read(fd, chunk.data(), chunk.size());
+        if (n < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n <= 0) {
+            return n == 0 && text.empty();
+        }
+        const std::string_view got(chunk.data(), static_cast<std::size_t>(n));
+        if (!text.starts_with(got)) {
+            return false;
+        }
+        text.remove_prefix(got.size());
+    }
+}
 
 struct FileAccess {
     uid_t owner = 0;

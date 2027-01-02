@@ -1177,7 +1177,8 @@ Refused, with the reason and nothing written:
   macOS, some mounts): what is saved there meanwhile would be lost;
 - an import whose new path has a sign that means something else there: `#`, `%`, `?` in a script, a style
   or a page, whose paths are URLs, `\` and the quote around it anywhere, and what a string would run
-  (`${x}`). And one that names the moved file so already (`./a%20b.js`, `./till.js#top`, `./t\u0069ll`);
+  (`${x}`). URL escapes, fragments and queries are not rewritten. Relative JavaScript specifiers
+  with unambiguous hexadecimal or Unicode escapes can be rewritten as plain paths;
 - an import of Python whose module would have no name that can be written (`my-till.py`, `class.py`), one
   with a letter that Python reads as another (NFKC: the sign of the kelvin is a `K`), or that would find
   another by it: a package `desk/` before `desk.py`, a `core.py` before all that is in
@@ -1206,17 +1207,18 @@ last. When a file cannot be written, those before it go back and the new names g
 half way, or one of whose files cannot go back, leaves both, every import finds one of them, and the
 same call goes on from there.
 
-- **A file whose text stays is the same file under its new name** (a hard link, then the old name goes):
+- **A same-entry move preserves the file** (a hard link, then the old name goes, or a rename):
   a process that has it open, a database or a log, goes on writing to it, and its other names, times,
   owner and attributes stay. On another file system it is a copy, and so it is where the file system has no
-  links, or refuses this one. The answer says so. On Linux and Windows an old file that a process has open for
-  writing stays then, and is told; elsewhere what that process writes from then on is in neither. Without links a file that is not indexed is renamed instead, never onto one that
+  links, or refuses this one, but only where the copy can preserve supported metadata. The answer says so.
+  On Linux and Windows a separate old file detected open for writing stays and is reported; on backends
+  that cannot detect the writer, later writes may not reach the replacement. Without links a file that is not indexed is renamed instead, never onto one that
   is there. If a file that moves or is written has its name in it, the move is refused, and says to move
   that one by hand first.
 - **On Windows a file that somebody has open may keep both names.** A program that does not share the
   removal of its file (SQLite, Python, Go, a stream of C++; Node and Rust do share it) lets nobody take a
-  name away. The move is made all the same, status `applied`, and the summary says `1 path could not
-  go`: the old name is under `still there` with the reason. The two are one file, so what is written
+  name away. If the new name was made, the status is `error` until cleanup completes. The summary says
+  `1 path could not go`, and `still there` lists the old name with the reason. The two are one file, so what is written
   goes into both. The same call takes the old name away once the program is done. Where the disk gives
   no second name (FAT, a directory of OneDrive) such a file that is not indexed stops the move before
   anything is written.
@@ -1227,8 +1229,10 @@ same call goes on from there.
   summary says so, and the body names each under `moved or removed by somebody else meanwhile`. Where the
   file is found at another place too, or the new one is gone as well, the status is `error`: which place is
   wanted, only the two who asked know.
-- **A file whose text changes** is written anew, as by every edit: its other hard links keep the old text. Where
-  a program has the old one open for writing, that stays beside the new one, and is told.
+- **A strict replacement** writes a file anew, including stationary path users and files whose bytes
+  change during a case-only rename. Moves refuse known extra hard links or unsupported metadata, and
+  check the actual displaced entry before releasing it. A late change can require rollback or leave a
+  retained staging path. See [host evidence](move-fidelity.md) for what has actually been tested.
 - **An old name goes by way of a `.ulsp-tmp-o*` directory** beside it. While it is there the new one is
   read once more, and has to be that same file, or the one that this move made, with the planned text and the
   access rules of the old one;
@@ -1239,7 +1243,8 @@ same call goes on from there.
   or the next move of the file, removes it. It is of that old file alone: another one with the same text
   finds the new one in its way. Who deletes the old file by hand removes it too. Of a process
   killed at that moment the same call finishes the file or puts it back, and one to another place puts it
-  back: a file with the same text there is not its new one. A script whose declarations
+  back: a file with the same text there is not its new one. Failed cleanup reports the retained name
+  or staging path, with a retry, and is not `applied`. A script whose declarations
   could not follow it is an error that names them, not `applied`.
 - **What a killed call had staged** is removed by the record in the name of its directory
   ([ADR 0036](../architecture/decisions/0036-a-move-is-a-rename-of-a-path.md#what-is-on-the-disk-when-a-call-is-killed)),
@@ -1262,10 +1267,17 @@ same call goes on from there.
 A name that differs in its case alone, or in what the disk takes for the same (`É` and `é`), is renamed
 where it is. Where the disk keeps the old spelling, the answer says so.
 
+Mandatory path checks also cover local TypeScript JSONC `extends` and `references[].path`, including
+reached custom config filenames, and simple relative alias directory targets. The move reads literal
+just imports, simple script commands in justfiles and Procfiles, explicit setuptools `file:` values
+in `setup.cfg`, and anchored literal CODEOWNERS paths. Relevant syntax the planner recognizes but
+cannot resolve, or an incomplete bounded read, is a refusal with a location before publication. This is not exhaustive
+shell, build configuration or pattern analysis.
+
 Not seen, and so to be looked at:
 
 - what imports or names the path in a file that the index leaves out: ignored, binary to git (UTF-16 is), over 4 MiB, a kind that no
-  plugin reads (`.txt`, `.ini`, a `justfile`). Every answer says so in one line. In such a file that goes
+  plugin reads outside the named path checks (`.txt`, `.ini`). In such a file that goes
   with its directory, paths to what stays are not listed either;
 - a path with an escape of the language in it in a style, PHP, Ruby or Lua (`"./t\x69ll.rb"`): nothing
   says what it names;

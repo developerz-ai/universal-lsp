@@ -333,7 +333,9 @@ add_library(ulsp_index
     src/edit/move_mentions.cpp
     src/edit/move_own_paths.cpp
     src/edit/move_paths.cpp
+    src/edit/move_path_users.cpp
     src/edit/move_plan.cpp
+    src/edit/move_ts_configs.cpp
     src/edit/move_python.cpp
     src/edit/move_refusals.cpp
     src/edit/move_respell.cpp

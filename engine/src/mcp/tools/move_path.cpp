@@ -1,5 +1,7 @@
 #include "mcp/tools/move_path.hpp"
 
+#include "edit/staged_file_posix.hpp"
+#include "edit/staged_file_win.hpp"
 #include "engine/core/count.hpp"
 #include "engine/core/one_line.hpp"
 #include "engine/core/path_encoding.hpp"
@@ -15,6 +17,7 @@
 #include "mcp/tools/move_outcome.hpp"
 #include "mcp/tools/stopped_move.hpp"
 #include "mcp/tools/unreadable.hpp"
+#include "workspace/read_text.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -143,6 +146,16 @@ private:
 
     fs::path on_disk(std::string_view path) const { return env_.root / core::path_from_utf8(path); }
 
+    bool replaceable_user(std::string_view path, render::Frame& f) const {
+        try {
+            edit::detail::require_replaceable(env_.root, on_disk(path));
+            return true;
+        } catch (const core::Error& error) {
+            f = move_refused(error.problem(), error.fix());
+            return false;
+        }
+    }
+
     bool plan(render::Frame& f) {
         edit::MoveRequest request{
             .moves = carried_.moves, .beside = {}, .drafts = {}, .mentions = mentions_named};
@@ -192,11 +205,30 @@ private:
         for (const auto& each : plan_.files) {
             edited.emplace(each.file, &each);
         }
+        std::map<std::string, const edit::MovePlan::PathEdits*> path_edits;
+        for (const auto& each : plan_.path_edits) {
+            try {
+                if (workspace::read_text_beneath(env_.root, core::path_from_utf8(each.path)) ==
+                    each.text) {
+                    path_edits.emplace(each.path, &each);
+                    continue;
+                }
+            } catch (const core::Error&) {
+                f = move_refused(each.path + " could not be read to verify its path uses",
+                                 "preview again");
+                return false;
+            }
+            f = move_refused(each.path + " changed since its path uses were read", "preview again");
+            return false;
+        }
         constexpr std::size_t least = 4000;
         std::vector<std::string> named;
         named.reserve(edited.size());
         for (const auto& [file, its] : edited) {
             named.push_back(snap_.files()[file]->path);
+        }
+        for (const auto& each : plan_.path_edits) {
+            named.push_back(each.path);
         }
         const auto taken_up = notes.size() + room_for_names(named);
         const auto room = room_beside(f, request_.again);
@@ -205,6 +237,18 @@ private:
         std::size_t edits = 0;
         std::vector<std::string> writes; // for to_show_first
         std::vector<edit::MoveProblem> ways;
+        const auto path_after_text = [&](const edit::MovePlan::PathEdits& file,
+                                         const std::string& to) {
+            edits += file.edits.size();
+            writes.push_back(written_in(file.path, file.text, file.edits));
+            auto shown = edit::unified_diff(file.path, file.text, file.edits);
+            const auto header = "+++ b/" + file.path + "\n";
+            if (const auto at = shown.find(header); at != std::string::npos) {
+                shown.replace(at, header.size(), "+++ b/" + to + "\n");
+            }
+            diff.add(to, core::visible(shown), file.edits.size());
+            return edit::apply_edits(file.text, file.edits);
+        };
         const auto text_after = [&](std::uint32_t file,
                                     const edit::ImportEdits& its) -> std::optional<std::string> {
             const FilePlan of_file{file, its.text, its.edits};
@@ -219,7 +263,11 @@ private:
             writes.push_back(each.from + "\n" + to); // one more, or one less, is another move
             const auto its = edited.find(each.file);
             edit::FileMove move{on_disk(each.from), on_disk(to), std::nullopt, std::nullopt};
-            if (its != edited.end()) {
+            if (const auto path = path_edits.find(each.from); path != path_edits.end()) {
+                move.before = path->second->text;
+                move.after = path_after_text(*path->second, to);
+                path_edits.erase(path);
+            } else if (its != edited.end()) {
                 move.before = its->second->text;
                 move.after = text_after(each.file, *its->second);
                 if (!move.after) {
@@ -262,8 +310,21 @@ private:
         writes.emplace_back(merges_ ? "into one that is there" : "");
         std::vector<edit::Replacement> replacements;
         std::vector<std::string> paths;
+        for (const auto& [path, file] : path_edits) {
+            if (!replaceable_user(path, f)) {
+                return false;
+            }
+            auto after = path_after_text(*file, path);
+            if (asked_.apply) {
+                replacements.push_back({on_disk(path), file->text, std::move(after)});
+            }
+            paths.push_back(path);
+        }
         for (const auto& [file, its] : edited) {
             const auto& path = snap_.files()[file]->path;
+            if (!replaceable_user(path, f)) {
+                return false;
+            }
             auto after = text_after(file, *its);
             if (!after) {
                 return false;
@@ -277,7 +338,7 @@ private:
         }
         const auto what = core::counted(carried_.files.size(), "file") + " moved, " +
                           core::counted(edits, "edit") + " in " +
-                          core::counted(plan_.files.size(), "file");
+                          core::counted(plan_.files.size() + plan_.path_edits.size(), "file");
         const auto look = to_look_at(plan_);
         const auto unshown = to_show_first(env_, request_, std::move(writes));
         if (!asked_.apply || !unshown.empty()) {

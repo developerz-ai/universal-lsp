@@ -131,6 +131,43 @@ TEST_F(LspFileRename, AnImportThatIsWrittenAlreadyIsSaid) {
         << said;
 }
 
+class LspPathUserRename : public LspFileRename {
+protected:
+    void SetUp() override {
+        spit(repo() / "Procfile", "web: node ./src/log.ts\n");
+        LspFileRename::SetUp();
+    }
+};
+
+TEST_F(LspPathUserRename, OpenPathUserHasExactRange) {
+    const auto path = uri("Procfile");
+    const auto source = slurp(repo() / "src/log.ts");
+    open(path, "# draft\nweb: node ./src/log.ts # keep this\n", "plaintext");
+    const auto result = will_rename({{"src/log.ts", "src/lib/log.ts"}});
+    ASSERT_EQ(result.error(), 0) << result.message();
+    ASSERT_EQ(result.result().require("changes").require(path).elements().size(), 1U);
+    EXPECT_EQ(edits(result)["Procfile"], (std::vector<std::string>{"1:10-22 ./src/lib/log.ts"}));
+    EXPECT_EQ(slurp(repo() / "Procfile"), "web: node ./src/log.ts\n");
+    EXPECT_EQ(slurp(repo() / "src/log.ts"), source);
+    EXPECT_FALSE(fs::exists(repo() / "src/lib/log.ts"));
+}
+
+TEST_F(LspPathUserRename, UnsupportedPathUserLeavesNoEdit) {
+    const auto source = slurp(repo() / "src/log.ts");
+    open(uri("Procfile"), "web: node ./src/log.ts && echo done\n", "plaintext");
+    const auto result = will_rename({{"src/log.ts", "src/lib/log.ts"}});
+    ASSERT_EQ(result.error(), 0) << result.message();
+    EXPECT_TRUE(result.result().is_null());
+    log_.wait(
+        [&](const rpc::JsonValue& m) {
+            return message_of("Procfile:1")(m) && m.require("params").require("type").as_int() == 2;
+        },
+        "located path-user warning");
+    EXPECT_EQ(slurp(repo() / "Procfile"), "web: node ./src/log.ts\n");
+    EXPECT_EQ(slurp(repo() / "src/log.ts"), source);
+    EXPECT_FALSE(fs::exists(repo() / "src/lib/log.ts"));
+}
+
 class LspScriptRename : public LspFileRename {
 protected:
     void SetUp() override {

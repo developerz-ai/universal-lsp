@@ -75,6 +75,7 @@ export const MACOS_SOURCES = [
   'tests/engine/daemon/local_stream_test.cpp',
   'tests/engine/daemon/process.hpp',
   'tests/engine/index/marker_',
+  'tests/engine/mcp/mcp_move_fidelity_test.cpp',
   'tests/graph-lite/persistence_permissions_test.cpp',
 ];
 

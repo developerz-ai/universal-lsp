@@ -134,11 +134,11 @@ std::vector<Unsaved> documents_beside(Service& service, const FolderPtr& folder,
 }
 
 /// The edits of one folder, added to `edits`.
-void plan_folder(Service& service, Places& places, Moves& moves, std::vector<Edit>& edits,
+bool plan_folder(Service& service, Places& places, Moves& moves, std::vector<Edit>& edits,
                  const std::stop_token& stop) {
     const auto snap = moves.folder->snapshot(stop);
     if (!snap) {
-        return;
+        return true;
     }
     const auto drafts = documents_beside(service, moves.folder, *snap, moves.request.moves);
     for (const auto& each : drafts) {
@@ -184,7 +184,11 @@ void plan_folder(Service& service, Places& places, Moves& moves, std::vector<Edi
             return found ? std::optional(std::string(found->locator->text())) : std::nullopt;
         },
         .expired = [&] { return stop.stop_requested(); },
-        .enough_told = {}};
+        .enough_told = {},
+        .open_text = [&](std::string_view path) -> std::optional<std::string> {
+            const auto open = open_view(service, *moves.folder, path);
+            return open ? std::optional(std::string(open->text())) : std::nullopt;
+        }};
     const auto plan = edit::plan_move(*snap, moves.folder->root, moves.request, sources);
     if (stop.stop_requested()) {
         throw core::Cancelled("lsp willRenameFiles", "stopped while the imports were read",
@@ -192,14 +196,24 @@ void plan_folder(Service& service, Places& places, Moves& moves, std::vector<Edi
     }
     if (plan.refusal) {
         show(service, Tone::warning,
-             plan.refusal->problem + ". Imports are left as they are: " + plan.refusal->fix);
-        return;
+             plan.refusal->problem + ". No rename edits were returned: " + plan.refusal->fix);
+        return false;
     }
     if (plan.drifted) {
         throw rpc::RpcError(rpc::ErrorCode::content_modified, "lsp willRenameFiles",
                             snap->files()[*plan.drifted]->path +
                                 " was written while the imports were read",
                             "ask again");
+    }
+    for (const auto& file : plan.path_edits) {
+        const auto at = places.file(*moves.folder, file.path);
+        if (!at || at->locator->text() != file.text) {
+            throw rpc::RpcError(rpc::ErrorCode::content_modified, "lsp willRenameFiles",
+                                file.path + " changed while its paths were read", "ask again");
+        }
+        for (const auto& edit : file.edits) {
+            edits.push_back({*at, {edit.begin, edit.end}, edit.text});
+        }
     }
     for (const auto& file : plan.files) {
         const auto indexed = snap->files().size();
@@ -260,6 +274,7 @@ void plan_folder(Service& service, Places& places, Moves& moves, std::vector<Edi
         show(service, Tone::info,
              places_of(plan.ahead, "that led nowhere will lead to the moved file"));
     }
+    return true;
 }
 
 rpc::MutVal will_rename(Service& service, rpc::RequestContext& context) {
@@ -267,7 +282,10 @@ rpc::MutVal will_rename(Service& service, rpc::RequestContext& context) {
     Places places(service);
     std::vector<Edit> edits;
     for (auto& moves : moves_of(service, context)) {
-        plan_folder(service, places, moves, edits, context.stop());
+        if (!plan_folder(service, places, moves, edits, context.stop())) {
+            edits.clear();
+            break;
+        }
     }
     if (edits.empty()) {
         texts.check(); // an import may have been typed behind the look at its document

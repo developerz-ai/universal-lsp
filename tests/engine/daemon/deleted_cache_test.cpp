@@ -212,7 +212,12 @@ TEST_F(DeletedCacheTest, OrByTheOneThatCameFirst) {
     ASSERT_FALSE(lease.host().settle({}, deadline).timed_out);
     const fs::path cache_dir = lease.host().status().cache_dir;
     ASSERT_TRUE(saved_again(cache_dir));
-    fs::remove_all(cache_dir);
+    // With the index there its writer is not done: it clears out what is stale and notes its use,
+    // and Windows deletes no directory that somebody reads.
+    ASSERT_TRUE(test::wait_until([&] {
+        remove_under_it(cache_dir);
+        return !fs::exists(cache_dir);
+    }));
     fs::create_directories(cache_dir);
     session::CacheWriterLock other(cache_dir);
     ASSERT_TRUE(other.try_acquire());

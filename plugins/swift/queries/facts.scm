@@ -193,6 +193,24 @@
 (subscript_declaration "subscript" @definition.implicit)
 (deinit_declaration "deinit" @definition.implicit)
 
+; What Swift's own library calls on a type that says it has it. `description` the rename knows by
+; itself (engine/src/index/mutation_hooks.cpp). Without its `hash(into:)` or `encode(to:)` a type gets
+; one from the compiler, and no error tells that it did.
+((class_declaration
+  (inheritance_specifier inherits_from: (user_type (type_identifier) @_asks .))
+  body: (_ (property_declaration
+    name: (pattern bound_identifier: (simple_identifier) @definition.implicit))))
+  (#any-of? @_asks "CustomDebugStringConvertible" "LocalizedError")
+  (#any-of? @definition.implicit
+    "debugDescription" "errorDescription" "failureReason" "recoverySuggestion" "helpAnchor"))
+((class_declaration
+  (inheritance_specifier inherits_from: (user_type (type_identifier) @_asks .))
+  body: (_ (function_declaration
+    name: (simple_identifier) @definition.implicit "(" . (parameter) @_takes . ")")))
+  (#any-of? @_asks "Hashable" "Encodable" "Codable")
+  (#any-of? @definition.implicit "hash" "encode")
+  (#match? @_takes "^(into\\s[^:]*:\\s*inout\\s+(Swift\\.)?Hasher|to\\s[^:]*:\\s*(any\\s+)?(Swift\\.)?Encoder)$"))
+
 ; What `@main` starts a program with: the static `main()` of the type, an `enum` too, `async` or not.
 ((class_declaration
   (modifiers (attribute (user_type (type_identifier) @_main)))

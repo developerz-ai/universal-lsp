@@ -2,6 +2,7 @@
 
 #include "analysis/resolve/python_modules.hpp"
 #include "analysis/search/query_parse.hpp"
+#include "engine/index/unread_files.hpp"
 #include "index/elixir_files.hpp"
 #include "index/index_layout.hpp"
 #include "index/name_subject.hpp"
@@ -49,7 +50,31 @@ bool WorkspaceWords::scope_named(std::string_view word) const {
     });
 }
 
-bool WorkspaceWords::outside_name(std::string_view name, std::string_view language) {
+const std::set<std::string, std::less<>>& WorkspaceWords::unread() {
+    unread_read_.call([this] {
+        for (const auto& record : snap_.files()) {
+            if (speech(record->language()) == speech_ && !why_unread(*record).empty()) {
+                const std::string_view path = record->path;
+                const auto name = path.substr(path.rfind('/') + 1); // npos + 1 is 0
+                unread_.insert(analysis::search::normalize(name.substr(0, name.find('.'))));
+            }
+        }
+    });
+    return unread_;
+}
+
+bool WorkspaceWords::given_by_a_path(std::string_view name, std::string_view language,
+                                     bool starred) {
+    // A constant of Ruby is what a file declares, whatever that is called, or the module that
+    // Zeitwerk makes of a folder: `JSON` is none of a json.rb that was read.
+    if (speech(language) == "ruby") {
+        const auto word = analysis::search::normalize(name);
+        return paths().dirs.contains(PathWords::key(word)) || unread().contains(word);
+    }
+    return (language != "python" || starred) && paths().spelled.contains(PathWords::key(name));
+}
+
+bool WorkspaceWords::outside_name(std::string_view name, std::string_view language, bool starred) {
     if (language == "rust") {
         if (name.starts_with('$')) {
             return false; // `$crate`, and what a macro is given may be anything
@@ -59,13 +84,15 @@ bool WorkspaceWords::outside_name(std::string_view name, std::string_view langua
     if (outside(name, language)) {
         return true;
     }
-    // By speech(). Ruby loads `JSON` from json.rb, `Till` of OCaml is the file till.ml, and a class
-    // of PHP has no case.
-    constexpr std::array<std::string_view, 9> exact{
-        "c", "csharp", "dart", "go", "java", "python", "rust", "swift", "typescript"};
+    // By speech(). `Till` of OCaml is the file till.ml, and a class of PHP has no case.
+    constexpr std::array<std::string_view, 10> exact{
+        "c", "csharp", "dart", "go", "java", "python", "ruby", "rust", "swift", "typescript"};
     if (std::ranges::find(exact, speech(language)) == exact.end() || name.empty() ||
         (language == "rust" && is_rust_root(name))) {
         return false;
+    }
+    if (speech(language) == "ruby" && (name.front() < 'A' || name.front() > 'Z')) {
+        return false; // a method or a variable, and one of those may be called as a file is
     }
     const auto& t = snap_.symbols();
     const auto called = PathWords::letters(name);
@@ -74,7 +101,7 @@ bool WorkspaceWords::outside_name(std::string_view name, std::string_view langua
         return PathWords::letters(t.name(row)) == called && speech(t.language(row)) == speech_ &&
                (kind == analysis::graph::NodeKind::module || analysis::graph::names_type(kind));
     };
-    return !paths().spelled.contains(PathWords::key(called)) &&
+    return !given_by_a_path(called, language, starred) &&
            std::ranges::none_of(snap_.exact(analysis::search::normalize(name)), called_so);
 }
 

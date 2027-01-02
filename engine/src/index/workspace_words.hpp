@@ -14,6 +14,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -48,8 +49,9 @@ public:
 
     /// The same of `name`, which code of `language` begins with and nothing there imports or
     /// declares: `Vec` is no file vec.rs, for its case is part of a name. An import may be written
-    /// in another one than the file has. From any thread.
-    bool outside_name(std::string_view name, std::string_view language);
+    /// in another one than the file has. `starred`: an import there may bring names that it does
+    /// not say, by which alone a module of Python has one. From any thread.
+    bool outside_name(std::string_view name, std::string_view language, bool starred = true);
 
     /// Python: whether module `spec`, which the file at `path` imports, whose facts those are, is
     /// one that a package here has not, by which it is none of outside(): it was moved, and who
@@ -77,6 +79,10 @@ public:
 
 private:
     const PathWords& paths();
+    /// Whether a file or a folder may give `name` (letters) to who begins with it.
+    bool given_by_a_path(std::string_view name, std::string_view language, bool starred);
+    /// What the files are called, normalized, of which the index has no definitions.
+    const std::set<std::string, std::less<>>& unread();
     /// A package, module or type of the workspace is called `word` (normalized).
     bool scope_named(std::string_view word) const;
     /// Something in the workspace may be called `parts` (normalized).
@@ -87,6 +93,8 @@ private:
     std::string_view speech_;
     core::Once read_;
     const PathWords* paths_ = nullptr; // the snapshot's
+    core::Once unread_read_;
+    std::set<std::string, std::less<>> unread_;
     std::mutex handed_mutex_;
     std::map<std::uint32_t, bool> handed_on_; // by file
     std::mutex related_mutex_;

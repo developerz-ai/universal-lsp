@@ -239,16 +239,26 @@ TEST(LuaRequires, OfEveryForm) {
         }
         expect_one("main.luau", "app/till.luau", filled(form, "require('./app/till')"));
     }
-    for (const std::string code : {"local ok, t = pcall(require, '%')", "pcall(require, '%')",
-                                   "local t = vim.F.npcall(require, '%')"}) {
+    for (const std::string code : {"local ok, t = pcall(require, '%')", "pcall(require, '%')"}) {
         expect_one("main.lua", "app/till.lua", filled(code, "app.till"));
         expect_one("main.luau", "app/till.luau", filled(code, "./app/till"));
     }
     for (const std::string code :
+         {"local t = vim.npcall(require, '%')", "local t = vim.F.npcall(require, '%')"}) {
+        expect_one("main.lua", "app/till.lua", filled(code, "app.till"));
+    }
+}
+
+TEST(LuaRequires, OfNothingElse) {
+    for (const std::string code :
          {"load('app.till')", "local t = require(name)", "M.require('app.till')",
-          "require('app.' .. name)", "pcall(load, 'app.till')"}) {
-        const auto found = edges({{"main.lua", code + "\n"}, {"app/till.lua", "return {}\n"}});
-        EXPECT_EQ(found.find("-imports["), std::string::npos) << code << "\n" << found;
+          "require('app.' .. name)", "pcall(load, 'app.till')",
+          // What a function does with a `require` that it is given, only its body says.
+          "notpcall(require, 'app.till')", "M.pcall(require, 'app.till')",
+          "xpcall(require, 'app.till')"}) {
+        for (const std::string language : {"lua", "luau"}) {
+            EXPECT_EQ(test::extract(language, code + "\n").imports.size(), 0U) << code;
+        }
     }
 }
 

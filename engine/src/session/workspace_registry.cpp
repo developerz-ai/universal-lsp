@@ -102,6 +102,7 @@ void WorkspaceRegistry::forget_unused() {
         const bool unused = host.use_count() == 1 && !host->loaded() &&
                             now - std::max(host->last_used(), host->detached_at()) >= listed_for;
         if (unused) {
+            forgotten_unloads_ += host->unloads();
             forgotten.push_back(std::move(host));
         }
         it = unused ? hosts_.erase(it) : std::next(it);
@@ -163,8 +164,9 @@ std::size_t WorkspaceRegistry::sessions() const {
 }
 
 std::uint64_t WorkspaceRegistry::unloads() const {
-    std::uint64_t total = 0;
-    for (const auto& host : hosts()) {
+    const std::scoped_lock lock(mutex_);
+    std::uint64_t total = forgotten_unloads_;
+    for (const auto& [root, host] : hosts_) {
         total += host->unloads();
     }
     return total;

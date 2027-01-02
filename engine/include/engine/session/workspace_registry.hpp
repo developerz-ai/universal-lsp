@@ -10,7 +10,7 @@
 // global memory budget, least recently used first.
 //
 // The registry's mutex guards the map only — never held across indexing,
-// loading or any call into a host — so two workspaces never wait on each other.
+// loading or any call into a host that can wait — so two workspaces never wait on each other.
 #ifndef ULSP_ENGINE_SESSION_WORKSPACE_REGISTRY_HPP
 #define ULSP_ENGINE_SESSION_WORKSPACE_REGISTRY_HPP
 
@@ -95,7 +95,7 @@ public:
     /// Sessions attached over all workspaces.
     std::size_t sessions() const;
 
-    /// Unloads so far, over all workspaces.
+    /// Unloads so far, over all workspaces, the forgotten ones too: it only grows.
     std::uint64_t unloads() const;
 
     /// Some workspace is loaded, or its host thread still runs.
@@ -114,10 +114,11 @@ private:
     RegistryOptions options_;
     /// `tick` saw something loaded and has not cleaned up after it yet.
     bool loaded_seen_ = false;
-    /// Guards `hosts_` only: never held over the disk, for the daemon's I/O
-    /// thread takes it.
+    /// Guards `hosts_` and `forgotten_unloads_` only: never held over the disk, for
+    /// the daemon's I/O thread takes it.
     mutable std::mutex mutex_;
     std::map<std::filesystem::path, std::shared_ptr<WorkspaceHost>> hosts_;
+    std::uint64_t forgotten_unloads_ = 0;
 };
 
 /// Calls `registry.tick()` every `every` on a thread of its own until destroyed.

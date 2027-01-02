@@ -198,6 +198,7 @@ TEST_F(OffloadTest, AWorkspaceThatNobodyHasHadForADayIsForgotten) {
     registry.tick(true);
     ASSERT_EQ(registry.hosts().size(), 1U);
     EXPECT_EQ(registry.hosts().front()->root(), attached.host().root()) << "a session has it";
+    EXPECT_EQ(registry.unloads(), 2U) << "the daemon looks whether it grew";
 
     const session::Lease again = registry.acquire(repo("a"));
     EXPECT_TRUE(finds(again.host().settle({}, deadline).snapshot, "alphaFn3"));

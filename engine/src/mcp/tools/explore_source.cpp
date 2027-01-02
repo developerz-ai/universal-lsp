@@ -130,12 +130,40 @@ std::vector<render::LineRun> body_runs(const analysis::index::SymbolTable& t,
     return render::merge_runs(std::move(out));
 }
 
+namespace {
+
+/// `line` of the blast radius without the last of its parts, where it is longer than `room`: who
+/// uses the symbol and its handle are kept.
+std::string shortened(std::string_view line, std::size_t room) {
+    constexpr std::size_t enough = 300;
+    const auto handle = line.rfind("  #");
+    const auto users = line.find(" — ");
+    if (line.size() <= std::max(room, enough) || handle == line.npos || users == line.npos) {
+        return std::string(line);
+    }
+    auto end = line.rfind("; ", std::max(room, enough));
+    if (end == line.npos || end < users) {
+        end = line.find("; ", users);
+    }
+    return end >= handle
+               ? std::string(line)
+               : std::string(line.substr(0, end)) + "; cut to the budget: `impact` has the rest" +
+                     std::string(line.substr(handle));
+}
+
+} // namespace
+
 std::string fit_blast(const std::string& blast, std::size_t room) {
     if (blast.size() <= room) {
         return blast;
     }
     const auto first = blast.find("\n- ");
-    std::size_t end = first == blast.npos ? blast.size() : blast.find('\n', first + 1) + 1;
+    const std::size_t begin = first == blast.npos ? blast.size() : first + 1;
+    std::size_t end = first == blast.npos ? blast.size() : blast.find('\n', begin) + 1;
+    const auto leading =
+        blast.substr(0, begin) + shortened(std::string_view(blast).substr(begin, end - begin),
+                                           room > begin ? room - begin : 0);
+    const auto leading_end = end;
     while (end < blast.size()) {
         const auto next = blast.find('\n', end) + 1;
         if (next == 0 || next > room) {
@@ -145,7 +173,8 @@ std::string fit_blast(const std::string& blast, std::size_t room) {
     }
     const auto left =
         std::count(blast.begin() + static_cast<std::ptrdiff_t>(end), blast.end(), '\n');
-    return blast.substr(0, end) + (left == 0 ? "" : "- +" + std::to_string(left) + " more\n");
+    return leading + blast.substr(leading_end, end - leading_end) +
+           (left == 0 ? "" : "- +" + std::to_string(left) + " more\n");
 }
 
 std::string fit_uses(const std::string& uses, std::size_t room) {

@@ -13,6 +13,8 @@ const RUNS = ['rust-truth.yml', 'deep.yml', 'release.yml', 'micro.yml', 'perf.ym
 const ALL = RUNS.map((workflow) => `${workflow} ${TAG}`);
 
 let world: ReleaseWorld;
+/** What was started at `tag`, in its order. */
+const startedAt = (tag: string) => world.runs.filter((run) => run.endsWith(` ${tag}`));
 beforeEach(() => {
   world = new ReleaseWorld();
 });
@@ -125,7 +127,7 @@ describe('bin/release tag', () => {
     expect(world.tags[TAG]).toBe(at);
     const made = world.releases.filter(({ tag_name }) => tag_name === TAG);
     expect(made.map(({ draft, author }) => [draft, author.login])).toEqual([[true, 'maria']]);
-    expect(world.runs).toEqual(ALL);
+    expect(startedAt(TAG)).toEqual(ALL);
     expect(world.pulls.at(-1)?.labels.map(({ name }) => name)).toEqual(label);
   }
 
@@ -154,7 +156,7 @@ describe('bin/release tag', () => {
       const { at } = await merged();
       world.down = [down];
       expect({ down, ...(await release('tag')) }).toMatchObject({ down, code: EXIT.failed });
-      expect({ down, runs: world.runs }).toEqual({ down, runs: [] });
+      expect({ down, runs: startedAt(TAG) }).toEqual({ down, runs: [] });
       world.down = [];
       expect({ down, ...(await release('tag')) }).toMatchObject({ down, code: EXIT.ok });
       done(at, down.endsWith('labels') ? [] : undefined);
@@ -167,7 +169,7 @@ describe('bin/release tag', () => {
     const { code, said } = await release('tag');
     expect(code).toBe(EXIT.failed);
     expect(said).toContain(`deep.yml was not started at ${TAG}`);
-    expect(world.runs).toEqual(ALL.filter((run) => !run.startsWith('deep.yml')));
+    expect(startedAt(TAG)).toEqual(ALL.filter((run) => !run.startsWith('deep.yml')));
     world.down = [];
     world.writes = [];
     expect((await release('tag')).code).toBe(EXIT.ok);
@@ -176,11 +178,30 @@ describe('bin/release tag', () => {
     done(at);
   });
 
+  it('starts a bench that GitHub refused though the release is public by then, and it alone', async () => {
+    await merged();
+    world.down = [`run perf.yml ${TAG}`];
+    expect((await release('tag')).code).toBe(EXIT.failed);
+    world.down = [];
+    (world.releases[0] as (typeof world.releases)[number]).draft = false;
+    // And of the release before it GitHub has forgotten the runs.
+    world.runs = startedAt(TAG);
+    world.writes = [];
+    expect((await release('tag', '--dry-run')).said).toContain(`start: perf.yml at ${TAG}`);
+    const { code, said } = await release('tag');
+    expect({ code, said }).toMatchObject({ code: EXIT.ok });
+    expect(world.writes).toEqual([`run perf.yml ${TAG}`]);
+    // And then there is nothing left to do.
+    expect(await release('tag')).toMatchObject({ code: EXIT.refused });
+    expect(world.writes).toHaveLength(1);
+  });
+
   it('starts only its release for graph-lite', async () => {
     world.push('fix(graph-lite): a', ['graph-lite/src/a.cpp']);
     await release('pr');
     const pull = world.pulls.find(({ state, title }) => state === 'open' && /lite/.test(title));
     world.merge(pull as (typeof world.pulls)[number]);
+    world.runs = [];
     const { code, said } = await release('tag');
     expect(code).toBe(EXIT.ok);
     expect(world.runs).toEqual([expect.stringMatching(/^release\.yml graph-lite-v/)]);

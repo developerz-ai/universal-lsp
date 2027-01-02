@@ -65,6 +65,25 @@ describe('a regex in JavaScript', () => {
     );
   });
 
+  it('matches bytes, as ctest: an é is two of them', () => {
+    for (const [regex, matched, not] of [
+      ['^..$', 'é', 'e'],
+      ['^...$', '€', 'é'],
+      ['^....$', '😀', '€'],
+      ['é', 'café', 'cafe'],
+      // The set has both bytes of it, and the repeat is of the last one.
+      ['^[é]+$', 'éé', 'e'],
+      ['^é+$', 'é', 'éé'],
+    ] as const)
+      expect({
+        regex,
+        matched: ctestPattern(regex).test(matched),
+        not: ctestPattern(regex).test(not),
+      }).toEqual({ regex, matched: true, not: false });
+    expect(() => ctestPattern('(é')).toThrow("ctest reads '(' in '(é' as");
+    expect(() => ctestPattern('[é')).toThrow("ctest reads '[é' in '[é' as a set");
+  });
+
   it('takes what is a typing error on the command line for what CMake reads in a property', () => {
     for (const [regex, matched, not] of [
       ['value{2}', 'a value{2}', 'valuee'],
@@ -104,6 +123,7 @@ describe('a regex in JavaScript', () => {
     pieces.push('[a_]', '[^_a-b]', '[b-]', '(^a)?', '(a|b_)', '(^b|a)', '^', 'a', '_');
     // What nobody means who types it, and a property of a test may.
     pieces.push('{', '{2}', '\\b', '[\\.]', '[.-_-b]', '[[:a:]', '^?');
+    pieces.push('é', '[é]', '[^€]');
     let state = 7;
     const next = (below: number) => {
       state = (state * 48271) % 2147483647;
@@ -122,7 +142,7 @@ describe('a regex in JavaScript', () => {
     const regexes = [...new Set(made)].filter(compiles);
     expect(regexes.length).toBeGreaterThan(1000);
     const names = ['a', 'b_', 'a_b.a', 'ab', '_ba', 'aa.b', ']a', 'b-', '.', '__a'];
-    names.push('a{2}', '{', 'b\\', ':', '[a');
+    names.push('a{2}', '{', 'b\\', ':', '[a', 'é', 'aé', '€');
 
     using scratch = scratchDir('ulsp-ctest-regex-');
     const script = join(scratch.dir, 'match.cmake');

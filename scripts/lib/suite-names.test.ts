@@ -84,6 +84,29 @@ describe('the names that tests begin with', () => {
     );
   });
 
+  it('are found however the command is written: CMake reads no case in one', async () => {
+    const { root } = await fixture({
+      'CMakeLists.txt': 'ADD_SUBDIRECTORY(tests)\n',
+      'tests/CMakeLists.txt': [
+        'SET(parts read write)',
+        'LIST(APPEND parts edit)',
+        'ForEach(part IN LISTS parts)',
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: CMake's variable
+        '  ULSP_ADD_TEST(${part}_test SOURCES a_test.cpp)',
+        'EndForEach()',
+        'ADD_TEST(NAME smoke COMMAND runner)',
+      ].join('\n'),
+    });
+    const names = suiteNames(sourceTree(root));
+    expect(names.map(({ name }) => name)).toEqual([
+      'read_test',
+      'write_test',
+      'edit_test',
+      'smoke',
+    ]);
+    expect(noSuite('^smoke$', names)).toBeUndefined();
+  });
+
   it('are those of this repository: each suite with a cost is one that ran', async () => {
     const names = suiteNames(sourceTree(REPO_ROOT));
     const costs = (await Bun.file(`${REPO_ROOT}/scripts/lib/suite-costs.json`).json()) as Record<

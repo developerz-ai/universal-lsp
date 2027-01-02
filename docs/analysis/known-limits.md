@@ -689,10 +689,9 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   statement of its own above it, in no function or `do`, or that calls `module(...)` above it and
   returns nothing.
   Any other is a guess, and so is one given among several (`d.go, d.stop = go, stop`). All 213 such
-  uses in neovim and 1,959 in nmap's library are of the certain two. What an `if` of the file returns
-  before its end is not read: after `if x then return a end` and `return b`, `data.go()` is `b.go`,
-  certain and wrong where `x` is set. Each such `return` of a name in those two projects is of the
-  table that the file ends with.
+  uses in neovim and 1,959 in nmap's library are of the certain two. After `if x then return a end`
+  and `return b` each function is a guess too, of `a` as of `b`. Of neovim's 863 files one has two
+  such tables (`coxpcall.lua`).
 - **Lua and Luau: a function that a third file adds to a module's table is certain only where the
   file that calls it requires that one too**, in view of the call. That another module it requires
   does so is not looked at, nor in which function or `if` a `require("more")` stands that binds no

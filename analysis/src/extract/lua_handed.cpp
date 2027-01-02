@@ -139,6 +139,24 @@ Variable variable(TSNode root, std::string_view name, std::string_view source) {
     return out;
 }
 
+/// The first that `statement` returns, `Kit` of `return Kit, 1`; null where that is nothing.
+TSNode given_back(TSNode statement) {
+    for (const TSNode list : parse::named_children(statement)) {
+        if (parse::type_of(list) == "expression_list") {
+            return first_of(list);
+        }
+    }
+    return {};
+}
+
+/// Not of `nil`, `false` and `{}`: what is asked of such a one is there in no other table either.
+bool may_have_members(TSNode value) {
+    const auto type = parse::type_of(value);
+    return !type.empty() && type != "nil" && type != "false" && type != "true" &&
+           type != "number" && type != "string" &&
+           (type != "table_constructor" || ts_node_named_child_count(value) != 0);
+}
+
 /// The tables that a file gives to who requires it, and what it puts there.
 class Handed {
 public:
@@ -244,11 +262,42 @@ private:
 
 } // namespace
 
+bool returns_one(TSNode root, std::string_view source) {
+    TSNode last{};
+    std::vector<TSNode> early;
+    for (std::vector<TSNode> blocks{root}; !blocks.empty();) {
+        const TSNode block = blocks.back();
+        blocks.pop_back();
+        for (const TSNode each : parse::named_children(block)) {
+            const auto type = parse::type_of(each);
+            if (type == "return_statement") {
+                const bool ends = ts_node_eq(block, root);
+                last = ends ? given_back(each) : last;
+                if (!ends && may_have_members(given_back(each))) {
+                    early.push_back(given_back(each));
+                }
+            } else if (type == "block" || type.ends_with("_statement")) {
+                blocks.push_back(each); // `if x then`, `else`, `do`: a function is none of them
+            }
+        }
+    }
+    const auto table = [&](TSNode value) {
+        value = table_in(value, source);
+        return ts_node_is_null(value) ? std::string_view{} : parse::node_text(value, source);
+    };
+    return early.empty() ||
+           (!ts_node_is_null(last) &&
+            std::ranges::all_of(early, [&](TSNode value) { return table(value) == table(last); }));
+}
+
 bool returns_declared(TSNode root, std::string_view name, std::string_view source) {
     return variable(root, name, source).values <= 1;
 }
 
 void mark_handed(FileFacts& f, TSNode root, std::string_view source) {
+    if (!returns_one(root, source)) {
+        return;
+    }
     const auto& returned = f.namespace_aliases->target;
     const Handed handed(root, returned.size() == 1 ? f.str(returned.front()) : std::string_view{},
                         source);

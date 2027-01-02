@@ -14,6 +14,7 @@
 #include "mcp/tools/move_outcome.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <functional>
 #include <iterator>
 #include <ranges>
@@ -162,6 +163,25 @@ std::string moved_diff(const std::string& from, const std::string& to, const Fil
     return "rename from " + from + "\nrename to " + to + "\n" + out;
 }
 
+/// The files of a plan that a preview reads with their edits whatever the time.
+constexpr std::size_t always_read = 100;
+
+/// What the session keeps that the edits of `plan` leave its file whole by. `written`: written_in()
+/// of them.
+core::Hash128 whole_key(const indexer::IndexSnapshot& snap, const FilePlan& plan,
+                        std::string_view written) {
+    return core::hash128(std::to_string(language_of(snap, plan.file).extractor_version()) + " " +
+                         std::to_string(plan.aim.row) + (plan.aim.beside ? "+ " : " ") +
+                         std::string(written));
+}
+
+std::string unread_line(std::size_t files) {
+    return files == 0 ? std::string()
+                      : core::counted(files, "file") +
+                            " of these not read with the edits, for the time of this answer was "
+                            "up: apply reads each before it writes any\n";
+}
+
 } // namespace
 
 void audit(const ToolEnv& env, const WriteRequest& request, const std::string& result) {
@@ -271,6 +291,10 @@ static render::Call asked_for(const render::Call& call) {
     return out;
 }
 
+core::Hash128 call_key(const ToolEnv& env, const render::Call& call) {
+    return core::hash128(core::path_to_utf8(env.root) + "\n" + render::to_string(asked_for(call)));
+}
+
 std::string_view to_show_first(const ToolEnv& env, const WriteRequest& request,
                                std::vector<std::string> writes) {
     using Preview = SessionState::Preview;
@@ -288,15 +312,11 @@ std::string_view to_show_first(const ToolEnv& env, const WriteRequest& request,
         all.append(each).append("\0\n", 2);
     }
     const auto shown = core::hash128(all);
-    const auto key = [&](const render::Call& call) {
-        return core::hash128(core::path_to_utf8(env.root) + "\n" +
-                             render::to_string(asked_for(call)));
-    };
     // Where `keep` leaves no edit out the call is also the one without it. Not that alone: what it
     // names may have become an edit by the time the same call is applied.
-    std::vector<core::Hash128> calls{key(request.again)};
+    std::vector<core::Hash128> calls{call_key(env, request.again)};
     if (!request.keeps_edits) {
-        calls.push_back(key(request.again.without("keep")));
+        calls.push_back(call_key(env, request.again.without("keep")));
     }
     const auto is = [&](Preview what) {
         return std::ranges::any_of(calls, [&](const core::Hash128& call) {
@@ -334,39 +354,53 @@ void refuse_unshown(render::Frame& preview, const WriteRequest& request, std::st
 render::Frame commit(const ToolEnv& env, const WriteRequest& request) {
     const auto& snap = *env.snap;
     render::Frame f;
-    std::vector<std::string> diffs;
     std::size_t in_all = 0;
     std::vector<std::string> paths;
     std::vector<edit::Replacement> files;
     std::optional<edit::FileMove> moved;
-    std::vector<std::string> writes;
     std::size_t edits = 0;
-    // Both texts of each file are read for it, which for a name in thousands of files is nearly all
-    // the time that the answer takes.
+    const auto moves_along = [&](const FilePlan& plan) {
+        return request.last == plan.file && !request.last_to.empty();
+    };
     std::vector<std::string> texts(request.files.size());
+    std::vector<std::string> writes(request.files.size());
+    std::vector<std::string> diffs(request.files.size());
     std::vector<char> stand(request.files.size()); // no vector<bool>: each has a byte of its own
+    std::atomic<std::size_t> unread{0};
     core::Helpers(env.threads_to_use()).each(request.files.size(), [&](std::size_t i) {
         const auto& plan = request.files[i];
+        const auto& path = snap.files()[plan.file]->path;
         texts[i] = edit::apply_edits(plan.before, plan.edits);
-        stand[i] = stands(env, plan, texts[i]) ? 1 : 0;
+        writes[i] = written_in(path, plan.before, plan.edits);
+        const auto known = whole_key(snap, plan, writes[i]);
+        if (env.session != nullptr && env.session->is_whole(known)) {
+            stand[i] = 1;
+        } else if (!request.apply && i >= always_read && env.deadline.passed()) {
+            stand[i] = 1; // as far as anybody knows
+            ++unread;
+        } else if (stands(env, plan, texts[i])) {
+            stand[i] = 1;
+            if (env.session != nullptr) {
+                env.session->note_whole(known);
+            }
+        }
+        diffs[i] =
+            core::visible(moves_along(plan) ? moved_diff(path, request.last_to, plan)
+                                            : edit::unified_diff(path, plan.before, plan.edits));
     });
     for (std::size_t i = 0; i < request.files.size(); ++i) {
         const auto& plan = request.files[i];
         const auto& rec = *snap.files()[plan.file];
-        const bool moves = request.last == plan.file && !request.last_to.empty();
+        const bool moves = moves_along(plan);
         const auto on_disk = env.root / core::path_from_utf8(rec.path);
         auto& after = texts[i];
         paths.push_back(rec.path);
-        writes.push_back(written_in(rec.path, plan.before, plan.edits) +
-                         (moves ? "\n" + request.last_to : std::string()));
+        writes[i] += moves ? "\n" + request.last_to : std::string();
         edits += plan.edits.size();
         if (stand[i] == 0 && refuses(env, request, plan, after, f)) {
             return f;
         }
-        diffs.push_back(core::visible(moves
-                                          ? moved_diff(rec.path, request.last_to, plan)
-                                          : edit::unified_diff(rec.path, plan.before, plan.edits)));
-        in_all += diffs.back().size();
+        in_all += diffs[i].size();
         if (!moves) {
             files.push_back({on_disk, plan.before, std::move(after)});
             continue;
@@ -386,7 +420,8 @@ render::Frame commit(const ToolEnv& env, const WriteRequest& request) {
     // diffs what there is room for.
     constexpr std::size_t least = 4000; // of the diffs, if they have that
     const auto room = room_beside(f, request.again);
-    const auto notes = within(request.notes, room - std::min(room, std::min(in_all, least)));
+    const auto notes =
+        within(unread_line(unread) + request.notes, room - std::min(room, std::min(in_all, least)));
     const auto left = room - std::min(room, notes.size());
     const auto names = in_all <= left ? 0 : room_for_names(paths);
     BoundedDiff diff(left - std::min(left, names));

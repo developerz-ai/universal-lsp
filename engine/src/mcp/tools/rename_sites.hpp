@@ -5,11 +5,14 @@
 
 #include "engine/index/index_snapshot.hpp"
 #include "engine/index/name_uses.hpp"
+#include "mcp/tools/rename_symbol.hpp"
 #include "mcp/tools/write_plan.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <initializer_list>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -52,6 +55,20 @@ places_to_keep(const indexer::IndexSnapshot& snap, const OpenSites& open,
 /// `3 uses are not proven to mean this symbol and 1 place is of another definition ...`, for a
 /// summary; `more`: there may be more uses. "" for none.
 std::string open_reason(const OpenSites& open, bool more);
+
+/// The answer where the search for the uses of `name` took all the time there was, and left
+/// `unread` files: `again` goes on with it.
+render::Frame search_was_cut(const std::string& target, std::string_view name, std::size_t unread,
+                             render::Call again);
+
+/// How much there is to do, for a preview whose search left no time to do it: to make the edits of
+/// a name in thousands of files, and to look for what stops them, takes longer than an answer has.
+/// Once for a symbol and its new name, whatever it is asked with: `again` makes them. `sites`: by
+/// file; `open`: the lines of what is not proven. nullopt: there is time, or they are few.
+std::optional<render::Frame> before_the_edits(const ToolEnv& env, const RenameParams& params,
+                                              const render::Call& again, const std::string& target,
+                                              const std::vector<RenameSite>& sites,
+                                              const std::function<std::string()>& open);
 
 /// Each kind of them under its title, a line of the code once, the first sixty, and what to do
 /// with them; "" for none.

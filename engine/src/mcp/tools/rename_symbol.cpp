@@ -50,17 +50,7 @@ public:
 
     render::Frame run() {
         render::Frame f;
-        if (!collect(f) || !hand_out(f)) {
-            return f;
-        }
-        if (!uses_.complete && env_.deadline.passed()) {
-            // Neither what is left nor how the found places spell the name was read.
-            f.status = "refused";
-            f.summary = target_ + ": the search for the uses of '" + old_name_ +
-                        "' took all the time of this answer, " +
-                        core::counted(uses_.unread, "file") + " not read yet; nothing was written";
-            f.body = "fix: ask again: the search goes on where it stopped\n";
-            f.next.push_back(same_again());
+        if (!search(f) || !collect(f) || !hand_out(f)) {
             return f;
         }
         OpenSites open; // not proven
@@ -68,6 +58,11 @@ public:
             if (s.kind != Site::Kind::proven) {
                 open.push_back(&s);
             }
+        }
+        if (auto wide = before_the_edits(env_, p_, again(), target_, sites_, [&] {
+                return outside_lines(snap_, family_, true) + open_site_lines(snap_, open);
+            })) {
+            return *std::move(wide);
         }
         const bool unread = !not_read_reason(snap_, uses_, p_.keep).empty();
         WriteRequest request;
@@ -148,8 +143,9 @@ public:
 private:
     /// The family and the uses of the name. A definition that may be the symbol's is renamed where
     /// allow_heuristic says that it is, and with all that asks for: what uses it would name
-    /// nothing.
-    void search() {
+    /// nothing. False: that took all the time, and `f` says so. What was found is not gone through
+    /// then: the next call has it at once.
+    bool search(render::Frame& f) {
         family_ = indexer::name_family(snap_, node_, name_scan(env_, rename_limit));
         proven_family_ = family_.nodes.size();
         // Who says what the unproven ones are is told of every one.
@@ -160,12 +156,16 @@ private:
         scan.as_one = p_.allow_heuristic;
         uses_ = p_.allow_heuristic ? uses_in_rounds(env_, p_, node_, family_, scan)
                                    : indexer::family_uses(snap_, family_, scan);
+        if (uses_.complete || !env_.deadline.passed()) {
+            return true;
+        }
+        f = search_was_cut(target_, old_name_, uses_.unread, same_again());
+        return false;
     }
 
     /// Every site with its text checked. False: a file drifted, `f` says so.
     bool collect(render::Frame& f) {
         std::map<std::pair<std::uint32_t, std::uint32_t>, Site> found;
-        search();
         for (const auto each : family_.nodes) {
             for (const auto twin : snap_.graph().entity(each)) {
                 const auto row = snap_.graph().ref(twin).row;

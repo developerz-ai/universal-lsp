@@ -7,6 +7,7 @@
 #ifndef ULSP_ENGINE_SRC_MCP_TOOLS_WRITE_PLAN_HPP
 #define ULSP_ENGINE_SRC_MCP_TOOLS_WRITE_PLAN_HPP
 
+#include "engine/core/hash.hpp"
 #include "engine/edit/definition_guard.hpp"
 #include "engine/edit/text_edit.hpp"
 #include "engine/mcp/code_tools.hpp"
@@ -138,6 +139,9 @@ std::size_t room_for_names(const std::vector<std::string>& paths);
 std::string written_in(std::string_view path, std::string_view before,
                        const std::vector<edit::TextEdit>& edits);
 
+/// What a session knows `call` by, however it is written: an apply is the call of its preview.
+core::Hash128 call_key(const ToolEnv& env, const render::Call& call);
+
 /// Why the session has to be shown what `request` applies before it is written: `writes`,
 /// written_in() of each file, is not what the preview of the same call showed, or nobody knows what
 /// that showed, or it has an `ask_first` and never had a preview. "" where it may be written: it
@@ -153,6 +157,9 @@ std::string_view to_show_first(const ToolEnv& env, const WriteRequest& request,
 void refuse_unshown(render::Frame& preview, const WriteRequest& request, std::string_view why,
                     const std::string& what);
 
+/// The preview of `request`, or what came of writing it. Each file is read again with its edits,
+/// which for a name in thousands of them takes minutes: of a preview those that the time of the
+/// answer is up for are not, and it says so. Nothing is written before all are.
 render::Frame commit(const ToolEnv& env, const WriteRequest& request);
 
 } // namespace ulsp::mcp::detail

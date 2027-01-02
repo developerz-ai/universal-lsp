@@ -3,6 +3,7 @@
 #include "engine/index/queries.hpp"
 #include "engine/render/budget.hpp"
 #include "mcp/tools/bounded_lists.hpp"
+#include "mcp/tools/rename_sites.hpp"
 #include "mcp/tools/rename_symbol.hpp"
 #include "mcp/tools/write_plan.hpp"
 #include "mcp_fixture.hpp"
@@ -10,6 +11,7 @@
 #include <chrono>
 #include <cstddef>
 #include <string>
+#include <vector>
 
 namespace ulsp::test {
 namespace {
@@ -135,6 +137,38 @@ TEST_F(EngineMcpWideWork, APreviewWithoutTimeLeavesFilesForTheApply) {
     for (const auto& plan : request.files) {
         EXPECT_EQ(slurp(repo() / late.snap->files()[plan.file]->path), plan.before);
     }
+}
+
+TEST_F(EngineMcpWideWork, HowMuchItIsIsToldBeforeItIsMade) {
+    start();
+    std::vector<mcp::detail::RenameSite> sites;
+    for (std::uint32_t file = 0; file < 600; ++file) {
+        sites.push_back({file, 1, 1, mcp::detail::RenameSite::Kind::proven, {}});
+        sites.push_back({file, 9, 2, mcp::detail::RenameSite::Kind::proven, {}});
+    }
+    sites.back().kind = mcp::detail::RenameSite::Kind::candidate;
+    mcp::detail::RenameParams params;
+    const render::Call call{"rename", {{"handle", "\"#a1b2c3\""}, {"new_name", "\"Urix\""}}};
+    const auto told = [&](const mcp::ToolEnv& env, const render::Call& again) {
+        return mcp::detail::before_the_edits(env, params, again, "URI → Urix", sites,
+                                             [] { return std::string("- a.ts:2  candidate\n"); });
+    };
+    EXPECT_FALSE(told(env(), call)) << "there is time to make them";
+    const auto late = env();
+    time_.advance(std::chrono::seconds{9});
+    const auto first = told(late, call);
+    ASSERT_TRUE(first);
+    EXPECT_EQ(first->status, "partial");
+    EXPECT_TRUE(first->summary.starts_with("URI → Urix: 1199 edits in 600 files to make"))
+        << first->summary;
+    EXPECT_NE(first->body.find("fix: the same call again makes them"), std::string::npos);
+    EXPECT_NE(first->body.find("- a.ts:2  candidate\n"), std::string::npos) << first->body;
+    EXPECT_EQ(first->next, std::vector{call});
+    EXPECT_FALSE(told(late, call)) << "once";
+    EXPECT_FALSE(told(late, call.with("allow_heuristic", "true"))) << "of what it is to be";
+    EXPECT_TRUE(told(late, call.with("new_name", "\"Other\"")));
+    params.apply = true;
+    EXPECT_FALSE(told(late, call.with("new_name", "\"Third\""))) << "it is to be written";
 }
 
 // It went through all that the search had found, and then said that the search was not at its end.

@@ -107,6 +107,17 @@ std::string outside_reason(const indexer::IndexSnapshot& snap, const indexer::Na
 
 namespace {
 
+/// The files that have a definition called `name`, ascending.
+std::vector<std::uint32_t> defined_in(const indexer::IndexSnapshot& snap, const std::string& name) {
+    std::set<std::uint32_t> out;
+    for (const auto row : snap.exact(name)) {
+        if (snap.symbols().name(row) == name) {
+            out.insert(snap.row_file(row));
+        }
+    }
+    return {out.begin(), out.end()};
+}
+
 /// Those among `uses` that `keep` does not name.
 std::vector<std::uint32_t> open_definitions(const indexer::IndexSnapshot& snap,
                                             const std::string& name,
@@ -146,18 +157,41 @@ indexer::NameUses uses_in_rounds(const ToolEnv& env, const RenameParams& params,
     for (const auto& taken : rounds) {
         indexer::take_in(snap, family, taken, of_one);
     }
-    while (true) {
-        auto uses = indexer::family_uses(snap, family, scan);
-        if (!uses.complete && env.deadline.passed()) {
-            return uses;
-        }
-        auto open = open_definitions(snap, name, uses.unexplained, params.keep);
-        if (!indexer::take_in(snap, family, open, of_one)) {
-            return uses;
-        }
-        rounds.push_back(std::move(open));
+    const auto add = [&](std::vector<std::uint32_t> round) {
+        rounds.push_back(std::move(round));
         if (env.session != nullptr) {
             env.session->note_rounds(call, rounds);
+        }
+    };
+    const auto goes_on = [&](const indexer::NameUses& uses) {
+        auto open = open_definitions(snap, name, uses.unexplained, params.keep);
+        const bool more = indexer::take_in(snap, family, open, of_one);
+        if (more) {
+            add(std::move(open));
+        }
+        return more;
+    };
+    // What a round takes in is a definition of the name, so it reads the files that have one. Those
+    // that only use it are as many more, and are read for the whole family, once it takes in no
+    // more: that is the answer, and for what it alone finds the rounds go on.
+    const auto files = defined_in(snap, name);
+    auto of_files = scan;
+    of_files.only = files;
+    of_files.expired = half_the_time(env); // such a scan begins anew in each call
+    const auto at_its_end = [&] { return !rounds.empty() && rounds.back().empty(); };
+    while (true) {
+        while (!at_its_end()) {
+            const auto uses = indexer::family_uses(snap, family, of_files);
+            if (of_files.expired()) {
+                break; // and nothing is taken in of a file that was not judged to its end
+            }
+            if (!goes_on(uses)) {
+                add({});
+            }
+        }
+        auto uses = indexer::family_uses(snap, family, scan);
+        if ((!uses.complete && env.deadline.passed()) || !goes_on(uses)) {
+            return uses;
         }
     }
 }

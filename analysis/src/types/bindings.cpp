@@ -268,7 +268,8 @@ TermId Generator::bind_target(TSNode target, TermId value, TermId annotated, boo
                     equal(existing->type, value, target, "assignment");
                 }
             }
-            if (existing->copied != kNoId && name == extract::kCls) {
+            if (existing->copied != kNoId && name == extract::kCls &&
+                rules_.style == Style::python) {
                 existing->copied = store_.unknown(); // `cls = other`: what it is called on no more
             }
             site(target, SiteKind::name, existing->type);

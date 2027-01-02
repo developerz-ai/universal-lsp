@@ -361,6 +361,65 @@ TEST_F(MutationSafety, CancelledJavaHookParseRefuses) {
     EXPECT_TRUE(checked);
 }
 
+// `@available` is the language's own, and makes no `_shown`.
+TEST_F(MutationSafety, SwiftAttributeThatIsNoWrapper) {
+    const auto with = [](const std::string& name) {
+        return "struct Shelf {\n    @available(*, deprecated, message: \"use @State\") var " +
+               name + " = false\n    @objc(was) @MainActor var far = 1\n    var _shown = true\n}\n";
+    };
+    check({{"A.swift", with("old")}}, "old", "A.swift:2", {}, "shown", {{"A.swift", with("shown")}},
+          false);
+    check(
+        {{"A.swift", "struct Shelf {\n    @objc @Clamped var old = 1\n    var _shown = true\n}\n"}},
+        "old", "A.swift:2", "a property wrapper would declare", "shown", {}, false);
+}
+
+// What a type has and what each value of it has are two names in Swift.
+TEST_F(MutationSafety, SwiftStaticBesideWhatAWrapperMakes) {
+    const auto made = [](const std::string& name) {
+        return "struct Shelf {\n    @State var " + name +
+               " = false\n    static var _isShown = true\n}\n";
+    };
+    check({{"A.swift", made("isOpen")}}, "isOpen", "A.swift:2", {}, "isShown",
+          {{"A.swift", made("isShown")}}, false);
+    const auto backed = [](const std::string& name) {
+        return "struct Shelf {\n    @State var isShown = false\n    static var " + name +
+               " = true\n}\n";
+    };
+    check({{"A.swift", backed("till")}}, "till", "A.swift:3", {}, "_isShown",
+          {{"A.swift", backed("_isShown")}}, false);
+    check({{"A.swift", "struct Shelf {\n    @State static var isOpen = false\n"
+                       "    static var _isShown = true\n}\n"}},
+          "isOpen", "A.swift:2", "a property wrapper would declare", "isShown", {}, false);
+}
+
+TEST_F(MutationSafety, SwiftStaticBesideAMemberOfTheName) {
+    const auto property = [](const std::string& name) {
+        return "struct Shelf {\n    var " + name +
+               " = 1\n    static var shown = 2\n    func run() -> Int { " + name + " }\n}\n";
+    };
+    check({{"A.swift", property("old")}}, "old", "A.swift:2", {}, "shown",
+          {{"A.swift", property("shown")}}, false);
+    const auto method = [](const std::string& name) {
+        return "class Desk {\n    func " + name +
+               "() -> Int { 1 }\n    class func shut() -> Int { 2 }\n}\n";
+    };
+    check({{"A.swift", method("open")}}, "open", "A.swift:2", {}, "shut",
+          {{"A.swift", method("shut")}}, false);
+    check({{"A.swift", "struct Shelf {\n    static var old = 1\n    static var shown = 2\n}\n"}},
+          "old", "A.swift:2", "`shown` is something else there too", "shown", {}, false,
+          std::nullopt, {}, false, false);
+}
+
+// In a method the static one is found first, and no value has it.
+TEST_F(MutationSafety, SwiftFunctionBesideAStaticOfTheTypeThatCallsIt) {
+    check(
+        {{"A.swift", "func open() -> Int { 1 }\nclass Desk {\n    class func shut() -> Int { 2 }\n"
+                     "    func run() -> Int { open() }\n}\n"}},
+        "open", "A.swift:1", "`shut` is something else there too", "shut", {}, false, std::nullopt,
+        {}, false, false);
+}
+
 TEST_F(MutationSafety, JavaInheritedOrdinaryReadObjectDestination) {
     check({{"Till.java", "class Till extends Base {\n    private void load(int x) {}\n}\n"}},
           "load", "Till.java:2", {}, "readObject",

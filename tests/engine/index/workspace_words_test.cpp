@@ -262,6 +262,55 @@ TEST_F(WorkspaceWords, TheCrateOfAMacroIsOfTheWorkspace) {
     EXPECT_TRUE(uses.contains("src/lib.rs:5"));
 }
 
+// A key of a dictionary is a value, and what stands below it in Python is another statement. What a
+// comment above the name ends in is no `.` before it.
+TEST_F(WorkspaceWords, AModuleIsHandedOnWhereItIsAValue) {
+    const std::vector<std::pair<std::string, bool>> python{
+        {"all = [till]\n", true},
+        {"all = {till: 1}\n", true},
+        {"all = {1: (2, 3), till: 1}\n", true},
+        {"api = till\n[1]\n", true},
+        {"api = till\n.5\n", true},
+        {"all = [\n    # The till.\n    till,\n]\n", true},
+        {"all = [\n    1,  # The first.\n    till]\n", true},
+        {"one = till.open()\n", false},
+        {"one = till[1]\n", false},
+        {"one = kit.till\n", false},
+        {"if till:\n    pass\n", false},
+        {"def go(till: int):\n    pass\n", false},
+        {"def go(a: dict, till: int):\n    pass\n", false},
+    };
+    const std::vector<std::pair<std::string, bool>> script{
+        {"const all = [\n  // The till.\n  till,\n];\n", true},
+        {"const all = { till: 1 };\n", false},
+        {"const all = kit.\n  till;\n", false},
+        {"till\n  .open();\n", false},
+    };
+    Files files;
+    const auto add = [&](const auto& cases, const std::string& kind, const std::string& own,
+                         const std::string& import) {
+        for (std::size_t i = 0; i < cases.size(); ++i) {
+            const auto at = std::to_string(i) + "/";
+            files.emplace_back(at + "till" + kind, own);
+            files.emplace_back(at + "use" + kind, import + cases[i].first);
+        }
+    };
+    add(python, ".py", "def open():\n    return 1\n", "from . import till\n");
+    add(script, ".ts", "export function open() { return 1; }\n",
+        "import * as till from './till';\n");
+    load(files);
+    const auto told = [&](const auto& cases, const std::string& kind, const std::string& language) {
+        indexer::WorkspaceWords words(*snap_, repo(), language);
+        for (std::size_t i = 0; i < cases.size(); ++i) {
+            const auto file = snap_->file_index(std::to_string(i) + "/till" + kind);
+            ASSERT_TRUE(file.has_value());
+            EXPECT_EQ(words.hands_on(*file), cases[i].second) << kind << ": " << cases[i].first;
+        }
+    };
+    told(python, ".py", "python");
+    told(script, ".ts", "typescript");
+}
+
 // A framework hands files out under names that no code declares: `till` of till.ts, `tillBox` of
 // till-box.ts, and `Desk` of the component desk.vue. Ruby loads `JSON` from json.rb.
 TEST_F(WorkspaceWords, AFileThatANameMayStandForIsOfTheWorkspace) {

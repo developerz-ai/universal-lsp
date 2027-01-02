@@ -38,6 +38,14 @@ protected:
         return out;
     }
 
+    Lines beside(const indexer::TakenNames& found) const {
+        Lines out;
+        for (const auto& use : found.beside) {
+            out.insert(at(use.file, use.line));
+        }
+        return out;
+    }
+
     Lines unread(const indexer::TakenNames& found) const {
         Lines out;
         for (const auto file : found.unread) {
@@ -116,6 +124,44 @@ TEST_F(TakenNames, WhatATypeOfPythonIsGivenDeclaresNothing) {
                    "def low[N](x: N, i: Till):\n    pass\n"}});
     EXPECT_EQ(declared(taken({.root = repo()}, "a.py:Till", "T")), Lines{"a.py:5"});
     EXPECT_EQ(declared(taken({.root = repo()}, "a.py:Till", "N")), Lines{"a.py:13"});
+}
+
+// A call runs a value of Kotlin whose type says that it is a function, by the name that its library
+// has for one too, and may run one of a type that nobody here knows all of.
+TEST_F(TakenNames, AVariableOfKotlinIsCalledWhereItsTypeMayBe) {
+    load({{"a.kt", "fun load(): Int = 1\n"},
+          {"b.kt", "import kotlin.reflect.KFunction0\n"
+                   "import lib.Work\n"
+                   "interface Task : () -> Int\n"
+                   "open class Job { operator fun invoke() = 3 }\n"
+                   "class Low : Job()\n"
+                   "class Desk\n"
+                   "fun a(fetch: kotlin.Function0<Int>) = load()\n"
+                   "fun b(fetch: KFunction0<Int>) = load()\n"
+                   "fun c(fetch: () -> Int) = load()\n"
+                   "fun d(fetch: Work) = load()\n"
+                   "fun e(fetch: Task) = load()\n"
+                   "fun f(fetch: Low) = load()\n"
+                   "fun <T : Task> g(fetch: T) = load()\n"
+                   "fun h(fetch: Desk) = load()\n"
+                   "fun i(fetch: Map<Int, Work>) = load()\n"}});
+    const auto found = taken({.root = repo()}, "a.kt:load");
+    EXPECT_EQ(declared(found), (Lines{"b.kt:7", "b.kt:8", "b.kt:9"}));
+    EXPECT_EQ(beside(found), (Lines{"b.kt:10", "b.kt:11", "b.kt:12", "b.kt:13"}));
+}
+
+// `Job(1)` makes one: a function of that name beside it is defined twice. A struct whose fields
+// have names is made by no call.
+TEST_F(TakenNames, AStructOfRustThatACallMakesHasTheNameOfAFunctionToo) {
+    const auto with = [&](const std::string& made) {
+        load({{"Cargo.toml", "[package]\nname = \"shop\"\nversion = \"0.1.0\"\n"},
+              {"src/lib.rs", made + "\nfn make() -> u32 { 1 }\npub fn run() -> u32 { make() }\n"}});
+        return declared(taken({.root = repo()}, "src/lib.rs:make", "Job"));
+    };
+    EXPECT_EQ(with("pub struct Job(u32);"), Lines{"src/lib.rs:1"});
+    EXPECT_EQ(with("pub struct Job;"), Lines{"src/lib.rs:1"});
+    EXPECT_EQ(with("pub struct Job { at: u32 }"), Lines{});
+    EXPECT_EQ(with("pub enum Job { Low(u32) }"), Lines{});
 }
 
 // What the base has that is past those looked for nobody can say, as of one that is not here.

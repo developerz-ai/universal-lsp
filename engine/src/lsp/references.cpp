@@ -386,6 +386,8 @@ std::vector<Site> references(Service& service, Places& places, const Symbol& sym
         std::ranges::move(unsaved_uses(service, places, symbol, stop), std::back_inserter(out));
         if (const auto before = before_its_rename(service, symbol, stop)) {
             indexed_sites(service, places, *before, stop, under_old_name);
+            std::ranges::move(uses_of_its_old_name(service, places, symbol, before->name, stop),
+                              std::back_inserter(under_old_name));
         }
     } else if (symbol.view && symbol.def != kNone) {
         // Of a document that is in no folder: its same-name uses within the

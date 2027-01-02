@@ -187,7 +187,7 @@ function read(regex: string, otherwise: Otherwise = () => {}): Piece[][] {
 const written = (branches: readonly Piece[][]): string =>
   branches.map((pieces) => pieces.map(({ js, repeat }) => js + repeat).join('')).join('|');
 
-const told = (regex: string, { part, reads, fix }: Fault) =>
+const told = (regex: string, { part, reads, fix }: Pick<Fault, 'part' | 'reads' | 'fix'>) =>
   `ctest reads '${part}' in '${regex}' as ${reads}. Fix: ${fix}`;
 
 /** Why ctest does not read `regex` as whoever typed it meant it; undefined when it does. */
@@ -203,13 +203,22 @@ export function unreadable(regex: string): string | undefined {
   }
 }
 
-/** `regex` in JavaScript: it matches what ctest matches. Throws for one that ctest does not compile. */
-export function ctestPattern(regex: string): RegExp {
+/** The bytes of `text`, each as a character: what ctest compares. And the way back, for a message. */
+const bytesOf = (text: string) => Buffer.from(text, 'utf8').toString('latin1');
+const textOf = (bytes: string) => Buffer.from(bytes, 'latin1').toString('utf8');
+
+/**
+ * `regex` in JavaScript: it matches what ctest matches, byte by byte, so an `é` is two of `.`. Throws for
+ * one that ctest does not compile.
+ */
+export function ctestPattern(regex: string): { test(text: string): boolean } {
   try {
-    return new RegExp(written(read(regex)));
+    const pattern = new RegExp(written(read(bytesOf(regex))));
+    return { test: (text) => pattern.test(bytesOf(text)) };
   } catch (error) {
     if (!(error instanceof Fault)) throw error;
-    throw new CtestRegexError(told(regex, error));
+    const { part, reads, fix } = error;
+    throw new CtestRegexError(told(regex, { part: textOf(part), reads, fix }));
   }
 }
 

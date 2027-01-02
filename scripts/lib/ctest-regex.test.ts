@@ -134,7 +134,7 @@ describe('a regex in JavaScript', () => {
     );
     const compiles = (regex: string) => {
       try {
-        return ctestPattern(regex) instanceof RegExp;
+        return ctestPattern(regex) !== undefined;
       } catch {
         return false;
       }

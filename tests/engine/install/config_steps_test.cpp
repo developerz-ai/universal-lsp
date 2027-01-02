@@ -1,7 +1,8 @@
 // A client's config on a disk that cannot swap two names, as NFS. It is replaced in steps, of which
 // none loses what the client saves there, and the command after one that was killed between two of
-// them gives the config back. The kernel is told to refuse the swap, and the process stands still,
-// or is killed, before each of its changes of the disk.
+// them gives the config back. Where the disk gives a file no second name either it is renamed over,
+// and that step can lose a save. The kernel is told to refuse the swap, and the links, and the
+// process stands still, or is killed, before each of its changes of the disk.
 #include "../core/temp_dir.hpp"
 #include "../edit/linux_process.hpp"
 #include "install/config_publication.hpp"
@@ -13,9 +14,9 @@
 #include <cerrno>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <sstream>
 #include <string>
+#include <system_error>
 
 namespace {
 
@@ -36,6 +37,14 @@ bool no_swap() {
     return refuse(SYS_renameat2, EINVAL);
 }
 
+bool no_links() {
+    return refuse(SYS_linkat, EPERM)
+#if defined(SYS_link)
+           && refuse(SYS_link, EPERM)
+#endif
+        ;
+}
+
 /// The directory of one config, and one edit of it.
 struct Config {
     ulsp::test::TempDir dir;
@@ -51,6 +60,15 @@ struct Config {
             static_cast<void>(publication.finish()); // what it says of a save is not the point
         }
         return Went::well;
+    }
+
+    Went edit_without_links() const {
+        if (!no_links()) {
+            return Went::nowhere;
+        }
+        std::error_code error;
+        fs::create_hard_link(file, dir.path() / "second", error);
+        return error ? edit() : Went::wrong; // the kernel gives one all the same
     }
 
     bool holds_somewhere(const std::string& text) const {
@@ -165,36 +183,40 @@ TEST(ConfigInSteps, TheNextCommandGivesBackWhatAKilledOneHadTaken) {
     EXPECT_GE(gone, 1) << "while nothing has the name";
 }
 
-// Renamed over, a save in that moment would be lost without a word.
-TEST(ConfigInSteps, ADiskThatCannotKeepASaveIsNotWrittenTo) {
-    const Config config;
-    const auto ended = ulsp::test::stop_before_change(
-        1000,
-        [&] {
-            if (!no_swap() || !refuse(SYS_linkat, EPERM)
-#if defined(SYS_link)
-                || !refuse(SYS_link, EPERM)
-#endif
-            ) {
-                return Went::nowhere;
-            }
-            ConfigPublication publication(config.file, "installed", config.retention, "operation");
-            if (!publication.capture("before")) {
-                return Went::wrong;
-            }
-            const auto done = publication.finish();
-            const bool refused = !done &&
-                                 done.error().problem().find("neither swap") != std::string::npos &&
-                                 done.error().fix().find("--dry-run") != std::string::npos;
-            return refused ? Went::well : Went::wrong;
-        },
-        [] { return true; });
-    if (ended == Ended::not_traced) {
-        GTEST_SKIP() << "this system lets no process be watched, or refuses no call for one";
+// As an SMB or sshfs home. Nothing there puts the new one in place and keeps what it takes the name
+// from: a save right before the rename is the price of an install at all, and no other one is lost.
+TEST(ConfigInSteps, WithoutSecondNamesASaveRightBeforeTheRenameAloneIsLost) {
+    int lost = 0;
+    for (int nth = 1;; ++nth) {
+        ASSERT_LT(nth, 100);
+        SCOPED_TRACE("before change " + std::to_string(nth));
+        const Config config;
+        bool stopped = false;
+        const auto ended = ulsp::test::stop_before_change(
+            nth, [&] { return config.edit_without_links(); },
+            [&] {
+                stopped = true;
+                EXPECT_TRUE(fs::exists(config.file)) << "it is not taken out: it could not go back";
+                fs::rename(config.dir.write("client.tmp", "saved"), config.file);
+                return true;
+            });
+        if (ended == Ended::not_traced && nth == 1) {
+            GTEST_SKIP() << "this system lets no process be watched, or refuses no call for one";
+        }
+        ASSERT_EQ(ended, Ended::by_itself);
+        const auto text = slurp(config.file);
+        if (!stopped) {
+            EXPECT_EQ(text, "installed");
+            EXPECT_TRUE(config.holds_somewhere("before"));
+            break; // it makes no more changes
+        }
+        if (text != "saved") {
+            EXPECT_EQ(text, "installed");
+            EXPECT_TRUE(config.holds_somewhere("before"));
+            ++lost;
+        }
     }
-    EXPECT_EQ(ended, Ended::by_itself);
-    EXPECT_EQ(slurp(config.file), "before");
-    EXPECT_EQ(std::distance(fs::directory_iterator(config.dir.path()), {}), 1) << "nothing is left";
+    EXPECT_EQ(lost, 1) << "by the rename: with a swap, or a link, there is none";
 }
 
 } // namespace

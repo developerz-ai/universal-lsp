@@ -143,7 +143,7 @@ describe('selectTargets', () => {
 
   it('scopes the C# lifecycle alias only when its suite is present', () => {
     const cache = suite('engine_cache_test', 'TEST_F(CSharpArity, Reopen) {}');
-    const alias = 'ulsp_18_csharp_arity';
+    const alias = 'engine_cache_test.ulsp_18_csharp_arity';
     expect(pick(`^${alias}$`, [...all, cache], [alias])).toEqual(targets(cache));
     expect(pick(`^${alias}$`, all, [alias])).toMatchObject({ kind: 'all' });
     expect(pick(`^${alias}$|missing`, [...all, cache], [alias])).toEqual({

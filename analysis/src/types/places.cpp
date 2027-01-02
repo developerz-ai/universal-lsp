@@ -177,22 +177,11 @@ void Places::mark(std::uint32_t here, std::string_view hint, std::string& out) c
             out += ':';
         } else if (at.size() != 1 || at.front() != here) {
             out += extract::kWrittenIn;
-            // Prefer this C# use's scope while retaining every competing written place.
-            const bool current =
-                facts_.language == "csharp" && std::ranges::find(at, here) != at.end();
-            if (current) {
-                out += std::to_string(here);
-            }
-            bool emitted = current;
             for (std::size_t i = 0; i < at.size(); ++i) {
-                if (current && at[i] == here) {
-                    continue;
-                }
-                if (emitted) {
+                if (i != 0) {
                     out += extract::kNextPlace;
                 }
                 out += std::to_string(at[i]);
-                emitted = true;
             }
             out += ':';
         }

@@ -317,7 +317,7 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
     Lookup there(ws_, owner.file, o.surface(), consulted_, stems_);
     there.member_depth_ = depth + 1;
     const auto parents = order.rows();
-    if (o.language == "csharp" && parents.size() + asked.size() > 2U * kCandidateCap) {
+    if (o.language == "csharp" && parents.size() + asked.size() > std::size_t{2} * kCandidateCap) {
         return std::nullopt;
     }
     bool gone = false;             // a base is not here, and none has been found to have it

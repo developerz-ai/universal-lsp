@@ -125,7 +125,7 @@ export function testNames({ target, sources }: Suite, params: Params): string[] 
 }
 
 // The explicit acceptance registration in tests/engine/index/CMakeLists.txt.
-const explicitTargets = new Map([['ulsp_18_csharp_arity', 'engine_cache_test']]);
+const explicitTargets = new Map([['engine_cache_test.ulsp_18_csharp_arity', 'engine_cache_test']]);
 
 /** `regex` is one that ctest reads as it was meant: `unreadable` in ctest-regex.ts has said so. */
 export function selectTargets(

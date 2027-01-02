@@ -393,7 +393,9 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
                 return Outcome::park();
             }
             auto guess = global(name_sid, context, true, !dynamic, enclosing);
-            guess.demote();
+            if (dynamic) {
+                guess.demote();
+            }
             return guess;
         }
         const auto defined = ws_.names.by_name(consult(cpp_last(type)));

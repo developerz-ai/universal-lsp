@@ -118,7 +118,10 @@ TermId Generator::csharp_annotation(TSNode n, int depth) {
             break;
         }
         while (!qualified.empty()) {
-            if (const auto found = local(qualified + '.' + key)) {
+            auto request = qualified;
+            request += '.';
+            request += key;
+            if (const auto found = local(std::move(request))) {
                 return *found;
             }
             const auto dot = qualified.rfind('.');

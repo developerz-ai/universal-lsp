@@ -38,13 +38,17 @@ Outcome Lookup::csharp_candidate_members(const TypeIn& in, std::string_view name
                                          RefContext context) {
     const auto here = std::exchange(at_, in.at);
     const auto owners = types_named(in.type, in.enclosing);
+    const auto written =
+        in.type.find('.') == std::string_view::npos
+            ? Outcome{}
+            : types_named(std::string("global::") + std::string(in.type), in.enclosing);
     at_ = here;
-    if (owners.kind != Outcome::Kind::candidates) {
+    if (owners.kind != Outcome::Kind::candidates && !written.found()) {
         return Outcome::park();
     }
     const OfSide of(side_, in.itself ? MemberSide::statics : MemberSide::instances);
     std::vector<SymRef> found;
-    for (const auto owner : owners.targets) {
+    for (const auto owner : written.found() ? written.targets : owners.targets) {
         auto members = member_of(owner, name, context, 0);
         found.insert(found.end(), members.begin(), members.end());
     }

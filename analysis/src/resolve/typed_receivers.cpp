@@ -32,8 +32,6 @@ static bool of_object(const FileRecord& r, std::uint32_t def) {
            may_hold_function(defs.kind[parent]);
 }
 
-/// Kotlin calls nothing but a companion's or an object's member there; in Rust, Python and
-/// Go any function of the type may be, and gives the same either way.
 bool marks_statics(std::string_view language) noexcept {
     return language != "kotlin" && language != "rust" && language != "python" && language != "go";
 }
@@ -76,7 +74,6 @@ Outcome Lookup::member_of_type(const TypeIn& in, std::string_view name, RefConte
             return {};
         }
         const OfSide of(side_, in.itself ? MemberSide::statics : MemberSide::instances);
-        // `Kit . find()` of an `interface Kit` beside `const Kit`: the constant's.
         const bool named = in.itself && self_.unseen_names == extract::UnseenNames::es_module;
         auto o = Outcome::of(
             named ? called_on(*cls, name, context) : member_of(*cls, name, context, 0), p);
@@ -85,6 +82,9 @@ Outcome Lookup::member_of_type(const TypeIn& in, std::string_view name, RefConte
         }
         if (self_.language == "csharp") {
             if (p != Provenance::resolved) {
+                if (type.find('.') != std::string_view::npos) {
+                    return csharp_candidate_members(in, name, context);
+                }
                 o.demote();
             }
             return o.found() ? o : Outcome::park();
@@ -96,6 +96,11 @@ Outcome Lookup::member_of_type(const TypeIn& in, std::string_view name, RefConte
         return of_all.found() ? of_all : o;
     }
     if (self_.language == "csharp") {
+        if (context != RefContext::call && (type == "dynamic" || type == "dynamic`0")) {
+            auto out = global(consult(name), context, true, false, enclosing);
+            out.demote();
+            return out;
+        }
         return csharp_candidate_members(in, name, context);
     }
     if (auto o = GlobalTypes(*this).member(in, name, context); o.found()) {
@@ -112,9 +117,7 @@ Outcome Lookup::member_of_type(const TypeIn& in, std::string_view name, RefConte
             Outcome::Kind::external) {
         return {};
     }
-    // `store.New()` may name a module this file imports.
     if (sees_by_import()) {
-        // Of a function with several signatures each is meant by some call (Signatures).
         const bool script = self_.unseen_names == extract::UnseenNames::es_module;
         if (auto o = module_member(type, name, context, enclosing);
             o.certain() || (script && o.closed)) {
@@ -128,7 +131,6 @@ Outcome Lookup::member_of_type(const TypeIn& in, std::string_view name, RefConte
     if (auto o = SharedPackages(*this).of_file_class(type, name, context); o.certain()) {
         return o;
     }
-    // A Lua class table or a namespace: `Account.deposit` by qualified name.
     auto o = qualified(type, name, context, enclosing);
     if (self_.language == "python") {
         o = PythonUses(*this).held(std::move(o), type, context, enclosing, true);
@@ -185,7 +187,6 @@ std::optional<TypeIn> Lookup::type_of(SymRef target, const TypeIn* object) {
         return TypeIn{
             .type = facts.str(facts.defs.name[of]), .file = target.file, .enclosing = target.def};
     }
-    // A class called (`Store()`, Python) makes an instance of itself.
     const auto [members, type] = extract::held(extract::owns_members(facts.defs.kind[target.def])
                                                    ? facts.str(facts.defs.name[target.def])
                                                    : facts.str(facts.defs.type[target.def]));
@@ -214,7 +215,6 @@ std::optional<TypeIn> Lookup::type_of(SymRef target, const TypeIn* object) {
         if (!type.ends_with("()")) {
             return in;
         }
-        // What a provider gives is what it called: `return Store()`.
         Lookup there(ws_, target.file, facts, consulted_, stems_);
         there.walks_ = walks_ + 1;
         const auto callee = there.callee_of(extract::called(type).name, target.def);

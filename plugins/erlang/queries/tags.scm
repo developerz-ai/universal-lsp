@@ -34,11 +34,24 @@
   lhs: (macro_lhs
     name: (_) @name)) @definition.macro
 
-; Calls, local and remote (mod:fun(...) holds a call under `fun`). The grammar
-; parses a type application in a -spec or -type as a call too, so `name()`
-; there is reported as a call to `name`.
-(call
-  expr: (atom) @name) @reference.call
+; Calls, local and remote (mod:fun(...) holds a call under `fun`). The grammar parses a type in a
+; -spec, -type or record field as a call too: state() there is the type, whatever function has that
+; name.
+((call expr: (atom) @name) @reference.call
+  (#not-has-ancestor? @reference.call type_sig type_alias opaque nominal field_type))
+((call expr: (atom) @name) @reference.type
+  (#has-ancestor? @reference.type type_sig type_alias opaque nominal field_type))
+
+; maps:get(K, M) is the `get` of maps, not this module's own, as ?MODULE:get(K, M) is.
+((remote
+  module: (remote_module module: (_) @qualifier)
+  fun: (call expr: (atom) @name) @reference.call)
+  (#not-eq? @qualifier "?MODULE")
+  (#not-has-ancestor? @reference.call type_sig type_alias opaque nominal field_type))
+((remote
+  module: (remote_module module: (_) @qualifier)
+  fun: (call expr: (atom) @name) @reference.type)
+  (#has-ancestor? @reference.type type_sig type_alias opaque nominal field_type))
 
 (macro_call_expr
   name: (_) @name) @reference.call

@@ -2,6 +2,7 @@
 #include "analysis/extract/python_names.hpp"
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
+#include "argument_counts.hpp"
 #include "bindings.hpp"
 #include "collector.hpp"
 #include "collector_nodes.hpp"
@@ -21,6 +22,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -140,6 +142,28 @@ void Collector::add_extents(const FileFacts& f, const Rows& rows, DefExtents& ou
     def_extents({f.defs, rows.def_nodes, source_, std::move(wrappers), context}, out);
 }
 
+/// Clojure, Erlang, Perl: no function stands in its module, so `cache:start()` in `-module(cache)`
+/// is a call of this file's `start` as a bare one is. Which of two packages in one file has it is
+/// not in the facts. What stands in the block of `package Till {}` is found there.
+void Collector::drop_own_module() {
+    std::pmr::unordered_set<std::string_view> modules(scratch_);
+    for (const RawDef& d : defs_) {
+        if (d.kind == DefKind::module && ts_node_is_null(child_of_type(d.node, "block"))) {
+            modules.insert(parse::node_text(d.name, source_));
+        }
+    }
+    for (RawRef& r : refs_) {
+        if (ts_node_is_null(r.owner) || !modules.contains(parse::node_text(r.owner, source_))) {
+            continue;
+        }
+        if (modules.size() == 1) {
+            r.owner = {};
+        } else {
+            r.receiver = "?";
+        }
+    }
+}
+
 void Collector::add_receiver_scopes(FileFacts& f, Interner& intern) {
     // The outer one first; `object : Port, Desk { }` has a row for each of its types.
     std::ranges::sort(receiver_scopes_, {}, [](const RawReceiverScope& s) {
@@ -205,6 +229,9 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
     }
     type_parameters_.index();
     drop_free_receivers();
+    if (f.language == "clojure" || f.language == "erlang" || f.language == "perl") {
+        drop_own_module();
+    }
     if (f.language == "ruby") {
         find_factories(f);
     }

@@ -38,3 +38,7 @@
     name: (sym_name) @_f (#eq? @_f "getenv"))
   .
   value: (str_lit) @literal.env_var)
+
+; (repo/open x) calls the `open` of repo, not this file's own.
+(list_lit
+  . value: (sym_lit namespace: (sym_ns) @qualifier name: (sym_name) @name)) @reference.call

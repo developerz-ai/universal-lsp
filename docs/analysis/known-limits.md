@@ -162,6 +162,10 @@ the behaviour changes, so that change updates it and this page.
   Kotlin, C#, PHP, Swift, Go, Rust, Python, TypeScript, C++, Ruby and Elixir have the edge, but
   for a few forms that are unexplained: TypeScript's `import('./base').Base`, Elixir's
   `P1.Base.t()`. Pinned: `QualifiedUses`.
+- **Erlang, Perl, OCaml: a call on a module or an object is a guess** among the functions of that
+  name: `cache:get(K)`, `$file->shut()`, `file#shut`. On the file's own module, and on `$self`, it is
+  certain. Erlang's `count(1)` is a guess too where a type is called `count`. Pinned:
+  `CallsElsewhere`.
 - **Java and Kotlin see each other's classes as class files, but for some names.** What each sees is
   in [README.md](README.md#languages-that-share-packages). No edge, and the use is listed as
   unexplained:

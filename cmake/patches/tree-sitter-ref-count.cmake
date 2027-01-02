@@ -1,6 +1,6 @@
 # Writes `ulsp_subtree.c`, `ulsp_parser.c` and the amalgamation that includes them (`lib.c`) into
 # ${TREE_SITTER_PATCHED}: upstream's files from ${TREE_SITTER_SRC}, but for how they read the count of
-# a subtree's owners.
+# a subtree's owners, and for parser.c's error recovery (tree-sitter-recovery.cmake).
 #
 # Copies of one tree are given to several threads (ts_tree_copy), which count their subtrees up and
 # down with atomic operations. Upstream reads the count as any other number: in an assertion before
@@ -45,6 +45,8 @@ foreach(_file IN ITEMS subtree.c parser.c)
         endif()
         string(REPLACE "${_copy}" "  ulsp_copy_subtree(new_children, old_children, alloc_size);\n"
             _source "${_source}")
+    else()
+        include("${CMAKE_CURRENT_LIST_DIR}/tree-sitter-recovery.cmake")
     endif()
     # Behind the last header of its own, which both files have.
     set(_header "#include \"./ts_assert.h\"\n")

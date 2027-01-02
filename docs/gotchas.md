@@ -262,3 +262,17 @@ not at each caller. `parse::named_children` and `parse::node_text` ask already. 
 read for TypeScript goes into the sample of `half_typed_script_test.cpp`, which is extracted cut off
 at every byte and without each of its words.
 _(2026-12)_
+
+---
+
+### A small file takes ten seconds and has no symbols, or ends the process
+
+**Cause:** tree-sitter's error recovery. It can begin again and again at one place of the text with a
+version that is no further than the last one, until the limit on a file's time ends it:
+`const c = { t: r ho = { t: p ]` did, in any TypeScript file. And what its stack calls itself for once a
+level ends a thread. Both are patched (`cmake/patches/tree-sitter-recovery.cmake`).
+**Fix:** read what the parser does, without a build: npm's `web-tree-sitter` of the version that is pinned
+here is the same runtime, `tree-sitter-wasms` has the grammars, and `parser.setLogger` names each step. The
+same lines over and over are a loop, and a `progressCallback` that returns true ends it. Take words away
+while it still loops: what is left is the test.
+_(2027-01)_

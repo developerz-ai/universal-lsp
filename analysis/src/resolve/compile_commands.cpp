@@ -35,12 +35,26 @@ std::string_view str(yyjson_val* v) {
                             : std::string_view{};
 }
 
+bool letter_or_digit(char c) noexcept {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+}
+
+/// What a name begins with, and no shell wants a backslash before.
+bool begins_name(char c) noexcept {
+    return letter_or_digit(c) || c == '_' || c == '.' || static_cast<unsigned char>(c) >= 0x80;
+}
+
+/// The words of a command as a shell has them: a backslash gives the character behind it as it is,
+/// but between single quotes. In front of a name it is one of Windows: `C:\ws\_deps`.
 std::vector<std::string> split_command(std::string_view command) {
     std::vector<std::string> out;
     std::string cur;
     char quote = 0;
-    for (const char c : command) {
-        if (quote != 0) {
+    for (std::size_t i = 0; i < command.size(); ++i) {
+        const char c = command[i];
+        if (c == '\\' && quote != '\'' && i + 1 < command.size() && !begins_name(command[i + 1])) {
+            cur += command[++i];
+        } else if (quote != 0) {
             if (c == quote) {
                 quote = 0;
             } else {
@@ -61,6 +75,24 @@ std::vector<std::string> split_command(std::string_view command) {
         out.push_back(std::move(cur));
     }
     return out;
+}
+
+/// Of Windows: `C:/ws`.
+bool has_drive(std::string_view path) noexcept {
+    return path.size() > 1 && path[1] == ':' && letter_or_digit(path[0]);
+}
+
+/// `path` as it is meant in `from`, from the root of the machine on, without the `/` in front and
+/// without its `..`. Only that says whether it is in the workspace: `/ws/../far` begins with it.
+std::string whole_path(std::string_view from, std::string_view path) {
+    std::string out(path);
+    if (has_drive(path) || has_drive(from)) {
+        std::ranges::replace(out, '\\', '/');
+    }
+    if (has_drive(path)) {
+        out.insert(0, "/");
+    }
+    return paths::join(from, out).value_or("");
 }
 
 /// Those of many commands, each once.
@@ -126,21 +158,19 @@ IncludeDirs of_command(std::vector<IncludeDir> given) {
 CompileDb ProjectConfig::read_compile_db(std::string_view dir, yyjson_val* root) const {
     CompileDb db;
     EveryDir every;
+    const auto workspace = whole_path("", root_);
+    /// Of a whole path; nullopt outside of the workspace.
+    const auto inside = [&](const std::string& whole) {
+        return paths::within(whole + "/", workspace)
+                   ? paths::join("", whole.substr(workspace.size()))
+                   : std::nullopt;
+    };
     std::size_t i = 0;
     std::size_t n = 0;
     yyjson_val* e = nullptr;
     yyjson_arr_foreach(root, i, n, e) {
-        const auto built_in = str(yyjson_obj_get(e, "directory"));
-        const auto directory = relativize(dir, built_in);
-        // A build outside of the workspace has an `inc` of its own, and `../ws/inc` for one here.
-        const bool outside =
-            !root_.empty() && built_in.starts_with('/') && !workspace_dir(dir, built_in);
-        const auto from_there = [&](std::string_view path) {
-            return outside && !path.starts_with('/')
-                       ? "/" + paths::join("", std::string(built_in) + "/" + std::string(path))
-                                   .value_or("")
-                       : std::string(path);
-        };
+        const auto built_in =
+            whole_path(whole_path(workspace, dir), str(yyjson_obj_get(e, "directory")));
         std::vector<std::string> args;
         if (yyjson_val* a = yyjson_obj_get(e, "arguments"); yyjson_is_arr(a)) {
             std::size_t k = 0;
@@ -167,19 +197,9 @@ CompileDb ProjectConfig::read_compile_db(std::string_view dir, yyjson_val* root)
             if (path.empty()) {
                 continue;
             }
-            const auto said = from_there(path);
-            auto here = workspace_dir(directory, said);
-            if (!here) {
-                std::string whole;
-                if (!said.starts_with('/')) {
-                    whole = root_;
-                    whole.append("/").append(directory).append("/");
-                }
-                whole += said;
-                here = "/" + paths::join("", whole).value_or("");
-            }
+            const auto whole = whole_path(built_in, path);
             given.push_back({.flag = static_cast<std::size_t>(flag - kIncludeFlags.begin()),
-                             .path = *std::move(here)});
+                             .path = inside(whole).value_or("/" + whole)});
         }
         auto dirs = of_command(std::move(given));
         every.add(dirs);
@@ -188,8 +208,9 @@ CompileDb ProjectConfig::read_compile_db(std::string_view dir, yyjson_val* root)
             continue;
         }
         // A file compiled twice keeps its first command.
-        db.by_file.try_emplace(relativize(directory, from_there(str(yyjson_obj_get(e, "file")))),
-                               std::move(dirs));
+        if (auto file = inside(whole_path(built_in, str(yyjson_obj_get(e, "file"))))) {
+            db.by_file.try_emplace(*std::move(file), std::move(dirs));
+        }
     }
     db.all = std::move(every).take();
     return db;

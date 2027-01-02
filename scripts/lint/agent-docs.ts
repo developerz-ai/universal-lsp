@@ -43,7 +43,7 @@ const SCAN = [
   'AGENTS.md',
   'docs/**/*.md',
 ];
-const SKIP = /^docs\/plans\/|(^|\/)CHANGELOG\.md$|(^|\/)third_party\//;
+const SKIP = /^docs\/(plans|changelog)\/|(^|\/)CHANGELOG\.md$|(^|\/)third_party\//;
 /** Docs whose paths point into another repo (`../developerz.ai`), not this one. */
 const EXTERNAL_PATHS = new Set(['docs/engine/dz-cutover.md']);
 /** Generated or machine-local top-level dirs: a path under one is not a repo claim. */

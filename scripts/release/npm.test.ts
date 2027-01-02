@@ -47,7 +47,15 @@ describe('npm scope', () => {
 describe('npx', () => {
   it('is given a tag or a version everywhere: by the bare name it may run an old copy', async () => {
     // Plans and changelogs are what was; `engine/` is what `ulsp install` writes (installer_test).
-    const files = ['*.md', '*.tmpl', '*.json', ':!docs/plans', ':!*CHANGELOG*', ':!**/decisions/*'];
+    const files = [
+      '*.md',
+      '*.tmpl',
+      '*.json',
+      ':!docs/plans',
+      ':!*CHANGELOG*',
+      ':!docs/changelog',
+      ':!**/decisions/*',
+    ];
     const bare = `npx[^\`]*${META}([^@/a-z-]|$)`;
     const found = await run(['git', 'grep', '-n', '-E', bare, '--', ...files], REPO_ROOT);
     expect(found.stdout.trim()).toBe('');

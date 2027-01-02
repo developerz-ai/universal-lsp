@@ -140,6 +140,7 @@ public:
         bool runnable = false;
         bool excluded = false;
         bool non_test = false; // a source prefix has no test evidence; not a claim about its tail
+        bool unknown = false;  // unread, and its name is of no language there is
 
         bool mentions(std::span<const std::string_view> names) const;
     };

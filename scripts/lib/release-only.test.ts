@@ -35,7 +35,8 @@ const ENGINE = ['.release-please-manifest.json', 'CHANGELOG.md', 'CMakeLists.txt
 
 describe('a release-only change', () => {
   it('is the version bump release-please writes, for either product', () => {
-    expect(notReleaseOnly(ENGINE, tree('0.4.1'), tree('0.5.0'))).toBeUndefined();
+    const engine = [...ENGINE, 'docs/changelog/0.5.0.md'];
+    expect(notReleaseOnly(engine, tree('0.4.1'), tree('0.5.0'))).toBeUndefined();
     expect(
       notReleaseOnly(
         ['.release-please-manifest.json', 'lib/CHANGELOG.md', 'lib/l.h'],
@@ -55,6 +56,12 @@ describe('a release-only change', () => {
     (p) =>
       p === path ? bumped(p)?.replace(from, to) : bumped(p);
 
+  refused(
+    'the changelog of another version',
+    [...ENGINE, 'docs/changelog/0.4.1.md'],
+    bumped,
+    /docs\/changelog\/0\.4\.1\.md/,
+  );
   refused('any other file beside it', [...ENGINE, 'engine/a.cpp'], bumped, /engine\/a\.cpp/);
   refused(
     'a number changed on an unmarked line',
@@ -130,8 +137,15 @@ describe('against git', () => {
     await write(tree('0.4.1'));
     const base = await commit('base');
     await write(tree('0.5.0'));
-    await commit('release');
+    await Bun.write(`${dir}/docs/changelog/0.5.0.md`, '## 0.5.0\n');
+    const release = await commit('release');
     expect(await releaseOnly(base, 'HEAD', dir)).toBe(true);
+    for (const added of ['docs/changelog/0.4.9.md', 'docs/a.md', 'a.cpp']) {
+      await Bun.write(`${dir}/${added}`, 'text\n');
+      await commit(added);
+      expect(await releaseOnly(base, 'HEAD', dir)).toBe(false);
+      await git(dir, 'reset', '-q', '--hard', release);
+    }
     expect(await releaseOnly('0'.repeat(40), 'HEAD', dir)).toBe(false);
     expect(await releaseOnly('HEAD', 'HEAD', dir)).toBe(false);
     chmodSync(`${dir}/v.h`, 0o755);

@@ -93,6 +93,7 @@ export const KERNEL_SOURCES: Record<string, string[]> = {
     'analysis/src/parse/node_parts.cpp',
     'analysis/src/parse/unseen_macros.cpp',
     'engine/src/core/hash.cpp',
+    'engine/src/core/thread_time.cpp', // the limit each parse has
     'plugins/python/',
   ],
   ...Object.fromEntries(

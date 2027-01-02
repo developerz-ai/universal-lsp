@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'bun:test';
 
+import { changesOf } from '../lib/changelog.ts';
 import { fakeGh } from '../lib/gh-fake.ts';
 import { EXIT } from '../lib/pr-checks.ts';
 import { ReleaseWorld, released, SLUG, TOKEN } from '../lib/release-world.ts';
@@ -49,8 +50,13 @@ describe('bin/release pr', () => {
     expect(Object.keys(written).sort()).toEqual([
       '.release-please-manifest.json',
       'CHANGELOG.md',
+      changesOf(next),
       'engine/include/engine/version.h',
     ]);
+    expect(written['CHANGELOG.md']).toContain(`\n\n- [${next}](${changesOf(next)}) (20`);
+    expect(written['CHANGELOG.md']).not.toContain('it opens an index');
+    expect(written[changesOf(next)]).toMatch(/^## \[/);
+    expect(written[changesOf(next)]).toContain('* it opens an index in half the time');
     expect(written['engine/include/engine/version.h']).toContain(
       `#define ULSP_VERSION_STRING "${next}"`,
     );

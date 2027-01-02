@@ -3,12 +3,14 @@
 #include "analysis/extract/code_words.hpp"
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/index/symbol_table.hpp"
+#include "analysis/parse/time_limit.hpp"
 #include "engine/core/beneath.hpp"
 #include "engine/core/mapped_file.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/index/extract_job.hpp"
 #include "engine/workspace/defaults.hpp"
 #include "index/name_pages.hpp"
+#include "index/parse_budget.hpp"
 #include "index/workspace_words.hpp"
 
 #include <filesystem>
@@ -230,7 +232,12 @@ std::vector<TestFiles::Candidate> TestFiles::over_limit(const std::filesystem::p
         return out;
     }
     std::size_t opens = 0;
-    const auto can_read = [&] { return !stop.stop_requested() && (!expired || !expired()); };
+    // For all of them: a text that is cut off is what error recovery can take for ever on. Those
+    // it is not enough for are candidates that nobody searched.
+    const analysis::parse::TimeLimit limit(kNamesTime);
+    const auto can_read = [&] {
+        return !stop.stop_requested() && !limit.over() && (!expired || !expired());
+    };
     for (const auto& file : *snap_.status().over_limit) {
         const auto detect = [&](std::string_view text) {
             return detect_language(snap_.languages(), file.path, file.language_override, text);
@@ -252,6 +259,10 @@ std::vector<TestFiles::Candidate> TestFiles::over_limit(const std::filesystem::p
                 }
                 plugin = detect(candidate.prefix);
             }
+        }
+        candidate.unknown = plugin == nullptr;
+        if (candidate.unknown && !candidate.prefix.empty()) {
+            continue; // data beside the tests: below the limit it would be in no index either
         }
         if (plugin != nullptr) {
             const auto language = plugin->id();

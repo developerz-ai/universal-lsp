@@ -32,6 +32,7 @@
       "!**/tmp",
       "!**/third_party",
       "!CHANGELOG.md",
+      "!docs/changelog",
       "!graph-lite/CHANGELOG.md",
       "!tests/analysis/fixtures",
       "!tests/analysis/types/fixtures",

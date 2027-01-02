@@ -3,6 +3,7 @@
 #include "analysis/parse/language_registry.hpp"
 #include "analysis/parse/parser_pool.hpp"
 #include "analysis/parse/time_limit.hpp"
+#include "endless_text.hpp"
 #include "engine/core/error.hpp"
 #include "engine/core/thread_time.hpp"
 #include "held_clock.hpp"
@@ -40,6 +41,21 @@ TEST(TimeLimit, StopsAParseThatRunsPastIt) {
     EXPECT_TRUE(limit.over());
 }
 
+// Whoever reads a text without a limit of its own has one: `ulsp affected` had none for the
+// beginning of a file that is too large to index, and went on until it was killed.
+TEST(TimeLimit, ATextWithoutAnEndIsLeftWhereNobodyHoldsALimit) {
+    const auto text = test::endless_tsx();
+    const auto& tsx = test::language("tsx");
+    const parse::ParseRequest request{
+        .language = tsx.ts_language(), .bytes = text, .old_tree = nullptr, .included_ranges = {}};
+    const test::HeldClock clock(10ms);
+    EXPECT_FALSE(parse::parse(request, {}).has_value());
+    EXPECT_FALSE(parse::TimeLimit::held()) << "it ends with the text";
+    const parse::TimeLimit own(0ms);
+    EXPECT_FALSE(parse::parse(request, {}).has_value());
+    EXPECT_TRUE(parse::TimeLimit::held()) << "and the one there is goes on";
+}
+
 TEST(TimeLimit, StopsTheQueriesOverATreeAlreadyParsed) {
     const auto text = repeated("/// \n", 5'000) + "fn g() {}\n";
     const auto& rust = test::language("rust");
@@ -50,6 +66,20 @@ TEST(TimeLimit, StopsTheQueriesOverATreeAlreadyParsed) {
     ASSERT_TRUE(tree.has_value());
     parse::TimeLimit limit(0ms);
     EXPECT_FALSE(extract::extract_from_tree(rust, tree.value().get(), text, {}).has_value());
+}
+
+// The parser's limit ends with the parser: the extraction has its own.
+TEST(TimeLimit, TheQueriesStopWhereNobodyHoldsALimit) {
+    const auto text = repeated("/// \n", 5'000) + "fn g() {}\n";
+    const auto& rust = test::language("rust");
+    static_cast<void>(test::extract("rust", "fn f() {}\n")); // its queries are compiled by now
+    const auto tree = parse::parse(
+        {.language = rust.ts_language(), .bytes = text, .old_tree = nullptr, .included_ranges = {}},
+        {});
+    ASSERT_TRUE(tree.has_value());
+    const test::HeldClock clock(1s);
+    EXPECT_FALSE(extract::extract_from_tree(rust, tree.value().get(), text, {}).has_value());
+    EXPECT_FALSE(parse::TimeLimit::held());
 }
 
 // For a walk of our own over a tree, which polls nothing by itself.

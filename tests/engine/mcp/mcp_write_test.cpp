@@ -3,6 +3,8 @@
 // that drifted since indexing is refused. What rename and a delete do about uses
 // that are not proven: mcp_write_guard_test.cpp. Plus the pure edit layer (apply,
 // unified diff, error count).
+#include "../../analysis/endless_text.hpp"
+#include "../../analysis/held_clock.hpp"
 #include "engine/edit/text_edit.hpp"
 #include "engine/index/queries.hpp"
 #include "mcp/tools/rename_symbol.hpp"
@@ -11,6 +13,7 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <cstddef>
 #include <string>
 #include <utility>
@@ -376,6 +379,14 @@ TEST(EngineEditText, SyntaxErrorsAreCounted) {
     ASSERT_NE(ts, nullptr);
     EXPECT_EQ(ulsp::edit::syntax_error_count(*ts, "const a = 1;\n"), 0U);
     EXPECT_GT(ulsp::edit::syntax_error_count(*ts, "const a = (1;\nfunction ( {\n"), 0U);
+}
+
+TEST(EngineEditText, ATextWithoutAnEndIsSaidToTakeTooLong) {
+    const auto* tsx = ulsp::analysis::parse::LanguageRegistry::builtin().find("tsx");
+    ASSERT_NE(tsx, nullptr);
+    const ulsp::analysis::test::HeldClock clock(std::chrono::milliseconds{10});
+    EXPECT_THROW((void)ulsp::edit::syntax_error_count(*tsx, ulsp::analysis::test::endless_tsx()),
+                 ulsp::core::BudgetExceeded);
 }
 
 // The parser takes a suite with nothing in it, and Python does not.

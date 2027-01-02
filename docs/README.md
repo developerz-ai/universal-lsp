@@ -50,6 +50,7 @@ you run anything. Later, when you need it: how a [test](standards/testing.md) is
 | [`standards/`](standards/testing.md)      | [Testing](standards/testing.md), [C++ conventions](standards/code-style.md), [the dev loop](standards/dev-loop.md), [CI](standards/ci.md), [working here, the long form](standards/working-here.md), [large work](standards/large-work.md). |
 | [`research/`](research/things-to-know.md) | Prior art and pitfalls, gathered before implementation; [competitor techniques, checked against the code](research/2026-12-competitive-techniques.md). Dated.                                                                               |
 | [`gotchas.md`](gotchas.md)                | Symptom → cause → fix. Read when something is already wrong.                                                                                                                                                                                |
+| [`changelog/`](../CHANGELOG.md)           | What changed in each version of ulsp, a file for each; the link is their index. `bin/release pr` writes both.                                                                                                                               |
 | [`plans/`](plans/README.md)               | `/planx` output — dated, self-contained execution plans.                                                                                                                                                                                    |
 
 ## House rules for docs here

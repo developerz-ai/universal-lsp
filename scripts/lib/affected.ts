@@ -176,6 +176,7 @@ export const BUILD_LANE_SCRIPTS = [
   'scripts/lib/affected.ts',
   'scripts/lib/branch-base.ts',
   'scripts/lib/build-graph.ts',
+  'scripts/lib/changelog.ts',
   'scripts/lib/ci-plan.ts',
   'scripts/lib/cli.ts',
   'scripts/lib/cmake-rules.ts',

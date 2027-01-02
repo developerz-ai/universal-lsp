@@ -70,6 +70,10 @@ bool TimeLimit::over() const noexcept {
     return over_;
 }
 
+bool TimeLimit::held() noexcept {
+    return t_limit != nullptr;
+}
+
 bool TimeLimit::reached() noexcept {
     return t_limit != nullptr && t_limit->over();
 }

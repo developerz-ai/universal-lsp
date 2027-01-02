@@ -191,6 +191,7 @@ describe('agent-docs', () => {
       await findings({
         'docs/plans/p.md': '`bin/dev nope` `engine/gone.cpp`\n',
         'docs/CHANGELOG.md': '`bin/dev nope`\n',
+        'docs/changelog/1.0.0.md': '`bin/dev nope`\n',
       }),
     ).toEqual([]);
   });

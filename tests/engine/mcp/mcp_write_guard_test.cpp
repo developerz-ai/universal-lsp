@@ -230,7 +230,8 @@ TEST_F(EngineMcpWriteByName, ADeleteSentTwiceDeletesOnce) {
 // offered would have deleted that.
 TEST_F(EngineMcpWriteByName, ANameCutShortOffersWhatItIsTheEndOf) {
     const std::string shop = "class Shop:\n    class Booth:\n        def shut(self):\n"
-                             "            return 1\n";
+                             "            return 1\n\n        def open(self):\n"
+                             "            return 2\n";
     write_file("desk/c.py", shop);
     write_file("desk/d.py", shop);
     ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);

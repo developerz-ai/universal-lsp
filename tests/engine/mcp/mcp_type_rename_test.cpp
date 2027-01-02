@@ -90,7 +90,7 @@ const std::vector<TypeRename>& type_renames() {
          {{"till/Till.cs", "namespace Shop;\npartial class Till {\n  public Till(int n) {}\n"
                            "  static Till Of() { return new Till(2); }\n}\n"
                            "partial class Till {\n  int n;\n}\n"}},
-         "till/Till.cs:Till.Till"},
+         "till/Till.cs:Shop.Till.Till"},
         {"PythonUnderEachCondition",
          {{"till/till.py", "import sys\n\nif sys.platform == 'win32':\n    class Till:\n"
                            "        a = 1\nelse:\n    class Till:\n        b = 1\n"}},

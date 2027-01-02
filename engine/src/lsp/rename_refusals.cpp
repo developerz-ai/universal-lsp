@@ -170,13 +170,13 @@ void refuse_left(Places& places, const Symbol& definition, const EditedPlaces& e
                    "; nothing was changed",
                "save that file and retry, or give the definition the name back");
     }
-    const auto& [uri, locator, version] = at->text;
-    if (!edits.any_in(uri, at->name) && !stay(uri, at->name.begin)) {
-        const auto line = locator->position(at->name.begin, text::PositionEncoding::utf8).line;
+    const Places::Text& open = at->text;
+    if (!edits.any_in(open.uri, at->name) && !stay(open.uri, at->name.begin)) {
+        const auto line = open.locator->position(at->name.begin, text::PositionEncoding::utf8).line;
         refuse("rename of `" + definition.name +
                    "` refused: nothing would be written at its "
                    "definition (" +
-                   uri + ":" + std::to_string(line + 1) + "); nothing was changed",
+                   open.uri + ":" + std::to_string(line + 1) + "); nothing was changed",
                "use the MCP rename tool, or edit the name by hand");
     }
 }

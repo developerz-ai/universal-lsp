@@ -87,6 +87,16 @@ TEST_F(TestEvidence, NamesOverLimitTestsEvenWithoutIndexedTests) {
     EXPECT_EQ(tests.over_limit, (Lines{"tests/test_late.py"}));
 }
 
+TEST_F(TestEvidence, AnExpiredInlineTestDiscoveryRemainsUnknown) {
+    load({{"pkg/target.py", "def target():\n    return 1\n"},
+          {"src/lib.rs", "#[test]\nfn checks() {}\n" + std::string(4U << 20, '\n')}});
+    unsigned checks = 0;
+    const auto tests = of({"target"}, false, [&] { return ++checks > 1; });
+    EXPECT_FALSE(tests.complete());
+    EXPECT_EQ(tests.over_limit, (Lines{"src/lib.rs"}));
+    EXPECT_EQ(tests.known(), TestsKnown::unknown);
+}
+
 /// `Crew._aid`, one proven caller, and a test that calls it on a value nothing types.
 Files crew(const std::string& test) {
     return {{"pkg/crew.py", "class Crew:\n    def _aid(self):\n        return 1\n\n"

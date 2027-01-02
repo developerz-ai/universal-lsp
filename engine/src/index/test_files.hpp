@@ -139,6 +139,7 @@ public:
         std::string prefix;
         bool runnable = false;
         bool excluded = false;
+        bool non_test = false; // a source prefix has no test evidence; not a claim about its tail
 
         bool mentions(std::span<const std::string_view> names) const;
     };

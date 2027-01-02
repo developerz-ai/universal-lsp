@@ -24,6 +24,9 @@ protected:
 TEST_F(ChangeCoverage, OversizedTestsAreSelectedOrNamed) {
     spit(repo() / "pkg/coverage.py", "def coverage_target():\n    return 1\n");
     const std::string padding(workspace::max_index_bytes, '\n');
+    spit(repo() / "data/dump.csv", "a,b\n1,2\n" + padding);
+    spit(repo() / "pkg/tables.py", "TABLE = 1\n" + padding);
+    spit(repo() / "pkg/big.rs", "pub fn table() { coverage_target(); }\n" + padding);
     const std::string test = "from pkg.coverage import coverage_target\n"
                              "def test_coverage():\n    assert coverage_target()\n";
     const std::string early = "tests/test_coverage_early.py";
@@ -60,6 +63,11 @@ TEST_F(ChangeCoverage, OversizedTestsAreSelectedOrNamed) {
     EXPECT_EQ(gaps.front().as_string(), late);
     const auto mcp = call("impact", R"({"handles":["coverage_target"],"list":"tests"})");
     EXPECT_FALSE(mcp.is_error) << mcp.text;
+    for (const auto* path : {"data/dump.csv", "pkg/tables.py"}) {
+        EXPECT_EQ(mcp.text.find(path), std::string::npos) << mcp.text;
+    }
+    EXPECT_NE(mcp.text.find("not listed: pkg/big.rs is over the size limit"), std::string::npos)
+        << mcp.text;
     EXPECT_NE(mcp.text.find(early), std::string::npos) << mcp.text;
     EXPECT_NE(mcp.text.find(late), std::string::npos) << mcp.text;
     std::string request = R"({"handles":["coverage_target"],"list":"tests","limit":1})";
@@ -109,7 +117,8 @@ TEST_F(ChangeCoverage, ExportTransitionsAreSignatureChanges) {
             ASSERT_TRUE(opened);
             EXPECT_EQ(extracted.load(), 0) << "the baseline must come from the checkpoint";
         }
-        for (const auto& text : {"export " + local, local}) {
+        for (const auto& text :
+             {"export " + local, local, local + "export { coverageToggle };\n", local}) {
             const auto before = epoch();
             write_file(path, text);
             ASSERT_TRUE(settled());
@@ -127,11 +136,52 @@ TEST_F(ChangeCoverage, ExportTransitionsAreSignatureChanges) {
     write_file(path, local);
     ASSERT_TRUE(settled());
     EXPECT_NE(changes(before).text.find("0 definitions changed"), std::string::npos);
+    write_file(path, local + "export { coverageToggle } from './other';\n");
+    ASSERT_TRUE(settled());
+    EXPECT_NE(changes(before).text.find("0 definitions changed"), std::string::npos);
     write_file(path, "function coverageToggle() { return 2; }\n");
     ASSERT_TRUE(settled());
     const auto body = changes(before);
     EXPECT_NE(body.text.find(": 0 added, 0 removed, 0 signature, 1 body"), std::string::npos)
         << body.text;
+}
+
+TEST_F(ChangeCoverage, UnknownOnlyImpactNamesOverLimitTestsAndOffersTheTestList) {
+    spit(repo() / "tests/test_large.py", std::string(workspace::max_index_bytes + 1, '\n'));
+    start();
+    for (const std::string args :
+         {R"({"diff":"--- a/bun.lock\n+++ b/bun.lock\n@@ -1 +1 @@\n-old\n+new\n"})",
+          R"({"files_ranges":["bun.lock"]})"}) {
+        const auto answer = call("impact", args);
+        EXPECT_FALSE(answer.is_error) << answer.text;
+        EXPECT_TRUE(answer.text.starts_with("status: partial\n")) << answer.text;
+        EXPECT_NE(answer.text.find("tests/test_large.py"), std::string::npos) << answer.text;
+        const auto next = answer.next();
+        EXPECT_TRUE(std::ranges::any_of(next, [](const auto& entry) {
+            return entry.tool == "impact" && entry.arguments.find("tests") != std::string::npos;
+        })) << answer.text;
+    }
+}
+
+TEST_F(ChangeCoverage, UnknownDiffContinuationIsBoundedAndPreservesShortDiffs) {
+    start();
+    for (const std::size_t size : {2048U, 2049U, 1000000U}) {
+        std::string diff = "--- a/bun.lock\n+++ b/bun.lock\n@@ -1 +1 @@\n-old\n+";
+        diff += std::string(size - diff.size() - 1, 'x') + "\n";
+        const auto answer =
+            call("impact", "{\"diff\":" + render::quote(diff) + R"(,"list":"tests","limit":1})");
+        EXPECT_FALSE(answer.is_error) << answer.text.substr(0, 500);
+        const auto next = answer.next();
+        if (size <= 2048) {
+            ASSERT_EQ(next.size(), 1U) << answer.text;
+            const auto args = rpc::JsonDoc::parse(next.front().arguments);
+            EXPECT_EQ(args.root().require("diff").as_string(), diff);
+            EXPECT_TRUE(args.root().field("cursor").present());
+        } else {
+            EXPECT_TRUE(next.empty()) << answer.text.substr(0, 500);
+            EXPECT_LT(answer.text.size(), 10000U);
+        }
+    }
 }
 
 } // namespace

@@ -199,10 +199,10 @@ void add_over_limit(const IndexSnapshot& snap, std::span<const TestFiles::Candid
         }
     }
     for (const auto& candidate : candidates) {
-        if (candidate.excluded) {
+        if (candidate.excluded || candidate.non_test) {
             continue;
         }
-        if (candidate.mentions(names)) {
+        if (candidate.runnable && candidate.mentions(names)) {
             out.possible.push_back(
                 {kNoIndex, {}, TestClue::bounded_prefix, std::string(candidate.path)});
         } else {

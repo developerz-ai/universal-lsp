@@ -91,15 +91,26 @@ private:
         std::ranges::sort(names);
         names.erase(std::unique(names.begin(), names.end()), names.end());
         for (const auto& file : candidates) {
-            std::erase(out.too_large, file.path);
             if (file.excluded) {
+                std::erase(out.too_large, file.path);
+                continue;
+            }
+            if (file.non_test) {
+                if (file.mentions(names) &&
+                    std::ranges::find(out.too_large, file.path) == out.too_large.end()) {
+                    out.too_large.emplace_back(file.path);
+                }
                 continue;
             }
             const bool changed = std::ranges::find(ask_.changed_unindexed, file.path) !=
                                  ask_.changed_unindexed.end();
-            if ((changed && file.runnable && !file.prefix.empty()) || file.mentions(names)) {
+            if (file.runnable && ((changed && !file.prefix.empty()) || file.mentions(names))) {
+                std::erase(out.too_large, file.path);
                 out.files.emplace_back(file.path);
             } else {
+                if (file.runnable) {
+                    std::erase(out.too_large, file.path);
+                }
                 out.over_limit.emplace_back(file.path);
             }
         }

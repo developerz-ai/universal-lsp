@@ -255,7 +255,7 @@ Exit 1 with `--strict`: not `marker.complete`, or `index.pending_files` is not 0
 
 ## `impact`
 
-Exit 1: no such symbol, or `not_indexed` or `cut` is not empty. The rest of the answer stands.
+Exit 1: no such symbol, or `not_indexed`, `cut` or `test_files_over_limit` is not empty. The rest of the answer stands.
 
 | Field                      | Type                        | Meaning                                                                                                                |
 | -------------------------- | --------------------------- | ---------------------------------------------------------------------------------------------------------------------- |

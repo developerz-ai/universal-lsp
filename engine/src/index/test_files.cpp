@@ -216,7 +216,7 @@ bool TestFiles::may_be_unseen(const std::filesystem::path& root, const std::stri
 }
 
 bool TestFiles::plausible_test(std::string_view path, std::string_view language) const {
-    return language.empty() ||
+    return (language.empty() && analysis::index::test_path(path)) ||
            (rule(language) != Rule::no_code && !built_with(path, language) &&
             (rule(language) == Rule::has ||
              declared(path, language).value_or(analysis::index::test_path(path))));
@@ -260,6 +260,7 @@ std::vector<TestFiles::Candidate> TestFiles::over_limit(const std::filesystem::p
             }
             candidate.runnable =
                 declared(file.path, language).value_or(analysis::index::test_path(file.path));
+            candidate.non_test = !candidate.runnable && rule(language) != Rule::has;
             if (!candidate.runnable && rule(language) == Rule::has && !candidate.prefix.empty() &&
                 can_read()) {
                 analysis::extract::ExtractContext context{};
@@ -267,9 +268,11 @@ std::vector<TestFiles::Candidate> TestFiles::over_limit(const std::filesystem::p
                 context.stop = stop;
                 const auto facts =
                     analysis::extract::extract_file_facts(*plugin, candidate.prefix, context);
-                candidate.runnable =
-                    facts && can_read() &&
-                    std::ranges::any_of(facts.value().tests.kind, analysis::extract::runs);
+                if (facts && can_read()) {
+                    candidate.runnable =
+                        std::ranges::any_of(facts.value().tests.kind, analysis::extract::runs);
+                    candidate.non_test = !candidate.runnable;
+                }
             }
         }
         out.push_back(std::move(candidate));
@@ -279,20 +282,20 @@ std::vector<TestFiles::Candidate> TestFiles::over_limit(const std::filesystem::p
 
 bool TestFiles::Candidate::mentions(std::span<const std::string_view> names) const {
     const std::string_view text = prefix;
-    return runnable && std::ranges::any_of(names, [&](std::string_view name) {
-               if (name.empty()) {
-                   return false;
-               }
-               using analysis::extract::name_byte;
-               for (auto at = text.find(name); at != text.npos; at = text.find(name, at + 1)) {
-                   const auto end = at + name.size();
-                   if ((at == 0 || !name_byte(text[at - 1])) && end < text.size() &&
-                       !name_byte(text[end])) {
-                       return true;
-                   }
-               }
-               return false;
-           });
+    return std::ranges::any_of(names, [&](std::string_view name) {
+        if (name.empty()) {
+            return false;
+        }
+        using analysis::extract::name_byte;
+        for (auto at = text.find(name); at != text.npos; at = text.find(name, at + 1)) {
+            const auto end = at + name.size();
+            if ((at == 0 || !name_byte(text[at - 1])) && end < text.size() &&
+                !name_byte(text[end])) {
+                return true;
+            }
+        }
+        return false;
+    });
 }
 
 } // namespace ulsp::indexer

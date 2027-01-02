@@ -1683,7 +1683,7 @@ moved  function carried (pkg/old_home.py:5 → pkg/new_home.py:4) #…
 The pairing is an equal `body_xxh3` — the hash of the whole definition's text, with the
 decorators and attributes that stand before it (`@cache`, `#[inline]`) — between one removed and one added definition of the same kind. A definition moved
 within its file keeps its key and is no change. One that gets a decorator, or loses it, is a `body`
-change; a comment before it, or `export`, is none.
+change; a comment before it is none.
 
 A definition renamed — in place or moved too — with its text otherwise intact is one
 line as well, old name to new, old place to new, at the new key's handle (#362):

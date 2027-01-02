@@ -107,10 +107,8 @@ void no_thread(const std::system_error& refused) {
 }
 
 Lane::Lane(std::size_t threads, Priority priority)
-    : priority_(priority), nice_(nice_of_this_thread()),
-      running_(threads, std::stop_source{std::nostopstate}),
-      to_stop_(threads, std::stop_source{std::nostopstate}), free_slots_(threads),
-      threads_(threads) {
+    : priority_(priority), nice_(nice_of_this_thread()), running_(threads, nullptr),
+      free_slots_(threads), threads_(threads) {
     if (threads == 0) {
         throw InvariantError("core::Lane", "a worker pool needs at least one thread",
                              "size pools with core::thread_count(), which never returns 0");
@@ -173,13 +171,22 @@ void Lane::cancel_queued() {
     complete_cancelled(fifo);
 }
 
-void Lane::stop_running() {
-    {
-        const std::scoped_lock lock(mutex_);
-        std::ranges::copy(running_, to_stop_.begin());
+std::optional<std::stop_source> Lane::next_to_stop() {
+    const std::scoped_lock lock(mutex_);
+    for (const RunningTask* innermost : running_) {
+        for (const RunningTask* task = innermost; task != nullptr; task = task->waiting) {
+            if (!task->stop.stop_requested()) {
+                return task->stop;
+            }
+        }
     }
-    for (auto& source : to_stop_) {
-        source.request_stop();
+    return std::nullopt;
+}
+
+void Lane::stop_running() {
+    // Ends: nothing was queued any more when `stopping_` was set, so no task begins.
+    while (auto task = next_to_stop()) {
+        task->request_stop();
     }
     for (auto& thread : threads_) {
         thread.request_stop(); // wakes idle workers so the join can finish
@@ -231,7 +238,7 @@ std::optional<QueuedTask> Lane::pop_locked() {
 
 void Lane::run_if_queued(const std::stop_source& awaited) {
     std::optional<QueuedTask> task;
-    std::stop_source waiting{std::nostopstate};
+    RunningTask running;
     {
         const std::scoped_lock lock(mutex_);
         for (auto* queue : {&window_, &fifo_}) {
@@ -246,17 +253,12 @@ void Lane::run_if_queued(const std::stop_source& awaited) {
         if (!task) {
             return;
         }
-        waiting = std::exchange(running_[current_slot], task->stop);
+        running = {task->stop, running_[current_slot]};
+        running_[current_slot] = &running;
     }
     task->run();
-    {
-        const std::scoped_lock lock(mutex_);
-        running_[current_slot] = waiting;
-        if (!stopping_) {
-            return;
-        }
-    }
-    waiting.request_stop(); // the shutdown may have found the other task in its place
+    const std::scoped_lock lock(mutex_);
+    running_[current_slot] = running.waiting;
 }
 
 void Lane::work(const std::stop_token& stop, std::size_t slot, std::uint64_t released) {
@@ -265,6 +267,7 @@ void Lane::work(const std::stop_token& stop, std::size_t slot, std::uint64_t rel
     bool worked = false;
     for (;;) {
         std::optional<QueuedTask> task;
+        RunningTask running;
         {
             std::unique_lock lock(mutex_);
             if ((worked || released != release_) && fifo_.empty() && window_.empty()) {
@@ -287,7 +290,8 @@ void Lane::work(const std::stop_token& stop, std::size_t slot, std::uint64_t rel
                 continue; // asked to collect, or another worker took it before this one
             }
             --idle_;
-            running_[slot] = task->stop;
+            running.stop = task->stop;
+            running_[slot] = &running;
         }
         task->run([this, slot] { ran(slot); });
         worked = true;
@@ -296,7 +300,7 @@ void Lane::work(const std::stop_token& stop, std::size_t slot, std::uint64_t rel
 
 void Lane::ran(std::size_t slot) {
     const std::scoped_lock lock(mutex_);
-    running_[slot] = std::stop_source{std::nostopstate};
+    running_[slot] = nullptr;
     ++idle_;
 }
 

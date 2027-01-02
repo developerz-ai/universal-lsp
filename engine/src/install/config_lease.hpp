@@ -24,6 +24,8 @@
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+#include <cerrno>
 #endif
 
 namespace ulsp::install {
@@ -53,6 +55,7 @@ public:
         handle_ = core::own_handle(
             CreateFileW(lock.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, disposition,
                         FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+        absent_ = !handle_ && ::GetLastError() == ERROR_FILE_NOT_FOUND;
         if (mode == Mode::client && valid()) {
             BY_HANDLE_FILE_INFORMATION info{};
             if (!::GetFileInformationByHandle(handle_.get(), &info) ||
@@ -68,6 +71,7 @@ public:
                                                      : 0;
         const int flags = O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK | O_RDWR | creation;
         fd_ = core::UniqueFd(::open(lock.c_str(), flags, 0600));
+        absent_ = !fd_.valid() && errno == ENOENT;
         if (fd_.valid()) {
             struct stat info {};
 
@@ -88,6 +92,10 @@ public:
 
     bool busy() const noexcept { return busy_; }
 
+    /// Nobody else has it. Where there is none nobody does: an edit makes it before the file that
+    /// names the edit, and it goes only with the directory, maybe before that one.
+    bool is_free() const noexcept { return valid() || absent_; }
+
     bool valid() const noexcept {
 #ifdef _WIN32
         return handle_ != nullptr;
@@ -99,6 +107,7 @@ public:
 private:
     bool trusted_ = true;
     bool busy_ = false;
+    bool absent_ = false;
 #ifdef _WIN32
     core::WinHandle parent_;
     core::WinHandle handle_;

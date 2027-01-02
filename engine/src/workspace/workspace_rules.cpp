@@ -183,9 +183,33 @@ bool Workspace::stays_by_unread_rules(std::string_view path) const {
         return detail::names_ignore_file(file) &&
                path.starts_with(file.substr(0, file.rfind('/') + 1)); // npos + 1 is 0
     });
+    return below && table_.find(path) && known_rules_take(path);
+}
+
+std::vector<core::FileId> Workspace::kept_unlisted() const {
+    if (unlisted_.empty()) {
+        return {};
+    }
+    auto kept = table_.live_under(unlisted_);
+    std::erase_if(kept, [&](core::FileId id) { return !known_rules_take(table_.path(id)); });
+    return kept;
+}
+
+bool Workspace::known_rules_take(std::string_view path) const {
     const std::string git_path = prefix_ + std::string(path);
-    return below && table_.find(path) && config_->wants_file(git_path) &&
-           config_->verdict(nullptr, tracked_, git_path, false) == Verdict::take;
+    const auto takes = [&](std::string_view at, bool is_dir) {
+        const Decision known = config_->decide(nullptr, tracked_, at, is_dir);
+        // A name alone says nothing while nobody knows whether git tracks what is in there.
+        return known.verdict == Verdict::take ||
+               (known.by == DecidedBy::name && !git_problem_.empty());
+    };
+    for (auto slash = git_path.find('/', prefix_.size()); slash != std::string::npos;
+         slash = git_path.find('/', slash + 1)) {
+        if (!takes(std::string_view(git_path).substr(0, slash), true)) {
+            return false;
+        }
+    }
+    return config_->wants_file(git_path) && takes(git_path, false);
 }
 
 std::vector<WalkProblem> Workspace::unread() const {

@@ -4,12 +4,13 @@
 //
 // Sessions hold a `Lease`; a workspace with none is kept for `grace` and then
 // evicted (checkpointed, heap dropped, entry kept so `status` still lists it
-// and the next request reloads it warm). One no request used for `idle` goes
+// and the next request reloads it warm), and after a day without one its entry
+// goes too. One no request used for `idle` goes
 // the same way with its sessions still attached. `tick` also enforces the
 // global memory budget, least recently used first.
 //
 // The registry's mutex guards the map only — never held across indexing,
-// loading or any call into a host — so two workspaces never wait on each other.
+// loading or any call into a host that can wait — so two workspaces never wait on each other.
 #ifndef ULSP_ENGINE_SESSION_WORKSPACE_REGISTRY_HPP
 #define ULSP_ENGINE_SESSION_WORKSPACE_REGISTRY_HPP
 
@@ -62,6 +63,10 @@ private:
 
 class WorkspaceRegistry {
 public:
+    /// How long an evicted workspace that no session has stays listed: worktrees come and go, and
+    /// a daemon may live for weeks.
+    static constexpr std::chrono::hours listed_for{24};
+
     explicit WorkspaceRegistry(RegistryOptions options);
     /// Stops every host (each checkpoints when it writes).
     ~WorkspaceRegistry();
@@ -81,17 +86,16 @@ public:
     /// Every host, sorted by root.
     std::vector<std::shared_ptr<WorkspaceHost>> hosts() const;
 
-    /// Joins host threads that exited, evicts what outlived its grace period or
-    /// sat idle, then what the budget cannot hold. Once nothing is loaded any
-    /// more, drops the compiled queries too. Returns the evictions it started;
-    /// `wait` blocks until they are done and their threads joined. One thread
-    /// calls it.
+    /// Forgets what nobody had for `listed_for`, joins host threads that exited, evicts what
+    /// outlived its grace period or sat idle, then what the budget cannot hold. Once nothing is
+    /// loaded any more, drops the compiled queries too. Returns the evictions it started; `wait`
+    /// blocks until they are done and their threads joined. One thread calls it.
     std::size_t tick(bool wait = false);
 
     /// Sessions attached over all workspaces.
     std::size_t sessions() const;
 
-    /// Unloads so far, over all workspaces.
+    /// Unloads so far, over all workspaces, the forgotten ones too: it only grows.
     std::uint64_t unloads() const;
 
     /// Some workspace is loaded, or its host thread still runs.
@@ -103,16 +107,18 @@ public:
     const RegistryOptions& options() const noexcept { return options_; }
 
 private:
+    void forget_unused();
     /// The host of a canonical root; null when there is none.
     std::shared_ptr<WorkspaceHost> hosted(const std::filesystem::path& real) const;
 
     RegistryOptions options_;
     /// `tick` saw something loaded and has not cleaned up after it yet.
     bool loaded_seen_ = false;
-    /// Guards `hosts_` only: never held over the disk, for the daemon's I/O
-    /// thread takes it.
+    /// Guards `hosts_` and `forgotten_unloads_` only: never held over the disk, for
+    /// the daemon's I/O thread takes it.
     mutable std::mutex mutex_;
     std::map<std::filesystem::path, std::shared_ptr<WorkspaceHost>> hosts_;
+    std::uint64_t forgotten_unloads_ = 0;
 };
 
 /// Calls `registry.tick()` every `every` on a thread of its own until destroyed.

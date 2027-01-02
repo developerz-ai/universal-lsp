@@ -168,10 +168,21 @@ public:
     bool owns_this_thread() const noexcept;
 
 private:
+    /// A task that a worker has begun, on that worker's stack.
+    struct RunningTask {
+        std::stop_source stop{std::nostopstate};
+        /// The one that waits for it and runs it meanwhile (`run_if_queued`); null for the
+        /// outermost.
+        const RunningTask* waiting = nullptr;
+    };
+
     /// Phase one: refuses new work, completes every queued handle as `Cancelled`.
     void cancel_queued();
-    /// Phase two: fires the running tasks' stop tokens and wakes idle workers.
+    /// Phase two: fires the stop tokens of all that runs, of those too that wait for a task on
+    /// their own worker, and wakes idle workers.
     void stop_running();
+    /// A running task that was not told to stop yet.
+    std::optional<std::stop_source> next_to_stop();
     /// `released`: the value of `release_` when the worker was started.
     void work(const std::stop_token& stop, std::size_t slot, std::uint64_t released);
     /// The worker of `slot` is done with its task.
@@ -195,10 +206,8 @@ private:
     std::uint64_t release_ = 0;
     std::deque<QueuedTask> fifo_;
     std::deque<QueuedTask> window_;
-    std::vector<std::stop_source> running_;
-    /// Sized with `running_`: `cancel()` copies the running sources here under
-    /// the lock and requests stop after releasing it, allocating nothing.
-    std::vector<std::stop_source> to_stop_;
+    /// Of each worker its innermost task, null for an idle one.
+    std::vector<const RunningTask*> running_;
     /// Of `threads_`: those without a worker.
     std::vector<std::size_t> free_slots_;
     /// Changes under the lock until `stopping_`. Last: joined before the rest is destroyed.

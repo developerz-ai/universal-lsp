@@ -84,4 +84,18 @@ TEST(EngineFindDirectories, LooksWhereTheWalkGoesAndNowhereElse) {
     EXPECT_FALSE(std::ranges::binary_search(broken, "node_modules/pkg/" + kBeside));
 }
 
+// Found is no reason not to look in it: whether it is entered the rules say, as for any other.
+TEST(EngineFindDirectories, OneThatStandsInAnotherOfThemIsFoundToo) {
+    const ulsp::test::TempDir dir;
+    const auto root = fs::canonical(dir.path());
+    fs::create_directories(root / "src/src/deep/src");
+    fs::create_directories(root / "node_modules/src");
+    const auto found =
+        sorted(find_directories(root, [](std::string_view name) { return name == "src"; }));
+    EXPECT_EQ(found, (std::vector<std::string>{"src", "src/src", "src/src/deep/src"}));
+    const auto left_out = find_directories(
+        root, [](std::string_view name) { return name == "node_modules" || name == "src"; });
+    EXPECT_EQ(left_out.size(), 4U) << "it is found, and what is in it is not";
+}
+
 } // namespace

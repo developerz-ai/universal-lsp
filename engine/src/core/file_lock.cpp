@@ -1,7 +1,5 @@
 #include "engine/core/file_lock.hpp"
 
-#include "engine/core/error.hpp"
-
 #include <string>
 #include <system_error>
 
@@ -25,11 +23,12 @@ namespace {
 
 namespace fs = std::filesystem;
 
-IoError lock_error(const fs::path& file, const char* what, int code) {
-    return IoError("core::FileLock",
-                   std::string("cannot ") + what + " '" + file.string() +
-                       "': " + std::system_category().message(code),
-                   "check that its directory is there, writable, and on a filesystem with locks");
+template <class E>
+E lock_error(const fs::path& file, const char* what, int code) {
+    return E("core::FileLock",
+             std::string("cannot ") + what + " '" + file.string() +
+                 "': " + std::system_category().message(code),
+             "check that its directory is there, writable, and on a filesystem with locks");
 }
 
 } // namespace
@@ -60,7 +59,7 @@ std::optional<FileLock> FileLock::take(const fs::path& file, bool wait) {
                                      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                                      &attributes, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
         if (!handle) {
-            throw lock_error(file, "open", static_cast<int>(::GetLastError()));
+            throw lock_error<IoError>(file, "open", static_cast<int>(::GetLastError()));
         }
         OVERLAPPED whole{};
         if (::LockFileEx(handle.get(), how, 0, MAXDWORD, MAXDWORD, &whole) == 0) {
@@ -68,7 +67,7 @@ std::optional<FileLock> FileLock::take(const fs::path& file, bool wait) {
             if (code == ERROR_LOCK_VIOLATION && !wait) {
                 return std::nullopt;
             }
-            throw lock_error(file, "lock", static_cast<int>(code));
+            throw lock_error<LockRefused>(file, "lock", static_cast<int>(code));
         }
         FileLock mine{Handle(handle.release())};
         if (mine.is_of(file)) {
@@ -95,14 +94,14 @@ std::optional<FileLock> FileLock::take(const fs::path& file, bool wait) {
     for (;;) {
         FileLock mine(Handle(::open(file.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600)));
         if (!mine.file_.valid()) {
-            throw lock_error(file, "open", errno);
+            throw lock_error<IoError>(file, "open", errno);
         }
         while (::flock(mine.file_.get(), how) != 0) {
             if (errno == EWOULDBLOCK) {
                 return std::nullopt;
             }
             if (errno != EINTR) {
-                throw lock_error(file, "lock", errno);
+                throw lock_error<LockRefused>(file, "lock", errno);
             }
         }
         if (mine.is_of(file)) {

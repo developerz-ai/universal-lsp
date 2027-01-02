@@ -6,12 +6,14 @@
 #include "../edit/linux_process.hpp"
 #include "engine/cache/checkpoint.hpp"
 #include "engine/cache/snapshot_export.hpp"
+#include "engine/core/file_lock.hpp"
 #include "engine/core/owned_file.hpp"
 #include "index_fixture.hpp"
 
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <csignal>
 #include <exception>
@@ -116,6 +118,14 @@ protected:
                   }),
                   0);
         return told();
+    }
+
+    static std::set<std::string> names_in(const fs::path& dir) {
+        std::set<std::string> names;
+        for (const auto& entry : fs::directory_iterator(dir)) {
+            names.insert(entry.path().filename().string());
+        }
+        return names;
     }
 
     std::shared_ptr<const analysis::parse::LanguageRegistry> registry_ =
@@ -256,7 +266,7 @@ TEST_F(KilledCheckpoint, ASnapshotThatFailsTakesNoNameAway) {
                 return Went::well;
             }
         };
-        for (int nth = 1; nth <= 10; ++nth) { // two tries of its sixteen
+        for (int nth = 1; nth <= 11; ++nth) { // two tries of its sixteen
             SCOPED_TRACE((links ? "linked, before change " : "copied, before change ") +
                          std::to_string(nth));
             fs::remove_all(to);
@@ -322,6 +332,133 @@ TEST_F(KilledCheckpoint, ASnapshotThatComesToNothingLeavesNoIndex) {
         }
     }
     EXPECT_GE(nothing, 2) << "before the index, and before that part";
+}
+
+// What it had made was there for good, and the next one refused the directory until somebody
+// emptied it. The index has moved on since, so what was taken is no part of what comes.
+TEST_F(KilledCheckpoint, ASnapshotAfterOneThatWasKilledIsWholeAndAlone) {
+    ASSERT_EQ(save(0), 0);
+    const auto older = scratch_.path() / "older";
+    copy_tree(cache(), older);
+    spit(repo() / "go/kill.go", "package main\n\nfunc kill1() {}\n");
+    ASSERT_EQ(save(0), 0);
+    const auto parts = cache::checkpoint_parts(cache());
+    std::set<std::string> names(parts.begin(), parts.end());
+    names.emplace(cache::index_file);
+    const auto old_parts = cache::checkpoint_parts(older);
+    const auto to = scratch_.path() / "snapshot";
+    int half_way = 0;
+    for (int nth = 1;; ++nth) {
+        ASSERT_LT(nth, 100);
+        SCOPED_TRACE("killed before change " + std::to_string(nth));
+        fs::remove_all(to);
+        const auto ended = kill_before_change(nth, [&] {
+            static_cast<void>(cache::export_snapshot(older, to, {}));
+            return Went::well;
+        });
+        if (ended == Ended::not_traced && nth == 1) {
+            GTEST_SKIP() << "this system lets no process be watched";
+        }
+        if (ended == Ended::by_itself) {
+            break; // it makes no more changes
+        }
+        ASSERT_EQ(ended, Ended::killed);
+        if (fs::exists(to / cache::index_file)) {
+            EXPECT_EQ(in_child([&] {
+                          EXPECT_TRUE(cache::load_checkpoint(to, {}).missing_facts.empty());
+                      }),
+                      0)
+                << "it has its name, and is not whole";
+            continue;
+        }
+        half_way +=
+            std::ranges::any_of(old_parts, [&](const auto& each) { return fs::exists(to / each); })
+                ? 1
+                : 0;
+        ASSERT_EQ(in_child([&] { static_cast<void>(cache::export_snapshot(cache(), to, {})); }), 0);
+        EXPECT_EQ(names_in(to), names);
+    }
+    EXPECT_GE(half_way, 1) << "with a part there, and no index";
+}
+
+// What was there before is no leaving of an export, whatever lies beside it.
+TEST_F(KilledCheckpoint, ASnapshotRefusesADirectoryWithAFileOfSomebodyInIt) {
+    ASSERT_EQ(save(0), 0);
+    const auto to = scratch_.path() / "snapshot";
+    const auto part = cache::checkpoint_parts(cache()).front();
+    for (const auto& mine : {std::string("notes.txt"), part}) {
+        fs::create_directories(to / ".ulsp-tmp-1"); // of one that was killed before it had an index
+        spit(to / mine, "mine");
+        EXPECT_THROW(static_cast<void>(cache::export_snapshot(cache(), to, {})), core::FileExists);
+        EXPECT_EQ(slurp(to / mine), "mine");
+        fs::remove_all(to);
+    }
+}
+
+TEST_F(KilledCheckpoint, ASnapshotIsRefusedWhileAnotherIsMadeThere) {
+    ASSERT_EQ(save(0), 0);
+    const auto to = scratch_.path() / "snapshot";
+    fs::create_directories(to / ".ulsp-tmp-1");
+    const auto other = core::FileLock::try_lock(to / ".ulsp-tmp-lock");
+    ASSERT_TRUE(other);
+    EXPECT_THROW(static_cast<void>(cache::export_snapshot(cache(), to, {})), core::FileExists);
+    EXPECT_TRUE(fs::exists(to / ".ulsp-tmp-1"));
+    EXPECT_TRUE(other->is_of(to / ".ulsp-tmp-lock"));
+}
+
+// A disk that has no locks, as an NFS mount whose server keeps none: an empty directory is taken as
+// ever. Whether what an export made is of one that still runs nobody can say there, so it stays.
+TEST_F(KilledCheckpoint, ASnapshotWithoutLocksTakesAnEmptyDirectoryAlone) {
+    ASSERT_EQ(save(0), 0);
+    const auto parts = cache::checkpoint_parts(cache());
+    std::set<std::string> names(parts.begin(), parts.end());
+    names.emplace(cache::index_file);
+    const auto to = scratch_.path() / "snapshot";
+    const auto export_without_locks = [&](bool is_taken) {
+        const auto body = [&] {
+            if (!refuse(SYS_flock, ENOLCK)) {
+                return Went::nowhere;
+            }
+            try {
+                static_cast<void>(core::FileLock::try_lock(scratch_.path() / "probe"));
+                return Went::wrong;          // the kernel locks all the same
+            } catch (const core::IoError&) { // as it is told to
+            }
+            try {
+                static_cast<void>(cache::export_snapshot(cache(), to, {}));
+                return is_taken ? Went::well : Went::wrong;
+            } catch (const core::FileExists& e) {
+                const bool says_why = e.problem().find("no locks") != std::string::npos;
+                return !is_taken && says_why ? Went::well : Went::wrong;
+            } catch (const core::Error&) {
+                return Went::wrong;
+            }
+        };
+        return stop_before_change(1000, body, [] { return true; });
+    };
+    for (const bool is_there : {false, true}) {
+        SCOPED_TRACE(is_there ? "an empty directory" : "a new one");
+        fs::remove_all(to);
+        if (is_there) {
+            fs::create_directory(to);
+        }
+        const auto ended = export_without_locks(true);
+        if (ended == Ended::not_traced) {
+            GTEST_SKIP() << "this system lets no process be watched, or refuses no call for one";
+        }
+        ASSERT_EQ(ended, Ended::by_itself);
+        EXPECT_EQ(names_in(to), names);
+        EXPECT_EQ(
+            in_child([&] { EXPECT_TRUE(cache::load_checkpoint(to, {}).missing_facts.empty()); }),
+            0);
+    }
+    fs::remove_all(to);
+    fs::create_directories(to / ".ulsp-tmp-1");
+    EXPECT_EQ(export_without_locks(false), Ended::by_itself);
+    EXPECT_EQ(names_in(to), std::set<std::string>{".ulsp-tmp-1"});
+    // With locks it is known to be over.
+    ASSERT_EQ(in_child([&] { static_cast<void>(cache::export_snapshot(cache(), to, {})); }), 0);
+    EXPECT_EQ(names_in(to), names);
 }
 #endif
 

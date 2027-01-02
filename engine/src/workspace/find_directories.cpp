@@ -87,8 +87,7 @@ std::vector<std::string> find_directories(const std::filesystem::path& root,
             }
             auto path = at.dir + entry.name;
             if (wanted(entry.name)) {
-                out.push_back(std::move(path));
-                continue;
+                out.push_back(path);
             }
             const auto verdict = config.verdict(layer, tracked, prefix + path, true);
             if (verdict == Verdict::take || verdict == Verdict::take_tracked) {

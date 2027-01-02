@@ -5,6 +5,8 @@
 #include "../core/temp_dir.hpp"
 #include "engine/workspace/workspace.hpp"
 #include "fake_watcher.hpp"
+#include "git_index_writer.hpp"
+#include "git_repository.hpp"
 
 #include <gtest/gtest.h>
 
@@ -97,6 +99,43 @@ TEST_F(EngineUnlisted, WhatIsBelowOneThatMayNotBeEnteredIsNotGone) {
     fs::remove_all(at("shut/in"));
     kernel_.path("shut/in/c.c");
     EXPECT_EQ(ws.settle().changed, Paths{"shut/in/c.c"}) << "this one is gone";
+}
+
+// What `ulsp.toml` and the names leave out is known without a look at the directory.
+TEST_F(EngineUnlisted, WhatUlspTomlExcludesIsGoneAllTheSame) {
+    Workspace ws = open();
+    fs::permissions(at("shut"), fs::perms::none);
+    dir_.write("ulsp.toml", "[index]\nexclude = [\"/shut/b.c\"]\n");
+    EXPECT_EQ(ws.settle().changed, (Paths{"shut/b.c", "ulsp.toml"}));
+    dir_.write("ulsp.toml", "[index]\nexclude = [\"/shut/b.c\", \"in/\"]\n");
+    EXPECT_EQ(ws.settle().changed, (Paths{"shut/in/c.c", "ulsp.toml"}));
+    EXPECT_EQ(ws.files().live_count(), 2U);
+}
+
+// The same where it is the ignore rules that cannot be read, which hides no directory.
+TEST_F(EngineUnlisted, SoIsADirectoryBelowRulesThatCannotBeRead) {
+    dir_.write("shut/.gitignore", "\n");
+    Workspace ws = open();
+    fs::permissions(at("shut/.gitignore"), fs::perms::none);
+    dir_.write("ulsp.toml", "[index]\nexclude = [\"in/\"]\n");
+    EXPECT_EQ(ws.settle().changed, (Paths{"shut/in/c.c", "ulsp.toml"}));
+    kernel_.path("shut/in/c.c");
+    EXPECT_EQ(ws.settle().changed, Paths{}) << "nor does a save bring it back";
+}
+
+// At a limit of open files git's index cannot be read either, and what it tracks is what says that
+// a `vendor/` is the user's own.
+TEST_F(EngineUnlisted, ANameTakesNothingAwayWhileNobodyKnowsWhatGitTracks) {
+    dir_.write("shut/vendor/d.c", "d");
+    ulsp::test::write_git_index(dir_.path(), {"shut/vendor/d.c"});
+    const ulsp::test::GitRepository git(at(".git"));
+    const Workspace before = open();
+    ASSERT_TRUE(before.files().find("shut/vendor/d.c").has_value());
+    fs::permissions(at("shut"), fs::perms::none);
+    fs::permissions(at(".git/index"), fs::perms::none);
+    const Workspace ws(dir_.path(), pool_, clock_, ulsp::test::fake_watcher(kernel_),
+                       GitEnv{at("no-home"), {}}, before.files());
+    EXPECT_TRUE(ws.files().find("shut/vendor/d.c").has_value());
 }
 
 // No event says that a directory can be listed again, so a client that waits for the index asks.

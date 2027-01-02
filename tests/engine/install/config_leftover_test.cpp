@@ -108,6 +108,29 @@ TEST_P(ConfigLeftoverTest, WhatAFinishedEditLeftIsNamedAndTakenAwayButNeverPutBa
     EXPECT_EQ(litter(repo()), std::vector<std::string>{});
 }
 
+// An edit takes its directory away in the order in which the disk lists it. Killed on the way it
+// may leave the file that names it and not the lease, which half of all ext4 disks list before
+// that. Every later command took this for an edit that still runs.
+TEST_P(ConfigLeftoverTest, WhatWasBeingClearedAwayKeepsNobodyOut) {
+    for (const std::string mark : {"destination", "finished"}) {
+        for (const bool is_there : {true, false}) {
+            SCOPED_TRACE(mark + (is_there ? ", with a config" : ", without one"));
+            spit(shared(), kOthers);
+            const auto previous = killed_by_1_2(shared(), "0123");
+            const auto dir = previous.parent_path();
+            fs::rename(dir / "destination", dir / mark);
+            fs::rename(previous, is_there ? shared() : root_.path() / "deleted");
+            fs::remove(dir / "lease");
+
+            install_project();
+            const auto text = slurp(shared());
+            EXPECT_NE(text.find("\"ulsp\""), std::string::npos) << text;
+            EXPECT_EQ(text.find("\"docs\"") != std::string::npos, is_there) << text;
+            EXPECT_EQ(litter(repo()), std::vector<std::string>{});
+        }
+    }
+}
+
 // A repository can hold such a directory too, written by whoever made the repository.
 TEST_P(ConfigLeftoverTest, AStageThatNoEditMadeIsNotTouched) {
     for (const fs::path& dir : {root_.path(), repo()}) {

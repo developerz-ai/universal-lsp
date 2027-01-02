@@ -12,6 +12,15 @@ ulsp_add_test(engine_install_test
     LINK    ulsp::install ulsp::update)
 target_include_directories(engine_install_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 
+# A process that stands still, or is killed, at every step of an edit.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    ulsp_add_test(engine_install_steps_test
+        SOURCES config_steps_test.cpp
+        LINK    ulsp::install
+        ISOLATED "it forks, and has the kernel refuse calls")
+    target_include_directories(engine_install_steps_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+endif()
+
 # `ulsp plugin install|update|remove|list|check` (ADR 0018). Archives are built
 # in-process; the one suite that speaks HTTP talks to a loopback fixture server.
 ulsp_add_test(engine_install_plugin_source_test

@@ -111,6 +111,11 @@ bool ConfigPublication::holds_expected(const fs::path& path) const {
            (expected_identity_.empty() || found->identity == expected_identity_);
 }
 
+bool ConfigPublication::holds_staged() const {
+    const auto read = read_config(staged_->path());
+    return read && read.value() && read.value()->identity == identity_;
+}
+
 core::Result<std::monostate> ConfigPublication::capture(std::string_view expected,
                                                         std::string_view identity) {
     if (!staging::is_owned(file_)) {
@@ -199,19 +204,62 @@ ConfigPublication::replace_captured(const std::function<void()>& before_swap) {
     return std::monostate{};
 }
 
-/// A filesystem that cannot swap two names: the config gets a second one before the
-/// staged file takes its own. A save between the last check and the rename is lost.
+/// A filesystem that cannot swap two names: the config is taken out, whatever it is by
+/// then, and the staged file gets the name by a link, which takes nobody's. For a moment
+/// nothing has the name: recover_config gives it back from `previous`, its second one.
 core::Result<std::monostate> ConfigPublication::replace_without_swap() {
     std::error_code error;
     fs::create_hard_link(file_, backup_, error);
     if (error) {
         error.clear();
         fs::copy_file(file_, backup_, error);
+        return error ? core::fail(failed(file_, "could not keep its current contents (" +
+                                                    error.message() + ")"))
+                     : rename_over();
     }
-    if (error || staging::read_regular(backup_) != expected_ || !holds_expected(file_)) {
-        return core::fail(
-            failed(file_, error ? "could not keep its current contents (" + error.message() + ")"
-                                : changed));
+    if (!holds_expected(backup_)) {
+        return core::fail(failed(file_, changed));
+    }
+    bool taken = false;
+    const auto is_expected = [&] {
+        taken = staged_->holds_original(expected_) && holds_expected(staged_->path());
+        return taken;
+    };
+    auto swapped = Swap::unsupported;
+    try {
+        swapped = staged_->exchange_by_link(is_expected);
+    } catch (const core::Error& failure) {
+        if (holds_staged()) {
+            return core::fail(failed(file_, failure.problem()));
+        }
+        keep_taken_out(); // it could not go back
+        return conflict(failed(file_, failure.problem()));
+    }
+    switch (swapped) {
+    case Swap::done:
+        keep_taken_out();
+        return std::monostate{};
+    case Swap::unsupported:
+        return rename_over();
+    case Swap::drifted:
+        break;
+    }
+    if (!taken) {
+        return core::fail(failed(file_, changed));
+    }
+    // A client found no config and wrote one: it is not made from the one before.
+    captured_ = true;
+    staging_.keep_contents(true);
+    return conflict(failed(file_, changed));
+}
+
+/// For a disk that gives a file no second name either, as an SMB or sshfs home may be; `previous`
+/// holds the config. What the client saves between the last look here and the rename, microseconds
+/// later, is lost, and nothing says so: no step there puts the new one in place and keeps what it
+/// takes the name from. Refused, nobody could install on such a disk at all.
+core::Result<std::monostate> ConfigPublication::rename_over() {
+    if (staging::read_regular(backup_) != expected_ || !holds_expected(file_)) {
+        return core::fail(failed(file_, changed));
     }
     staged_->rename_over();
     captured_ = true;
@@ -221,7 +269,10 @@ core::Result<std::monostate> ConfigPublication::replace_without_swap() {
 
 /// The file held after a swap becomes the backup.
 void ConfigPublication::keep_taken_out() {
-    if (core::move_file(staged_->path(), backup_)) {
+    std::error_code error; // there is no backup yet
+    if (fs::equivalent(staged_->path(), backup_, error)) {
+        fs::remove(staged_->path(), error); // a rename leaves two names of one file as they are
+    } else if (core::move_file(staged_->path(), backup_)) {
         staged_->keep();
         backup_ = staged_->path();
     }
@@ -234,10 +285,6 @@ void ConfigPublication::keep_taken_out() {
 /// goes back in turn; the one before it is kept.
 core::Result<std::monostate> ConfigPublication::put_back() {
     std::string problem = changed;
-    const auto holds_staged = [this] {
-        const auto read = read_config(staged_->path());
-        return read && read.value() && read.value()->identity == identity_;
-    };
     try {
         if (staged_->exchange() == Swap::done) {
             if (holds_staged()) {

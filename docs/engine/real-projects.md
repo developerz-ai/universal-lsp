@@ -112,7 +112,7 @@ in the repository.
 bin/dev build                              # or set ULSP_BIN to any ulsp
 bin/qa big django                          # one project
 bin/qa big                                 # all of them: 5 GB of clones, about an hour
-bin/qa big django --against ~/old/ulsp     # an older binary beside it
+bin/qa big django --against 1.7.0          # an older release beside it, or a binary
 ```
 
 A run indexes the project from nothing, with a cache of its own, and then asks `status`, `sync`,

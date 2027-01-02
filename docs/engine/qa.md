@@ -296,7 +296,8 @@ ULSP_BIN=build/release/ulsp bin/qa sweep redis django --against 1.7.0 --symbols 
 
 The names that the certain edges of a project use most are renamed by both builds, each in a copy of its own
 with a server of its own: a preview, `apply`, what is other on the disk than before, and all of it put back
-before the next. An answer that ran out of time is asked again, as it says. `--against` takes a published version,
+before the next. Uncertain uses are written too, so a line that only one wrote may be a guess. An answer that ran
+out of time is asked again, as it says. `--against` takes a published version,
 which it installs for the run, or a binary; so do `bin/qa big` and `bin/qa renames`.
 
 Before 1.7 it found, with every test green, names that could no longer be renamed at all (`HttpContext`), uses

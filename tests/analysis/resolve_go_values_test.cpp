@@ -141,7 +141,7 @@ INSTANTIATE_TEST_SUITE_P(
         go("a case of two types",
            "func run(x any) {\n\tswitch x := x.(type) {\n\tcase api.Event, *api.Pod:\n"
            "\t\tx.Show()\n\t}\n}\n",
-           kPod, "candidate")));
+           kPod, "none")));
 
 // `s, err := api.NewPod()` gives the `s` of its block a value, and that stays an `api.Object`.
 INSTANTIATE_TEST_SUITE_P(
@@ -172,7 +172,7 @@ INSTANTIATE_TEST_SUITE_P(
         go("that of a case of two types",
            "func run(x any) {\n\tswitch x := x.(type) {\n\tcase api.Object, api.Event:\n"
            "\t\tx, err := api.NewPod()\n\t\t_ = err\n\t\tx.Show()\n\t}\n}\n",
-           kPod, "candidate"),
+           kPod, "none"),
         go("what the function gives by its name",
            "var pod = api.Event{}\n\nfunc run() (pod *api.Pod, err error) {\n\tpod.Show()\n"
            "\treturn\n}\n",

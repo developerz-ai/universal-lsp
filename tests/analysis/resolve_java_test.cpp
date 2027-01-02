@@ -84,6 +84,25 @@ TEST(Resolve, JavaACallOfARecordsAccessorIsOfTheComponent) {
         << edges;
 }
 
+// A variable is no function: `item()` is the method, whatever else is called `item` there.
+TEST(Resolve, JavaABareCallIsOfNoVariable) {
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
+    test::load(g, {{"Near.java", "class Near { void show() {} }\n"},
+                   {"Far.java", "class Far { void show() {} }\n"},
+                   {"Desk.java", "class Desk {\n  Far item;\n  Near item() { return null; }\n"
+                                 "  void field() { item().show(); }\n"
+                                 "  void local() { Far item = null; item().show(); }\n"
+                                 "  void given(Far item) { item().show(); }\n"
+                                 "  void held(Far item) { var near = item(); near.show(); }\n"
+                                 "  void itself() { var item = item(); item.show(); }\n}\n"}});
+    for (const std::string from : {"field", "local", "given", "held", "itself"}) {
+        EXPECT_TRUE(
+            has_edge(g, "Desk.java:Desk." + from + " -calls[resolved]-> Near.java:Near.show"))
+            << from << "\n"
+            << test::reference_edges(g);
+    }
+}
+
 TEST(Resolve, JavaStaticImportsDoNotInheritInterfaceMethods) {
     for (const auto* imported : {"run", "*"}) {
         SCOPED_TRACE(imported);

@@ -419,7 +419,8 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
         std::string_view(ts_node_type(arg_nodes.front())) == "variadic_placeholder") {
         return store_.unknown(); // PHP `$repo->find(...)`: the method itself, as a Closure
     }
-    const auto* bound = bare ? lookup(text(callee)) : nullptr;
+    // A method by its bare name, where a variable is no function: Java's `item()` beside an `item`.
+    const auto* bound = bare && !one_node ? lookup(text(callee)) : nullptr;
     const bool several = bound != nullptr && bound->several; // `args` may move what it stands in
     // What a function of another file gives, or one of several here: the resolver holds each
     // against what is passed. In a language whose classes name their members bare, that of this

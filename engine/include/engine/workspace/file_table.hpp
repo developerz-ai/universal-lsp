@@ -1,6 +1,7 @@
 // Every indexed file, column-wise (SoA): path, stat, XXH3-128 content
-// hash, language override. `FileId` is the row; ids are never reused —
-// a removed file leaves a tombstone — and a rename keeps its id.
+// hash, language override. `FileId` is the row, and a rename keeps it. A removed
+// file leaves a tombstone, which a file of a later batch may take: who keeps an id
+// over a commit keeps a core::JobTicket, whose generation no other file gets.
 //
 // Change detection is git's: a stat fast path (size, mtime, change time, inode
 // equal ⇒ unchanged) guarded by the racy-clean rule, then the content hash. A
@@ -183,6 +184,8 @@ private:
         }
     };
 
+    /// A live row with nothing in it yet.
+    core::FileId new_row();
     void store(core::FileId f, ObservedFile&& file, std::int64_t verified_ns);
     /// Of a live row: when it was verified, and with it whether it waits for a second look.
     void set_verified(core::FileId f, std::int64_t verified_ns);
@@ -195,6 +198,7 @@ private:
     std::set<std::pair<std::int64_t, core::FileId>> waiting_; // `take_due`: by when touched
     std::vector<std::uint16_t> language_;
     std::vector<bool> live_;
+    std::vector<core::FileId> free_;         // the tombstones
     std::vector<std::string> languages_{""}; // index 0: no override
     std::unordered_map<std::string, core::FileId, PathHash, std::equal_to<>> index_;
 };

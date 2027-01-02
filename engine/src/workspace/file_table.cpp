@@ -97,13 +97,7 @@ FileTable FileTable::restore(std::vector<StoredFile> rows) {
                                        "row '" + row.path + "' is a duplicate",
                                        "persist FileTable::stored(), which holds live rows once");
         }
-        const core::FileId id(static_cast<std::uint32_t>(table.paths_.size()));
-        table.paths_.emplace_back();
-        table.stats_.emplace_back();
-        table.hashes_.emplace_back();
-        table.verified_ns_.emplace_back();
-        table.language_.emplace_back();
-        table.live_.push_back(true);
+        const core::FileId id = table.new_row();
         table.index_.emplace(row.path, id);
         table.store(id,
                     ObservedFile{std::move(row.path), row.stat, Content{row.hash}, row.language},
@@ -223,6 +217,27 @@ void FileTable::store(core::FileId f, ObservedFile&& file, std::int64_t verified
     paths_[row] = std::move(file.path);
 }
 
+core::FileId FileTable::new_row() {
+    if (!free_.empty()) {
+        const core::FileId id = free_.back();
+        free_.pop_back();
+        live_[id.value()] = true;
+        return id;
+    }
+    if (paths_.size() >= std::numeric_limits<std::uint32_t>::max()) {
+        throw core::InvariantError("workspace::FileTable", "FileId space exhausted",
+                                   "a workspace holds far fewer than 2^32 files; rebuild it");
+    }
+    const core::FileId id(static_cast<std::uint32_t>(paths_.size()));
+    paths_.emplace_back();
+    stats_.emplace_back();
+    hashes_.emplace_back();
+    verified_ns_.emplace_back();
+    language_.emplace_back();
+    live_.push_back(true);
+    return id;
+}
+
 TableDelta FileTable::apply(std::vector<ObservedFile> present, std::span<const std::string> gone,
                             std::int64_t verified_ns) {
     TableDelta delta;
@@ -275,17 +290,7 @@ TableDelta FileTable::apply(std::vector<ObservedFile> present, std::span<const s
             delta.renamed.push_back({id, std::move(from)});
             continue;
         }
-        if (paths_.size() >= std::numeric_limits<std::uint32_t>::max()) {
-            throw core::InvariantError("workspace::FileTable", "FileId space exhausted",
-                                       "a workspace holds far fewer than 2^32 files; rebuild it");
-        }
-        const core::FileId id(static_cast<std::uint32_t>(paths_.size()));
-        paths_.emplace_back();
-        stats_.emplace_back();
-        hashes_.emplace_back();
-        verified_ns_.emplace_back();
-        language_.emplace_back();
-        live_.push_back(true);
+        const core::FileId id = new_row();
         index_.emplace(file.path, id);
         store(id, std::move(file), verified_ns);
         delta.added.push_back(id);
@@ -298,6 +303,7 @@ TableDelta FileTable::apply(std::vector<ObservedFile> present, std::span<const s
         delta.removed.push_back(id);
     }
     std::sort(delta.removed.begin(), delta.removed.end());
+    free_.insert(free_.end(), delta.removed.begin(), delta.removed.end()); // for a later batch
     return delta;
 }
 

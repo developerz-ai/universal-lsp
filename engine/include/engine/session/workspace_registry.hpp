@@ -4,7 +4,8 @@
 //
 // Sessions hold a `Lease`; a workspace with none is kept for `grace` and then
 // evicted (checkpointed, heap dropped, entry kept so `status` still lists it
-// and the next request reloads it warm). One no request used for `idle` goes
+// and the next request reloads it warm), and after a day without one its entry
+// goes too. One no request used for `idle` goes
 // the same way with its sessions still attached. `tick` also enforces the
 // global memory budget, least recently used first.
 //
@@ -62,6 +63,10 @@ private:
 
 class WorkspaceRegistry {
 public:
+    /// How long an evicted workspace that no session has stays listed: worktrees come and go, and
+    /// a daemon may live for weeks.
+    static constexpr std::chrono::hours listed_for{24};
+
     explicit WorkspaceRegistry(RegistryOptions options);
     /// Stops every host (each checkpoints when it writes).
     ~WorkspaceRegistry();
@@ -81,11 +86,10 @@ public:
     /// Every host, sorted by root.
     std::vector<std::shared_ptr<WorkspaceHost>> hosts() const;
 
-    /// Joins host threads that exited, evicts what outlived its grace period or
-    /// sat idle, then what the budget cannot hold. Once nothing is loaded any
-    /// more, drops the compiled queries too. Returns the evictions it started;
-    /// `wait` blocks until they are done and their threads joined. One thread
-    /// calls it.
+    /// Forgets what nobody had for `listed_for`, joins host threads that exited, evicts what
+    /// outlived its grace period or sat idle, then what the budget cannot hold. Once nothing is
+    /// loaded any more, drops the compiled queries too. Returns the evictions it started; `wait`
+    /// blocks until they are done and their threads joined. One thread calls it.
     std::size_t tick(bool wait = false);
 
     /// Sessions attached over all workspaces.
@@ -103,6 +107,7 @@ public:
     const RegistryOptions& options() const noexcept { return options_; }
 
 private:
+    void forget_unused();
     /// The host of a canonical root; null when there is none.
     std::shared_ptr<WorkspaceHost> hosted(const std::filesystem::path& real) const;
 

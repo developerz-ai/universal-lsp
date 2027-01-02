@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <future>
+#include <iterator>
 #include <system_error>
 #include <utility>
 
@@ -91,7 +92,24 @@ std::vector<std::shared_ptr<WorkspaceHost>> WorkspaceRegistry::hosts() const {
     return out;
 }
 
+void WorkspaceRegistry::forget_unused() {
+    const auto now = options_.host.clock->now();
+    std::vector<std::shared_ptr<WorkspaceHost>> forgotten; // destroyed without the lock
+    const std::scoped_lock lock(mutex_);
+    for (auto it = hosts_.begin(); it != hosts_.end();) {
+        std::shared_ptr<WorkspaceHost>& host = it->second;
+        // The one reference there is: no session has it, and whoever wants it waits for the lock.
+        const bool unused = host.use_count() == 1 && !host->loaded() &&
+                            now - std::max(host->last_used(), host->detached_at()) >= listed_for;
+        if (unused) {
+            forgotten.push_back(std::move(host));
+        }
+        it = unused ? hosts_.erase(it) : std::next(it);
+    }
+}
+
 std::size_t WorkspaceRegistry::tick(bool wait) {
+    forget_unused();
     const auto all = hosts();
     for (const auto& host : all) {
         host->reap(false);

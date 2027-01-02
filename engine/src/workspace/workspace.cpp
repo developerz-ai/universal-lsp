@@ -347,13 +347,14 @@ void Workspace::commit(const watch::Batch& batch) {
         changed.push_back(rename.from);
         changed.push_back(table_.path(rename.file));
     }
-    for (const auto* ids : {&delta.modified, &delta.removed}) {
-        for (const core::FileId id : *ids) {
-            generations_.supersede(id);
-        }
+    for (const core::FileId id : delta.modified) {
+        generations_.supersede(id);
     }
     for (const Renamed& rename : delta.renamed) {
         generations_.supersede(rename.file);
+    }
+    for (const core::FileId id : delta.removed) {
+        generations_.retire(id);
     }
     log_.commit(std::move(changed));
 }

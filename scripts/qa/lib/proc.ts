@@ -24,6 +24,10 @@ export interface Timed {
 
 const GNU_TIME = '/usr/bin/time';
 
+/** macOS has a `time` of BSD at that path: it knows no `-f`, and runs nothing. */
+export const hasGnuTime = (platform: string = process.platform): boolean =>
+  platform === 'linux' && existsSync(GNU_TIME);
+
 /** Parses the side file written by `/usr/bin/time -f '%M %x %U %S'` (plus its signal note). */
 export function parseTimeFile(text: string): {
   rssKib: number | null;
@@ -53,7 +57,7 @@ let seq = 0;
 
 export async function timed(argv: string[], opts: RunOpts): Promise<Timed> {
   const side = join(opts.scratch, `time-${process.pid}-${seq++}.txt`);
-  const useTime = existsSync(GNU_TIME);
+  const useTime = hasGnuTime();
   const full = useTime ? [GNU_TIME, '-o', side, '-f', '%M %x %U %S', ...argv] : argv;
   const started = performance.now();
   const proc = Bun.spawn(full, {

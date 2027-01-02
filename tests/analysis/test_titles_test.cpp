@@ -51,6 +51,23 @@ TEST(TestTitles, ACallOfTheFilesOwnFunctionIsNone) {
               Defs{"function opens!"});
 }
 
+// Node's own runner, the way of CommonJS: what a `require` gives is no function of this file.
+TEST(TestTitles, ACallOfWhatIsRequiredIsATest) {
+    for (const std::string_view language : {"javascript", "typescript"}) {
+        for (const std::string from :
+             {"const test = require('node:test');", "const { test } = require('node:test');",
+              "var test = require('node:test');", "const { test } = await import('node:test');",
+              "const { test, mock } = require('node:test');"}) {
+            EXPECT_EQ(definitions(language, from + "\ntest('opens', () => {});\n"),
+                      Defs{"function opens!"})
+                << language << ": " << from;
+        }
+        EXPECT_EQ(definitions(language, "const { test } = make();\ntest('opens', () => {});\n"),
+                  Defs{"constant test"})
+            << language;
+    }
+}
+
 TEST(TestTitles, ATestThatIsADefinitionAlreadyKeepsItsName) {
     EXPECT_EQ(definitions("python", "def test_opens(): ...\n"), Defs{"function test_opens"});
     EXPECT_EQ(definitions("rust", "#[test]\nfn opens() {}\n"), Defs{"function opens"});

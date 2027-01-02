@@ -257,8 +257,7 @@ private:
     }
 
     /// Has a client that was told `before` of the document of `was` ask again when the index says
-    /// something else of it as it is now. Of a file that it did not open that is once, for no event
-    /// says when it is no longer shown.
+    /// something else of it as it is now, or when a file that it did not open was written.
     std::optional<Told> refresh(const detail::DocView& was, const Told& before,
                                 const std::stop_token& stop) {
         const ViewPtr view = now(was);
@@ -268,11 +267,10 @@ private:
         detail::FromIndex index{.found = {}, .whole = false};
         detail::attempt(service_, *view, stop,
                         [&] { index = detail::from_index(service_, *view, stop); });
-        if (!index.whole) {
+        const Told told{std::move(index.found),
+                        was.client_version() ? core::Hash128{} : view->content()};
+        if (!index.whole || told == before) {
             return before;
-        }
-        if (index.found == before) {
-            return was.client_version() ? std::optional(before) : std::nullopt;
         }
         publisher_->forget_all(); // it asks for every document it shows
         service_.server().ask("workspace/diagnostic/refresh");
@@ -302,9 +300,9 @@ private:
         });
         std::optional<Told> owed;
         if (!index.whole) {
-            owed = index.found;
+            owed = Told{index.found};
         }
-        if (before != nullptr && *before == index.found) {
+        if (before != nullptr && before->found == index.found) {
             return owed; // told already
         }
         std::vector<detail::IndexDiagnostic> extra = std::move(index.found);

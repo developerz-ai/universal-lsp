@@ -140,8 +140,9 @@ per document, and an edit that changes nothing that is said costs the client not
 A pull has the layer warnings that the index can give at that moment: while it is not complete those of
 what it has read so far, and none of a text that is not saved. When a save or the end of a load has more
 to say of a document, or less, than its client was told, the server sends one
-`workspace/diagnostic/refresh`, to a client that takes it (`workspace.diagnostics.refreshSupport`). Of a
-file that the client asked about and did not open it looks once, when the load has ended.
+`workspace/diagnostic/refresh`, to a client that takes it (`workspace.diagnostics.refreshSupport`). A file
+that the client asked about and did not open is looked at too, and for another text on the disk as well:
+the last 16 of them, for nothing says when such a file is shown no longer.
 `workspace/diagnostic` is not served: a list of every file that does not parse, in a clone of anything,
 is mostly of files that nobody means to fix.
 

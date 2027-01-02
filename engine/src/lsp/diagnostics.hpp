@@ -16,12 +16,14 @@
 #define ULSP_ENGINE_SRC_LSP_DIAGNOSTICS_HPP
 
 #include "engine/core/clock.hpp"
+#include "engine/core/hash.hpp"
 #include "engine/core/thread_pool.hpp"
 #include "lsp/documents.hpp"
 #include "lsp/features.hpp"
 
 #include <chrono>
 #include <condition_variable>
+#include <cstddef>
 #include <functional>
 #include <map>
 #include <memory>
@@ -36,7 +38,19 @@ namespace ulsp::lsp::detail {
 class DiagnosticsPublisher {
 public:
     /// What a document was told of its index.
-    using Told = std::vector<IndexDiagnostic>;
+    struct Told {
+        std::vector<IndexDiagnostic> found;
+        /// Of the text that it was told of, for a file that the client did not open: nobody says
+        /// that it has another one by now.
+        core::Hash128 content{};
+
+        bool operator==(const Told&) const = default;
+    };
+
+    /// So many files that a client asked about and did not open are looked at again, those of them
+    /// that it asked about last: nothing says when it shows one no longer, and each is read for it.
+    static constexpr std::size_t most_unopened = 16;
+
     /// Publishes `view`, and returns what it told of an index that was not complete:
     /// called again with that as `before` once one has become so. nullopt: all there was.
     /// `stop` fires when the publisher is being destroyed: give up any wait. Must not
@@ -66,7 +80,7 @@ public:
     /// The client asked for `view` itself, and `told` is what the index had to say: `publish` is
     /// called with that once there may be more, which is at once when one of the `events` came
     /// since `seen`: nobody else looks for the sake of that one again. Of a file that it did not
-    /// open only the URI of `view` is looked at.
+    /// open, whose `view` has no version, only the URI of that is looked at.
     void told(ViewPtr view, Told told, std::uint64_t seen);
 
     /// A document was saved, which others may have waited for too: after the delay `publish` is
@@ -97,6 +111,8 @@ private:
     };
 
     void run(const std::stop_token& stop);
+    /// Under the lock.
+    void drop(const std::string& uri);
 
     const core::Clock& clock_;
     std::chrono::milliseconds delay_;
@@ -105,6 +121,8 @@ private:
     std::map<std::string, Pending, std::less<>> pending_;
     /// Told while an index was not complete.
     std::map<std::string, Pending, std::less<>> owed_;
+    /// The URIs among those that the client did not open, the one it asked about last behind.
+    std::vector<std::string> unopened_;
     /// The URI that `publish_` has just now; nullopt as soon as it is forgotten.
     std::optional<std::string> publishing_;
     std::uint64_t events_ = 0;      // up to where `owed_` was looked at again
@@ -115,7 +133,7 @@ private:
 /// What the index knows of a document: `found`, and whether that is of a complete index, or there
 /// is none to wait for.
 struct FromIndex {
-    DiagnosticsPublisher::Told found;
+    std::vector<IndexDiagnostic> found;
     bool whole = true;
 };
 

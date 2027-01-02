@@ -190,26 +190,97 @@ void add_uses(const NameUses& uses, Found& found, TestEvidence& out) {
     out.more = out.more || uses.more;
 }
 
-void add_over_limit(const IndexSnapshot& snap, std::span<const TestFiles::Candidate> candidates,
-                    std::span<const std::uint32_t> nodes, TestEvidence& out) {
-    std::vector<std::string_view> names;
-    for (const auto node : nodes) {
-        if (const auto row = snap.graph().ref(node).row; row != kNoIndex) {
-            names.push_back(snap.symbols().name(row));
+/// Who uses `node` by an edge that is not certain.
+std::vector<std::uint32_t> guesses_of(const IndexSnapshot& snap, std::uint32_t node) {
+    std::vector<std::uint32_t> out;
+    for (const QueryEdge& e : uses_of(snap, node)) {
+        if (is_dependency(e.kind) && !certain(e)) {
+            out.push_back(e.node);
         }
     }
-    for (const auto& candidate : candidates) {
-        if (candidate.excluded || (candidate.non_test && !candidate.mentions(names))) {
-            continue;
-        }
-        if (candidate.runnable && candidate.mentions(names)) {
-            out.possible.push_back(
-                {kNoIndex, {}, TestClue::bounded_prefix, std::string(candidate.path)});
-        } else {
-            out.over_limit.emplace_back(candidate.path);
-        }
-    }
+    return out;
 }
+
+/// The tests over the size limit, which are in no index, for an answer about some changes.
+class LargeTests {
+public:
+    LargeTests(const IndexSnapshot& snap, const TestFiles& tests, const NameScan& scan)
+        : snap_(snap), scan_(scan),
+          candidates_(tests.over_limit(scan.root, scan.expired, scan.stop)) {}
+
+    bool any() const noexcept { return !candidates_.empty(); }
+
+    /// One more change, of `seeds`, and what the walk from there came by. `guesses`: what else may
+    /// depend on it. `gone`: what it takes away.
+    void ask(std::span<const std::uint32_t> seeds, const FarTests& far,
+             std::span<const std::uint32_t> guesses, std::span<const std::string> gone) {
+        if (!any()) {
+            return;
+        }
+        const auto named = [&](std::span<const std::uint32_t> nodes) {
+            return both_of(names_to_look_for(snap_, nodes), files_to_look_for(snap_, nodes));
+        };
+        auto& names = asked_.emplace_back();
+        std::vector<std::string_view> changed = names_of(seeds);
+        std::ranges::transform(gone, std::back_inserter(changed), last_name);
+        names.change = both_of(changed, files_to_look_for(snap_, seeds));
+        names.all = both_of(names.change, both_of(named(far.nodes), named(guesses)));
+        names.whole = !far.cut && !far.bounded && !names.all.empty();
+    }
+
+    /// Reads them, once all is asked.
+    void read() {
+        std::vector<std::string_view> names;
+        for (const auto& each : asked_) {
+            names = both_of(names, each.all);
+        }
+        TestFiles::search(scan_.root, names, candidates_, scan_.expired, scan_.stop);
+    }
+
+    /// What they are to the `i`th change.
+    void tell(std::size_t i, TestEvidence& out) const {
+        if (!any()) {
+            return;
+        }
+        const Names& names = asked_[i];
+        for (const auto& each : candidates_) {
+            const bool writes = each.mentions(names.change);
+            if (each.excluded || (each.non_test && !writes)) {
+                continue;
+            }
+            if (each.runnable && writes) {
+                out.possible.push_back(
+                    {kNoIndex, {}, TestClue::bounded_prefix, std::string(each.path)});
+            } else if (writes || !each.searched || !names.whole || each.mentions(names.all)) {
+                out.over_limit.emplace_back(each.path);
+            }
+        }
+    }
+
+private:
+    struct Names {
+        std::vector<std::string_view> change; // who writes one may run what changed
+        std::vector<std::string_view> all;    // and of what depends on it, as far as is known
+        bool whole = false;                   // that is all there is
+    };
+
+    /// The names of `nodes` alone: that a test writes the name of the type says nothing of the
+    /// method.
+    std::vector<std::string_view> names_of(std::span<const std::uint32_t> nodes) const {
+        std::vector<std::string_view> out;
+        for (const auto node : nodes) {
+            if (const auto row = snap_.graph().ref(node).row; row != kNoIndex) {
+                out.push_back(snap_.symbols().name(row));
+            }
+        }
+        return out;
+    }
+
+    const IndexSnapshot& snap_;
+    const NameScan& scan_;
+    std::vector<TestFiles::Candidate> candidates_;
+    std::vector<Names> asked_;
+};
 
 } // namespace
 
@@ -273,12 +344,17 @@ TestEvidence test_evidence(const IndexSnapshot& snap, const Impact& impact, cons
     out.proven = impact.proven_tests;
     out.cut = impact.cut;
     out.any_indexed = tests.any_runs();
-    const auto candidates = tests.over_limit(scan.root, scan.expired, scan.stop);
-    if (!out.any_indexed) {
-        add_over_limit(snap, candidates, impact.seeds, out);
+    LargeTests large(snap, tests, scan);
+    if (!out.any_indexed && !large.any()) {
         return out;
     }
     const auto far = tests_to_the_end(snap, tests, impact.seeds, far_steps, scan.expired);
+    large.ask(impact.seeds, far, impact.guesses, impact.gone);
+    large.read();
+    if (!out.any_indexed) {
+        large.tell(0, out);
+        return out;
+    }
     add_far(snap, far, out);
     auto changed = by_symbol(snap, impact.seeds);
     std::set<std::uint32_t> seen;
@@ -319,7 +395,7 @@ TestEvidence test_evidence(const IndexSnapshot& snap, const Impact& impact, cons
     }
     found.add_files(far.by_instance, TestClue::instance);
     out.possible = found.take();
-    add_over_limit(snap, candidates, named, out);
+    large.tell(0, out);
     return out;
 }
 
@@ -329,22 +405,26 @@ std::vector<TestEvidence> test_evidence(const IndexSnapshot& snap,
     const TestFiles tests(snap);
     const bool any = tests.any_runs();
     std::vector<TestEvidence> out(nodes.size());
-    const auto candidates = tests.over_limit(scan.root, scan.expired, scan.stop);
+    LargeTests large(snap, tests, scan);
+    std::vector<FarTests> far;
+    for (std::size_t i = 0; i < nodes.size() && (any || large.any()); ++i) {
+        far.push_back(tests_to_the_end(snap, tests, nodes.subspan(i, 1), far_steps / nodes.size(),
+                                       scan.expired));
+        large.ask(nodes.subspan(i, 1), far.back(), guesses_of(snap, nodes[i]), {});
+    }
+    large.read();
     if (!any) {
         for (std::size_t i = 0; i < nodes.size(); ++i) {
             out[i].any_indexed = false;
-            add_over_limit(snap, candidates, nodes.subspan(i, 1), out[i]);
+            large.tell(i, out[i]);
         }
         return out;
     }
     const auto reached = tests_reaching(snap, nodes, depth, scan.expired);
-    std::vector<FarTests> far;
     for (std::size_t i = 0; i < nodes.size(); ++i) {
         out[i].proven = reached[i].proven;
         out[i].cut = reached[i].cut;
-        far.push_back(tests_to_the_end(snap, tests, nodes.subspan(i, 1), far_steps / nodes.size(),
-                                       scan.expired));
-        add_far(snap, far.back(), out[i]);
+        add_far(snap, far[i], out[i]);
     }
     const bool zero =
         std::ranges::any_of(out, [](const TestEvidence& each) { return each.proven.empty(); });
@@ -366,7 +446,7 @@ std::vector<TestEvidence> test_evidence(const IndexSnapshot& snap,
         }
         found.add_files(far[i].by_instance, TestClue::instance);
         out[i].possible = found.take();
-        add_over_limit(snap, candidates, nodes.subspan(i, 1), out[i]);
+        large.tell(i, out[i]);
     }
     return out;
 }

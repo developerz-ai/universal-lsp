@@ -194,8 +194,6 @@ bool seen_in_other_files(const NameSubject& subject) {
 void pass_over_large(const IndexSnapshot& snap, const NameScan& scan, const Pass& pass,
                      const FileJudge& judge, std::span<const std::size_t> members, ScanTime& time,
                      ScanMisses& misses, std::vector<NameUses>& out) {
-    constexpr std::uintmax_t most_searched = std::uintmax_t{64}
-                                             << 20; // else it is told unlooked at
     const auto& large = snap.status().too_large;
     if (large == nullptr || scan.only) {
         return;
@@ -216,7 +214,7 @@ void pass_over_large(const IndexSnapshot& snap, const NameScan& scan, const Pass
             continue; // gone since
         }
         std::optional<std::vector<std::size_t>> named; // of one that cannot be read nobody knows
-        if (!failed && size <= most_searched) {
+        if (!failed && size <= kMostSearched) {
             if (const FileText text(scan, file.path); text.present()) {
                 named = judge.writers(text.view());
             }

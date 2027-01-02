@@ -407,8 +407,8 @@ fewer lines than its header counts, `gone` what it renames or deletes, with wher
 name. `goneUnread` counts the files of `diff` that there was no time to read for that, and `goneCut` is
 true where the time ended before every file was asked who writes those names.
 
-`testFilesOverLimit` names workspace-relative test candidates over 4 MiB that were not fully
-searched and lack positive evidence for this change. A test with `why: "bounded_prefix"` has a
+`testFilesOverLimit` names workspace-relative test candidates over 4 MiB that do not name the change, and
+were not searched to their end or name what depends on it. A test with `why: "bounded_prefix"` has a
 name match in the bytes read, not a proven dependency. It has a path and no indexed line numbers.
 
 `ulsp/impact` and `ulsp/explore` answer from one folder: `folder` (its URI), else the first. A

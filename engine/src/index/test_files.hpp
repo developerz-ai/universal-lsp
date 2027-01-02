@@ -141,7 +141,11 @@ public:
         bool excluded = false;
         bool non_test = false; // a source prefix has no test evidence; not a claim about its tail
         bool unknown = false;  // unread, and its name is of no language there is
+        /// Of search(): the names that its text writes, and whether all of it was searched.
+        std::vector<std::string_view> written{};
+        bool searched = false;
 
+        /// Whether search() found one of `names`, which are sorted.
         bool mentions(std::span<const std::string_view> names) const;
     };
 
@@ -150,6 +154,13 @@ public:
     std::vector<Candidate> over_limit(const std::filesystem::path& root,
                                       const std::function<bool()>& expired = {},
                                       std::stop_token stop = {}) const;
+
+    /// Looks in the whole text of each of `candidates` whose prefix was read for `names`: sorted,
+    /// each once, and they outlive the candidates. Of one that there is no time to read to its end
+    /// the prefix has to do.
+    static void search(const std::filesystem::path& root, std::span<const std::string_view> names,
+                       std::vector<Candidate>& candidates,
+                       const std::function<bool()>& expired = {}, std::stop_token stop = {});
 
 private:
     bool plausible_test(std::string_view path, std::string_view language) const;
@@ -172,6 +183,25 @@ private:
     mutable std::vector<Known> by_path_;      // by file: asked of each edge of a walk
     mutable std::vector<Known> runs_by_path_; // by file: asked again for each that gives something
 };
+
+/// What a test writes that runs one of `nodes`, sorted, each once: the names of definitions, and of
+/// the types that methods are of, for a framework may call those.
+std::vector<std::string_view> names_to_look_for(const IndexSnapshot& snap,
+                                                std::span<const std::uint32_t> nodes);
+
+/// The names by which code loads the files that are among `nodes` themselves: `till` of till.py,
+/// and of till/__init__.py.
+std::vector<std::string_view> files_to_look_for(const IndexSnapshot& snap,
+                                                std::span<const std::uint32_t> nodes);
+
+/// The last name of a qualified one that no row has any more: `open` of `Till#open`.
+inline std::string_view last_name(std::string_view qualified) {
+    return qualified.substr(qualified.find_last_of(".:#\\") + 1); // npos + 1 is 0
+}
+
+/// Of both, sorted, each once.
+std::vector<std::string_view> both_of(std::span<const std::string_view> a,
+                                      std::span<const std::string_view> b);
 
 } // namespace ulsp::indexer
 

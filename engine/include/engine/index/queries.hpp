@@ -208,6 +208,8 @@ struct Impact {
     std::vector<std::uint32_t> guesses;
     /// Where the name of what the change takes away is still written.
     std::vector<GoneUse> written;
+    /// Those names, qualified.
+    std::vector<std::string> gone;
     /// More depend on it, further away than the depth asked for.
     bool deeper = false;
     /// Dependents only an edge that is not `certain` reaches, not followed

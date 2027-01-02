@@ -84,16 +84,18 @@ open is one as well, and every answer is about all of its places, which it lists
 
 ## Test selection in CI
 
-The 4 MiB index limit still applies. A test above it can appear in the selection on bounded
-prefix evidence, but never in `--sure` on that evidence. A prefix miss does not rule a test out:
-`affected` names unresolved candidates on stderr and in JSON `test_files_over_limit`, and exits 1.
-`impact` names them too, and its exit code says nothing of them.
+The 4 MiB index limit still applies. A test above it is in no index, and its text is searched for the
+names of what the change reaches: one that has a name is in the selection, but never in `--sure` on that
+evidence, and one that has none is no doubt. What is not known stays named, on stderr and in JSON
+`test_files_over_limit`, and exits 1: where every test may break, where the file is over 64 MiB or could not
+be read, and where the time ended first. `impact` names them too, and one that only writes the name of what
+depends on the change; its exit code says nothing of them.
 CI should fall back to its full test command rather than treat that partial list as exhaustive.
 An empty `--sure` list does not mean it is safe to skip tests when coverage is incomplete.
-A candidate needs a test path, or test evidence in its prefix. A file in a language that no plugin
-reads is data, and none, once its beginning was read: 64 files and two seconds of parsing are the
-most an answer spends on them, and a candidate past that is named as well. Inline tests beyond that
-prefix cannot be discovered. Non-test sources that mention a reached name remain in `too_large`, not
+A candidate needs a test path, or test evidence in its first 8 KiB. A file in a language that no plugin
+reads is data, and none, once its beginning was read: 64 files, two seconds of parsing and two of
+searching are the most an answer spends on them, and a candidate past that is named as well. Inline tests
+beyond the first 8 KiB cannot be discovered. Non-test sources that mention a reached name remain in `too_large`, not
 `test_files_over_limit`.
 
 ```bash
@@ -196,7 +198,7 @@ A list that is not every test file and is over half of them, 20 or more, says so
 | `--limit` cut the list; `--depth` stopped the walk                                                           | `truncated`, `deeper`   |
 | a changed file that may be a test is not in the index: no plugin reads its language, it is excluded          | `tests_not_indexed`     |
 | a file over the size limit, so in no index, has a name the change reaches or, with `all`, a test's path      | `too_large`             |
-| a test over the size limit: its first 8 KiB do not name the change, or were not read                         | `test_files_over_limit` |
+| a test over the size limit that names nothing the change reaches, with `all`, or was not read to its end     | `test_files_over_limit` |
 | the diff is cut in a hunk, or in a head, of a hunk or a file (`\| head`, an output limit): lines are missing | `cut`                   |
 | it should be every test file, and the index knows none                                                       | `all`, `total` 0        |
 

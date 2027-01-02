@@ -9,10 +9,14 @@
 #include "engine/core/path_encoding.hpp"
 #include "engine/index/extract_job.hpp"
 #include "engine/workspace/defaults.hpp"
+#include "index/large_text.hpp"
 #include "index/name_pages.hpp"
+#include "index/name_subject.hpp"
 #include "index/parse_budget.hpp"
 #include "index/workspace_words.hpp"
 
+#include <algorithm>
+#include <array>
 #include <filesystem>
 #include <ranges>
 #include <system_error>
@@ -291,22 +295,101 @@ std::vector<TestFiles::Candidate> TestFiles::over_limit(const std::filesystem::p
     return out;
 }
 
+void TestFiles::search(const std::filesystem::path& root, std::span<const std::string_view> names,
+                       std::vector<Candidate>& candidates, const std::function<bool()>& expired,
+                       std::stop_token stop) {
+    if (names.empty()) {
+        return;
+    }
+    const AskedWords asked(names);
+    const analysis::parse::TimeLimit limit(kNamesTime); // for all of them, as in over_limit()
+    const auto go_on = [&] {
+        return !stop.stop_requested() && !limit.over() && (!expired || !expired());
+    };
+    for (Candidate& each : candidates) {
+        if (each.prefix.empty()) {
+            continue;
+        }
+        NamesInPieces text(asked, names);
+        each.searched = read_in_blocks(root, core::path_from_utf8(each.path), text, go_on);
+        if (!each.searched) {
+            text.begin_anew();
+            static_cast<void>(text.add(each.prefix, false));
+        }
+        each.written = text.written();
+    }
+}
+
 bool TestFiles::Candidate::mentions(std::span<const std::string_view> names) const {
-    const std::string_view text = prefix;
-    return std::ranges::any_of(names, [&](std::string_view name) {
-        if (name.empty()) {
-            return false;
+    return std::ranges::any_of(
+        written, [&](std::string_view name) { return std::ranges::binary_search(names, name); });
+}
+
+namespace {
+
+/// Sorts `names` and leaves each once.
+std::vector<std::string_view> each_once(std::vector<std::string_view> names) {
+    std::ranges::sort(names);
+    const auto again = std::ranges::unique(names);
+    names.erase(again.begin(), again.end());
+    if (!names.empty() && names.front().empty()) {
+        names.erase(names.begin());
+    }
+    return names;
+}
+
+/// What code loads the file at `path` by. One of Go comes with its package.
+std::string_view loaded_as(std::string_view path, bool go) {
+    constexpr std::array<std::string_view, 4> of_the_directory{"__init__", "index", "init", "mod"};
+    const auto begin = path.rfind('/') + 1; // npos + 1 is 0
+    const auto name = path.substr(begin);
+    const auto dot = name.rfind('.');
+    const auto stem = name.substr(0, dot == 0 ? name.npos : dot);
+    if (begin == 0 ||
+        !(go || std::ranges::find(of_the_directory, stem) != of_the_directory.end())) {
+        return stem;
+    }
+    const auto directory = path.substr(0, begin - 1);
+    return directory.substr(directory.rfind('/') + 1);
+}
+
+} // namespace
+
+std::vector<std::string_view> names_to_look_for(const IndexSnapshot& snap,
+                                                std::span<const std::uint32_t> nodes) {
+    const auto& t = snap.symbols();
+    std::vector<std::string_view> out;
+    for (const auto node : nodes) {
+        const auto row = snap.graph().ref(node).row;
+        if (row == kNoIndex) {
+            continue;
         }
-        using analysis::extract::name_byte;
-        for (auto at = text.find(name); at != text.npos; at = text.find(name, at + 1)) {
-            const auto end = at + name.size();
-            if ((at == 0 || !name_byte(text[at - 1])) && end < text.size() &&
-                !name_byte(text[end])) {
-                return true;
-            }
+        out.push_back(t.name(row));
+        if (const auto type = type_of_member(snap, row);
+            type != analysis::index::SymbolTable::kNoRow) {
+            out.push_back(t.name(type));
         }
-        return false;
-    });
+    }
+    return each_once(std::move(out));
+}
+
+std::vector<std::string_view> files_to_look_for(const IndexSnapshot& snap,
+                                                std::span<const std::uint32_t> nodes) {
+    std::vector<std::string_view> out;
+    for (const auto node : nodes) {
+        if (const auto& ref = snap.graph().ref(node); ref.row == kNoIndex) {
+            const auto& record = *snap.files()[ref.file];
+            out.push_back(loaded_as(record.path, record.language() == "go"));
+        }
+    }
+    return each_once(std::move(out));
+}
+
+std::vector<std::string_view> both_of(std::span<const std::string_view> a,
+                                      std::span<const std::string_view> b) {
+    std::vector<std::string_view> out(a.begin(), a.end());
+    out.insert(out.end(), b.begin(), b.end());
+    return each_once(std::move(out));
 }
 
 } // namespace ulsp::indexer

@@ -117,6 +117,38 @@ TEST(TypesSolver, AnExponentialTermIsBoundedByTheBudget) {
     (void)show(s, solver, xs.front()); // zonk is depth-capped: returns
 }
 
+// A read of a raw `Box<T0, .., T999>` makes as many variables, and so does a call of a method with
+// as many type parameters. Nothing was paid for them: a file of 120 KB took 4 GB.
+TEST(TypesSolver, EachVariableThatItMakesIsPaidFor) {
+    constexpr std::uint64_t kBudget = 20'000;
+    constexpr int kUses = 200;
+    for (const bool method : {false, true}) {
+        TypeStore s;
+        Solver solver(s, kBudget);
+        std::vector<TermId> many;
+        for (int i = 0; i < 1000; ++i) {
+            many.push_back(s.fresh_var(0));
+        }
+        const auto value = s.intern("value");
+        const auto box = s.nominal(s.intern("Box"));
+        auto& klass = solver.klass(s.intern("Box"));
+        klass.params = many;
+        klass.members.emplace(value, many.front());
+        const auto pick = solver.method(std::span(many).first(1), many.front(), many);
+        for (int i = 0; i < kUses; ++i) {
+            if (method) {
+                solver.add_call(pick, {}, s.fresh_var(0), here());
+            } else {
+                solver.add_read(box, value, s.fresh_var(0), here());
+            }
+        }
+        const auto before = s.var_count();
+        solver.finish();
+        EXPECT_LE(s.var_count() - before, kBudget) << method;
+        EXPECT_TRUE(solver.exhausted()) << method;
+    }
+}
+
 TEST(TypesSolver, AConflictMakesTheVariablesUnknownNotOneSide) {
     TypeStore s;
     Solver solver(s, kDefaultBudget);

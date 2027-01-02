@@ -7,6 +7,7 @@
 #include "engine/index/queries.hpp"
 #include "engine/render/uses.hpp"
 #include "index/mutation_safety.hpp"
+#include "index/side_by_side.hpp"
 #include "index/taken_beside.hpp"
 #include "index/taken_names.hpp"
 #include "mcp/tools/rename_modules.hpp"
@@ -14,7 +15,11 @@
 #include <algorithm>
 #include <cstdint>
 #include <iterator>
+#include <map>
+#include <optional>
+#include <ranges>
 #include <span>
+#include <string>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -115,6 +120,90 @@ std::vector<std::uint32_t> heads_of(const indexer::IndexSnapshot& snap,
         }
     }
     return out;
+}
+
+/// What becomes of the calls of two functions that may stand side by side by one name, the one that
+/// says the most last.
+enum class Calls : std::uint8_t {
+    stay,       // none passes what both can take
+    unknown,    // nobody can tell by what the two are
+    may_move,   // some may
+    type_first, // Rust's: of a method of a trait and one that the type has itself, that one runs
+};
+
+Calls calls_beside(const indexer::IndexSnapshot& snap, std::span<const std::uint32_t> nodes,
+                   const TakenBeside& taken) {
+    constexpr unsigned most = 32; // that anybody passes
+    const auto defined = [&](indexer::Row row) {
+        return indexer::DefinedIn{&snap.files()[snap.row_file(row)]->extracted->surface(),
+                                  snap.row_def(row)};
+    };
+    // An extension of C# has what it extends among those that it takes.
+    const auto plain = [](const indexer::DefinedIn& of) {
+        return analysis::extract::callable(of.facts->defs.kind[of.def]) &&
+               (of.facts->defs.modifiers[of.def] & analysis::extract::modifier::receiver) == 0;
+    };
+    const auto other = defined(taken.row);
+    bool unknown = false;
+    for (const auto node : nodes) {
+        const auto own = defined(snap.graph().ref(node).row);
+        if (!plain(own) || !plain(other) ||
+            indexer::side_by_side(own, other) != indexer::SideBySide::perhaps) {
+            unknown = true;
+        } else if (own.facts->language == "rust") { // of two traits the compiler asks which
+            if (own.facts->receiver_of(own.def).empty() !=
+                other.facts->receiver_of(other.def).empty()) {
+                return Calls::type_first;
+            }
+            unknown = true;
+        } else if (std::ranges::any_of(std::views::iota(0U, most), [&](unsigned passed) {
+                       return indexer::can_take(own, passed) && indexer::can_take(other, passed);
+                   })) {
+            return Calls::may_move;
+        } else if (own.facts->language == "cpp" && taken.where != TakenBeside::Where::there) {
+            unknown = true; // the one below hides the other, whatever that takes
+        }
+    }
+    return unknown ? Calls::unknown : Calls::stay;
+}
+
+/// Under the list of `beside`: which of them a call may run from then on, and which none does, for
+/// those of `others` that tell. And what to do, where there is one to look at.
+std::string what_calls_run(const ToolEnv& env, std::span<const std::uint32_t> nodes,
+                           const std::vector<TakenBeside>& others,
+                           const std::vector<NameUse>& beside) {
+    const auto& snap = *env.snap;
+    std::map<Calls, std::vector<std::string>> by_calls;
+    for (const NameUse& use : beside) {
+        std::optional<Calls> most;
+        for (const auto& each : others) {
+            const auto its = as_use(snap, each);
+            if (its.file == use.file && its.line == use.line) {
+                most = std::max(most.value_or(Calls::stay), calls_beside(snap, nodes, each));
+            }
+        }
+        by_calls[most.value_or(Calls::unknown)].push_back(snap.files()[use.file]->path + ":" +
+                                                          std::to_string(use.line + 1));
+    }
+    std::string out;
+    for (const auto& [calls, what] :
+         {std::pair{Calls::type_first,
+                    "what a type has itself wins over what a trait gives it, so a call on a value "
+                    "may run the other of the two from then on: "},
+          std::pair{Calls::may_move, "takes as many arguments, so a call may run the other of the "
+                                     "two from then on: "},
+          std::pair{Calls::stay, "takes another number of arguments, so no call changes: "}}) {
+        constexpr std::size_t shown = 8;
+        const auto& places = by_calls[calls];
+        for (std::size_t i = 0; i < std::min(places.size(), shown); ++i) {
+            out += (i == 0 ? what : ", ") + places[i];
+        }
+        out += places.size() > shown ? " +" + std::to_string(places.size() - shown) + " more" : "";
+        out += places.empty() ? "" : "\n";
+    }
+    return by_calls[Calls::stay].size() == beside.size()
+               ? out
+               : out + "fix: read those: where one use could mean either, choose another name\n";
 }
 
 /// What `row` is called then: `class` by the new name `@class`.
@@ -224,7 +313,7 @@ TakenName taken_name(const ToolEnv& env, const RenameParams& params,
                             : std::string()) +
                 list(env, meant, title + ", as keep says that it may be", "") +
                 list(env, found.beside, title + ", and may stand beside it",
-                     "fix: read those: where one use could mean either, choose another name\n") +
+                     what_calls_run(env, nodes, others, found.beside)) +
                 (found.more_beside ? title + ", and may stand beside it at more places than an "
                                              "answer lists\n"
                                    : std::string()) +

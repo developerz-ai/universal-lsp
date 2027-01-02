@@ -7,10 +7,10 @@
 // calls their `self` so, whose attributes are its class's as well. Of 1,762 such methods in Django,
 // Home Assistant and Spark 110 have no `@classmethod`, and `cls` is a class in each.
 //
-// It is none in a `@staticmethod` but `__new__`, for that is one anyway; where it takes all there
-// is,
-// `*cls`; and where the method gives the name to something else as well, `cls = other` or `for cls
-// in all`, in a comprehension or a `lambda` too: which of them a use means is not looked at.
+// It is none in a `@staticmethod`, by whatever name the file has for that, but `__new__`, for that
+// is one anyway; where it takes all there is, `*cls`; and where the method gives the name to
+// something else as well, `cls = other` or `for cls in all`, in a comprehension or a `lambda` too:
+// which of them a use means is not looked at.
 #ifndef ULSP_ANALYSIS_SRC_EXTRACT_CALLED_ON_HPP
 #define ULSP_ANALYSIS_SRC_EXTRACT_CALLED_ON_HPP
 

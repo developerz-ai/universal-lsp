@@ -233,5 +233,68 @@ TEST_F(LspUnsavedAccessors, APropertyOfAnotherValueRunsTheAccessorOfTheFirstNoMo
     called({});
 }
 
+/// `~q(bar)` is a call of `sigil_q`, and `port.level = 1` one of `level=`: the code says neither.
+class LspSpelledOtherwise : public LspBuffers {
+protected:
+    void SetUp() override {
+        show({{"lib/quay.ex", "defmodule Quay do\n  def sigil_q(term, _), do: term\nend\n"},
+              {"lib/user.ex", user("User")},
+              {"lib/port.rb", "class Port\n  def level=(to)\n    @to = to\n  end\nend\n"},
+              {"lib/dock.rb", dock("moor")}});
+    }
+
+    static std::string user(const std::string& name) {
+        return "defmodule " + name + " do\n  import Quay\n  def one, do: ~q(bar)\nend\n";
+    }
+
+    static std::string dock(const std::string& name) {
+        return "require_relative 'port'\n\ndef " + name +
+               "\n  port = Port.new\n  port.level = 1\nend\n";
+    }
+
+    Places callers(const Loc& from) {
+        const auto& [path, line, character] = from;
+        return hierarchy_ends("incomingCalls", path, line, character);
+    }
+
+    /// `of`, one place to the right: what stands behind the `~` or the dot.
+    Loc behind(const std::string& path, const std::string& of) const {
+        auto at = spot(path, of);
+        ++std::get<2>(at);
+        return at;
+    }
+};
+
+TEST_F(LspSpelledOtherwise, AUseIsOneInAnEditedTextToo) {
+    for (const bool edited : {false, true}) {
+        SCOPED_TRACE(edited);
+        if (edited) {
+            edit("lib/user.ex", "defmodule", "# said\ndefmodule");
+            edit("lib/dock.rb", "require", "# said\nrequire");
+        }
+        const auto sigil = spot("lib/quay.ex", "sigil_q");
+        EXPECT_EQ(references(sigil), (Places{sigil, behind("lib/user.ex", "~q")}));
+        EXPECT_EQ(callers(sigil), Places{spot("lib/user.ex", "one")});
+        const auto setter = spot("lib/port.rb", "level=");
+        const auto use = behind("lib/dock.rb", ".level");
+        EXPECT_EQ(references(setter), (Places{use, setter}));
+        EXPECT_EQ(callers(setter), Places{spot("lib/dock.rb", "moor")});
+        EXPECT_EQ(definition("lib/dock.rb", std::get<1>(use), std::get<2>(use)), Places{setter});
+    }
+}
+
+TEST_F(LspSpelledOtherwise, AUseIsOneInATextThatWasNeverSaved) {
+    create("lib/late.ex", user("Late"));
+    create("lib/late.rb", dock("tow"));
+    const auto sigil = spot("lib/quay.ex", "sigil_q");
+    EXPECT_EQ(references(sigil),
+              (Places{behind("lib/late.ex", "~q"), sigil, behind("lib/user.ex", "~q")}));
+    EXPECT_EQ(callers(sigil), (Places{spot("lib/late.ex", "one"), spot("lib/user.ex", "one")}));
+    const auto setter = spot("lib/port.rb", "level=");
+    EXPECT_EQ(references(setter),
+              (Places{behind("lib/dock.rb", ".level"), behind("lib/late.rb", ".level"), setter}));
+    EXPECT_EQ(callers(setter), (Places{spot("lib/dock.rb", "moor"), spot("lib/late.rb", "tow")}));
+}
+
 } // namespace
 } // namespace ulsp::test

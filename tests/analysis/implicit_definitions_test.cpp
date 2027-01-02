@@ -455,4 +455,22 @@ TEST(ImplicitDefinitions, WhatALanguageRunsOfAModuleAndAScript) {
               Names{"method _init"});
 }
 
+/// Godot calls a method of a node by its name, and what every object has. In a script that is built
+/// on no node `_process` is a name like any other.
+TEST(ImplicitDefinitions, WhatGodotCallsByItsName) {
+    const std::string body = "func _process(delta):\n\tpass\nfunc _to_string():\n\treturn ''\n"
+                             "func _helper():\n\tpass\nstatic func _input(x):\n\tpass\n";
+    const Names both{"function _process", "function _to_string"};
+    EXPECT_EQ(implicit("gdscript", "extends Node\n" + body), both);
+    EXPECT_EQ(implicit("gdscript", "@tool\nclass_name Till extends Control\n" + body), both);
+    EXPECT_EQ(implicit("gdscript", "class_name Till\nextends \"res://base.gd\"\n" + body), both);
+    EXPECT_EQ(implicit("gdscript", "class_name Till\n" + body), Names{"function _to_string"});
+    EXPECT_EQ(implicit("gdscript", "extends Resource\n" + body), Names{"function _to_string"});
+    EXPECT_EQ(implicit("gdscript",
+                       "extends Resource\nclass In extends Node2D:\n\tfunc _draw():\n\t\tpass\n"
+                       "class Out:\n\tfunc _draw():\n\t\tpass\n"
+                       "static func _static_init():\n\tpass\n"),
+              (Names{"method In._draw", "function _static_init"}));
+}
+
 } // namespace

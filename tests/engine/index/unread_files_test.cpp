@@ -28,14 +28,14 @@ protected:
     }
 
     void TearDown() override {
-        for (const char* path : {"app/big", kShut, kRules, kScript, kPipfile}) {
+        for (const char* path : {"app/big", kShut, kRules, kScript, kPipfile, kBinding}) {
             std::error_code none;
             fs::permissions(repo() / path, fs::perms::owner_all, none);
         }
     }
 
     std::unique_ptr<indexer::WorkspaceIndex> index_to_ask() override {
-        for (const char* path : {kShut, kRules, kScript, kPipfile}) {
+        for (const char* path : {kShut, kRules, kScript, kPipfile, kBinding}) {
             if (fs::exists(repo() / path)) {
                 fs::permissions(repo() / path, fs::perms::none);
             }
@@ -47,6 +47,7 @@ protected:
     static constexpr const char* kRules = "app/gen/.gitignore";
     static constexpr const char* kScript = "bin/deploy";
     static constexpr const char* kPipfile = "Pipfile";
+    static constexpr const char* kBinding = "tools/bind.py";
 
     /// `line`, and more after it than an index takes of one file.
     static std::string too_large(const std::string& line) {
@@ -108,6 +109,19 @@ TEST_F(UnreadFiles, AScriptWithoutAnExtensionMayUseEveryName) {
     EXPECT_EQ(paths(*snap_->status().unreadable), Paths{kScript});
     EXPECT_EQ(paths(scan("total").unreadable), Paths{kScript});
     EXPECT_FALSE(scan("total").none());
+}
+
+// Python takes a function of C out of its library by the name alone, and one that is `static` is in
+// none.
+TEST_F(UnreadFiles, OneOfAnotherLanguageMayUseWhatCLinks) {
+    load({{"till.c", "int till_open(void) { return 1; }\nstatic int own(void) { return 2; }\n"
+                     "int go(void) { return own(); }\n"},
+          {kScript, "#!/bin/sh\n"},
+          {kBinding, "import ctypes\n\nctypes.CDLL(\"libtill.so\").till_open()\n"}});
+    ASSERT_NE(snap_->status().unreadable, nullptr);
+    EXPECT_EQ(paths(*snap_->status().unreadable), (Paths{kScript, kBinding}));
+    EXPECT_EQ(paths(scan("till_open").unreadable), (Paths{kScript, kBinding}));
+    EXPECT_EQ(paths(scan("own").unreadable), Paths{}) << "no other file can name it";
 }
 
 // `!keep.gen.py` was not read, so the file it brings back was not in the index, and `total` had

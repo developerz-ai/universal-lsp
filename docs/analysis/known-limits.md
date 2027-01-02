@@ -645,8 +645,9 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   channel gives, a `tc.Meta` of a `tc` from a list of structs without a name, `type Case = api.Pod`. So it
   does where an import leads to no indexed package, and where a struct on the way embeds one that is not
   here. In a file that names a struct with a field `Meta` of its own, and none that embeds the type, it
-  does not ask: the line is left as it is, and told. In an unsaved document the structs are those of the
-  last save. Generated files are not indexed, so they are to be generated anew.
+  does not ask: the line is left as it is, and told, but for a function that names the type itself. So is
+  each `x.Meta` of a type that no struct is seen to embed. In an unsaved document the structs are those of
+  the last save. Generated files are not indexed, so they are to be generated anew.
 - **Rust: `rows[span]` is taken for one row where `span` is a variable.** Only a range written
   there (`rows[1..]`) is seen to give a part of the list. It matters for a type that has a method
   a slice has too.

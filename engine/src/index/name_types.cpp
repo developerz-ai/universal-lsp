@@ -310,14 +310,14 @@ bool of_ours(const IndexSnapshot& snap, std::string_view name, const NameSubject
 /// Whether type `name`, one of this workspace, or a base of it has another member of the subject's
 /// name.
 bool gives_one(const IndexSnapshot& snap, std::string_view name, const NameSubject& subject) {
-    return std::ranges::any_of(built_on(snap, name),
+    return std::ranges::any_of(built_on(snap, name, subject.language),
                                [&](std::string_view each) { return subject.namesake_in(each); });
 }
 
 /// Whether a base of it is not here, and may have whatever there is.
-bool built_on_unseen(const IndexSnapshot& snap, std::string_view name) {
+bool built_on_unseen(const IndexSnapshot& snap, std::string_view name, const NameSubject& subject) {
     const auto& t = snap.symbols();
-    return std::ranges::any_of(built_on(snap, name), [&](std::string_view each) {
+    return std::ranges::any_of(built_on(snap, name, subject.language), [&](std::string_view each) {
         return std::ranges::any_of(snap.exact(each), [&](Row row) {
             return t.name(row) == each && names_type(t.kind[row]) &&
                    snap.base_names().open_ended(snap, snap.row_node(row));
@@ -339,9 +339,20 @@ std::optional<std::string_view> FileNames::written_on(const NameSubject& subject
                : std::nullopt;
 }
 
-/// Whether one of the types is a base of the other, or they are one.
+/// Whether one of the types is a base of the other, or they are one: `type` as this file writes it.
+/// By their names, and where those say so by what the index proves that the file means.
 bool FileNames::related(std::string_view type, const NameSubject& subject) const {
-    return words_.related(type, subject.owner);
+    if (!words_.related(type, subject.owner)) {
+        return false;
+    }
+    const Row own = type_of_member(snap_, snap_.graph().ref(subject.nodes.front()).row);
+    if (own == kNoIndex || !as_indexed() || snap_.symbols().name(own) != subject.owner) {
+        return true;
+    }
+    if (!types_) {
+        types_.emplace(snap_, file_, *facts_);
+    }
+    return types_->related(type, own).value_or(true);
 }
 
 bool FileNames::overloads(const NameSubject& subject) const {
@@ -354,7 +365,7 @@ bool FileNames::overloads(const NameSubject& subject) const {
 }
 
 bool FileNames::beside_its_own(std::string_view type, const NameSubject& subject) const {
-    return overloads(subject) && is_built_on(snap_, type, subject.owner);
+    return overloads(subject) && is_built_on(snap_, type, subject.owner, subject.language);
 }
 
 bool FileNames::companion(std::string_view name) const {
@@ -436,7 +447,7 @@ ByType FileNames::by_type(std::string_view written, const NameSubject& subject) 
     const bool foreign =
         on && !stands_alone(*on, subject.language) && !of_ours(snap_, *on, subject);
     const auto may_be = [&](std::string_view word) {
-        return words_.related(word, on ? *on : std::string_view(subject.owner)) ||
+        return (on ? words_.related(word, *on) : related(word, subject)) ||
                tables().may_be_parameter(word);
     };
     if (any_word(written, may_be)) {
@@ -468,7 +479,7 @@ ByType FileNames::by_type(std::string_view written, const NameSubject& subject) 
         // A type of ours, and not related. Where neither it nor a base of it has such a member the
         // value is taken for something else there: `if (door is Till) door.open()`.
         const bool own = gives_one(snap_, type, subject);
-        const bool unseen = !own && built_on_unseen(snap_, type);
+        const bool unseen = !own && built_on_unseen(snap_, type, subject);
         it->second = !own && foreign && (unseen || on->empty()) ? ByType::open
                      : own || unseen                            ? ByType::another
                                                                 : ByType::presumed;

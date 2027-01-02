@@ -109,7 +109,8 @@ struct AffectedTests {
     /// Those of them that proven edges alone tie to the change, the nearest first. A test may
     /// break that is not among them.
     std::vector<std::string> sure;
-    /// Test candidates not searched past the indexing limit and not selected on other evidence.
+    /// Tests over the indexing limit that write no name of what the change reaches, and may break
+    /// all the same: where `all`, or where not all of their text was searched.
     std::vector<std::string> over_limit;
     /// Dense nodes, ascending: the classes that have what `sure` is tied to by an association alone
     /// (Rails' `has_many :lines`). A test that names one may use it through that: it is in `files`,

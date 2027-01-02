@@ -16,7 +16,9 @@
 #include "engine/watch/null_watcher.hpp"
 #include "json_page.hpp"
 
+#include <algorithm>
 #include <array>
+#include <cstdint>
 #include <set>
 
 namespace ulsp::test {
@@ -180,7 +182,8 @@ void CliJson::question_commands() {
                              "diff --git a/src/gone.ts b/src/gone.ts\n"
                              "--- a/src/gone.ts\n+++ b/src/gone.ts\n@@ -1,1 +1,1 @@\n-x\n+y\n";
     // src/gone.ts is not indexed, so what depends on it is not in the answer.
-    spit(repo() / "tests/test_over_limit.py", std::string((4U << 20) + 1U, '\n'));
+    spit(repo() / "tests/test_over_limit.py", std::string(9U << 10, '\n'));
+    fs::resize_file(repo() / "tests/test_over_limit.py", (std::uintmax_t{64} << 20) + 1);
     answers("impact", {"impact", "--diff", "-"}, Exit::verdict_false, diff);
     // `tests_not_indexed`, and Bash, whose plugin does not say what a test is.
     answers("affected", {"affected", "tests/run.unheard", "--diff", "-"}, Exit::verdict_false,
@@ -206,10 +209,16 @@ void CliJson::question_commands() {
     answers("impact", {"impact", "--diff", "-"}, Exit::verdict_false, cut);
     answers("affected", {"affected", "--diff", "-"}, Exit::verdict_false, cut);
     const std::string padding(std::size_t{5} << 20, '\n');
-    // A test that only writes the relevant name beyond the prefix remains unresolved.
+    // A test that is too large to be indexed is one of them by a name anywhere in it.
     spit(repo() / "tests/test_large.py", padding + "flip()\n");
     ASSERT_EQ(run({"sync"}).exit, Exit::ok);
-    answers("affected", {"affected", "pkg/coin.py"}, Exit::verdict_false);
+    const auto large_test = run({"affected", "pkg/coin.py", "--json"}).json();
+    const auto with_it = large_test.root().require("data");
+    hold("affected", with_it);
+    EXPECT_TRUE(std::ranges::any_of(with_it.require("paths").elements(), [](const auto& path) {
+        return path.as_string() == "tests/test_large.py";
+    }));
+    EXPECT_TRUE(with_it.require("test_files_over_limit").elements().empty());
     fs::remove(repo() / "tests/test_large.py");
     // A skipped caller outside a test path still belongs to the broader `too_large` field.
     spit(repo() / "native/target.c", "int native_target(void) { return 1; }\n");

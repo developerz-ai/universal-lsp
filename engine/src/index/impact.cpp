@@ -341,6 +341,7 @@ Impact impact(const IndexSnapshot& snap, std::vector<std::uint32_t> seeds, std::
     Impact out;
     for (const GoneDefinition& each : gone) {
         out.written.insert(out.written.end(), each.uses.begin(), each.uses.end());
+        out.gone.push_back(each.name);
     }
     std::sort(seeds.begin(), seeds.end());
     seeds.erase(std::unique(seeds.begin(), seeds.end()), seeds.end());

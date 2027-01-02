@@ -29,6 +29,8 @@ struct FarTests {
     bool cut = false;
     /// The steps were used up first: there may be more.
     bool bounded = false;
+    /// The dense nodes that the walk came by, the seeds too.
+    std::vector<std::uint32_t> nodes;
 };
 
 /// The edges an answer may look at for them. The whole of django has 420,000, and a change of what

@@ -194,8 +194,6 @@ bool seen_in_other_files(const NameSubject& subject) {
 void pass_over_large(const IndexSnapshot& snap, const NameScan& scan, const Pass& pass,
                      const FileJudge& judge, std::span<const std::size_t> members, ScanTime& time,
                      ScanMisses& misses, std::vector<NameUses>& out) {
-    constexpr std::uintmax_t most_searched = std::uintmax_t{64}
-                                             << 20; // else it is told unlooked at
     const auto& large = snap.status().too_large;
     if (large == nullptr || scan.only) {
         return;
@@ -216,7 +214,7 @@ void pass_over_large(const IndexSnapshot& snap, const NameScan& scan, const Pass
             continue; // gone since
         }
         std::optional<std::vector<std::size_t>> named; // of one that cannot be read nobody knows
-        if (!failed && size <= most_searched) {
+        if (!failed && size <= kMostSearched) {
             if (const FileText text(scan, file.path); text.present()) {
                 named = judge.writers(text.view());
             }
@@ -429,7 +427,8 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
         if (const auto shut = unreadable_for(snap, pass); !shut.empty()) {
             for (const auto i : members) {
                 if (seen_in_other_files(*subjects[i])) {
-                    out[i].unreadable = shut;
+                    auto& its = out[i].unreadable; // what the pass at home has is there
+                    its.insert(its.end(), shut.begin(), shut.end());
                 }
             }
         }
@@ -481,6 +480,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
         std::ranges::sort(uses.presumed, by_place);
         std::ranges::sort(uses.taken, by_place);
         std::ranges::sort(uses.aliases, by_place);
+        std::ranges::sort(uses.unreadable, {}, &UnreadFile::path);
         std::ranges::sort(uses.passed_over, {}, &UnreadFile::path);
         const auto again = std::ranges::unique(uses.passed_over, {}, &UnreadFile::path);
         uses.passed_over.erase(again.begin(), again.end()); // one writes both names of a symbol

@@ -2,6 +2,7 @@
 // A module opened in every one of them is one symbol, not as many namesakes for each place.
 #include "../../analysis/held_clock.hpp"
 #include "../index/index_fixture.hpp"
+#include "engine/index/callers.hpp"
 #include "engine/index/name_family.hpp"
 #include "engine/index/name_uses.hpp"
 #include "index/name_subject.hpp"
@@ -464,6 +465,31 @@ TEST_F(NameSteps, WhatAnImportNamesIsLookedForOnceAFile) {
         return taken;
     };
     EXPECT_LE(growth(cost, 100), linear);
+}
+
+// Each use by another name was held against each import and each file that the scope uses: of 2,000
+// modules that all have a `run` a rename of one took its whole time to list its uses.
+TEST_F(NameSteps, WhichImportAUseGoesByIsNoQuestionToEachOfThem) {
+    const auto cost = [&](int modules) {
+        fs::remove_all(repo());
+        std::string imports;
+        std::string calls;
+        for (int i = 0; i < modules; ++i) {
+            const auto n = std::to_string(i);
+            spit(repo() / ("m" + n + ".ts"), "export function run() {}\n");
+            imports += "import { run as r" + n + " } from './m" + n + "';\n";
+            calls += "r" + n + "();\n";
+        }
+        spit(repo() / "use.ts", imports + calls);
+        const auto index = open(options(scratch_.path() / ("runs" + std::to_string(modules))));
+        const auto snap = index->settle().snapshot;
+        const auto run = snap->row_node(indexer::resolve_symbol(*snap, "m0.ts:run").front());
+        std::vector<indexer::ReferenceSite> sites;
+        const auto taken = steps_of([&] { sites = indexer::alias_sites(*snap, run); });
+        EXPECT_EQ(sites.size(), 1U);
+        return taken;
+    };
+    EXPECT_LE(growth(cost, 40), linear);
 }
 
 } // namespace

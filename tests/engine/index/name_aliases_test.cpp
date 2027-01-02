@@ -1,6 +1,8 @@
 // A definition its file hands out by another name (NameUses::aliases): who imports it never
 // writes its name, so no search for it finds them, and "none found in the indexed files" was
 // said of functions the whole program starts from.
+#include "engine/index/callers.hpp"
+#include "index/named_files.hpp"
 #include "name_uses_fixture.hpp"
 
 #include <algorithm>
@@ -202,6 +204,63 @@ TEST_F(NameUses, AnAliasIsReadFromTheTextAFileHasNow) {
     ASSERT_EQ(uses.aliases.size(), 1U);
     EXPECT_EQ(at(uses.aliases[0].file, uses.aliases[0].line), "src/boot.js:2");
     EXPECT_EQ(uses.aliases[0].code, "import make from './store';");
+}
+
+// `myapp.app` names an app.py: what stands before the dot ends in the same letters, and was taken
+// for the name without an extension.
+TEST_F(NameUses, AModuleBehindAPackageThatEndsInItsName) {
+    for (const std::string package : {"myapp", "shop"}) {
+        load({{package + "/app.py", "def run():\n    return 1\n"},
+              {"other/box.py", "def run():\n    return 2\n"},
+              {"use.py", "from " + package +
+                             ".app import run as one\nfrom other.box import run as two\n\n\n"
+                             "def main():\n    return one() + two()\n"}});
+        const auto sites = indexer::alias_sites(*snap_, node(package + "/app.py:run"));
+        ASSERT_EQ(sites.size(), 1U) << package;
+        EXPECT_EQ(at(sites[0].file, sites[0].line), "use.py:6") << package;
+        EXPECT_TRUE(sites[0].certain) << package;
+    }
+}
+
+// What an import calls a file, and asked of many files at once what is said of each.
+TEST(SpecNames, OneFileAndManyAtOnce) {
+    struct Said {
+        std::string spec;
+        std::string path;
+        bool names;
+    };
+
+    const std::vector<Said> all{{"./till", "till.ts", true},
+                                {"./till.js", "a/till.ts", true},
+                                {"./till", "a/till/index.ts", true},
+                                {"./index", "a/till/index.ts", true},
+                                {"a.b", "a/b.py", true},
+                                {"a.b", "a/b/__init__.py", true},
+                                {"a", "a/b/__init__.py", false},
+                                {"crate::b", "b/mod.rs", true},
+                                {"myapp.app", "myapp/app.py", true},
+                                {"app.b", "app.py", true}, // `b` of it
+                                {"./mytill", "till.ts", false},
+                                {"./my-till", "till.ts", true},
+                                {"./till-box", "a/till-box.ts", true},
+                                {"./box", "a/till-box.ts", false},
+                                {"./load.test", "load.test.ts", true},
+                                {"", "till.ts", false},
+                                {".", "index.ts", false},
+                                {"./", ".ts", false}};
+    for (const Said& said : all) {
+        EXPECT_EQ(indexer::spec_names(said.spec, said.path), said.names)
+            << said.spec << " " << said.path;
+        indexer::CalledFiles many;
+        EXPECT_TRUE(many.empty());
+        bool any = false;
+        for (const Said& other : all) {
+            many.add(other.path);
+            any = any || indexer::spec_names(said.spec, other.path);
+        }
+        EXPECT_FALSE(many.empty());
+        EXPECT_EQ(many.named_by(said.spec), any) << said.spec;
+    }
 }
 
 } // namespace

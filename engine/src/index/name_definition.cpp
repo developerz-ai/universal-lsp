@@ -66,7 +66,7 @@ bool FileNames::reads_variable(const NameSubject& subject, std::uint32_t def) co
 }
 
 /// Whether an object may have the member of definition `row` in place of the subject, or the
-/// subject in place of that: by the names of their types alone, what is proven is asked before.
+/// subject in place of that: what is proven is asked before.
 bool FileNames::given_anew(const NameSubject& subject, Row row) const {
     const auto* other = subject.namesake(row);
     if (!subject.inherited || other == nullptr || other->second.empty()) {
@@ -94,8 +94,13 @@ bool FileNames::given_anew(const NameSubject& subject, Row row) const {
     const auto of_a_constant = [&](Row each) {
         return enum_around(t, each) != analysis::index::SymbolTable::kNoRow;
     };
+    const auto kin_of = [&](Row a, Row b) { // the types are known, not their names alone
+        const Row one = type_of_member(snap_, a);
+        const Row two = type_of_member(snap_, b);
+        return one == kNoIndex || two == kNoIndex || related_rows(snap_, one, two);
+    };
     return (other->second != subject.owner || of_a_constant(row) != of_a_constant(ours)) &&
-           related(other->second, subject);
+           words_.related(other->second, subject.owner) && kin_of(row, ours);
 }
 
 std::optional<NameVerdict> FileNames::by_definition(const NameSubject& subject,

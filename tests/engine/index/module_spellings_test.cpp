@@ -68,6 +68,20 @@ TEST_F(ModuleSpellings, AnAliasThatNamesTheFormerPlaceByTheNewOneHidesIt) {
               (std::map<std::string, How>{{"own.ex:3", How::proven}, {"use.ex:3", How::unproven}}));
 }
 
+// The comment says `as:`, and the statement gives no name.
+TEST_F(ModuleSpellings, WhatACommentInAnAliasSaysGivesNoName) {
+    load({{"till.ex", "defmodule Shop.Till do\n  def open(x), do: x\nend\n"},
+          {"desk.ex", "defmodule Shop.Desk do\n  def open(x), do: x\nend\n"},
+          {"use.ex", "defmodule Use do\n  alias Shop.{Till, # as: is not needed\n"
+                     "              Desk}\n  def go, do: [Till, Desk]\nend\n"},
+          {"own.ex", "defmodule Own do\n  alias Shop.Till, # as it was\n    as: Till\n"
+                     "  def go, do: [Till]\nend\n"}});
+    EXPECT_EQ(spelled("Shop.Till", "Shop.One"),
+              (std::map<std::string, How>{{"own.ex:2", How::proven},
+                                          {"use.ex:2", How::proven},
+                                          {"use.ex:4", How::proven}}));
+}
+
 const std::string kOwn = "defmodule Shop.Till do\n  def open(x), do: x\nend\n";
 
 /// `name`, whose `__using__` quotes `code`.
@@ -95,6 +109,24 @@ TEST_F(ModuleSpellings, AnAliasOfAMacroIsOfWhoRunsThatOne) {
                                           {"low.ex:3", How::unproven},
                                           {"named.ex:3", How::unproven},
                                           {"use.ex:3", How::unproven}}));
+}
+
+// `get/1` is a function of the module, and no route has the module in another place.
+TEST_F(ModuleSpellings, AScopeSaysNothingOfACallThatIsNoRoute) {
+    load({{"till.ex", kOwn},
+          {"no.ex", "defmodule No do\n  scope \"/\", Shop do\n    get(Till)\n"
+                    "    get(\"/a\", Till)\n    forward(\"/b\", Plug, Till)\n"
+                    "    match(:get, Till, Plug, :open)\n  end\nend\n"},
+          {"yes.ex", "defmodule Yes do\n  scope \"/\", Shop do\n"
+                     "    get(\"/a\", Till, :open)\n    forward \"/b\", Till\n"
+                     "    match :get, \"/c\", Till, :open\n    resources \"/d\", Till\n"
+                     "    live \"/e\", # the till\n      Till\n  end\nend\n"}});
+    EXPECT_EQ(spelled("Shop.Till", "Shop.One"),
+              (std::map<std::string, How>{{"yes.ex:3", How::proven},
+                                          {"yes.ex:4", How::proven},
+                                          {"yes.ex:5", How::proven},
+                                          {"yes.ex:6", How::proven},
+                                          {"yes.ex:8", How::proven}}));
 }
 
 // What the scopes of a router put before a name, and what turns that off.

@@ -17,9 +17,9 @@ bool reads(std::string_view language, const Pass& pass) {
 
 std::vector<UnreadFile> unreadable_for(const IndexSnapshot& snap, const Pass& pass) {
     std::vector<UnreadFile> out;
-    if (const auto& all = snap.status().unreadable; all != nullptr && !pass.abroad) {
+    if (const auto& all = snap.status().unreadable; all != nullptr) {
         std::ranges::copy_if(*all, std::back_inserter(out), [&](const UnreadFile& each) {
-            return each.language.empty() || reads(each.language, pass);
+            return each.language.empty() ? !pass.abroad : reads(each.language, pass);
         });
     }
     return out;

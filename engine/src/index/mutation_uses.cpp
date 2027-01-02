@@ -6,6 +6,7 @@
 #include "analysis/parse/query_runner.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "index/attribute_names.hpp"
+#include "index/cleared_files.hpp"
 #include "index/file_now.hpp"
 #include "index/file_text.hpp"
 #include "index/mutation_safety.hpp"
@@ -425,6 +426,7 @@ std::optional<MutationBlocker> mutation_uses(const IndexSnapshot& snap,
             }
         }
     }
+    const ClearedFiles cleared(snap, scan, definitions, destination);
     for (const auto file : files) {
         const auto& rec = *snap.files()[file];
         if (auto reason = stopped(scan, rec.path)) {
@@ -467,7 +469,7 @@ std::optional<MutationBlocker> mutation_uses(const IndexSnapshot& snap,
             }
         }
         const auto* language = snap.languages().find(rec.language());
-        if (candidates.empty() || language == nullptr) {
+        if (candidates.empty() || language == nullptr || cleared.has(file, bytes)) {
             continue;
         }
         if (bytes.size() > budget) {
@@ -482,6 +484,7 @@ std::optional<MutationBlocker> mutation_uses(const IndexSnapshot& snap,
         if (auto reason = hazard_in(rec, bytes, *tree, candidates, scan)) {
             return reason;
         }
+        cleared.add(file, bytes);
     }
     return std::nullopt;
 }

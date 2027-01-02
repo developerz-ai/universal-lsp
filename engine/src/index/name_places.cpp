@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <limits>
 #include <numeric>
+#include <span>
 
 namespace ulsp::indexer {
 
@@ -113,7 +114,16 @@ bool FileNames::outside(std::string_view spec) {
 bool FileNames::outside_name(std::string_view name) {
     const auto [known, fresh] = outside_.try_emplace({true, std::string(name)}, false);
     if (fresh) {
-        known->second = words_.outside_name(name, language_->id());
+        const auto& imports = facts_->imports;
+        const auto is_star = [&](std::uint32_t row) { // `from shop import *`
+            const auto bound = std::span(imports.bound_names)
+                                   .subspan(imports.first_bound[row], imports.bound_count[row]);
+            return std::ranges::any_of(bound,
+                                       [&](auto each) { return facts_->str(each) == "*"; }) &&
+                   !outside(facts_->str(imports.spec[row]));
+        };
+        known->second = words_.outside_name(name, language_->id(),
+                                            std::ranges::any_of(tables().imports_of("*"), is_star));
     }
     return known->second;
 }

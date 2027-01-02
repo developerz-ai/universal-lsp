@@ -73,23 +73,20 @@ public:
 
 private:
     void account_over_limit(AffectedTests& out) const {
-        const auto candidates = tests_.over_limit(root_, ask_.expired, ask_.stop);
+        auto candidates = tests_.over_limit(root_, ask_.expired, ask_.stop);
         if (candidates.empty()) {
             return;
         }
-        std::vector<std::string_view> names;
-        for (const auto node : walk_.reached()) {
-            const auto row = g_.ref(node).row;
-            if (row != kNoIndex) {
-                names.push_back(t_.name(row));
-            }
+        std::vector<std::string_view> gone;
+        for (const auto& each : ask_.gone.definitions) {
+            gone.push_back(last_name(each.name));
         }
-        for (const auto& gone : ask_.gone.definitions) {
-            const std::string_view name = gone.name;
-            names.push_back(name.substr(name.find_last_of(".:#") + 1));
-        }
-        std::ranges::sort(names);
-        names.erase(std::unique(names.begin(), names.end()), names.end());
+        const auto names = both_of(names_to_look_for(snap_, walk_.reached()), gone);
+        const auto all = both_of(names, files_to_look_for(snap_, walk_.reached()));
+        TestFiles::search(root_, all, candidates, ask_.expired, ask_.stop);
+        // Of every test the walk stopped before it had all names, and one that starts the program
+        // writes none. So it did where each that the index knows was on the list.
+        const bool every_name = !out.all && !all.empty() && snap_.status().too_large != nullptr;
         for (const auto& file : candidates) {
             if (file.excluded) {
                 std::erase(out.too_large, file.path);
@@ -104,13 +101,15 @@ private:
             }
             const bool changed = std::ranges::find(ask_.changed_unindexed, file.path) !=
                                  ask_.changed_unindexed.end();
-            if (file.runnable && ((changed && !file.prefix.empty()) || file.mentions(names))) {
+            // The walk found a name there, one that the definition has no more than goes by.
+            const bool told = file.searched && walk_.too_large().contains(std::string(file.path));
+            const bool writes = file.mentions(all) || told;
+            if (file.runnable) {
                 std::erase(out.too_large, file.path);
+            }
+            if (file.runnable && ((changed && !file.prefix.empty()) || writes)) {
                 out.files.emplace_back(file.path);
-            } else {
-                if (file.runnable) {
-                    std::erase(out.too_large, file.path);
-                }
+            } else if (writes || !every_name || !file.searched) {
                 out.over_limit.emplace_back(file.path);
             }
         }

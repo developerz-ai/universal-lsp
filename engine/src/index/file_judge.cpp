@@ -131,7 +131,7 @@ private:
             told = !ours ? told : *ours ? NameVerdict::taken : NameVerdict::explained;
         }
         if (j_.scan_.again && *told == NameVerdict::presumed &&
-            may_be_after_all(symbol, subject, begin)) {
+            may_be_after_all(names, symbol, subject, begin)) {
             told = NameVerdict::open;
         }
         const bool others = *told == NameVerdict::explained || *told == NameVerdict::presumed;
@@ -157,7 +157,8 @@ private:
 
     /// Whether what stands around a place that is presumed to be another's says that the value may
     /// have the subject: the function names its type, or the file hands on the module that has it.
-    bool may_be_after_all(std::size_t symbol, const NameSubject& subject, std::uint32_t begin) {
+    bool may_be_after_all(const FileNames& names, std::size_t symbol, const NameSubject& subject,
+                          std::uint32_t begin) {
         const auto* facts = facts_of_text();
         if (facts == nullptr) {
             return true; // nobody knows where its functions are
@@ -169,8 +170,9 @@ private:
         if (fresh) {
             known->second =
                 subject.member
-                    ? names_its_type(j_.snap_,
-                                     text_.substr(around.begin, around.end - around.begin), subject)
+                    ? names_its_type(
+                          j_.snap_, text_.substr(around.begin, around.end - around.begin),
+                          [&](std::string_view type) { return names.related(type, subject); })
                     : std::ranges::any_of(subject.files, [&](std::uint32_t file) {
                           return j_.workspace_.handed_on_by(out_.file, *facts, text_, file);
                       });

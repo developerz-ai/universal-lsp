@@ -200,5 +200,40 @@ TEST_F(NameMembers, AFieldThatNobodyElseWritesTellsWhoseCallItIs) {
     EXPECT_EQ(told("Second.shut"), Lines{"a.py:16"});
 }
 
+// Each of two packages has a `State`. What this file writes is the one that it imports, which has
+// no such member, and the other may be renamed past it. So many classes have a `run` that no edge
+// guesses.
+TEST_F(NameMembers, AValueOfANamesakeOfTheTypeIsNoneOfIt) {
+    std::string boxes;
+    for (int i = 0; i < 40; ++i) {
+        boxes += "class Box" + std::to_string(i) + ":\n    def run(self):\n        return 1\n\n\n";
+    }
+    const std::string two = "def one(s: State):\n    s.run()\n\n\n"
+                            "def two(s: \"Low\"):\n    s.run()\n";
+    load({{"a/state.py", "class State:\n    def run(self):\n        return 1\n"},
+          {"b/state.py", "class State:\n    def shut(self):\n        return 2\n\n\n"
+                         "class Low(State):\n    pass\n"},
+          {"c/box.py", boxes},
+          {"own.py", "from a.state import State\n\n\nclass Low(State):\n    pass\n\n\n" + two},
+          {"other.py", "from b.state import Low, State\n\n\n" + two},
+          {"either.py", "from b.state import State\n\n\ndef far():\n"
+                        "    from a.state import State\n    return State()\n\n\n"
+                        "def one(s: State):\n    s.run()\n"}});
+    const auto uses = scan("a/state.py:State.run");
+    std::set<std::string> asked;
+    for (const auto& use : uses.unexplained) {
+        asked.insert(at(use.file, use.line));
+    }
+    std::set<std::string> presumed;
+    for (const auto& use : uses.presumed) {
+        presumed.insert(at(use.file, use.line));
+    }
+    EXPECT_EQ(presumed, (std::set<std::string>{"other.py:5", "other.py:9"}));
+    EXPECT_FALSE(asked.contains("other.py:5"));
+    EXPECT_FALSE(asked.contains("other.py:9"));
+    EXPECT_TRUE(asked.contains("either.py:10")) << "which of the two is not told";
+    EXPECT_TRUE(listed("a/state.py:State.run").contains("own.py:9"));
+}
+
 } // namespace
 } // namespace ulsp::test

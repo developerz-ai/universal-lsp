@@ -36,6 +36,7 @@ enum class TestClue : std::uint8_t {
     instance,
     /// A string in it spells the name (`"pkg.crew.Crew.aid"`), and nothing better was found.
     string,
+    /// It is over the size limit, so in no index, and its text writes the name.
     bounded_prefix,
 };
 
@@ -84,6 +85,9 @@ struct TestEvidence {
     /// More edges lead back from the change than the walk to its tests looks at.
     bool bounded = false;
     bool any_indexed = true;
+    /// Tests over the size limit that do not write the name of the change, and may run it all the
+    /// same: they write that of something that depends on it, or not all of that, or of them, was
+    /// read.
     std::vector<std::string> over_limit;
 
     TestsKnown known() const noexcept;

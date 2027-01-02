@@ -3,23 +3,38 @@
 #include "cli_affected_fixture.hpp"
 
 #include <algorithm>
+#include <cstdint>
 
 namespace ulsp::test {
 namespace {
 
 class CliAffectedLarge : public CliAffected {};
 
-// A bounded clue can select a test, but an empty prefix cannot rule a test out.
-TEST_F(CliAffectedLarge, ATestThatIsTooLargeToBeIndexedIsNamed) {
+// It is in no index, and its text is read all the same: one that writes the name, wherever, may run
+// the change, and one that writes none of its names is no doubt.
+TEST_F(CliAffectedLarge, ATestThatIsTooLargeToBeIndexedIsSearchedToItsEnd) {
     auto files = python("tests/test_leaf.py", "def test_leaf():\n    assert leaf()\n");
-    std::string large = "from pkg.leaf import leaf\n\n\ndef test_large():\n    assert leaf()\n";
-    large += std::string(std::size_t{5} << 20, '\n');
-    files.emplace_back("tests/test_large.py", large);
-    const auto r = affected(files, "pkg/leaf.py");
-    EXPECT_EQ(r.out, "tests/test_leaf.py\ntests/test_large.py\n");
-    EXPECT_EQ(r.exit, Exit::ok) << r.err;
-    files.back().second = std::string(std::size_t{5} << 20, '\n');
-    const auto gap = affected(files, "pkg/leaf.py");
+    const std::string padding(std::size_t{5} << 20, '\n');
+    const std::string test = "from pkg import leaf as it\n\n\ndef test_large():\n    assert it\n";
+    files.emplace_back("tests/test_large.py", "");
+    for (const auto& text : {test + padding, padding + test}) {
+        files.back().second = text;
+        expect_whole(affected(files, "pkg/leaf.py"), "tests/test_leaf.py\ntests/test_large.py\n");
+    }
+    files.back().second = "def test_large():\n    assert leaflet(a_leaf)\n" + padding;
+    expect_whole(affected(files, "pkg/leaf.py"), "tests/test_leaf.py\n");
+    const auto impact = run({"impact", "pkg/leaf.py:leaf"});
+    EXPECT_EQ(impact.out.find("over the 4 MiB index limit"), std::string::npos) << impact.out;
+}
+
+// Past 64 MiB nobody reads it, and what its beginning does not write rules nothing out.
+TEST_F(CliAffectedLarge, ATestThatIsTooLargeToBeSearchedIsNamed) {
+    auto files = python("tests/test_leaf.py", "def test_leaf():\n    assert leaf()\n");
+    files.emplace_back("tests/test_large.py", std::string(std::size_t{9} << 10, '\n'));
+    static_cast<void>(affected(files, "pkg/leaf.py"));
+    fs::resize_file(repo() / "tests/test_large.py", (std::uintmax_t{64} << 20) + 1);
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto gap = run({"affected", "pkg/leaf.py"});
     EXPECT_EQ(gap.out, "tests/test_leaf.py\n");
     EXPECT_EQ(gap.exit, Exit::verdict_false);
     EXPECT_NE(

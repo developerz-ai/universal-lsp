@@ -28,12 +28,24 @@ bool one_of(std::string_view word, const std::array<std::string_view, N>& words)
     return std::ranges::find(words, word) != words.end();
 }
 
-/// What gives a path to a module, below whatever the scopes around it say.
-bool routes(std::string_view called) {
-    constexpr std::array<std::string_view, 14> those{
-        "get",     "post",  "put",  "patch",   "delete",    "head",  "options",
-        "connect", "trace", "live", "forward", "resources", "match", "scope"};
-    return one_of(called, those);
+/// Which argument of what gives a path to a module is that module, and how many it takes at least:
+/// `get "/", Till, :open`. Below it goes whatever the scopes around it say. At 0 none: any function
+/// may be called `get`, and a module that it takes elsewhere is the one that is written.
+struct Route {
+    std::size_t at = 0;
+    std::size_t least = 0;
+};
+
+Route route_of(std::string_view called) {
+    constexpr std::array<std::string_view, 9> verbs{"get",  "post",    "put",     "patch", "delete",
+                                                    "head", "options", "connect", "trace"};
+    constexpr std::array<std::string_view, 4> others{"live", "forward", "resources", "scope"};
+    if (called == "match") { // `match :get, "/", Till, :open`
+        return {.at = 2, .least = 4};
+    }
+    return one_of(called, verbs)    ? Route{.at = 1, .least = 3}
+           : one_of(called, others) ? Route{.at = 1, .least = 2}
+                                    : Route{};
 }
 
 /// What puts a module before the paths below it, where it says one.
@@ -161,8 +173,8 @@ private:
             }
             place.at = one_of(calls, directives) ? ts_node_start_byte(call) : place.at;
         }
-        if (place.kind == ModulePlace::Kind::plain && routes(calls) &&
-            !stands_apart(over(list), calls)) {
+        if (place.kind == ModulePlace::Kind::plain &&
+            (named || is_routed(over(list), written, calls)) && !stands_apart(over(list), calls)) {
             for (const TSNode around : std::span(above_).first(above_.size() - list - 2)) {
                 if (type_of(around) == "call" && holds_routes(called(around))) {
                     add_scope(place, around);
@@ -170,6 +182,20 @@ private:
             }
         }
         return true;
+    }
+
+    /// Whether `written`, one of `arguments`, is what the route `calls` gives its path to.
+    bool is_routed(TSNode arguments, TSNode written, std::string_view calls) const {
+        const Route route = route_of(calls);
+        std::size_t count = 0;
+        bool there = false;
+        for (const TSNode given : named_children(arguments)) {
+            if (type_of(given) != "comment") {
+                there = there || (count == route.at && ts_node_eq(given, written));
+                ++count;
+            }
+        }
+        return route.at != 0 && there && count >= route.least;
     }
 
     /// Whether a route says that no scope goes before its module: `get "/", Till, :open, alias:

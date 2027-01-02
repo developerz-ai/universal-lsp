@@ -24,6 +24,19 @@ bool is_module(DefKind kind) {
     return kind == DefKind::module || kind == DefKind::interface;
 }
 
+/// Whether the statement says the name itself, `as: Till`, and not a comment in it.
+bool gives_a_name(std::string_view statement) {
+    for (std::size_t at = 0; at < statement.size(); ++at) {
+        if (statement[at] == '#') {
+            at = std::min(statement.find('\n', at), statement.size());
+        } else if (statement.substr(at).starts_with("as:") &&
+                   (at == 0 || !name_byte(statement[at - 1]))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// Whether another part of a block begins with `code`, whose names the parts before it do not give
 /// it: `else` behind a `do`, and what follows the parenthesis of a `do: (alias Till; Till.open())`.
 bool begins_a_part(std::string_view code) {
@@ -136,7 +149,7 @@ ElixirAliases::ElixirAliases(const analysis::extract::FileFacts& facts, std::str
                               .seen = imports.bound_visible[at],
                               .whole = std::string(facts.str(imports.spec[i])),
                               .statement = statement.begin,
-                              .given = said.find("as:") != std::string_view::npos});
+                              .given = gives_a_name(said)});
         }
     }
     const auto& defs = facts.defs;

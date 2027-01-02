@@ -76,18 +76,24 @@ using Lines = std::vector<std::string>;
 
 TEST_F(TestEvidence, NamesOverLimitTestsEvenWithoutIndexedTests) {
     const std::string padding(4U << 20, '\n');
-    load({{"pkg/target.py", "def target():\n    return 1\n"},
+    // The name begins in one block that is read and ends in the next.
+    const std::string late = padding.substr(3) + "target()\n" + std::string(9, '\n');
+    load({{"pkg/target.py", "def target():\n    return 1\n\n\ndef user():\n    return target()\n"},
           {"src/lib.rs", "#[test]\nfn runs_target() { target(); }\n" + padding},
-          {"tests/test_late.py", padding + "def test_it():\n    assert target()\n"}});
+          {"tests/test_late.py", late},
+          {"tests/test_none.py", "def test_it():\n    assert a_target()\n" + padding},
+          {"tests/test_user.py", padding + "def test_it():\n    assert user()\n"}});
     const auto tests = of({"target"});
     EXPECT_FALSE(tests.any_indexed);
     EXPECT_TRUE(tests.proven.empty());
     EXPECT_FALSE(tests.complete());
-    ASSERT_EQ(tests.possible.size(), 1U);
-    EXPECT_EQ(tests.possible.front().path(*snap_), "src/lib.rs");
-    EXPECT_EQ(tests.possible.front().clue, indexer::TestClue::bounded_prefix);
+    EXPECT_EQ(possible(tests), (Lines{"src/lib.rs", "tests/test_late.py"}));
+    for (const auto& each : tests.possible) {
+        EXPECT_EQ(each.clue, indexer::TestClue::bounded_prefix);
+    }
     EXPECT_EQ(tests.known(), TestsKnown::possible);
-    EXPECT_EQ(tests.over_limit, (Lines{"tests/test_late.py"}));
+    EXPECT_EQ(tests.over_limit, (Lines{"tests/test_user.py"})) << "it runs what calls the change";
+    EXPECT_EQ(of({"user"}).over_limit, Lines{});
 }
 
 TEST_F(TestEvidence, AnExpiredInlineTestDiscoveryRemainsUnknown) {
@@ -106,7 +112,7 @@ TEST_F(TestEvidence, AnOversizedFileWithoutAnEndIsNamedAndNotReadForEver) {
     const std::string test = "#[test]\nfn runs_target() { target(); }\n" + padding;
     load({{"pkg/target.py", "def target():\n    return 1\n"},
           {"src/a.rs", test},
-          {"src/b.tsx", analysis::test::endless_tsx() + padding},
+          {"src/b.tsx", analysis::test::endless_tsx() + padding + "target();\n"},
           {"src/c.rs", test}});
     const analysis::test::HeldClock clock(std::chrono::milliseconds{10});
     const auto tests = of({"target"});

@@ -336,10 +336,10 @@ std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::u
     if (const auto ours = by_use(subject, place, begin, end)) {
         return *ours ? SiteMeaning::subject : SiteMeaning::other;
     }
-    if (const auto field = embedded(subject, place, begin)) {
-        return *field == NameVerdict::taken  ? SiteMeaning::subject
-               : *field == NameVerdict::open ? SiteMeaning::open
-                                             : SiteMeaning::other;
+    if (const auto field = embedded(subject, place, begin)) { // what is presumed is not proven
+        return *field == NameVerdict::taken       ? SiteMeaning::subject
+               : *field == NameVerdict::explained ? SiteMeaning::other
+                                                  : SiteMeaning::open;
     }
     const auto verdict = by_place(subject, place, begin, end);
     if (verdict == NameVerdict::explained || verdict == NameVerdict::quoted) {

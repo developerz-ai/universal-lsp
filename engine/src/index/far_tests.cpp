@@ -81,6 +81,9 @@ public:
     /// The files met since the last call, in that order: the nearest first.
     std::vector<std::uint32_t> files() { return std::exchange(files_, {}); }
 
+    /// All that it came by, once it is done.
+    std::vector<std::uint32_t> nodes() { return std::exchange(queue_, {}); }
+
 private:
     void meet(std::uint32_t file) {
         if (!met_[file]) {
@@ -176,6 +179,7 @@ FarTests tests_to_the_end(const IndexSnapshot& snap, const TestFiles& tests,
     }
     out.cut = walk.cut();
     out.bounded = walk.bounded();
+    out.nodes = walk.nodes();
     return out;
 }
 

@@ -58,9 +58,10 @@ TEST_F(ChangeCoverage, OversizedTestsAreSelectedOrNamed) {
                path.as_string().ends_with("coverage_binary.py");
     })) << result.out;
     EXPECT_TRUE(fields.require("sure").elements().empty()) << result.out;
-    const auto gaps = fields.require("test_files_over_limit").elements();
-    ASSERT_EQ(gaps.size(), 1U) << result.out;
-    EXPECT_EQ(gaps.front().as_string(), late);
+    EXPECT_TRUE(std::ranges::any_of(paths, [&](const auto& path) {
+        return path.as_string() == late;
+    })) << result.out;
+    EXPECT_TRUE(fields.require("test_files_over_limit").elements().empty()) << result.out;
     const auto mcp = call("impact", R"({"handles":["coverage_target"],"list":"tests"})");
     EXPECT_FALSE(mcp.is_error) << mcp.text;
     for (const auto* path : {"data/dump.csv", "pkg/tables.py"}) {

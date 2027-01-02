@@ -56,6 +56,40 @@ bool kinds_are_apart(std::string_view language, DefKind a, DefKind b) {
            (constants && language == "php");
 }
 
+/// Whether `of` is a struct of Rust whose name makes a value too, as a function does: `struct
+/// Job(u32);`, `struct Job;`. Its file says no more than that no field of it has a name, as with
+/// `struct Job {}`, which next to nobody writes.
+bool makes_a_value(const DefinedIn& of) {
+    const auto& defs = of.facts->defs;
+    if (of.facts->language != "rust" || defs.kind[of.def] != DefKind::struct_) {
+        return false;
+    }
+    const auto end = defs.range[of.def].bytes.end;
+    for (auto d = of.def + 1; d < defs.size() && defs.range[d].bytes.begin < end; ++d) {
+        if (defs.parent[d] == of.def && defs.kind[d] == DefKind::field) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// A function, a constant or a `static`: what has the name of a value and is no type.
+bool is_value(DefKind kind) {
+    return names_value(kind) && !owns_members(kind);
+}
+
+/// A method or a property of a type of Swift, where what the type has and what each value of it has
+/// are two names. A bare call in a method means either before a function of the file.
+bool is_member_of_swift(const DefinedIn& of) {
+    const auto& defs = of.facts->defs;
+    const auto around = defs.parent[of.def];
+    const auto kind = defs.kind[of.def];
+    return of.facts->language == "swift" && around != analysis::extract::kNone &&
+           names_type(defs.kind[around]) &&
+           (callable(kind) ||
+            (analysis::extract::holds_value(kind) && kind != DefKind::enum_member));
+}
+
 bool is_static(const DefinedIn& of) {
     return (of.facts->defs.modifiers[of.def] & analysis::extract::modifier::static_) != 0;
 }
@@ -87,6 +121,27 @@ bool take_alike(const DefinedIn& a, const DefinedIn& b) {
     return !said.empty() && said == b.facts->parameters_of(b.def);
 }
 
+/// Rust: whether what a type has itself takes every call of what a trait gives it. `till.open()`
+/// tries the value, then `&` of it, then `&mut`, and with each the type's own first: of two that
+/// take `self` alike it is never the trait's, and else what `till` is decides. One of a trait that
+/// takes none is called by its path alone, where the type's own comes first as well.
+bool wins_over_a_trait(const DefinedIn& own, const DefinedIn& of_a_trait) {
+    const auto its = own.facts->parameters_of(own.def); // empty: not told, or not of every value
+    const auto given = of_a_trait.facts->parameters_of(of_a_trait.def);
+    return !its.empty() && (given == its || given == "()");
+}
+
+/// The fewest and the most arguments that `of` can be given; nothing where its file does not tell.
+std::optional<analysis::extract::Takes> taken_by(const DefinedIn& of) {
+    if (const auto takes = analysis::extract::takes_of(*of.facts, of.def)) {
+        return takes;
+    }
+    const auto row = counted(of);
+    const auto& arity = *of.facts->arity;
+    return row ? std::optional(analysis::extract::Takes{arity.least[*row], arity.most[*row]})
+               : std::nullopt;
+}
+
 /// `(int)` of `(Till,int)`: what C#'s extension is called with.
 std::string without_first(std::string_view types) {
     int depth = 0;
@@ -107,9 +162,13 @@ SideBySide side_by_side(const DefinedIn& a, const DefinedIn& b) {
     const auto& language = a.facts->language;
     const auto one = a.facts->defs.kind[a.def];
     const auto other = b.facts->defs.kind[b.def];
+    if ((is_value(other) && makes_a_value(a)) || (is_value(one) && makes_a_value(b))) {
+        return SideBySide::hidden;
+    }
     // JavaScript's `static load()` is the class's, and `kit.load = () => 1` that object's.
     const bool script = speech(language) == speech("typescript");
-    const bool objects = (script || language == "ruby") &&
+    const bool swift = is_member_of_swift(a) && is_member_of_swift(b);
+    const bool objects = (script || swift || language == "ruby") &&
                          (is_static(a) != is_static(b) ||
                           (script && analysis::extract::given_to(*a.facts, a.def) !=
                                          analysis::extract::given_to(*b.facts, b.def)));
@@ -132,18 +191,38 @@ SideBySide side_by_side(const DefinedIn& a, const DefinedIn& b) {
     if (!callable(one) || !callable(other) || one_meaning(language)) {
         return SideBySide::hidden;
     }
-    const bool traits = a.facts->receiver_of(a.def) != b.facts->receiver_of(b.def); // of Rust
+    const auto trait = a.facts->receiver_of(a.def); // of Rust
+    const auto other_trait = b.facts->receiver_of(b.def);
+    if (language == "rust" && trait.empty() != other_trait.empty()) {
+        const bool wins = trait.empty() ? wins_over_a_trait(a, b) : wins_over_a_trait(b, a);
+        return wins ? SideBySide::hidden : SideBySide::perhaps;
+    }
+    const bool traits = trait != other_trait;
     return !traits && (!overloads(language) || take_alike(a, b)) ? SideBySide::hidden
                                                                  : SideBySide::perhaps;
 }
 
 bool can_take(const DefinedIn& of, unsigned passed) {
-    if (const auto takes = analysis::extract::takes_of(*of.facts, of.def)) {
-        return takes->least <= passed && passed <= takes->most;
+    const auto takes = taken_by(of);
+    return !takes || (takes->least <= passed && passed <= takes->most); // kAnyArity is most
+}
+
+std::optional<bool> may_take_one_call(const DefinedIn& a, const DefinedIn& b) {
+    const auto side = side_by_side(a, b);
+    if (side != SideBySide::perhaps) {
+        return side == SideBySide::hidden;
     }
-    const auto row = counted(of);
-    const auto& arity = *of.facts->arity;
-    return !row || (arity.least[*row] <= passed && passed <= arity.most[*row]); // kAnyArity is most
+    const auto plain = [](const DefinedIn& of) {
+        const auto& defs = of.facts->defs;
+        return callable(defs.kind[of.def]) &&
+               (defs.modifiers[of.def] & analysis::extract::modifier::receiver) == 0;
+    };
+    if (a.facts->language == "rust" || !plain(a) || !plain(b)) {
+        return std::nullopt;
+    }
+    const auto one = taken_by(a);
+    const auto other = taken_by(b);
+    return !one || !other || (one->least <= other->most && other->least <= one->most);
 }
 
 SideBySide beside_a_member(const DefinedIn& extension, const DefinedIn& member) {

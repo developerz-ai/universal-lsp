@@ -31,7 +31,7 @@ bool Aliases::at(Row target, std::uint32_t file, const FileFacts& facts, std::ui
     return of(file, facts, ref).contains(name);
 }
 
-const Aliases::Files& Aliases::beside(Row target, std::uint32_t source) {
+const CalledFiles& Aliases::beside(Row target, std::uint32_t source) {
     const auto [known, fresh] = beside_.try_emplace({target, source});
     auto& files = known->second;
     if (!fresh) {
@@ -48,7 +48,7 @@ const Aliases::Files& Aliases::beside(Row target, std::uint32_t source) {
             (t.parent[to.row] == kNoIndex ||
              !analysis::graph::names_type(t.kind[t.parent[to.row]])) &&
             std::ranges::find(own, e.node) == own.end()) {
-            files.push_back(to.file);
+            files.add(snap_.files()[to.file]->path);
         }
     }
     return files;
@@ -60,22 +60,20 @@ RefMeaning Aliases::which(Row target, std::uint32_t source, std::uint32_t file,
     if (others.empty()) {
         return RefMeaning::of_edge;
     }
-    const auto name = facts.str(facts.refs.name[ref]);
-    const auto& imports = snap_.files()[file]->extracted->surface();
-    const auto says = [&](std::uint32_t of) { // some import that binds the name, of file `of`
-        const auto& rows = imports.imports;
-        for (std::uint32_t i = 0; i < rows.size(); ++i) {
-            const auto bound =
-                std::span(rows.bound_names).subspan(rows.first_bound[i], rows.bound_count[i]);
-            if (std::ranges::any_of(bound, [&](auto word) { return imports.str(word) == name; }) &&
-                spec_names(imports.str(rows.spec[i]), snap_.files()[of]->path)) {
-                return true;
-            }
-        }
-        return false;
-    };
-    const bool own = says(snap_.row_file(target));
-    const bool other = std::ranges::any_of(others, says);
+    const auto& imports = imports_of(file);
+    const auto bound = imports.bound.find(facts.str(facts.refs.name[ref]));
+    if (bound == imports.bound.end()) {
+        return RefMeaning::open;
+    }
+    const auto& said = snap_.files()[file]->extracted->surface();
+    const std::string_view path = snap_.files()[snap_.row_file(target)]->path;
+    bool own = false;
+    bool other = false;
+    for (const auto& taken : bound->second) { // the imports that bind the name
+        const auto spec = said.str(said.imports.spec[taken.statement]);
+        own = own || spec_names(spec, path);
+        other = other || others.named_by(spec);
+    }
     return own == other ? RefMeaning::open : own ? RefMeaning::subject : RefMeaning::another;
 }
 

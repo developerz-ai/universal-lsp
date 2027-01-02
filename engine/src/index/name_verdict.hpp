@@ -23,6 +23,7 @@
 #include "index/place_verdict.hpp"
 #include "index/script_exports.hpp"
 #include "index/spans_at.hpp"
+#include "index/types_meant.hpp"
 #include "index/workspace_words.hpp"
 
 #include <algorithm>
@@ -129,6 +130,10 @@ public:
     /// Where the statements begin that import `file` whole or take one of `names` from it.
     std::vector<std::uint32_t> imports_of(std::uint32_t file,
                                           const std::vector<std::string>& names);
+
+    /// Whether `type`, as this file writes it, is the one that has the subject or of its kin: one
+    /// is built on the other. True too where that is not told.
+    bool related(std::string_view type, const NameSubject& subject) const;
 
 private:
     friend class GivenMethods; // name_given.hpp
@@ -398,7 +403,6 @@ private:
     /// Whether the module that has the subject is handed on as a value, whose members are then
     /// read from anything.
     bool handed_on_whole(const NameSubject& subject);
-    bool related(std::string_view type, const NameSubject& subject) const;
     /// What the subject is written on, where that is an extension: `IServices` of C#'s
     /// `this IServices services`, "" where no one name says it. Of Swift's, one whose type is not
     /// of this workspace. Nothing for any other.
@@ -478,14 +482,8 @@ private:
     std::optional<SpansAt> heads_;      // of the callable ones, to the end of the name
     std::optional<SpansAt> parameters_; // of FileFacts::params
 
-    struct Guest {
-        std::uint32_t begin;
-        std::uint32_t end;
-        std::string language;
-        NameVerdict verdict;
-    };
-
-    std::optional<Guest> guest_; // what guest() said last
+    std::optional<GuestVerdict> guest_;       // what guest() said last
+    mutable std::optional<TypesMeant> types_; // related()'s, of what was indexed
     std::map<std::pair<const NameSubject*, std::uint32_t>, Reach> reach_;
     std::map<std::pair<const AskedName*, std::uint32_t>, std::vector<Row>> meant_;
     std::map<std::pair<const NameSubject*, std::string>, ByType> typed_;

@@ -68,10 +68,7 @@ private:
     [[nodiscard]] const FileRecord& rec(FileId file) const { return ws_.records[file]; }
 
     [[nodiscard]] RustSpace space_of(SymRef ref) const {
-        const auto& facts = rec(ref.file).surface();
-        return {ref.file, ref.def == extract::kNone
-                              ? std::string{}
-                              : std::string(facts.str(facts.defs.qualified_name[ref.def]))};
+        return {ref.file, rust_inner(rec(ref.file).surface(), ref.def)};
     }
 
     [[nodiscard]] SymRef ref_of(const RustSpace& space) const;

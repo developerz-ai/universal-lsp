@@ -369,4 +369,36 @@ INSTANTIATE_TEST_SUITE_P(
         of_a_generic("Kotlin, of one type", kKotlin, kKotlinOf, kKotlinGo, "Kit", "certain"),
         of_a_generic("Kotlin, of two", kKotlin, kKotlinOf, kKotlinGo, "Kot", "candidate")));
 
+/// `low.kit().read()` in `from`, where Low has a public `Kit kit()` and inherits a protected `Kot
+/// kit(int)` from Base.
+EdgeCase protected_beside(const char* what, const std::string& from, const std::string& ask,
+                          const char* expected) {
+    return {what,
+            {{"p/Base.java", "package p;\npublic class Base {\n"
+                             "  protected Kot kit(int n) { return null; }\n}\n"},
+             {"p/Kit.java", "package p;\npublic class Kit { public void read() {} }\n"},
+             {"p/Kot.java", "package p;\npublic class Kot { public void read() {} }\n"},
+             {"p/Low.java", "package p;\npublic class Low extends Base {\n"
+                            "  public Kit kit() { return null; }\n}\n"},
+             {from, ask + " { void ask(Low low) { low.kit().read(); } }\n"}},
+            from + ":Ask.ask",
+            "p/Kit.java:Kit.read",
+            expected};
+}
+
+class ProtectedBeside : public ::testing::TestWithParam<EdgeCase> {};
+
+TEST_P(ProtectedBeside, CountsWhereItMayBeCalled) {
+    EXPECT_EQ(test::edge(GetParam()), GetParam().expected) << GetParam().what;
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    OfJava, ProtectedBeside,
+    ::testing::Values(
+        protected_beside("another package cannot call it", "q/Ask.java",
+                         "package q;\nimport p.Low;\nclass Ask", "certain"),
+        protected_beside("its own package can", "p/Ask.java", "package p;\nclass Ask", "candidate"),
+        protected_beside("so can a class that is built on one", "q/Ask.java",
+                         "package q;\nimport p.Low;\nclass Ask extends Low", "candidate")));
+
 } // namespace

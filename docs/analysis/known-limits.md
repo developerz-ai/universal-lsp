@@ -193,6 +193,10 @@ the behaviour changes, so that change updates it and this page.
   of `new Base() { }` and of `object : Base() { }`, `Kit` means `Base.Kit`; here it is the `Kit` that
   the class around it sees, and the reference to it is certain and wrong where both exist, in Kotlin
   a call on a value of it as well. Pinned: `PinnedTheyAreNotSeenInItsBody`.
+- **Java, Scala: what an object without a class inherits is not seen.** In `new Base() { void go() {
+  hit(); } }` a bare `hit()` is taken for the one of the class around, for certain, where that has one
+  too. So it is in a class with a name, and in Kotlin, C# and Swift, whose base is a library's: what
+  that has nothing here says. Pinned: `InheritedScopes`.
 - **PHP: `$user->posts` is a guess of the method `posts()`** but on what is built on Laravel's Eloquent
   `Model`, by its whole name, here or in the library, and in its collections: their `__get` runs the
   method of the name. A class or a trait here that stands in front of it with a `__get` of its own
@@ -314,6 +318,9 @@ suite that pins it.
 - **What `new Till()` makes beside an interface of that name**: where a function or a callback has its
   own `interface Till {}` and the class is imported, `till.open()` after `const till = new Till()` is a
   guess: the type is looked up by its name, and that is the interface's there. Pinned: `BlockItems`.
+- **`export = Kit` with an `interface Kit` beside a `const Kit`** hands on both, and only the use of the
+  constant is known: the facts do not tell it from `wrap(Kit)`, as they do `export { Kit }` and `export
+  default Kit`. Pinned: `Meanings`, `resolve_meanings_test.cpp`.
 
 ## Bases
 
@@ -1061,8 +1068,8 @@ just read by index. Then:
   and count. In the file of the class they all count, as they do for what its body has (`till =
   Till()`), where a framework may put another thing into each object, and for a name that more than 64
   classes write (`few_have`). A write by the class of an object (`type(box).api = x`) in the file of
-  the class is not seen. Nor is one on a parameter whose annotation is a type variable or an alias of
-  another module (`from kinds import T`): the name is taken for a class of its own.
+  the class is not seen. A parameter whose annotation is a type variable or an alias (`T`, `type Some =
+  Box | Till`), of this module or of an imported one, is an object of no known type.
 - **Python: an annotation in a class is read once the class is whole, where it names a type.** `def
   row(self) -> Row` above a `class Row` of the same body means that one, as from Python 3.14 on and
   with `from __future__ import annotations`; an older Python without it finds the module's `Row`. An
@@ -1152,13 +1159,16 @@ just read by index. Then:
   for that: three tests of Django do, and `from app1.models import ..` has no edge there. In a folder
   without an `__init__.py` the file beside it is certain, but for a name of Python's library, a file
   with a relative import, and a module that the root has too. Pinned: `PythonRoots`.
-- **Python: a module that the root of the workspace has is the root's for a project inside it.** With
-  an `app/models.py` at the root and in `backend/`, `from app.models import Row` in
-  `backend/tests/test_row.py` is for certain the root's, also where the tests are started in `backend`.
-  To take both would make a guess of each such import where the tests are in a folder that is called
-  as the package is, `shop` in `tests`. Of 91,500 imports that the root of Django or of Home Assistant
-  answers none has the choice.
-  Pinned: `PythonRoots`, "the root's own comes first".
+- **Python: a module that the root of the workspace and a project inside it have is a guess in the
+  project.** With an `app/models.py` at the root and in `backend/`, `from app.models import Row` in
+  `backend/app/main.py` or `backend/tests/test_row.py` is of either: the folder that the program is
+  started in says which, and nothing here tells it. So is `from shop import Row` in `tests/shop/`
+  where that folder has an `__init__.py` and `tests` has none. Of 91,900 imports that the root of
+  Django or of Home Assistant answers none has the choice. Pinned: `PythonRoots`.
+- **Ruby: `require "kit"` of a file beside the importer is a guess**, but in a folder called `lib`,
+  `test` or `spec`: it is found there only where somebody has put the folder on the load path, which
+  is not read, and `require "json"` in `lib/shop/` is not `lib/shop/json.rb`. `require_relative` is
+  certain. Pinned: `RubyRequires`.
 - **Python: a value that a class's body gives under a condition has no row.** Nothing is said of the
   uses of `Row` below `if NEW: Row = int` in `Box`. Of a class or a method there it is a guess whether
   that one is meant or the module's, where that has one of the name (`PythonUses::or_outside`), also
@@ -1201,9 +1211,11 @@ just read by index. Then:
 
 What needs macro expansion, or what cargo would evaluate, stays unknown or a candidate:
 
-- **`mod r#type;` has no file.** The module is indexed, and `type.rs` too, but nothing says that they
-  are one: what goes through `r#type::` has no edge into the file, and a rename of the module is refused,
-  for its file would have to go along. Pinned: `AModuleWithAnEscapedNameIsNotRenamedWithoutItsFile`.
+- **A path in the code through `mod r#type;` is a guess.** `r#type::text()` and `crate::r#type::text()`
+  are read as `type::text()`, so which module of the name is meant is not told, and the edge is a
+  candidate. What a `use` names there is certain, and so is the file, `type.rs`. Pinned: `RustEscaped`. A
+  rename of the module is refused, for its file would have to go along. Pinned:
+  `AModuleWithAnEscapedNameIsNotRenamedWithoutItsFile`.
 
 - **A `fn main()` at the top of a module is taken for a program's.** Which file is the root of a crate
   no file says, and a rename of the one that starts a program breaks it. So a rename of

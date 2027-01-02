@@ -23,6 +23,54 @@ using extract::DefKind;
 using extract::kNone;
 using extract::RefContext;
 
+Outcome Overloads::inherited_around(std::string_view name, RefContext context, std::uint32_t from,
+                                    std::uint32_t to) const {
+    const auto& here = in_.self_;
+    const auto& defs = in_.facts_.defs;
+    const bool value =
+        context == RefContext::call || context == RefContext::read || context == RefContext::write;
+    if (!value ||
+        !(here.language == "java" || here.language == "kotlin" || here.language == "csharp" ||
+          here.language == "scala" || here.language == "swift")) {
+        return {};
+    }
+    const auto unseen = [&] { // the one of a base that is not here, or maybe behind it
+        return (in_.call_ != nullptr && in_.call_->of_library) || !in_.ws_.behind.empty();
+    };
+    const bool before = unseen(); // by what was asked already
+    for (auto p = from; p != to && p != kNone; p = defs.parent[p]) {
+        const bool type = extract::owns_members(defs.kind[p]);
+        if (type && here.bases.find(p).empty() && !detail::in_parts(here, p)) {
+            continue;
+        }
+        const auto cls = type ? std::optional(SymRef{in_.file_, p}) : in_.owner_of(p);
+        if (!cls || (!type && cls->file == in_.file_ && in_.visible_from(cls->def, p))) {
+            continue; // a method of a class, which comes next
+        }
+        auto found = in_.member_of(*cls, name, context, 0);
+        if (!before && unseen()) {
+            return Outcome::park();
+        }
+        std::erase_if(found, [&](SymRef member) {
+            const auto& there = in_.rec(member.file);
+            const auto owner = there.surface().defs.parent[member.def];
+            const bool closed = is_private(there, member.def) ||
+                                (!type && there.surface().defs.visibility[member.def] ==
+                                              extract::Visibility::protected_);
+            // A class of C# has nothing of an interface's.
+            return (closed && SymRef{member.file, owner} != SymRef{in_.file_, cls->def}) ||
+                   (here.language == "csharp" && owner != kNone &&
+                    there.surface().defs.kind[owner] == DefKind::interface &&
+                    defs.kind[p] != DefKind::interface);
+        });
+        auto o = Outcome::of(std::move(found), graph::Provenance::resolved);
+        if (o.found() && (context != RefContext::call || !refuses(o))) {
+            return o;
+        }
+    }
+    return {};
+}
+
 std::optional<bool> Overloads::of_class(std::uint32_t ref) const {
     const auto& facts = in_.facts_;
     const auto& refs = facts.refs;

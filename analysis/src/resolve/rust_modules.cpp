@@ -14,7 +14,8 @@ namespace ulsp::analysis::resolve {
 using extract::DefKind;
 
 std::string rust_joined(std::string_view inner, std::string_view name) {
-    return inner.empty() ? std::string(name) : std::string(inner) + "::" + std::string(name);
+    const std::string last(rust_unescaped(name));
+    return inner.empty() ? last : std::string(inner) + "::" + last;
 }
 
 void RustFound::add(const RustFound& other) {
@@ -159,9 +160,7 @@ const RustPaths::ItemCalls& RustPaths::item_calls(const RustSpace& in) {
             while (module != extract::kNone && facts.defs.kind[module] != DefKind::module) {
                 module = facts.defs.parent[module];
             }
-            return modules[module == extract::kNone
-                               ? std::string{}
-                               : std::string(facts.str(facts.defs.qualified_name[module]))];
+            return modules[rust_inner(facts, module)];
         };
         for (std::size_t call = 0; call < record.rust_item_calls.size(); ++call) {
             ++ws_.candidates_examined;
@@ -203,11 +202,7 @@ bool RustPaths::sees_private(const RustSpace& from, SymRef item, bool internal) 
         module = defs.parent[module];
     }
     const auto& facts = ws_.records[item.file].surface();
-    return layout_.inside(from,
-                          {item.file, module == extract::kNone
-                                          ? std::string{}
-                                          : std::string(facts.str(defs.qualified_name[module]))}) !=
-           RustSees::no;
+    return layout_.inside(from, {item.file, rust_inner(facts, module)}) != RustSees::no;
 }
 
 bool RustPaths::undeclared(const RustSpace& in, std::string_view name) {

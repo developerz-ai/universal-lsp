@@ -73,7 +73,8 @@ RustFound RustPaths::Query::written(FileId file, std::string_view name, std::uin
         if (defs.kind[row] == DefKind::module) {
             const auto space = space_of({file, defs.parent[row]});
             // Its file may come: a macro there is one of those above.
-            trace_->stems.insert(ws_.strings.intern(record.surface().str(defs.name[row])));
+            trace_->stems.insert(
+                ws_.strings.intern(rust_unescaped(record.surface().str(defs.name[row]))));
             if (const auto path = paths_.path_of(space, row)) {
                 trace_->stems.insert(ws_.strings.intern(paths::stem(*path)));
             }

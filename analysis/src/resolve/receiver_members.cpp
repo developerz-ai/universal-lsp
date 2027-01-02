@@ -8,7 +8,10 @@
 #include "shared_packages.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <iterator>
+#include <optional>
+#include <span>
 #include <utility>
 
 namespace ulsp::analysis::resolve {
@@ -381,7 +384,15 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
             if (!ordered_python_member(o.language, parents.size(), base, *inherited)) {
                 return assigned ? std::optional(std::move(found)) : std::nullopt;
             }
-            return with_extended(overloads.above(refused, std::move(*inherited)));
+            const auto later = std::span(parents).subspan(
+                static_cast<std::size_t>(std::ranges::find(parents, r) - parents.begin()) + 1);
+            auto meant = order.most_derived(later, std::move(*inherited), [&](SymRef other) {
+                return once(asked, other, {}, [&] {
+                    return find_member(other, name, context, depth + 1, static_only, asked);
+                });
+            });
+            return meant ? std::optional(with_extended(overloads.above(refused, *std::move(meant))))
+                         : std::nullopt;
         }
     }
     if (!asked_for.empty() && may_write) {

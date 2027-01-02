@@ -9,7 +9,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -36,8 +38,21 @@ public:
 
     /// Whether base `row`, which is not here or is built on what is not, may have a member that
     /// goes before the one that a later base has. Not where a class that gets one from each has to
-    /// write its own: two interfaces of Java, two protocols of Swift.
+    /// write its own: two interfaces of Java, two protocols of Swift. It has not where the one is
+    /// built on the other, and that a library's never is: it may be where that base is one here.
     bool hides(BaseRow row) const;
+
+    /// What a base has of the member that is asked for; nullopt: not known.
+    using MembersOf = std::function<std::optional<std::vector<SymRef>>(SymRef base)>;
+
+    /// `found`, which a base has of an interface's, or what one of the bases `later` has in its
+    /// place, which is built on that interface: of `interface Near extends Mix` a `class Till
+    /// implements Mix, Near` has Near's, and so has one that `extends Low implements Near` with a
+    /// Low that has it of Mix. nullopt: a base that is one of several here may be built on it, and
+    /// `found` is behind it (Workspace::behind).
+    std::optional<std::vector<SymRef>> most_derived(std::span<const BaseRow> later,
+                                                    std::vector<SymRef> found,
+                                                    const MembersOf& members_of) const;
 
     /// Whether `members`, those of base `row`, are what a mixin or trait only asks the class for
     /// that has it: `abstract function open()`. What it inherits elsewhere is meant.
@@ -77,6 +92,12 @@ private:
 
     Line line() const;
     BaseRef named(const Line::Gone& gone) const;
+    /// Whether base `row` of `cls`, which is not proven, may be a type that is here: several are
+    /// called so.
+    bool may_be_here(SymRef cls, BaseRow row) const;
+    /// Whether base `row` may be built on any type here: it, or what it is built on, is one of
+    /// several that are here.
+    bool leads_past(BaseRow row) const;
     /// Whether a trait that is not here may have `members`, those of class `at` of `line` that are
     /// called `name`, again and go before it.
     bool hidden(const Line& line, std::size_t at, const std::vector<SymRef>& members,

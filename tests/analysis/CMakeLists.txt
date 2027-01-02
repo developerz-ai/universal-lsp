@@ -180,7 +180,7 @@ ulsp_add_test(analysis_resolve_test
             resolve_rust_test.cpp capture_vocabulary_test.cpp
             resolve_rust_uses_test.cpp resolve_rust_items_test.cpp import_scopes_test.cpp
             resolve_rust_doubt_test.cpp resolve_rust_built_test.cpp resolve_kotlin_library_test.cpp
-            resolve_rust_crates_test.cpp resolve_rust_starts_test.cpp resolve_php_magic_test.cpp resolve_namesake_classes_test.cpp resolve_overloads_give_test.cpp resolve_base_order_test.cpp resolve_rust_reads_test.cpp resolve_rust_locals_test.cpp
+            resolve_rust_crates_test.cpp resolve_rust_starts_test.cpp resolve_rust_escaped_test.cpp resolve_inherited_scopes_test.cpp resolve_php_magic_test.cpp resolve_namesake_classes_test.cpp resolve_overloads_give_test.cpp resolve_base_order_test.cpp resolve_rust_reads_test.cpp resolve_rust_locals_test.cpp
             resolve_rust_macros_test.cpp resolve_rust_moved_test.cpp cargo_crates_test.cpp toml_test.cpp
             resolve_binding_regions_test.cpp resolve_ruby_methods_test.cpp ruby_names_test.cpp
             resolve_ruby_built_on_test.cpp resolve_ruby_constants_test.cpp
@@ -246,6 +246,7 @@ ulsp_add_test(analysis_resolve_test
             resolve_python_arms_test.cpp resolve_python_cls_test.cpp
             resolve_python_quoted_test.cpp
             resolve_decorators_test.cpp resolve_python_roots_test.cpp
+            resolve_go_conversions_test.cpp
             resolve_python_given_test.cpp
             resolve_test_fixtures_test.cpp resolve_provided_test.cpp
     LINK    ulsp::analysis)
@@ -436,6 +437,7 @@ ulsp_add_test(analysis_hostile_text_test
 ulsp_add_test(analysis_robustness_test
     LISTED_CASES
     SOURCES robustness_test.cpp scope_walks_test.cpp time_limit_test.cpp project_config_test.cpp
+            compile_commands_test.cpp
             resolve_deep_bases_test.cpp text_regex_test.cpp nested_text_test.cpp
     LINK    ulsp::analysis)
 # Patterns that start at the root run apart from the rest: same matches;

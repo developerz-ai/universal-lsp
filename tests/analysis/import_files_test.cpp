@@ -296,6 +296,32 @@ TEST_F(ImportFilesTest, OfAnAngledIncludeAreThoseThatACompilerFinds) {
     EXPECT_EQ(included(project_, "src/b.c", "shop/bell.h", true), Paths{"lib/shop/bell.h"});
 }
 
+// Which of `include` and the root a build looks in first, no command here says.
+TEST_F(ImportFilesTest, OfAnIncludeThatTwoDirectoriesHaveAreNoOneFile) {
+    resolve::ImportFiles files(parse::LanguageRegistry::builtin(), project_);
+    for (const char* path : {"include/till.h", "till.h", "include/desk.h"}) {
+        files.add(path);
+    }
+    const extract::FileFacts none;
+    const auto of = [&](std::string_view importer, std::string_view spec, bool angled) {
+        return files.named({.language = "c",
+                            .importer = importer,
+                            .spec = spec,
+                            .taken = {},
+                            .angled = angled,
+                            .facts = &none});
+    };
+    for (const bool angled : {true, false}) {
+        const auto two = of("src/a.c", "till.h", angled);
+        EXPECT_EQ(two.files, (Paths{"include/till.h", "till.h"}));
+        EXPECT_TRUE(two.perhaps);
+        EXPECT_FALSE(of("src/a.c", "desk.h", angled).perhaps);
+    }
+    const auto beside = of("main.c", "till.h", false);
+    EXPECT_EQ(beside.files, Paths{"till.h"}) << "a compiler looks beside the file first";
+    EXPECT_FALSE(beside.perhaps);
+}
+
 // A compile command says every directory that is looked in, and what they have not is of a place
 // that is not indexed.
 TEST_F(ImportFilesTest, OfAFileWithACompileCommandAreInItsDirectories) {

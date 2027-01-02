@@ -73,8 +73,8 @@ Outcome Lookup::local(Sid name, RefContext context, std::uint32_t enclosing) {
         ws_.candidates_examined.step(); // each as deep as the file nests
         const auto kind = defs.kind[d];
         const auto parent = defs.parent[d];
-        if (!accepts(context, kind, reading_) || constructor_unmeant(self_, d, context) ||
-            !same_language(SymRef{file_, d}) ||
+        if (!accepts(self_.language, context, kind, reading_) ||
+            constructor_unmeant(self_, d, context) || !same_language(SymRef{file_, d}) ||
             facts_.quoted_at(defs.name_range[d].bytes.begin) != program) {
             continue;
         }
@@ -155,7 +155,8 @@ Outcome Lookup::nested(std::string_view text, RefContext context, std::uint32_t 
         std::vector<SymRef> found;
         for (const auto& e : ws_.names.by_qname(*qsid)) {
             ++ws_.candidates_examined;
-            if (e.family == self_.family && reachable(e) && accepts(context, e.kind, reading_) &&
+            if (e.family == self_.family && reachable(e) &&
+                accepts(self_.language, context, e.kind, reading_) &&
                 !constructor_unmeant(rec(e.ref.file), e.ref.def, context) && same_language(e) &&
                 same_package(e.ref) && (own || !is_member(rec(e.ref.file).surface(), e.ref.def)) &&
                 !(python && e.ref.file == file_ &&

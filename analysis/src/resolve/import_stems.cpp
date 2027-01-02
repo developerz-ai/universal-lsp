@@ -22,11 +22,17 @@ constexpr std::string_view kBetweenStems = "/.:{}, \\";
 
 /// The stems of the files that a module of JavaScript was looked for in, where its `spec` does not
 /// spell them: the first of them that comes or goes changes what it means. Not those of a package's
-/// other names, of which it may have thousands.
+/// other names, of which it may have thousands. A path spells them but where its directory has a
+/// package.json, which may name any file.
 std::vector<std::string> looked_for(std::string_view importer, std::string_view spec,
                                     const Workspace& ws) {
     if (spec.starts_with('.')) {
-        return {};
+        const auto directory = paths::join(paths::dirname(importer), spec);
+        const auto* package =
+            directory ? ws.config.package_around(*directory + "/package.json") : nullptr;
+        if (package == nullptr || package->dir != *directory) {
+            return {};
+        }
     }
     const auto spelled = import_stems(spec);
     std::set<std::string, std::less<>> stems(spelled.begin(), spelled.end());

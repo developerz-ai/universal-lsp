@@ -73,6 +73,8 @@ public:
         return {rows_.get() + (first - keys().begin()), static_cast<std::size_t>(last - first)};
     }
 
+    bool empty() const noexcept { return size_ == 0; }
+
     /// Calls `fn(name)` once per distinct name.
     template <class Fn>
     void for_each_name(Fn&& fn) const {

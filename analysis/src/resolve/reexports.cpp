@@ -156,8 +156,8 @@ Outcome Lookup::of_walk(const Workspace::ExportWalk& walk, RefContext context, b
     for (const auto ref : walk.defs) {
         ++ws_.candidates_examined;
         const auto& r = rec(ref.file);
-        if (accepts(context, r.surface().defs.kind[ref.def]) && !is_member(r.surface(), ref.def) &&
-            seen_bare(self_, r, ref.def)) {
+        if (accepts(r.language, context, r.surface().defs.kind[ref.def]) &&
+            !is_member(r.surface(), ref.def) && seen_bare(self_, r, ref.def)) {
             found.push_back(ref);
         }
     }

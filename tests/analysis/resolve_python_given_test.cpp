@@ -212,6 +212,26 @@ INSTANTIATE_TEST_SUITE_P(
               "class Tall(Box):\n    pass\n\n\ndef go(far: Tall):\n    far.store.open()\n",
               "more.py:go")));
 
+/// The same of a parameter whose annotation more.py imports from kinds.py, which has `text`.
+EdgeCase by_an_imported(const char* what, const std::string& text, const std::string& annotation,
+                        const std::string& expected = "candidate") {
+    auto out = given_in_the_body(what, "def put(far: " + annotation + ", x):", expected);
+    out.files["kinds.py"] = "import typing\n\nimport box\nfrom store import Other\n\n\n" + text;
+    out.files["more.py"] = "import kinds\nfrom kinds import Kind\n" + out.files["more.py"];
+    return out;
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    ByAnImportedName, PythonGiven,
+    ::testing::Values(
+        by_an_imported("that the caller says", "Kind = typing.TypeVar(\"Kind\")\n", "Kind"),
+        by_an_imported("of its module", "Kind = typing.TypeVar(\"Kind\")\n", "kinds.Kind"),
+        by_an_imported("of several classes", "Kind = Other | box.Box\n", "Kind"),
+        by_an_imported("that a type statement makes", "type Kind = box.Box\n", "Kind"),
+        by_an_imported("of the class", "Kind = box.Box\n", "Kind"),
+        by_an_imported("that is a class of its own", "class Kind:\n    pass\n", "Kind",
+                       "certain")));
+
 // The shape of django/test/testcases.py, django/test/client.py and two files of Django's tests.
 Files django() {
     return {{"django/__init__.py", ""},

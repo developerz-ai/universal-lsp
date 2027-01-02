@@ -129,6 +129,12 @@ bool accepts(RefContext context, DefKind kind, Reading reading) noexcept {
     return false;
 }
 
+bool accepts(std::string_view language, RefContext context, DefKind kind,
+             Reading reading) noexcept {
+    return accepts(context, kind, reading) ||
+           (context == RefContext::call && kind == DefKind::interface && language == "go");
+}
+
 Reading reading_of(const extract::FileFacts& facts, std::uint32_t ref, std::string_view language) {
     const auto& refs = facts.refs;
     if (refs.context[ref] != RefContext::read) {
@@ -147,14 +153,13 @@ Reading reading_of(const extract::FileFacts& facts, std::uint32_t ref, std::stri
 RefContext looked_for_as(const extract::Refs& refs, std::uint32_t ref,
                          extract::UnseenNames unseen_names) {
     const auto context = refs.context[ref];
-    const bool on_value = refs.receiver[ref].length != 0;
-    if (context == RefContext::inherit && !on_value && refs.base_is_value(ref)) {
-        return RefContext::instantiate;
+    const bool script = unseen_names == extract::UnseenNames::es_module;
+    const bool base =
+        context == RefContext::inherit && refs.receiver[ref].length == 0 && refs.base_is_value(ref);
+    if (script && (base || context == RefContext::instantiate)) {
+        return RefContext::read;
     }
-    return context == RefContext::instantiate && on_value &&
-                   unseen_names == extract::UnseenNames::es_module
-               ? RefContext::read
-               : context;
+    return base ? RefContext::instantiate : context;
 }
 
 bool of_value(RefContext context) noexcept {
@@ -194,19 +199,20 @@ Outcome values_of(Workspace& ws, Outcome o) {
 
 Outcome meant_as(Workspace& ws, Outcome o, RefContext context) {
     if (of_value(context)) {
-        return values_of(ws, std::move(o));
+        o = values_of(ws, std::move(o));
     }
     const auto space = [&](SymRef t) {
         return t.def != extract::kNone &&
                ws.records[t.file].surface().defs.kind[t.def] == DefKind::module;
     };
-    if ((context != RefContext::type && context != RefContext::inherit) || !o.found() ||
-        std::ranges::none_of(o.targets, space)) {
+    const bool no_space = context == RefContext::type || context == RefContext::inherit ||
+                          context == RefContext::instantiate;
+    if (!no_space || !o.found() || std::ranges::none_of(o.targets, space)) {
         return o;
     }
-    auto types = o.targets;
-    std::erase_if(types, space);
-    return types.empty() ? Outcome::park() : left_of(o, std::move(types));
+    auto others = o.targets;
+    std::erase_if(others, space);
+    return others.empty() ? Outcome::park() : left_of(o, std::move(others));
 }
 
 Outcome base_of(Workspace& ws, Outcome o, bool value) {
@@ -280,6 +286,10 @@ bool holds_functions(std::string_view language) noexcept {
         std::string_view{"lua"},    std::string_view{"swift"},  std::string_view{"typescript"},
         std::string_view{"tsx"},    std::string_view{"kotlin"}, std::string_view{"csharp"}};
     return std::ranges::find(languages, language) != languages.end();
+}
+
+bool makes_by_call(std::string_view language) noexcept {
+    return language == "python" || language == "kotlin" || language == "swift" || language == "go";
 }
 
 bool names_constants_whole(std::string_view language) noexcept {

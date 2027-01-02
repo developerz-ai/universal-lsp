@@ -105,13 +105,10 @@ void RustPaths::note_below(FileId top, std::string top_dir, Elsewhere& out) {
                 record.rust_relocated(row)) {
                 continue;
             }
-            const auto parent = facts.defs.parent[row];
-            const RustSpace in{
-                file, parent == kNone ? std::string{}
-                                      : std::string(facts.str(facts.defs.qualified_name[parent]))};
+            const RustSpace in{file, rust_inner(facts, facts.defs.parent[row])};
             auto base = dir;
-            for (std::string_view rest = facts.str(facts.defs.qualified_name[row]);
-                 !rest.empty();) {
+            const auto whole = rust_inner(facts, row);
+            for (std::string_view rest = whole; !rest.empty();) {
                 const auto cut = rest.find("::");
                 base += (base.empty() ? "" : "/") + std::string(rest.substr(0, cut));
                 rest = cut == std::string_view::npos ? std::string_view{} : rest.substr(cut + 2);
@@ -121,7 +118,8 @@ void RustPaths::note_below(FileId top, std::string top_dir, Elsewhere& out) {
             if (!child || out.contains(*child)) {
                 continue; // declared already: a file that names one above it ends here too
             }
-            out[*child].push_back({in, std::string(facts.str(facts.defs.name[row])), false});
+            out[*child].push_back(
+                {in, std::string(rust_unescaped(facts.str(facts.defs.name[row]))), false});
             open.emplace_back(*child, std::move(base));
         }
     }
@@ -138,10 +136,11 @@ std::span<const RustDeclared> RustPaths::elsewhere(FileId file) {
                 const auto path = path_of(in, row);
                 if (const auto to = path ? ws_.files.find(*path) : std::nullopt;
                     to && *to != holder) {
-                    found.emplace_back(*to, RustDeclared{in,
-                                                         std::string(record.surface().str(
-                                                             record.surface().defs.name[row])),
-                                                         true});
+                    const auto& facts = record.surface();
+                    found.emplace_back(
+                        *to, RustDeclared{
+                                 in, std::string(rust_unescaped(facts.str(facts.defs.name[row]))),
+                                 true});
                 }
             }
         }

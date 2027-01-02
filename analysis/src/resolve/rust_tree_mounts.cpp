@@ -31,8 +31,8 @@ public:
         const auto& defs = facts_.defs;
         std::string place(from);
         for (auto at = modules_.rbegin(); at != modules_.rend(); ++at) {
-            const auto name =
-                moved(facts_, *at) ? facts_.receiver_of(*at) : facts_.str(defs.name[*at]);
+            const auto name = moved(facts_, *at) ? facts_.receiver_of(*at)
+                                                 : rust_unescaped(facts_.str(defs.name[*at]));
             if (defs.kind[*at] != DefKind::module || name.empty()) {
                 return;
             }

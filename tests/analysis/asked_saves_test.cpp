@@ -79,6 +79,8 @@ const std::string kCSharp = "public interface IStore { void Put(); }\n"
                             "public class Cache { public void Put() {} }\n";
 const std::string kCSharpUse = "class Shop(IStore store) : Base { void Own() { store.Put(); } }\n";
 
+const std::string kCSharpShop = "namespace Shop {\n  using Bank;\n"
+                                "  public class Till { public Repo Get() { return null; } }\n";
 const std::string kCSharpRoot = "namespace Core;\npublic class Root { public void Run() {} }\n";
 const std::string kCSharpBase = "namespace Lib;\npublic class Base : Core.Root {}\n";
 const std::string kCSharpOther = "namespace App.Lib;\npublic class Base {}\n";
@@ -261,6 +263,34 @@ const std::vector<test::Save> kSaves{
     {"JavaABaseComes",
      {{"Till.java", kJavaTill}, {"Mix.java", "interface Mix { default void shut() {} }\n"}},
      {{"Gone.java", "class Gone { void shut() {} }\n"}}},
+    {"JavaASecondInterfaceOfTheNameComes",
+     {{"m/p/Till.java", "package p;\nclass Till implements Gone, Mix { void go() { shut(); } }\n"},
+      {"m/p/Mix.java", "package p;\ninterface Mix { default void shut() {} }\n"},
+      {"a/p/Gone.java", "package p;\ninterface Gone { }\n"}},
+     {{"b/p/Gone.java", "package p;\ninterface Gone extends Mix { default void shut() {} }\n"}}},
+    {"JavaTheLaterInterfaceGetsTheMethodToo",
+     {{"p/Till.java", "package p;\nclass Till implements Mix, Near { void go() { shut(); } }\n"},
+      {"p/Mix.java", "package p;\ninterface Mix { default void shut() {} }\n"},
+      {"p/Near.java", "package p;\ninterface Near extends Mix { }\n"}},
+     {{"p/Near.java", "package p;\ninterface Near extends Mix { default void shut() {} }\n"}}},
+    {"JavaTheLaterInterfaceIsBuiltOnTheOtherNoMore",
+     {{"p/Till.java", "package p;\nclass Till implements Mix, Near { void go() { shut(); } }\n"},
+      {"p/Mix.java", "package p;\ninterface Mix { default void shut() {} }\n"},
+      {"p/Near.java", "package p;\ninterface Near extends Mix { default void shut() {} }\n"}},
+     {{"p/Near.java", "package p;\ninterface Near { default void shut() {} }\n"}}},
+    // `using Bank;` holds in the block of the namespace that it is written in, and in no other.
+    {"CSharpAUsingMovesToAnotherBlockOfItsNamespace",
+     {{"Bank.cs", "namespace Bank;\npublic class Repo { public void Load() {} }\n"},
+      {"Shop.cs", kCSharpShop + "}\nnamespace Shop {\n  class Other {}\n}\n"},
+      {"Use.cs", "namespace App;\nclass Use { void Go(Shop.Till t) { t.Get().Load(); } }\n"}},
+     {{"Shop.cs", "namespace Shop {\n  public class Till { public Repo Get() { return null; } }\n"
+                  "}\nnamespace Shop {\n  using Bank;\n  class Other {}\n}\n"}}},
+    // A package.json may name any file for its directory, and the import spells none of it.
+    {"JavaScriptTheFileThatAPackageNamesComes",
+     {{"use.js", "const { now } = require('./cfg');\nfunction run() { now(); }\n"},
+      {"cfg/package.json", R"({"main": "./lib/settings.js"})"},
+      {"cfg/index.js", "function now() {}\nmodule.exports = { now };\n"}},
+     {{"cfg/lib/settings.js", "function now() {}\nmodule.exports = { now };\n"}}},
     // `real` is the file beside it until there is one at the root. `a.lua` requires neither anew,
     // and the new one says nothing that it asked for: no `M`, and no name that it returns.
     {"LuaAnotherFileAddsToAnotherTable",
@@ -319,12 +349,27 @@ const std::vector<test::Save> kSaves{
                  "class Two\n  def tally\n  end\nend\n"},
       {"use.rb", "class Till\n  def go\n    tally\n  end\nend\n"}},
      {{"a.rb", "class Till < One\nend\n"}}},
+    // What the base has is meant before what the class around has.
+    {"JavaTheBaseOfAnInnerClassGetsTheMethodToo",
+     {{"a/Base.java", "package a;\npublic class Base {}\n"},
+      {"b/Outer.java", "package b;\nclass Outer {\n  void hit() {}\n"
+                       "  class In extends a.Base { void go() { hit(); } }\n}\n"}},
+     {{"a/Base.java", "package a;\npublic class Base { public void hit() {} }\n"}}},
+    {"KotlinTheBaseIsBuiltOnOneThatHasTheFunction",
+     {{"Base.kt", "package k\nopen class Base\n"},
+      {"Top.kt", "package k\nopen class Top { fun hit() {} }\n"},
+      {"Use.kt", "package k\nfun hit() {}\nclass In : Base() { fun go() { hit() } }\n"}},
+     {{"Base.kt", "package k\nopen class Base : Top()\n"}}},
     // The macro of `on!` is written in a module of one whose file is not there yet.
     {"RustTheFileOfAMacroModuleComes",
      {{"src/lib.rs", "#[macro_use]\nmod rules;\nmod net;\nuse net::dial;\nfn run() { dial(); }\n"},
       {"src/net.rs", "on! {\n    pub fn dial() {}\n}\n"},
       {"src/rules/deeper.rs", "macro_rules! on { ($($i:item)*) => { $($i)* } }\n"}},
      {{"src/rules.rs", "#[macro_use]\nmod deeper;\n"}}},
+    // type.rs asks who declares it by the name of the file, and what comes is called `r#type`.
+    {"RustAModuleWithAnEscapedNameIsDeclared",
+     {{"src/lib.rs", "pub fn go() {}\n"}, {"src/type.rs", "fn run() { super::go(); }\n"}},
+     {{"src/lib.rs", "mod r#type;\npub fn go() {}\n"}}},
     // Of a macro that nobody here has, the items may be any: which of two is asked first does not
     // hang on the one that is written first.
     {"RustCallsThatAreGivenItemsTradePlaces",

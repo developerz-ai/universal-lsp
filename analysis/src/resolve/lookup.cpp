@@ -1,5 +1,6 @@
 #include "lookup.hpp"
 
+#include "analysis/extract/block_scopes.hpp"
 #include "attribute_names.hpp"
 #include "base_order.hpp"
 #include "closed_sets.hpp"
@@ -22,6 +23,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <utility>
 
 namespace ulsp::analysis::resolve {
@@ -83,6 +85,20 @@ bool Lookup::visible_from(std::uint32_t scope, std::uint32_t enclosing) const {
     return false;
 }
 
+/// Whether `ref` is the name in `export { Kit }` or `export default Kit`: a module hands on all
+/// that is called so, the interface as well as the constant. `export default new Till(Kit)` reads
+/// it.
+static bool hands_on(const extract::FileFacts& facts, std::uint32_t ref) {
+    const auto& given = *facts.namespace_aliases; // in the order of their statements
+    const auto at = facts.refs.range[ref].bytes.begin;
+    const auto after =
+        std::ranges::partition_point(given.statement, [&](extract::Span s) { return s.end <= at; });
+    return after != given.statement.end() && after->begin <= at &&
+           extract::made_of(
+               facts.str(given.target[static_cast<std::size_t>(after - given.statement.begin())]))
+               .empty();
+}
+
 Outcome Lookup::resolve(std::uint32_t ref) {
     // Counts pick an overload over a hierarchy here; elsewhere they say which function is named.
     const bool counted = extract::counts_arguments(self_.language) || self_.language == "swift";
@@ -100,10 +116,9 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     o = or_behind(ws_, std::move(o), facts_.str(facts_.refs.name[ref]));
     // Of a guess by the name alone nothing is left out, for each of its files would be read.
     if (self_.unseen_names == extract::UnseenNames::es_module && o.alone == Provenance::resolved) {
-        // `export { Kit }` at the top of a file hands on the interface as well as the constant.
         const auto context = facts_.refs.context[ref];
         const bool all = context == RefContext::read && call.from == extract::kNone &&
-                         facts_.refs.receiver[ref].length == 0;
+                         facts_.refs.receiver[ref].length == 0 && hands_on(facts_, ref);
         if (context == RefContext::inherit) {
             o = base_of(ws_, std::move(o), facts_.refs.base_is_value(ref));
         } else if (!all) {
@@ -371,6 +386,13 @@ Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t e
         return refused.found() ? o.found() && !overloads.refuses(o) : o.kind != Outcome::Kind::none;
     };
     auto own = local(name, context, enclosing);
+    if (own.found() && own.targets.front().def != extract::kNone) {
+        const auto around = facts_.defs.parent[own.targets.front().def];
+        if (auto nearer = overloads.inherited_around(text, context, enclosing, around);
+            nearer.kind != Outcome::Kind::none) {
+            return nearer;
+        }
+    }
     // `interface Till {}`, `type Till = ..`: what `new Till()` makes may be imported.
     const bool script = self_.unseen_names == extract::UnseenNames::es_module;
     const bool type_alone = script && of_value(context) && own.found() &&
@@ -423,6 +445,13 @@ Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t e
             }
             if (call_ != nullptr && call_->of_library) {
                 return Outcome::park();
+            }
+            if (owner->file == file_ && ws_.behind.empty()) {
+                if (auto o = overloads.inherited_around(
+                        text, context, facts_.defs.parent[owner->def], extract::kNone);
+                    ends(o)) {
+                    return o;
+                }
             }
         }
     }

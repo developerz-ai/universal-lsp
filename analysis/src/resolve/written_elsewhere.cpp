@@ -70,7 +70,7 @@ public:
                 continue;
             }
             here = true;
-            if (extract::names_type(e.kind)) {
+            if (extract::names_type(e.kind) && e.kind != extract::DefKind::type) {
                 type = true;
             } else {
                 values.push_back(e.ref);
@@ -83,8 +83,13 @@ public:
                 return true;
             }
         }
+        left_open_ = left_open_ || (depth == 0 && here && !type);
         return (type || !here) && (any_fits(thing) || share(thing));
     }
+
+    /// Some of the things that were asked about share nothing as far as they say, and are no class:
+    /// `x: T` of an imported `T = TypeVar("T")`, `type Some = Box | Till`.
+    bool left_open() const { return left_open_; }
 
     bool in_doubt() const { return unclear_; }
 
@@ -160,6 +165,7 @@ private:
     FlatSet<Sid> above_;
     FlatSet<Sid> shared_;
     bool unclear_ = false;
+    bool left_open_ = false;
 };
 
 /// One of extract::Held::members, `Box.api`.
@@ -306,6 +312,10 @@ WrittenBy written(Workspace& ws, FileId home, const Member& member, Sid reads,
                    })) {
         return WrittenBy::another;
     }
+    const bool open = relations && relations->left_open(); // as MemberWrite::object
+    if (open && !given) {
+        return WrittenBy::another;
+    }
     // A class below gives the member a value of its own (`api = Fake()` in its body, a Ruby
     // `@api` its methods set), or a method. In a base it is what the class gives anew; but a
     // Ruby method there writes the one variable both have.
@@ -338,7 +348,7 @@ WrittenBy written(Workspace& ws, FileId home, const Member& member, Sid reads,
                    })) {
         return WrittenBy::another;
     }
-    return given && written_on_any(ws, name, MemberWrite::object, spoken, home, 1)
+    return given && (open || written_on_any(ws, name, MemberWrite::object, spoken, home, 1))
                ? WrittenBy::stranger
                : WrittenBy::nobody;
 }

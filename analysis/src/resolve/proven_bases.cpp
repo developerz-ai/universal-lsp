@@ -202,8 +202,7 @@ std::optional<SymRef> Lookup::named_base(const BaseRef& ref) {
                                                                                      : std::nullopt;
         }
         if (self_.unseen_names == extract::UnseenNames::es_module) {
-            const auto context =
-                ref.value ? extract::RefContext::instantiate : extract::RefContext::type;
+            const auto context = ref.value ? extract::RefContext::read : extract::RefContext::type;
             const auto o = base_of(ws_, by_name(name, context, enclosing), ref.value);
             const auto base = o.provenance == provenance ? o.definition() : std::nullopt;
             // What `const Base = mixin(Till)` gives its classes is not known.

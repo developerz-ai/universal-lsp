@@ -287,6 +287,7 @@ std::vector<LiveUse> live_uses(Asked& ask, const Symbol& symbol,
     std::vector<std::size_t> at;   // each one's index among the uses
     std::set<std::size_t> edged;   // those of `untold` that the index has an edge for
     std::set<std::size_t> guessed; // and those that it guessed, which say less than they look like
+    std::set<std::size_t> had;     // and those that it has one for where the same was written
     for (std::uint32_t r = 0; r < live.refs.size(); ++r) {
         if (live.refs.keyword_owner(r) != nullptr || !writes(live, r, symbol.name)) {
             continue;
@@ -306,9 +307,13 @@ std::vector<LiveUse> live_uses(Asked& ask, const Symbol& symbol,
         const bool asked =
             were != nullptr && told.at(were) == Told::guess && its.of_the_text(*were);
         if (were == nullptr || asked) {
-            const auto* like = !asked && compared->same_names() ? compared->written_as(r) : nullptr;
+            const auto* like = asked ? nullptr : compared->written_as(r);
             if (asked) {
                 edged.insert(untold.size());
+            } else if (like != nullptr && !compared->same_names()) {
+                if (its.told(*like) != Told::another) {
+                    had.insert(untold.size());
+                }
             } else if (like != nullptr) {
                 const auto [known, fresh] = guesses.try_emplace(like, false);
                 known->second = fresh ? its.guesses(*like) : known->second;
@@ -343,7 +348,8 @@ std::vector<LiveUse> live_uses(Asked& ask, const Symbol& symbol,
         // `(' '):open()`: it is as good a guess as it was.
         const bool guess = guessed.contains(i);
         use.certain = said.value_or(false);
-        use.open = !said && !guess;
+        // An overload was typed: `open(1)` may be of that one by now, or still of this.
+        use.open = !said && !guess && !(anew && had.contains(i));
         use.by_text = use.certain && !subject;
         anothers[at[i]] = said == false && !guess;
     }

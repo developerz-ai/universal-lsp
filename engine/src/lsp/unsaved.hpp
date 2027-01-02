@@ -21,6 +21,8 @@ struct LiveUse {
     std::uint32_t ref = 0;
     bool certain = false;
     /// It is not as it was, and its text does not say what it means: only the name speaks for it.
+    /// Not where the index has an edge for what was written the same way, and what may have changed
+    /// that is an overload that was typed.
     bool open = false;
     /// It is certain by its text, and the index would not say so.
     bool by_text = false;

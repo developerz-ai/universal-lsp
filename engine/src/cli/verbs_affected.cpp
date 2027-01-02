@@ -193,9 +193,10 @@ Answer verb_affected(Session& s) {
     std::vector<std::string> unseen;
     const indexer::TestFiles test_paths(*snap);
     std::ranges::copy_if(unknown, std::back_inserter(unseen), [&](const std::string& path) {
-        const auto& skipped = snap->status().over_limit;
-        return (!skipped || !std::ranges::binary_search(*skipped, path, std::ranges::less{},
-                                                        &indexer::OverLimitFile::path)) &&
+        const auto told = [&](const std::vector<std::string>& paths) {
+            return std::ranges::find(paths, path) != paths.end();
+        };
+        return !told(tests.over_limit) && !told(tests.files) &&
                test_paths.may_be_unseen(s.root(), path);
     });
     if (!tests.over_limit.empty()) {

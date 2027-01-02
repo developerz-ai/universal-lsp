@@ -5,13 +5,16 @@
 
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/parse/language_registry.hpp"
+#include "analysis/parse/time_limit.hpp"
 #include "engine/core/arena.hpp"
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <cstddef>
 #include <fstream>
 #include <limits>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -41,6 +44,12 @@ extract(std::string_view id, std::string_view text,
     if (lang == nullptr) {
         throw core::InvariantError("test::language", "no grammar " + std::string(id),
                                    "check the id");
+    }
+    // Some suites write a text that is deep or long for what it does to the stack, and under a
+    // sanitizer that takes longer than a file may: how long is hostile_text.hpp's question.
+    std::optional<parse::TimeLimit> limit;
+    if (!parse::TimeLimit::held()) {
+        limit.emplace(std::chrono::minutes{5});
     }
     auto facts = extract::extract_file_facts(
         *lang, text,

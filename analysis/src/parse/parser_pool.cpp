@@ -43,6 +43,7 @@ core::Result<TreeHandle> parse(const ParseRequest& request, const std::stop_toke
                                        " bytes exceeds tree-sitter's 4 GiB offsets",
                                    "route the file through skip_policy before parsing");
     }
+    const DefaultLimit limit;
     // tree-sitter polls the callback every ~100 operations; a small input can
     // finish before the first poll, so an already-stopped job stops here.
     if (stop.stop_requested() || TimeLimit::reached()) {

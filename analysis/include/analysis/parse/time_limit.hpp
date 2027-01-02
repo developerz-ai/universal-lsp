@@ -5,6 +5,7 @@
 #define ULSP_ANALYSIS_PARSE_TIME_LIMIT_HPP
 
 #include <chrono>
+#include <optional>
 
 namespace ulsp::analysis::parse {
 
@@ -24,6 +25,9 @@ public:
 
     /// Sticky: true from the first look past the limit on.
     bool over() const noexcept;
+
+    /// Whether the thread has one, and it is not paused.
+    static bool held() noexcept;
 
     /// over() of the thread's limit; false without one.
     static bool reached() noexcept;
@@ -68,6 +72,21 @@ private:
     mutable std::chrono::steady_clock::time_point next_look_;
     mutable std::chrono::nanoseconds deadline_; // in the thread's processor time
     mutable bool over_ = false;
+};
+
+/// The limit the thread has or, where it has none, one of kMaxFileTime. parse() and the extraction
+/// hold it, so that no text is read without an end, whoever asks: on 150 bytes of noise error
+/// recovery has none of its own, and takes memory all the while.
+class DefaultLimit {
+public:
+    DefaultLimit() {
+        if (!TimeLimit::held()) {
+            own_.emplace(kMaxFileTime);
+        }
+    }
+
+private:
+    std::optional<TimeLimit> own_;
 };
 
 } // namespace ulsp::analysis::parse

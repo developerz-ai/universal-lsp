@@ -1,3 +1,4 @@
+#include "analysis/parse/time_limit.hpp"
 #include "index/mutation_safety.hpp"
 #include "mutation_safety.hpp"
 
@@ -358,7 +359,10 @@ TEST_F(MutationSafety, CsharpTypeIsParsedForWhereItCanBeAnAttribute) {
     scan.most_parsed = indexer::NameScan{}.most_parsed;
     const auto long_comment = "/* Shop.Audit" + std::string(std::size_t{17} << 20U, ' ') + "*/\n";
     now = "[Other]\n" + use + long_comment;
-    EXPECT_FALSE(indexer::mutation_uses(*snap, family, scan));
+    {
+        const analysis::parse::TimeLimit ample(std::chrono::minutes{5}); // under a sanitizer
+        EXPECT_FALSE(indexer::mutation_uses(*snap, family, scan));
+    }
     for (const auto* written :
          {"[Shop.Audit]\n", "[assembly: Shop.Audit]\n", "[Other, Shop.Audit]\n",
           "[Other /* and */ ,\nShop.Audit(1)]\n", "[Shop . Audit]\n", "[Shop\n    .Audit]\n",

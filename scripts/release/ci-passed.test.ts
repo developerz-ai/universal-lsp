@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { chmodSync } from 'node:fs';
-
+import { changesOf } from '../lib/changelog.ts';
 import { run } from '../lib/cmd.ts';
 import { REPO_ROOT } from '../lib/git.ts';
 import { scratchDir } from '../lib/scratch.ts';
@@ -92,7 +92,8 @@ describe('the commits a release is judged on', () => {
   /** What release-please writes for a version. */
   const versions = (v: string) => ({
     '.release-please-manifest.json': `{".": "${v}"}`,
-    'CHANGELOG.md': `# Changelog\n\n## ${v}\n`,
+    'CHANGELOG.md': `# Changelog\n\n- [${v}]\n`,
+    [changesOf(v)]: `## ${v}\n`,
     'CMakeLists.txt': `project(x VERSION ${v}) # x-release-please-version\n`,
   });
 
@@ -153,6 +154,7 @@ describe('the commits a release is judged on', () => {
       { 'engine/src/a.cpp': 'int b;\n' },
       { 'scripts/qa/a.ts': 'a\n' },
       { 'docs/a.md': 'a\n' },
+      { [changesOf('0.0.9')]: 'a\n' },
       { 'README.md': 'a\n' },
       { 'CMakeLists.txt': 'project(x VERSION 0.9.0 LANGUAGES C) # x-release-please-version\n' },
     ]) {

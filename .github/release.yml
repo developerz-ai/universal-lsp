@@ -1,6 +1,6 @@
 # Categories for GitHub's "Generate release notes" (the button on a release and
 # the generate-notes API). The published release bodies do not come from here:
-# they are this version's CHANGELOG.md section, written by the release PR from
+# they are this version's file in docs/changelog/, written by the release PR from
 # conventional commits (docs/engine/releasing.md). This file keeps the generated
 # view, used when comparing two tags by hand, grouped the same way.
 changelog:

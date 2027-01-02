@@ -20,13 +20,13 @@ deb/rpm) and `ulsp update` are in [distribution.md](distribution.md).
 
 ## Two products, two versions
 
-|                | Engine (`ulsp`)                                      | graph-lite                                                     |
-| -------------- | ---------------------------------------------------- | -------------------------------------------------------------- |
-| Tag            | `vX.Y.Z`                                             | `graph-lite-vX.Y.Z`                                            |
-| Commits        | everything outside `graph-lite/`                     | anything touching `graph-lite/`                                |
-| Changelog      | [`CHANGELOG.md`](../../CHANGELOG.md)                 | [`graph-lite/CHANGELOG.md`](../../graph-lite/CHANGELOG.md)     |
-| Version stated | `engine/include/engine/version.h`, which CMake reads | `graph-lite/include/graph-lite.h`, `graph-lite/CMakeLists.txt` |
-| "Latest"       | a stable release takes it; a prerelease never        | never                                                          |
+|                | Engine (`ulsp`)                                                         | graph-lite                                                                 |
+| -------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Tag            | `vX.Y.Z`                                                                | `graph-lite-vX.Y.Z`                                                        |
+| Commits        | everything outside `graph-lite/`                                        | anything touching `graph-lite/`                                            |
+| Changelog      | a file for each version, listed in [`CHANGELOG.md`](../../CHANGELOG.md) | [`graph-lite/CHANGELOG.md`](../../graph-lite/CHANGELOG.md), in its archive |
+| Version stated | `engine/include/engine/version.h`, which CMake reads                    | `graph-lite/include/graph-lite.h`, `graph-lite/CMakeLists.txt`             |
+| "Latest"       | a stable release takes it; a prerelease never                           | never                                                                      |
 
 `.release-please-manifest.json` holds the last released version of each. The
 [`version-sync`](../../scripts/lint/version-sync.ts) guard fails the gate when a
@@ -62,7 +62,8 @@ touches `tests/graph-lite/` or `docs/graph-lite/` appears in neither.
 2. **Open the release PR: `bin/release pr`**, and read it. It opens `chore(main): release X.Y.Z` (the
    engine) and `chore(main): release graph-lite X.Y.Z`, each where there is something to release, as
    [the account that runs it](#who-makes-a-release). Each bumps its version files and the manifest and
-   adds the new section to its changelog. Edit nothing in it: run again, the command writes it anew. To
+   writes what changed: of the engine a file of its own and a line in the index (`scripts/lib/changelog.ts`),
+   of graph-lite a section of its one changelog. Edit nothing in it: run again, the command writes it anew. To
    change what it says, fix the commit subject's source, a PR title, before merging that PR. **After
    any other merge to `main` run it again:** the next release begins behind this one's merge, so what
    came in between would be in no changelog, and `bin/pr merge` refuses such a release PR. `--dry-run`

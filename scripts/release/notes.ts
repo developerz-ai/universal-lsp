@@ -1,12 +1,13 @@
 #!/usr/bin/env bun
 /**
- * The body of a GitHub release: the version's own CHANGELOG section (written by
+ * The body of a GitHub release: the version's own changelog section (written by
  * the release PR), then how to install, upgrade and verify, then the checksums.
  * The prose is a template per product under .github/release-notes/; this fills
  * it. release.yml runs it after `sign`, so the table is the signed SHA256SUMS.
  *
  *   bun run scripts/release/notes.ts --tag v0.1.0 --sums dist/SHA256SUMS --out notes.md
  */
+import { changesOf } from '../lib/changelog.ts';
 import { REPO_ROOT } from '../lib/git.ts';
 import { ok } from '../lib/log.ts';
 
@@ -15,7 +16,7 @@ export class ReleaseNotesError extends Error {}
 export interface Product {
   /** The tag without its product prefix and `v`: `0.1.0`, `0.2.0-rc.1`. */
   version: string;
-  /** Repo-relative path of the changelog the release PR writes. */
+  /** Repo-relative path of the file with the section of this version, which the release PR writes. */
   changelog: string;
   /** Repo-relative path of the release-notes template. */
   template: string;
@@ -35,7 +36,7 @@ export function productOf(tag: string): Product {
   if (engine !== undefined) {
     return {
       version: engine,
-      changelog: 'CHANGELOG.md',
+      changelog: changesOf(engine),
       template: '.github/release-notes/ulsp.md',
     };
   }

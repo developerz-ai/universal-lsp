@@ -1,12 +1,15 @@
 // What an answer knows of the tests a change may break (engine/index/test_evidence.hpp): which are
 // proven, which only may, and that nothing found is no "none". "0 tests" was printed for a method
 // that three places of a test file call, for no edge led there, and was taken for a fact.
+#include "../../analysis/endless_text.hpp"
+#include "../../analysis/held_clock.hpp"
 #include "engine/index/test_evidence.hpp"
 #include "engine/render/tests.hpp"
 #include "index/far_tests.hpp"
 #include "index_fixture.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -95,6 +98,22 @@ TEST_F(TestEvidence, AnExpiredInlineTestDiscoveryRemainsUnknown) {
     EXPECT_FALSE(tests.complete());
     EXPECT_EQ(tests.over_limit, (Lines{"src/lib.rs"}));
     EXPECT_EQ(tests.known(), TestsKnown::unknown);
+}
+
+// What is read of such a file is cut off anywhere, and need not end for the parser.
+TEST_F(TestEvidence, AnOversizedFileWithoutAnEndIsNamedAndNotReadForEver) {
+    const std::string padding(4U << 20, '\n');
+    const std::string test = "#[test]\nfn runs_target() { target(); }\n" + padding;
+    load({{"pkg/target.py", "def target():\n    return 1\n"},
+          {"src/a.rs", test},
+          {"src/b.tsx", analysis::test::endless_tsx() + padding},
+          {"src/c.rs", test}});
+    const analysis::test::HeldClock clock(std::chrono::milliseconds{10});
+    const auto tests = of({"target"});
+    ASSERT_EQ(tests.possible.size(), 1U);
+    EXPECT_EQ(tests.possible.front().path(*snap_), "src/a.rs");
+    EXPECT_EQ(tests.over_limit, (Lines{"src/b.tsx", "src/c.rs"})) << "one limit for all of them";
+    EXPECT_FALSE(tests.complete());
 }
 
 /// `Crew._aid`, one proven caller, and a test that calls it on a value nothing types.

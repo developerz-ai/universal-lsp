@@ -381,7 +381,7 @@ Answer verb_impact(Session& s) {
     const auto exit = note_unknown(s, changed.unknown);
     const auto cut = note_cut(s, changed.cut);
     if (cut.empty()) {
-        return from(r, tests.over_limit.empty() ? exit : Exit::verdict_false);
+        return from(r, exit);
     }
     r.text.insert(r.summary.size(), "; " + cut); // the text begins with it
     r.summary += "; " + cut;

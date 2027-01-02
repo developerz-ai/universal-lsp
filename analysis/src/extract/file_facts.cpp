@@ -170,6 +170,7 @@ static core::Result<FileFacts> facts_of(const parse::Language& language, const T
                                         std::string_view bytes,
                                         std::span<const parse::MacroSpan> unseen,
                                         const ExtractContext& context) {
+    const parse::DefaultLimit limit;
     TSNode root = ts_tree_root_node(tree);
     std::optional<detail::RustGivenItems> given;
     if (language.id() == "rust") {

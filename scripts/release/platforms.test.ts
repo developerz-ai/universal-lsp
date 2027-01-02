@@ -120,7 +120,7 @@ describe('the public pages', () => {
     files.add('package.yml'); // a user's own: what makes a directory a package of Packwerk
     const docs = await trackedFiles(['*.md', '.claude/**/*.md', 'docs/**/*.md', 'docs/**/*.yml']);
     const gone: string[] = [];
-    for (const page of docs.filter((path) => !path.endsWith('CHANGELOG.md'))) {
+    for (const page of docs.filter((path) => !/CHANGELOG\.md$|^docs\/changelog\//.test(path))) {
       for (const [name] of (await read(page)).matchAll(/(?<![\w.*-])[a-z][\w-]*\.yml\b/g)) {
         if (!files.has(name)) gone.push(`${page}: ${name}`);
       }

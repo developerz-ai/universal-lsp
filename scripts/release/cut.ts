@@ -5,10 +5,12 @@
  *
  * What is released, and every word of it, is release-please's: its `Manifest`, from the two files that
  * are on `main`, in the version that the workflow's action carried. Here is who may, from what state, and
- * the two things it does not do: see a draft that is there already, and start the runs at a tag.
+ * the three things it does not do: give each version a changelog of its own (../lib/changelog.ts), see a
+ * draft that is there already, and start the runs at a tag.
  */
 import type { GitHub } from 'release-please';
 
+import { byVersion } from '../lib/changelog.ts';
 import { call, type Deps, GhError, query, type Repo, read } from '../lib/gh.ts';
 import { EXIT } from '../lib/pr-checks.ts';
 import { CONFIG, type ReleaseConfig, staleReleaseAs, tagFor } from './release-as-check.ts';
@@ -90,7 +92,11 @@ async function releasePlease(deps: ReleaseDeps, repo: Repo, token: string, dryRu
     token,
     fetch: dryRun ? readOnly(deps.fetch) : deps.fetch,
   });
-  return { github, manifest: await Manifest.fromManifest(github, MAIN) };
+  const manifest = await Manifest.fromManifest(github, MAIN);
+  const build = manifest.buildPullRequests.bind(manifest); // createPullRequests() asks it too
+  manifest.buildPullRequests = async () =>
+    (await build()).map((pull) => ({ ...pull, updates: byVersion(pull.updates) }));
+  return { github, manifest };
 }
 
 /** Where a tag is; undefined where there is none of that very name. */

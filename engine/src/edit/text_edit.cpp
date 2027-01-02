@@ -162,9 +162,9 @@ std::string unified_diff(std::string_view path, std::string_view before,
 std::size_t syntax_error_count(const analysis::parse::Language& language, std::string_view text) {
     auto tree = analysis::parse::parse({language.ts_language(), text, nullptr, {}}, {});
     if (!tree) {
-        throw core::InvariantError("edit::syntax_error_count",
-                                   std::string("parsing failed: ") + tree.error().what(),
-                                   "report it: a parse with no stop token cannot fail");
+        throw core::BudgetExceeded("edit::syntax_error_count",
+                                   "the text takes more processor time to parse than a file may",
+                                   "leave the file out: nothing was written to it");
     }
     return syntax_error_count(language, tree.value().get());
 }

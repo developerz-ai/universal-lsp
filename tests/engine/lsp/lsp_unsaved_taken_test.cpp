@@ -123,5 +123,39 @@ TEST_F(LspTakenInThePackage, ForATypeThatWasTyped) {
     taken_for(spot("shop/Till.java", "Late"), "Chest", "shop/Chest.java:2");
 }
 
+/// `__load` of a class of Python is `_Till__load` to all but its own code.
+class LspSeenByItsClass : public LspTaken {
+protected:
+    void SetUp() override {
+        show({{"cove/till.py", "class Till:\n    def load(self):\n        return self.load()\n"}});
+    }
+
+    void unseen_in(const Loc& from, const std::string& place) {
+        EXPECT_EQ(renamed(from, "__load"), std::nullopt);
+        const auto& [path, line, character] = from;
+        const auto why = request("textDocument/rename",
+                                 R"({"textDocument":{"uri":")" + uri(path) + R"("},"position":)" +
+                                     position(line, character) + R"(,"newName":"__load"})")
+                             .message();
+        EXPECT_NE(why.find("`_Till__load` to all but the code of Till"), std::string::npos) << why;
+        EXPECT_NE(why.find("/" + place), std::string::npos) << why;
+    }
+};
+
+TEST_F(LspSeenByItsClass, IsRefusedForAUseInAFileThatWasNeverSaved) {
+    const auto load = spot("cove/till.py", "load");
+    EXPECT_EQ(renamed(load, "__load"), all_of("load")) << refusal(load);
+    create("cove/low.py", "from cove.till import Till\n\n\nclass Low(Till):\n"
+                          "    def more(self):\n        return self.load()\n");
+    unseen_in(load, "cove/low.py:6");
+}
+
+TEST_F(LspSeenByItsClass, IsRefusedForAMethodThatWasTyped) {
+    edit("cove/till.py", "def load", "def stow(self):\n        return 2\n\n    def load");
+    edit("cove/till.py", "return self.load()",
+         "return self.load()\n\n\ndef go(till: Till):\n    return till.stow()");
+    unseen_in(spot("cove/till.py", "stow"), "cove/till.py:10");
+}
+
 } // namespace
 } // namespace ulsp::test

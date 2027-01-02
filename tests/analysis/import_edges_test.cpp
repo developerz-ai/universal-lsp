@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <map>
+#include <ostream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -125,6 +126,84 @@ TEST(RubyRequires, ARelativeOneIsOfTheFilesOwnDirectory) {
               std::string::npos)
         << edges(loaded);
 }
+
+// What is on the load path is a gem's `lib`, and `test` or `spec` where its tests run: of a file
+// beside the importer anywhere else, `require "json"` is Ruby's own.
+TEST(RubyRequires, OneOfTheLoadPathIsNotTheFileBesideIt) {
+    const std::string dep = "class Dep; end\n";
+    const auto found = edges({{"lib/shop/read.rb", "require \"json\"\nrequire \"till\"\n"
+                                                   "require \"shop/lamp\"\n"},
+                              {"lib/shop/json.rb", dep},
+                              {"lib/shop/till.rb", dep},
+                              {"lib/shop/lamp.rb", dep},
+                              {"lib/till.rb", dep},
+                              {"tools/run.rb", "require \"kit\"\n"},
+                              {"tools/kit.rb", dep},
+                              {"gems/a/lib/a.rb", "require \"a/json\"\n"},
+                              {"gems/a/lib/a/json.rb", dep},
+                              {"gems/a/test/a_test.rb", "require \"helper\"\n"},
+                              {"gems/a/test/helper.rb", dep}});
+    for (const std::string edge : {"lib/shop/read.rb -imports[resolved]-> lib/till.rb",
+                                   "lib/shop/read.rb -imports[resolved]-> lib/shop/lamp.rb",
+                                   "gems/a/lib/a.rb -imports[resolved]-> gems/a/lib/a/json.rb",
+                                   "gems/a/test/a_test.rb -imports[resolved]-> "
+                                   "gems/a/test/helper.rb"}) {
+        EXPECT_NE(found.find(edge + "\n"), std::string::npos) << edge << "\n in\n" << found;
+    }
+    for (const std::string file : {"lib/shop/json.rb", "lib/shop/till.rb", "tools/kit.rb"}) {
+        EXPECT_EQ(found.find("-imports[resolved]-> " + file + "\n"), std::string::npos) << found;
+    }
+}
+
+/// A module at a root of the workspace, one of its name in a project inside, and who loads it
+/// there and from a file below the root itself.
+struct TwoProjects {
+    std::string what;
+    std::string module; // below `root`, and below `inner/` and that
+    std::string root;
+    std::string text; // of the module
+    std::string use;
+    std::string extension;
+
+    friend void PrintTo(const TwoProjects& two, std::ostream* out) { *out << two.what; }
+};
+
+class ModulesOfAProjectInside : public testing::TestWithParam<TwoProjects> {};
+
+TEST_P(ModulesOfAProjectInside, AreEitherOfTheTwo) {
+    const auto& two = GetParam();
+    const auto own = two.root + two.module;
+    const auto inside = "inner/" + own;
+    const auto user = "inner/" + two.root + "desk/use" + two.extension;
+    const auto imports = [&](const std::string& from, const std::string& to) {
+        return from + " -imports[resolved]-> " + to + "\n";
+    };
+    Files files{{own, two.text}, {user, two.use}};
+    const auto alone = edges(files);
+    EXPECT_NE(alone.find(imports(user, own)), std::string::npos) << alone;
+    files[inside] = two.text;
+    const auto both = edges(files);
+    EXPECT_EQ(both.find(imports(user, own)), std::string::npos) << both;
+    EXPECT_EQ(both.find(imports(user, inside)), std::string::npos) << both;
+    // Below the root itself it is the root's, whatever lies beside who asks.
+    const auto below = two.root + "desk/use" + two.extension;
+    const auto here = edges({{own, two.text},
+                             {inside, two.text},
+                             {two.root + "desk/" + two.module, two.text},
+                             {below, two.use}});
+    EXPECT_NE(here.find(imports(below, own)), std::string::npos) << here;
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    EachLanguage, ModulesOfAProjectInside,
+    testing::Values(
+        TwoProjects{"Lua", "kit.lua", "lua/", "local M = {}\nfunction M.go() end\nreturn M\n",
+                    "local kit = require('kit')\nkit.go()\n", ".lua"},
+        TwoProjects{"Perl", "Kit.pm", "lib/", "package Kit;\nsub go { 1 }\n1;\n",
+                    "use Kit;\nKit::go();\n", ".pm"},
+        TwoProjects{"Haskell", "Kit.hs", "src/", "module Kit where\ngo = 1\n",
+                    "module Use where\nimport Kit\nrun = go\n", ".hs"},
+        TwoProjects{"Ruby", "kit.rb", "lib/", "class Kit; end\n", "require \"kit\"\n", ".rb"}));
 
 // Blanks may stand around the dots of a name, and a line may end there.
 TEST(PythonImports, WithBlanksInAName) {

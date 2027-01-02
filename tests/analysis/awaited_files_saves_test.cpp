@@ -88,6 +88,10 @@ const std::vector<Save> kSaves{
      {{"app/models.py", "def run():\n    return 1\n"},
       {"backend/app/main.py", "from app.models import run\n\nrun()\n"}},
      {{"backend/app/models.py", "def run():\n    return 2\n"}}},
+    {"OfAProjectOfLuaBesideTheOneAtTheRoot",
+     {{"lua/kit.lua", "local M = {}\nfunction M.go() end\nreturn M\n"},
+      {"inner/lua/desk/use.lua", "local kit = require('kit')\nkit.go()\n"}},
+     {{"inner/lua/kit.lua", "local M = {}\nfunction M.go() end\nreturn M\n"}}},
     {"OfAModuleOfRustWithAnEscapedName",
      {{"src/lib.rs", "mod r#type;\nuse r#type::text;\nfn run() { text(); }\n"}},
      {{"src/type.rs", "pub fn text() {}\n"}}}};

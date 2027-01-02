@@ -94,6 +94,7 @@ void Generator::receiver_method(TSNode n, const NodeRule& r, TSNode receiver, in
     }
     push_scope({});
     scopes_.back().rebound = extension;
+    scopes_.back().function = go;
     for (const auto& parameter : receiver_parameters) {
         scopes_.back().type_params.insert_or_assign(parameter, store_.unknown());
     }

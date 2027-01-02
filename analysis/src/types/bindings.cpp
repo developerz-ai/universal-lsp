@@ -4,6 +4,7 @@
 #include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "generator.hpp"
+#include "go_types.hpp"
 
 #include <algorithm>
 
@@ -254,6 +255,12 @@ TermId Generator::bind_target(TSNode target, TermId value, TermId annotated, boo
         if (value != kNoId && value != nil()) {
             given(name, value);
         }
+        if (const auto* own = declare_it && rules_.style == Style::go && name != "_"
+                                  ? of_block(scopes_, name)
+                                  : nullptr) {
+            site(target, SiteKind::name, own->type); // `s, err := make()`: a value for that `s`
+            return kNoId;
+        }
         auto* existing = declare_it ? nullptr : lookup(name);
         if (existing != nullptr) {
             if (existing->arity != kNoId) {
@@ -268,7 +275,8 @@ TermId Generator::bind_target(TSNode target, TermId value, TermId annotated, boo
                     equal(existing->type, value, target, "assignment");
                 }
             }
-            if (existing->copied != kNoId && name == extract::kCls) {
+            if (existing->copied != kNoId && name == extract::kCls &&
+                rules_.style == Style::python) {
                 existing->copied = store_.unknown(); // `cls = other`: what it is called on no more
             }
             site(target, SiteKind::name, existing->type);
@@ -413,6 +421,7 @@ void Generator::scope(TSNode n, const NodeRule& r, int depth) {
         }
     }
     hoist(n, 0);
+    GoTypes(*this).narrows(n, depth);
     if (ts_node_is_null(last) && ts_node_is_null(own)) {
         children(n, depth);
         pop_scope();

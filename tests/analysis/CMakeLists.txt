@@ -240,6 +240,7 @@ ulsp_add_test(analysis_resolve_test
             resolve_call_results_test.cpp
             resolve_alias_members_test.cpp resolve_library_types_test.cpp
             resolve_loop_elements_test.cpp resolve_callable_references_test.cpp
+            resolve_go_values_test.cpp
             resolve_passed_over_test.cpp
             resolve_rust_aliases_test.cpp resolve_python_attributes_test.cpp
             resolve_python_uses_test.cpp resolve_python_instances_test.cpp
@@ -500,7 +501,7 @@ if(ULSP_COUNT_STEPS)
     ulsp_add_test(analysis_steps_test
         SOURCES language_load_steps_test.cpp node_steps_test.cpp query_steps_test.cpp
                 route_patterns_steps_test.cpp stop_steps_test.cpp text_steps_test.cpp
-                xml_doc_steps_test.cpp
+                types_steps_test.cpp xml_doc_steps_test.cpp
         LINK    ulsp::analysis)
     ulsp_count_steps(analysis_steps_test ulsp_analysis)
     ulsp_count_steps(analysis_steps_test vendor_tree_sitter)

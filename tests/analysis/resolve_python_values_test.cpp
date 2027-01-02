@@ -380,4 +380,25 @@ INSTANTIATE_TEST_SUITE_P(
                    "def make():\n    return Till()\n\n\n" + kOwnTill + "it = make()\n\n\n" + kOfIt,
                    "certain")));
 
+/// What `go` calls, whose head stands between a star of lib.py, which has a Till, and the Till of
+/// its own file.
+EdgeCase in_a_head(const char* what, const std::string& head, const std::string& to,
+                   const std::string& expected) {
+    return {what,
+            {{"lib.py", kOwnTill},
+             {"a.py", "from lib import *\n\n\n" + head + "    return 1\n\n\n" + kOwnTill}},
+            "a.py:go",
+            to + ":Till.open",
+            expected};
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    OfAStarInAHead, PythonValues,
+    ::testing::Values(in_a_head("a default is read where it stands", "def go(one=Till().open()):\n",
+                                "lib.py", "certain"),
+                      in_a_head("and is not of the class below", "def go(one=Till().open()):\n",
+                                "a.py", "none"),
+                      in_a_head("the body is read once the class is there",
+                                "def go():\n    Till().open()\n", "a.py", "certain")));
+
 } // namespace

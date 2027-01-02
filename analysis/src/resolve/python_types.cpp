@@ -4,7 +4,9 @@
 #include "analysis/resolve/types.hpp"
 #include "lookup.hpp"
 #include "python_name.hpp"
+#include "python_scopes.hpp"
 #include "python_uses.hpp"
+#include "quoted_programs.hpp"
 #include "records.hpp"
 
 #include <algorithm>
@@ -28,6 +30,38 @@ std::uint32_t PythonUses::in_arm(Sid name, std::uint32_t enclosing) const {
         at = defs.range[def].bytes.begin; // one place for all of a function
     }
     return at == extract::kNone ? at : python_arms(in_.ws_, in_.file_).from(at);
+}
+
+std::optional<Outcome> PythonUses::above_its_class(std::uint32_t ref, extract::Annotation read) {
+    const auto& refs = in_.facts_.refs;
+    const auto name = in_.ws_.strings.find(in_.facts_.str(refs.name[ref]));
+    const auto at = refs.range[ref].bytes.begin;
+    const auto enclosing = scope_of(in_.facts_, ref);
+    const auto cls = refs.receiver[ref].length == 0 && name
+                         ? extract::class_seen_from(in_.facts_, at, enclosing)
+                         : extract::kNone;
+    const auto& defs = in_.self_.surface().defs;
+    if (cls == extract::kNone ||
+        std::ranges::none_of(in_.self_.by_name.find(*name), [&](std::uint32_t d) {
+            return defs.parent[d] == cls && extract::names_type(defs.kind[d]) &&
+                   python_unbound_yet(in_.self_, d, at, RefContext::inherit);
+        })) {
+        return std::nullopt;
+    }
+    in_.at_ = at;
+    const auto spelled = in_.ws_.strings.str(*name);
+    auto late = in_.by_name(spelled, RefContext::type, enclosing);
+    const auto there = in_.by_name(spelled, RefContext::inherit, enclosing);
+    // Before 3.14 an error, if nothing has it there.
+    const bool bound =
+        there.found() || !statements(*name, RefContext::inherit, enclosing).nothing();
+    if (read == extract::Annotation::late || !bound) {
+        return late;
+    }
+    late.targets.insert(late.targets.end(), there.targets.begin(), there.targets.end());
+    auto either = Outcome::of(std::move(late.targets), graph::Provenance::resolved);
+    either.demote();
+    return either;
 }
 
 std::optional<Outcome> PythonUses::of_either_type(const TypeIn& in, std::string_view name,

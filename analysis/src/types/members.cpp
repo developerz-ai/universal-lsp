@@ -296,7 +296,7 @@ FlatMap<VarId, TermId> Solver::substitution(Sym klass, std::span<const TermId> a
     // variable: unknown, never the class's own, shared by every use.
     FlatMap<VarId, TermId> out;
     const auto& params = classes_[klass].params;
-    for (std::size_t i = 0; i < params.size(); ++i) {
+    for (std::size_t i = 0; i < params.size() && step(); ++i) {
         if (const auto p = store_.shallow(params[i]); store_.term(p).kind == TermKind::var) {
             out.insert_or_assign(store_.term(p).name,
                                  args.size() == params.size() ? args[i] : store_.fresh_var(level_));

@@ -39,10 +39,8 @@ INSTANTIATE_TEST_SUITE_P(
         go("the index",
            "func run(items []Item) {\n\tfor it := range items {\n\t\tit.Label()\n\t}\n}\n",
            "candidate"),
-        go("a map's",
-           "func run(items map[string]Item) {\n\tfor _, it := range items {\n"
-           "\t\tit.Label()\n\t}\n}\n",
-           "candidate"),
+        go("a map's", "func run(items map[string]Item) {\n\tfor _, it := range items {\n"
+                      "\t\tit.Label()\n\t}\n}\n"),
         go("the parameter's again after the loop",
            "func run(items []Other, it Item) {\n\tfor _, it := range items {\n\t\t_ = it\n"
            "\t}\n\tit.Label()\n}\n")));

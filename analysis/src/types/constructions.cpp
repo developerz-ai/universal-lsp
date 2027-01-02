@@ -1,6 +1,7 @@
 // Values made by naming their type: `new Store()`, `Store { .. }`, and `Arc::new(store)`, a
 // library type around another.
 #include "generator.hpp"
+#include "go_types.hpp"
 
 #include <algorithm>
 
@@ -36,14 +37,18 @@ TermId Generator::construct(TSNode n, const NodeRule& r, int depth) {
     }
     if (cr == nullptr || cr->role != Role::identifier) {
         (void)expr(callee, depth + 1);
-        // `new Outer.Inner()`, `new Box<Store>()`: spelled as a type is.
-        const bool type = classes_scope_types(rules_.style) && annotation_rule(callee) != nullptr;
+        // `new Outer.Inner()`, `new Box<Store>()`: spelled as a type is. Go's `[]Pod{}` is one.
+        const bool type = rules_.style == Style::go ||
+                          (classes_scope_types(rules_.style) && annotation_rule(callee) != nullptr);
         return type ? annotation(callee, depth + 1) : store_.unknown();
     }
     // `new Box<Store>()`: the explicit type arguments.
     std::vector<TermId> type_args;
     for (const auto a : named(field(n, r.type_parameters))) {
         type_args.push_back(annotation(a, depth + 1));
+    }
+    if (const auto alias = GoTypes(*this).alias(callee, depth); alias != kNoId) {
+        return alias;
     }
     if (type_hides(text(callee))) {
         return store_.unknown(); // by its name, the type is that one

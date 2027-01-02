@@ -223,6 +223,60 @@ INSTANTIATE_TEST_SUITE_P(
                  "use.py:Till.open",
                  "candidate"}));
 
+/// What `from` of a class Box names or calls, where `text` stands in it above a `class Till` of its
+/// body, and the module has one too.
+EdgeCase above_its_own(const char* what, const std::string& text, const std::string& from,
+                       const std::string& to, const std::string& expected,
+                       const std::string& above = "") {
+    return {what,
+            {{"a.py", above + kOpens + "class Box:\n" + text +
+                          "\n    class Till:\n        def open(self):\n            return 2\n"}},
+            "a.py:Box." + from,
+            "a.py:" + to,
+            expected};
+}
+
+const std::string kField = "    till: Till\n";
+const std::string kOrNothing = "    till: Till | None\n";
+const std::string kOfField = kField + "\n    def go(self):\n        self.till.open()\n";
+const std::string kGets = "    def get(self) -> Till:\n        return KEPT[0]\n";
+
+// The body of a class binds its names as it runs, and sees those of the module until then.
+INSTANTIATE_TEST_SUITE_P(
+    AboveAClassOfTheBody, PythonAnnotations,
+    ::testing::Values(
+        above_its_own("of a field, the module's", kField, "till", "Till", "candidate"),
+        above_its_own("of a field, the one below", kField, "till", "Box.Till", "candidate"),
+        above_its_own("of a union, the module's", kOrNothing, "till", "Till", "candidate"),
+        above_its_own("of a union, the one below", kOrNothing, "till", "Box.Till", "candidate"),
+        above_its_own("of what a method gives, the module's", kGets, "get", "Till", "candidate"),
+        above_its_own("of what a method gives, the one below", kGets, "get", "Box.Till",
+                      "candidate"),
+        above_its_own("the one below, by the import that says so", kOrNothing, "till", "Box.Till",
+                      "certain", kFuture),
+        above_its_own("which is then not the module's", kOrNothing, "till", "Till", "none",
+                      kFuture),
+        above_its_own("nor is it in quotes", "    till: \"Till\"\n", "till", "Till", "none"),
+        above_its_own("a value is read where it stands", "    till = Till\n", "till", "Till",
+                      "certain"),
+        above_its_own("what is called on it, of the module's", kOfField, "go", "Till.open",
+                      "candidate"),
+        above_its_own("what is called on it, of the one below", kOfField, "go", "Box.Till.open",
+                      "candidate"),
+        // Before 3.14 that is a NameError.
+        EdgeCase{"one that nothing else is called like",
+                 {{"a.py", "class Box:\n    till: Till | None\n\n    class Till:\n"
+                           "        pass\n"}},
+                 "a.py:Box.till",
+                 "a.py:Box.Till",
+                 "certain"},
+        EdgeCase{"a library's above",
+                 {{"a.py", "from lib import Till\n\n\nclass Box:\n    till: Till\n\n"
+                           "    class Till:\n        pass\n"}},
+                 "a.py:Box.till",
+                 "a.py:Box.Till",
+                 "candidate"}));
+
 const std::string kKinds = "class Till:\n    class Kind:\n        pass\n";
 
 /// What `line` names of `m` and `p`, which use.py takes for the modules `a` and `pkg` above it and

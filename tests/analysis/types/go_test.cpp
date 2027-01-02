@@ -1,7 +1,7 @@
 // Go (plugins/go/plugin.lua `types`): declared types, `:=` from literals,
 // composite literals and calls, methods through their receiver, a
-// multi-value result's first value — and what must stay unknown: maps,
-// channels, untyped constants, embedded fields, a type switch's variable.
+// multi-value result's first value, what channels and maps hand on — and what must stay unknown:
+// untyped constants, embedded fields, a channel by another name.
 #include "support.hpp"
 
 #include <gtest/gtest.h>
@@ -104,29 +104,52 @@ TEST(TypesGo, SeveralNamesShareOneDeclaredType) {
 }
 
 TEST(TypesGo, UnsupportedConstructsAreUnknown) {
-    const std::string text =
-        "package p\n"
-        "type Store struct{ Base }\n"
-        "type Queue chan Store\n"
-        "type Box[T any] struct{ value T }\n"
-        "func (b *Box[T]) Get() T { return b.value }\n"
-        "const limit = 10\n"
-        "func f(byName map[string]Store, events chan Store, q Queue, s Store) {\n"
-        "\tfromMap := byName[\"a\"]\n"
-        "\treceived := <-events\n"
-        "\tqueued := <-q\n"
-        "\tpromoted := s.Promoted()\n"
-        "\tcapped := limit\n"
-        "\tboxed := Box[Store]{}\n"
-        "\tinner := boxed.Get()\n"
-        "\tfor i, each := range byName { _ = i; seen := each; _ = seen }\n"
-        "\tnothing := nil\n"
-        "}\n";
+    const std::string text = "package p\n"
+                             "type Store struct{ Base }\n"
+                             "type Queue chan Store\n"
+                             "type Box[T any] struct{ value T }\n"
+                             "func (b *Box[T]) Get() T { return b.value }\n"
+                             "const limit = 10\n"
+                             "func f(byName map[string]Store, q Queue, s Store) {\n"
+                             "\tqueued := <-q\n"
+                             "\tpromoted := s.Promoted()\n"
+                             "\tcapped := limit\n"
+                             "\tboxed := Box[Store]{}\n"
+                             "\tinner := boxed.Get()\n"
+                             "\tfor i := range byName { key := i; _ = key }\n"
+                             "\tnothing := nil\n"
+                             "}\n";
     const auto in = test::infer_text("go", text);
-    for (const auto* name : {"fromMap :=", "received :=", "queued :=", "promoted :=", "capped :=",
-                             "inner :=", "seen :=", "nothing :="}) {
+    for (const auto* name :
+         {"queued :=", "promoted :=", "capped :=", "inner :=", "key :=", "nothing :="}) {
         EXPECT_EQ(test::type_at(in, text, name), "<none>") << name;
     }
+}
+
+TEST(TypesGo, ChannelsMapsAndStructsWithoutANameHandOnWhatTheyHold) {
+    const std::string text =
+        "package p\n"
+        "type Store struct{ size int }\n"
+        "func f(byName map[string]Store, events <-chan *Store) (given Store, err error) {\n"
+        "\tfromMap, ok := byName[\"a\"]\n"
+        "\treceived := <-events\n"
+        "\tfor i, each := range byName { _ = i; seen := each; _ = seen }\n"
+        "\tfor each := range events { heard := each; _ = heard }\n"
+        "\tmade := make(chan Store)\n"
+        "\ttests := []struct{ store Store }{}\n"
+        "\tfor _, tc := range tests { held := tc.store.size; _ = held }\n"
+        "\tresult := given\n"
+        "}\n";
+    const auto in = test::infer_text("go", text);
+    for (const auto* name : {"fromMap, ok", "received :=", "seen :=", "heard :=", "result :="}) {
+        EXPECT_EQ(test::type_at(in, text, name), "Store") << name;
+    }
+    EXPECT_EQ(test::type_at(in, text, "held :="), "int");
+    EXPECT_EQ(test::type_at(in, text, "byName map"), "map[string]Store");
+    EXPECT_EQ(test::type_at(in, text, "events <-chan"), "chan Store");
+    EXPECT_EQ(test::type_at(in, text, "made :="), "chan Store");
+    EXPECT_EQ(test::type_at(in, text, "tests :="), "[]{ store: Store }");
+    EXPECT_EQ(in.types->error_count(), 0U);
 }
 
 TEST(TypesGo, ATypeParameterIsNeverTheTypeOfItsName) {
@@ -165,6 +188,9 @@ TEST(TypesGo, ShadowsNeverReadTheOuterName) {
                              "\tcase A:\n"
                              "\t\tnarrowed := v\n"
                              "\t\t_ = narrowed\n"
+                             "\tcase B, Shape:\n"
+                             "\t\teither := v\n"
+                             "\t\t_ = either\n"
                              "\t}\n"
                              "\tafterSwitch := v\n"
                              "\tg := func(z B) { param := z; _ = param }\n"
@@ -173,7 +199,8 @@ TEST(TypesGo, ShadowsNeverReadTheOuterName) {
     const auto in = test::infer_text("go", text);
     EXPECT_EQ(test::type_at(in, text, "inner :="), "B");
     EXPECT_EQ(test::type_at(in, text, "after :="), "A");
-    EXPECT_EQ(test::type_at(in, text, "narrowed :="), "<none>");
+    EXPECT_EQ(test::type_at(in, text, "narrowed :="), "A");
+    EXPECT_EQ(test::type_at(in, text, "either :="), "<none>");
     EXPECT_EQ(test::type_at(in, text, "v.(type)"), "Shape");       // the guard reads the parameter
     EXPECT_EQ(test::type_at(in, text, "afterSwitch :="), "Shape"); // the alias ended
     EXPECT_EQ(test::type_at(in, text, "param :="), "B");
@@ -196,7 +223,7 @@ TEST(TypesGo, ATypeSwitchGuardSeesItsInitializer) {
     const auto in = test::infer_text("go", text);
     EXPECT_EQ(test::type_at(in, text, "v.(type)"), "B"); // the initializer's v, not the parameter
     EXPECT_EQ(test::type_at(in, text, "inCase :="), "B");
-    EXPECT_EQ(test::type_at(in, text, "narrowed :="), "<none>");
+    EXPECT_EQ(test::type_at(in, text, "narrowed :="), "B");
     EXPECT_EQ(test::type_at(in, text, "after :="), "A");
 }
 

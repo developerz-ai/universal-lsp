@@ -101,7 +101,7 @@ TEST_F(EngineMcpGoEmbedded, WhichStructIsMeantSaysTheImport) {
     EXPECT_EQ(slurp(repo() / "use/use.go"), use("Info")) << done;
 }
 
-// Nobody says what a channel gives. A file that names a struct with a field of its own that is
+// Nobody says what an iterator gives. A file that names a struct with a field of its own that is
 // called so, and none that embeds the type, means that one: it is left as it is, and told. 1.6.0
 // left it too.
 TEST_F(EngineMcpGoEmbedded, WhoNamesAnotherStructAloneMeansItsField) {
@@ -111,7 +111,7 @@ TEST_F(EngineMcpGoEmbedded, WhoNamesAnotherStructAloneMeansItsField) {
          "package api\n\nimport \"shop/meta\"\n\ntype T struct {\n\tmeta.Meta\n}\n");
     const std::string loop = "\tfor e := range all {\n\t\t_ = e.Meta\n\t}\n}\n";
     const auto plain = "package use\n\nimport (\n\t\"shop/watch\"\n\t\"testing\"\n)\n\n"
-                       "func Run(t *testing.T, all chan watch.Event) {\n" +
+                       "func Run(t *testing.T, all func(func(watch.Event) bool)) {\n" +
                        loop; // and no api.T
     spit(repo() / "use/use.go", plain);
     start();
@@ -126,12 +126,38 @@ TEST_F(EngineMcpGoEmbedded, WhoNamesBothIsAskedAbout) {
     write_types();
     spit(repo() / "watch/watch.go", "package watch\n\ntype Event struct {\n\tMeta string\n}\n");
     spit(repo() / "use/use.go", "package use\n\nimport (\n\t\"shop/api\"\n\t\"shop/watch\"\n)\n\n"
-                                "func Run(all chan watch.Event, pods chan api.Pod) {\n"
+                                "func Run(all func(func(watch.Event) bool), pods chan api.Pod) {\n"
                                 "\tfor e := range all {\n\t\t_ = e.Meta\n\t}\n}\n");
     start();
     const auto said = rename(R"(,"apply":true)");
     EXPECT_TRUE(said.starts_with("status: refused\n")) << said;
     EXPECT_NE(said.find("use/use.go:10"), std::string::npos) << said;
+}
+
+// kubernetes asked this hundreds of times: a channel says what it gives, a list of structs without
+// a name what each has, and an alias what it stands for.
+TEST_F(EngineMcpGoEmbedded, WhatSaysItsTypeIsNotAskedAbout) {
+    write_types();
+    spit(repo() / "watch/watch.go", "package watch\n\ntype Event struct {\n\tMeta string\n}\n\n"
+                                    "type Interface interface {\n"
+                                    "\tResultChan() <-chan Event\n}\n");
+    const auto use = [](const std::string& name) {
+        return "package use\n\nimport (\n\t\"shop/api\"\n\t\"shop/watch\"\n)\n\n"
+               "type Case = api.Pod\n\n"
+               "func Run(w watch.Interface, pods <-chan *api.Pod, by map[string]api.Node) {\n"
+               "\tfor e := range w.ResultChan() {\n\t\t_ = e.Meta\n\t}\n"
+               "\te := <-w.ResultChan()\n\t_ = e.Meta\n"
+               "\tpod := <-pods\n\t_ = pod." +
+               name + "\n\tfor _, node := range by {\n\t\t_ = node." + name +
+               "\n\t}\n\tfor _, tc := range []struct{ Meta string }{} {\n\t\t_ = tc.Meta\n\t}\n"
+               "\tc := Case{}\n\t_ = c." +
+               name + "\n}\n";
+    };
+    spit(repo() / "use/use.go", use("Meta"));
+    start();
+    const auto done = rename(R"(,"apply":true)");
+    EXPECT_TRUE(done.starts_with("status: applied\n")) << done;
+    EXPECT_EQ(slurp(repo() / "use/use.go"), use("Info")) << done;
 }
 
 // Of a package that is not here nobody knows what its struct has, whatever one here is called.

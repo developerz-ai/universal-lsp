@@ -90,6 +90,8 @@ struct Builtins {
     /// it so. Elsewhere only where `a` may be null (TypeScript, PHP).
     bool safe_calls_nullable = false;
     Sym then = kNoId;
+    /// Go's `chan T` and `map[K]V` (kGoChannel, kGoMap).
+    Sym channel = kNoId, map = kNoId;
     /// A member the file does not show is looked for in other files: always, or (TypeScript)
     /// where a class has a base that is not here.
     bool open_classes = false, open_bases = false;

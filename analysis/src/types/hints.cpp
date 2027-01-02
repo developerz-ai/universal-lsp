@@ -10,6 +10,14 @@
 #include <vector>
 
 namespace ulsp::analysis::types {
+namespace {
+
+/// Java's `Store[]`, Go's `map[K]V`: no class has its members, and what it holds is worth a hint.
+bool is_no_class(const TypeRules& rules, std::string_view name) {
+    return name == "[]" || (rules.style == Style::go && (name == kGoChannel || name == kGoMap));
+}
+
+} // namespace
 
 TermId FileTypes::present(TermId type) const {
     type = store_.shallow_const(type);
@@ -81,14 +89,14 @@ std::string FileTypes::hint(TermId type, std::string_view within, int depth) con
         args.empty() || depth >= kDeepest || solver_.is_class(solver_.real(store_.term(t).name))) {
         return out;
     }
-    // `[]` names no class, yet says what an array holds. Any other name may be a wrapper's by
-    // an alias in another file: such a one hands on its first argument.
+    // Any other name than these may be a wrapper's by an alias in another file: such a one hands
+    // on its first argument.
     const auto name = store_.display_name(store_.term(t).name);
     const auto* wrapper = rules_.wrapper(name);
     // What an `async` function gives has the one: `Coroutine[Any, Any, Row]` spells three.
     const bool own = args.size() == 1 && name == rules_.promise_type;
     const auto at = wrapper == nullptr || own ? 1U : wrapper->argument;
-    if (at > args.size() || (out.empty() && name != "[]")) {
+    if (at > args.size() || (out.empty() && !is_no_class(rules_, name))) {
         return out;
     }
     const auto& given = store_.term(store_.shallow_const(args[at - 1]));
@@ -130,8 +138,8 @@ std::string FileTypes::path_name(Sym name) const {
         return std::string(told ? spelled : std::string_view{});
     }
     const auto path = store_.name(name);
-    if (path == "[]") {
-        return {}; // Java's `Store[]`: no class has its members
+    if (is_no_class(rules_, path)) {
+        return {};
     }
     const bool rooted = rules_.nested_types != "::" || path.starts_with("::");
     return (rooted ? "" : "::") + std::string(path);

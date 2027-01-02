@@ -234,6 +234,13 @@ struct MutatingRule {
     friend bool operator==(const MutatingRule&, const MutatingRule&) = default;
 };
 
+/// What Go's `chan T` and `map[K]V` are called among types: words of the language, which nothing
+/// else can be called. And how a value is taken of a channel, `<-ch` and `for x := range ch`.
+inline constexpr std::string_view kGoChannel = "chan";
+inline constexpr std::string_view kGoMap = "map";
+inline constexpr std::string_view kGoReceive = "recv";
+inline constexpr std::string_view kGoRange = "range";
+
 /// Library types that hand on one of their arguments, and by what (docs/plugins/schema.md).
 struct WrapperRule {
     /// What gives another of these types, of the same argument.

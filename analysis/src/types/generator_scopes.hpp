@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <string>
@@ -95,6 +96,9 @@ struct Scope {
     /// Python: a class hoisted unknown that binds its name last, keyed to
     /// its statement's byte: the name is that class from the statement on.
     StringMap<std::uint32_t> rebinds;
+    /// Python: the classes that a class's body declares, wherever in it. An annotation above one of
+    /// them means it from 3.14 on, and what is around the class before that.
+    FlatSet<std::string_view> below;
     /// Names given a value before they are declared here: by `from lib import api` above
     /// `api = Api()`, by a function that says `global api`.
     FlatSet<std::string_view> elsewhere;
@@ -109,7 +113,7 @@ struct Scope {
     std::size_t variables = 0;
     /// The local names around it are not seen from inside.
     bool isolated = false;
-    /// A function's, with its parameters: its body is the next one.
+    /// A function's, with its parameters, and that of Go's receiver: its body is the next one.
     bool function = false;
     /// A TypeScript namespace's, which has its `var`s as a function has.
     bool space = false;
@@ -157,11 +161,26 @@ inline std::optional<Sym> nominal_seen(const std::vector<Scope>& scopes, const T
     return std::nullopt;
 }
 
+/// Go: the variable of the block `scopes` end in that `name := ..` gives a value, which keeps its
+/// type. A receiver, a parameter and a result are of the body's block. Null: it makes a new one.
+inline const Binding* of_block(const std::vector<Scope>& scopes, std::string_view name) {
+    for (auto scope = scopes.rbegin(); scope != scopes.rend(); ++scope) {
+        if (const auto known = scope->names.find(name); known != scope->names.end()) {
+            return &known->second;
+        }
+        if (const auto around = std::next(scope); around == scopes.rend() || !around->function) {
+            break;
+        }
+    }
+    return nullptr;
+}
+
 /// Python: whether code at `at` runs before the module declares `name`, and below a star: what it
-/// finds there is the star's. The body of a function runs later.
+/// finds there is the star's. The body of a function runs later, and its head where it stands:
+/// `def go(till=Till()):`.
 inline bool of_star(std::span<const Scope> scopes, const Binding& name, std::uint32_t at) {
     return at < name.ends && scopes.front().imported.contains("*") &&
-           std::ranges::none_of(scopes, &Scope::function);
+           std::ranges::none_of(scopes, [](const Scope& s) { return s.function && !s.head; });
 }
 
 struct Fn {

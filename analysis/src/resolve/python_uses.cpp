@@ -81,6 +81,9 @@ Outcome PythonUses::annotated(Outcome o, std::uint32_t ref) {
         return o;
     }
     const bool type = refs.context[ref] == RefContext::type;
+    if (auto either = above_its_class(ref, read)) {
+        return *std::move(either);
+    }
     const auto name = in_.facts_.str(refs.name[ref]);
     const auto receiver = in_.facts_.str(refs.receiver[ref]);
     const bool bare = receiver.empty();

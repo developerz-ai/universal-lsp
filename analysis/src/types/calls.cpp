@@ -322,6 +322,18 @@ bool Solver::elsewhere(TermId value) const {
 }
 
 bool Solver::hands_on(TermId value, const Constraint& c, std::uint32_t index) {
+    if (const Term& t = store_.term(value);
+        builtins_.channel != kNoId && t.kind == TermKind::nominal &&
+        (t.name == builtins_.channel || t.name == builtins_.map || t.name == builtins_.array)) {
+        // Of a channel what it gives, of a map what is at a key: the last argument. The one name
+        // of a `range` over anything but a channel is an index or a key, of which nothing is told.
+        const auto taken =
+            t.name == builtins_.channel ? ConstraintKind::unwrap : ConstraintKind::element;
+        if (c.kind == taken && t.count != 0) {
+            unify(c.b, store_.args(value).back(), index);
+        }
+        return true;
+    }
     // The plugin says what `Option` and its `?` are, and the resolver whether that `Option` is
     // the library's: a path, as a member of a type from another file is.
     if (elsewhere(value)) {

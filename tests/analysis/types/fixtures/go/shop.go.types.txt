@@ -50,6 +50,14 @@ types go
 24:11-24:16 name found: Store  <- binding@22:2 result@18:33
 24:17-24:21 member hits: int  <- class.field@5:7
 24:17-24:21 receiver hits: Store  <- binding@22:2 result@18:33
+25:2-25:8 name events: chan Store  <- binding@25:2
+25:2-25:8 def events: chan Store  <- binding@25:2
+25:2-25:8 declared events: chan Store  <- binding@25:2
 25:22-25:27 name Store: Store
+26:2-26:7 name event: Store  <- binding@26:2 unwrap@26:11
+26:2-26:7 def event: Store  <- binding@26:2 unwrap@26:11
+26:2-26:7 declared event: Store  <- binding@26:2 unwrap@26:11
+26:13-26:19 name events: chan Store  <- binding@25:2
 27:20-27:25 name value: string  <- binding@23:2 result@8:33
 27:27-27:32 name count: int  <- binding@24:2 class.field@5:7
+27:34-27:39 name event: Store  <- binding@26:2 unwrap@26:11

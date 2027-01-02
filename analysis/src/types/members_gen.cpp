@@ -3,6 +3,7 @@
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "generator.hpp"
+#include "go_types.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -132,6 +133,7 @@ void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
                      documented(m, "type", depth));
         site(name, SiteKind::name, s);
         site(name, SiteKind::def_type, s);
+        GoTypes(*this).beside(m, *r, klass, s);
         self_.pop_back();
         return;
     }
@@ -331,7 +333,8 @@ void Generator::header_members(TSNode n, const NodeRule& r, Sym sym, TermId self
                 solver_.klass(sym).members.insert_or_assign(symbol, type);
             } else {
                 header_.emplace_back(text(name), type);
-                read = kNoId;
+                // A component of Java's record is a field too: its body reads that by the name.
+                read = rules_.style == Style::java ? type : kNoId;
                 if (list == r.arguments) { // its methods see it, after what the class has (C#)
                     read = store_.fresh_var(0);
                     solver_.add_read(self, symbol, read, why(name, "parameter"),

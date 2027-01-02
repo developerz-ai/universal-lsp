@@ -1,6 +1,6 @@
 package shop
 
-func Run(repo *Repo, events chan Store) {
+func Run(repo *Repo, events Queue) {
 	// A declared parameter: Repo.Find, then what Find returns (another
 	// file's declared result) and its method.
 	repo.Find("a").Get("k")
@@ -9,7 +9,7 @@ func Run(repo *Repo, events chan Store) {
 	made.Cached().Put("k")
 	// A field of a type from another file.
 	made.store.Put("k")
-	// Unknown stays unknown: candidates only.
+	// Unknown stays unknown, a channel by a name of its own: candidates only.
 	event := <-events
 	event.Get("k")
 	_ = err

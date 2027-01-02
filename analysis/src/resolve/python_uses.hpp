@@ -3,6 +3,7 @@
 #ifndef ULSP_ANALYSIS_SRC_RESOLVE_PYTHON_USES_HPP
 #define ULSP_ANALYSIS_SRC_RESOLVE_PYTHON_USES_HPP
 
+#include "analysis/extract/python_names.hpp"
 #include "analysis/resolve/types.hpp"
 #include "outcome.hpp"
 #include "workspace.hpp"
@@ -166,6 +167,10 @@ private:
     /// From what the first name of `path` is on, each next one an attribute of the modules before.
     Reached reached(const Workspace::ExportWalk& first, bool lacks, std::string_view path,
                     std::uint32_t at);
+    /// What the name in annotation `ref`, one that the class around it has a class for further
+    /// down, means to both versions of annotated(): the one of the class, and what is around the
+    /// class. Nothing for any other name.
+    std::optional<Outcome> above_its_class(std::uint32_t ref, extract::Annotation read);
     /// The file that the one import in view binds `name` to.
     std::optional<FileId> module_called(Sid name, std::uint32_t enclosing);
     /// Import `row` gives the name what one lookup in the module finds.

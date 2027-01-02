@@ -309,6 +309,27 @@ INSTANTIATE_TEST_SUITE_P(
         far("which one is not written", kOn, "find(name, (one) => one.run());", "Row", "candidate"),
         near("of a function of the file", kOn, "find('desk', (one) => one.run());", "Desk")));
 
+const std::string kOnKind =
+    "export interface Shop {\n  on(at: string, then: (one: Row) => void): void;\n"
+    "  on(at: number, then: (one: Desk) => void): void;\n}\n"
+    "export const shop: Shop = null as any;\n"
+    "export function find(at: string, then: (one: Row) => void): void;\n"
+    "export function find(at: number, then: (one: Desk) => void): void;\n"
+    "export function find(...all: any[]) {}";
+
+// What is passed beside the function has a type, and no text that says which signature is meant.
+INSTANTIATE_TEST_SUITE_P(
+    WhatTheyCallAFunctionWithByAType, SeveralSignatures,
+    ::testing::Values(far("of a function", kOnKind, "find(name, (one) => one.run());"),
+                      far("and none of the other", kOnKind, "find(name, (one) => one.run());",
+                          "Desk", "none"),
+                      far("of a method", kOnKind, "shop.on(name, (one) => one.run());"),
+                      far("of the other one", kOnKind,
+                          "const at: number = much(); shop.on(at, (one) => one.run());", "Desk"),
+                      near("of a function of the file", kOnKind, "find(name, (one) => one.run());"),
+                      far("one that nobody knows", kOnKind, "find(on, (one) => one.run());", "Row",
+                          "candidate")));
+
 // What `open` gave is read in a function that has an `open` of its own: the two are not one.
 INSTANTIATE_TEST_SUITE_P(
     BesideOneOfTheSameName, SeveralSignatures,

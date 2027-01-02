@@ -1,6 +1,7 @@
 // What is kept of a scan that ran out of time (engine/index/scan_progress.hpp), where more than one
 // question is asked. What one of them goes on from: name_scan_limits_test.cpp.
 #include "engine/index/scan_progress.hpp"
+#include "index/mutation_safety.hpp"
 #include "name_uses_fixture.hpp"
 
 #include <gtest/gtest.h>
@@ -191,6 +192,34 @@ TEST_F(NameUses, OfWhatIsRenamedTogetherAPlaceIsKeptOnce) {
     const auto apart_again = indexer::unexplained_uses(*snap_, nodes, scan);
     EXPECT_EQ(places(apart_again, {&indexer::NameUses::unexplained}).first, types * users);
     EXPECT_GT(progress.files(), 0U);
+}
+
+// What may hide a name is looked for in each file that may hold it, and that is parsed. A call that
+// had no more time there began with the first file again, and none after it came further.
+TEST_F(NameUses, TheSearchForWhatHidesANameGoesOn) {
+    const std::string text = "import app\n# app.first\n";
+    load({{"app.py", "def first():\n    return 1\n"},
+          {"a.py", text},
+          {"b.py", text},
+          {"c.py", text}});
+    const std::vector<std::uint32_t> family{node("app.py:first")};
+    indexer::ScanProgress progress;
+    indexer::NameScan scan{.root = repo(), .progress = &progress};
+    const auto stops_at = [&](std::string_view name) {
+        const auto blocker = indexer::mutation_blocker(*snap_, family, name, scan);
+        return blocker ? blocker->path : "";
+    };
+    scan.most_parsed = text.size(); // of one of them
+    EXPECT_EQ(stops_at("last"), "b.py");
+    EXPECT_EQ(stops_at("last"), "c.py");
+    EXPECT_EQ(stops_at("last"), "");
+    EXPECT_EQ(stops_at("other"), "b.py") << "another question";
+    scan.most_parsed = 0;
+    EXPECT_EQ(stops_at("last"), "");
+    spit(repo() / "b.py", text + "\n");
+    EXPECT_EQ(stops_at("last"), "b.py") << "it holds another text now";
+    scan.progress = nullptr;
+    EXPECT_EQ(stops_at("last"), "a.py");
 }
 
 } // namespace

@@ -9,7 +9,8 @@
 // result is verified by loading it, in a directory of its own in the new one, and
 // only then gets its names there, the index last. Nothing that has one of them
 // is replaced, and none is taken away again. Killed on the way, it leaves that
-// directory and maybe some parts with no index: the next one takes both away.
+// directory and maybe some parts with no index: the next one takes both away,
+// where a lock tells it that nobody is at work there any more.
 #ifndef ULSP_ENGINE_CACHE_SNAPSHOT_EXPORT_HPP
 #define ULSP_ENGINE_CACHE_SNAPSHOT_EXPORT_HPP
 
@@ -25,9 +26,9 @@ struct SnapshotExport {
     unsigned attempts = 0;
 };
 
-/// `to` must not exist, or hold nothing but what an export that was killed left. Throws
-/// FileExists when it does or somebody else writes to it, CacheRejected when `from` holds no
-/// usable checkpoint or `base` has not the facts it needs.
+/// `to` must not exist, or hold nothing but what an export that was killed left; on a filesystem
+/// without locks, nothing at all. Throws FileExists when it does or somebody else writes to it,
+/// CacheRejected when `from` holds no usable checkpoint or `base` has not the facts it needs.
 SnapshotExport export_snapshot(const std::filesystem::path& from, const std::filesystem::path& to,
                                const indexer::FactsLookup& base);
 

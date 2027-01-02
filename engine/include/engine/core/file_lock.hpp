@@ -5,6 +5,7 @@
 #ifndef ULSP_ENGINE_CORE_FILE_LOCK_HPP
 #define ULSP_ENGINE_CORE_FILE_LOCK_HPP
 
+#include "engine/core/error.hpp"
 #include "engine/core/handles.hpp"
 
 #include <filesystem>
@@ -13,8 +14,15 @@
 
 namespace ulsp::core {
 
+/// The file is there, nobody is known to have it, and the system locks it for nobody: its
+/// filesystem has no locks, or the server that keeps them does not answer.
+class LockRefused final : public IoError {
+public:
+    using IoError::IoError;
+};
+
 /// Advisory, on a file it creates owner-only; released on destruction too. Throws IoError
-/// when the file cannot be opened, or its filesystem has no locks.
+/// when the file cannot be opened, LockRefused when its filesystem has no locks.
 class FileLock {
 public:
     /// Nullopt when another holder has it.

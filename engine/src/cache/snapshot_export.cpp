@@ -30,11 +30,16 @@ constexpr unsigned max_attempts = 16;
 constexpr std::string_view stage_prefix = ".ulsp-tmp-";
 constexpr std::string_view lock_name = ".ulsp-tmp-lock";
 
-/// One export into `to` at a time. Its file goes with it: a snapshot holds an index and no more.
+/// One export into `to` at a time, where the filesystem has locks. Its file goes with it: a
+/// snapshot holds an index and no more.
 class Alone {
 public:
-    explicit Alone(const fs::path& to)
-        : file_(to / lock_name), lock_(core::FileLock::try_lock(file_)) {
+    explicit Alone(const fs::path& to) : file_(to / lock_name) {
+        try {
+            lock_ = core::FileLock::try_lock(file_);
+        } catch (const core::LockRefused&) {
+            return; // nothing there is replaced or taken away without it, so it is not needed
+        }
         if (!lock_) {
             throw core::FileExists("cache::export_snapshot",
                                    "another snapshot is being made in '" + to.string() + "'",
@@ -52,6 +57,9 @@ public:
     Alone(Alone&&) = delete;
     Alone& operator=(Alone&&) = delete;
 
+    /// Whether it is known that no other export is at work there.
+    bool is_known() const noexcept { return lock_.has_value(); }
+
 private:
     fs::path file_;
     std::optional<core::FileLock> lock_;
@@ -62,6 +70,8 @@ private:
 struct Leavings {
     std::vector<fs::path> stages;
     std::vector<fs::path> parts;
+
+    bool empty() const noexcept { return stages.empty() && parts.empty(); }
 };
 
 /// Throws FileExists when there is anything else in `to`.
@@ -184,7 +194,15 @@ SnapshotExport export_snapshot(const fs::path& from, const fs::path& to,
     static_cast<void>(leavings_in(to)); // before anything is written there
     ensure_private_dir(to);
     const Alone alone(to);
-    clear(leavings_in(to));
+    const Leavings left = leavings_in(to);
+    if (!left.empty() && !alone.is_known()) {
+        throw core::FileExists("cache::export_snapshot",
+                               "snapshot directory '" + to.string() +
+                                   "' is not empty, and its filesystem has no locks to tell a "
+                                   "snapshot that was stopped from one that is being made",
+                               "pass a new or empty directory");
+    }
+    clear(left);
 #if defined(_WIN32)
     const detail::CheckpointLock lock(from, false);
 #endif

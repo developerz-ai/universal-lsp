@@ -312,7 +312,8 @@ by content hash, so an unchanged file reuses the base's facts and only differing
 parse; the workspace's own segments store only facts the base lacks. Review-at-sha:
 `ulsp index snapshot <dir>` (links index, packs and segments) under a live writer, then
 `ulsp sync <checkout> --base <dir>`. A snapshot that is killed leaves no index there, and the next one
-into the same directory takes away what it did leave.
+into the same directory takes away what it did leave. On a filesystem without locks it cannot tell
+that from one that is being made, and takes an empty directory only.
 
 **Which checkout** (`cache::default_base_dir`). The candidates are the main checkout and every
 linked worktree git lists that is still on disk, with a complete index of the same directory;

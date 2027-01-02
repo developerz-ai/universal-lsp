@@ -180,6 +180,30 @@ TEST_F(LspPullLayers, TheClientAsksAgainOfAFileThatItDidNotOpen) {
     EXPECT_EQ(codes(pull(log_ts_)), both);
 }
 
+// Nobody tells the server of a file that an agent writes, and the editor has it in a tab that it
+// has not read: what the client was told of it holds until the next look.
+TEST_F(LspPullLayers, TheClientAsksAgainWhenAFileThatItDidNotOpenIsWritten) {
+    start_client(kPulls, refreshes_);
+    settle_index();
+    const std::string text = slurp(repo() / "src/log.ts");
+    EXPECT_EQ(codes(pull(log_ts_)), both);
+    const auto written = [&](const std::string& now, const std::vector<std::string>& said) {
+        const auto before = log_.size();
+        spit(repo() / "src/log.ts", now);
+        settle_index();
+        (void)log_.wait(is_refresh, "the server asks the client to ask again", before);
+        EXPECT_EQ(codes(pull(log_ts_)), said);
+    };
+    written("export const log = (1;\n", syntax); // which no index knows
+    written("export const log = 1;\n", none);
+    written(text, both);
+    // Another file says that the import leads nowhere.
+    const auto before = log_.size();
+    fs::remove(repo() / "src/main.ts");
+    settle_index();
+    (void)log_.wait(is_refresh, "the server asks the client to ask again", before);
+}
+
 // An edit takes the warnings away, for they are of the text on the disk; the save, which changes
 // nothing in the buffer, has them back. A client that asks after edits alone would not see them
 // again.

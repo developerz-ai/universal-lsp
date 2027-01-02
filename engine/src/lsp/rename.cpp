@@ -403,7 +403,7 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
             refuse_left(places, twin, edited, stay, stop);
         }
     }
-    refuse_other_folders(service, renamed, bare, stop);
+    auto elsewhere = edits_elsewhere(service, places, renamed, bare, stop);
     if (own) {
         check_scopes(*own, places.doc(own->view), bare, stop);
     }
@@ -418,6 +418,7 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
     if (snap) {
         refuse_written_since(service, *target.folder, *snap, symbol.name, edits);
     }
+    std::ranges::move(elsewhere, std::back_inserter(edits));
     return workspace_edit(service, context.out(), edits, texts, file);
 }
 

@@ -1,5 +1,5 @@
 // What an editor's rename of a module writes where that is named by less than its whole name
-// (index/module_spellings.hpp).
+// (index/module_spellings.hpp), and where a file of another folder imports what is renamed.
 #ifndef ULSP_ENGINE_SRC_LSP_RENAME_MODULES_HPP
 #define ULSP_ENGINE_SRC_LSP_RENAME_MODULES_HPP
 
@@ -25,6 +25,17 @@ std::vector<Edit> module_edits(Service& service, Places& places, const Symbol& s
 
 /// Whether one of `edits` is of the name at `begin` of document `uri`.
 bool writes(const std::vector<Edit>& edits, std::string_view uri, std::uint32_t begin);
+
+/// Whether the text of a module of a script says `export` where it declares `name`: once that is
+/// called otherwise so is what others import.
+bool exports_by_its_name(const DocView& view, std::string_view name);
+
+/// What makes the statement at `statement` of a script take `new_name` from its module and call it
+/// as before: `{ sum as total }` for `{ total }`. Nothing but the statement is to be told from it.
+/// None where it names nothing so, as `require("./total")`.
+std::vector<Edit> taken_as_before(Places& places, const ViewPtr& view,
+                                  analysis::extract::Span statement, std::string_view name,
+                                  const std::string& new_name);
 
 } // namespace ulsp::lsp::detail
 

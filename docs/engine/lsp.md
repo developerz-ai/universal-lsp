@@ -205,12 +205,17 @@ shows each of them.
 
 Each folder has an index of its own, and `references`, the hierarchies and `rename` answer from the
 one that the document is in: what a file of another folder uses of it is not among the references.
-A rename is refused, with the places, where a file or an open document of another folder imports from
-this one and writes the name (`engine/src/lsp/other_folders.hpp`), while the index of another is not
-complete, and while something in another cannot be read. An import leads here by its path
+A rename writes in another folder one thing, the statement of a script that takes the name from the module
+that declares it with `export`: `import { sum as total } from '../shop/total'`, and nothing else in that file
+has to change. For any other way it is refused, with the places (`engine/src/lsp/other_folders.hpp`): a file or
+an open document of another folder that imports from this one, or is of its package, and writes the name where
+its own index does not know it; one that hands on all of a module, `export * from`; a method there that
+overrides one that is renamed, is overridden by it, or would be by the new name; and while the index of
+another is not complete, or something in it cannot be read. An import leads here by its path
 (`../shop/total`, or `../shop`, the folder itself), by the name of a package of this folder, or when it
 says the name of the folder, of the file or of a directory around that, and its own index does not know
-the module. To rename in both, open the folder that has both.
+the module. What a file of the other folder hands to its neighbours as a value, `export const till = new
+Till()`, is not followed. To rename in both, open the folder that has both.
 
 Every folder is a workspace leased from the process's registry until it is removed and no
 request uses it any more

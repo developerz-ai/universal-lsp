@@ -1,9 +1,12 @@
 #include "lsp/rename_modules.hpp"
 
+#include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "index/module_spellings.hpp"
 #include "lsp/rename_refusals.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <set>
 #include <utility>
 
@@ -75,6 +78,61 @@ std::vector<Edit> module_edits(Service& service, Places& places, const Symbol& s
 bool writes(const std::vector<Edit>& edits, std::string_view uri, std::uint32_t begin) {
     return std::ranges::any_of(
         edits, [&](const Edit& edit) { return edit.text.uri == uri && edit.span.begin == begin; });
+}
+
+bool exports_by_its_name(const DocView& view, std::string_view name) {
+    const auto tree = view.tree();
+    if (!tree) {
+        return false;
+    }
+    const auto called = [&](TSNode declaration) {
+        const auto own = analysis::parse::field(declaration, "name");
+        return !ts_node_is_null(own) && analysis::parse::node_text(own, view.text()) == name;
+    };
+    for (const TSNode each : analysis::parse::named_children(ts_tree_root_node(tree.get()))) {
+        const auto declaration = analysis::parse::field(each, "declaration");
+        if (analysis::parse::type_of(each) != "export_statement" || ts_node_is_null(declaration) ||
+            std::ranges::any_of(analysis::parse::children(each), [](TSNode token) {
+                return analysis::parse::type_of(token) == "default";
+            })) {
+            continue;
+        }
+        if (called(declaration) ||
+            std::ranges::any_of(analysis::parse::named_children(declaration), called)) {
+            return true; // `export const total = 1, more = 2`
+        }
+    }
+    return false;
+}
+
+std::vector<Edit> taken_as_before(Places& places, const ViewPtr& view,
+                                  analysis::extract::Span statement, std::string_view name,
+                                  const std::string& new_name) {
+    std::vector<Edit> out;
+    const auto tree = view->tree();
+    if (!tree) {
+        return out;
+    }
+    const auto text = places.doc(view);
+    std::vector<TSNode> open{ts_node_descendant_for_byte_range(ts_tree_root_node(tree.get()),
+                                                               statement.begin, statement.end)};
+    while (!open.empty()) {
+        const TSNode node = open.back();
+        open.pop_back();
+        const auto type = analysis::parse::type_of(node);
+        if (type != "import_specifier" && type != "export_specifier") {
+            std::ranges::copy(analysis::parse::named_children(node), std::back_inserter(open));
+            continue;
+        }
+        const auto taken = analysis::parse::field(node, "name");
+        if (analysis::parse::node_text(taken, view->text()) == name) {
+            const bool called = !ts_node_is_null(analysis::parse::field(node, "alias"));
+            out.push_back({text,
+                           {ts_node_start_byte(taken), ts_node_end_byte(taken)},
+                           called ? new_name : new_name + " as " + std::string(name)});
+        }
+    }
+    return out;
 }
 
 } // namespace ulsp::lsp::detail

@@ -12,9 +12,11 @@
 #include "lsp/module_exports.hpp"
 #include "lsp/rename_family.hpp"
 #include "lsp/rename_local.hpp"
+#include "lsp/rename_modules.hpp"
 #include "lsp/rename_refusals.hpp"
 #include "lsp/type_imports.hpp"
 #include "lsp/unsaved_documents.hpp"
+#include "lsp/workspace_edit.hpp"
 
 #include <algorithm>
 #include <array>
@@ -26,6 +28,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -40,8 +43,9 @@ namespace fs = std::filesystem;
 /// Whether a module is of a folder.
 enum class Leads : std::uint8_t { away, perhaps, there };
 
-/// What a module of it has by a name.
-enum class Has : std::uint8_t { untold, nothing, another, ours };
+/// What a module of it has by a name: `ours`, and `exported` where it says so at the declaration,
+/// so that it is called otherwise there once that is.
+enum class Has : std::uint8_t { untold, nothing, another, ours, exported };
 
 /// Whether every file of a package or a namespace, wherever it is, has what that declares by the
 /// bare name. Of Go a package is a directory.
@@ -57,6 +61,8 @@ struct Importer {
     std::string_view path;
     std::optional<std::uint32_t> file; // in `snap`
     const FileFacts& facts;
+    std::function<ViewPtr()> view;
+    std::function<bool(std::uint32_t ref)> open; // whether nothing explains it
 };
 
 /// The folder that has the symbols.
@@ -160,15 +166,17 @@ private:
         if (its.empty()) {
             return module_itself(service_, beside, own, stop_) ? Has::nothing : Has::untold;
         }
-        return std::ranges::any_of(its,
-                                   [&](const Symbol& each) {
-                                       return std::ranges::any_of(
-                                           symbols_, [&](const Symbol& symbol) {
-                                               return same_definition(each, symbol);
-                                           });
-                                   })
-                   ? Has::ours
-                   : Has::another;
+        const auto ours = std::ranges::count_if(its, [&](const Symbol& each) {
+            return std::ranges::any_of(
+                symbols_, [&](const Symbol& symbol) { return same_definition(each, symbol); });
+        });
+        const std::string_view spelled = own;
+        const auto files = module_files(service_, beside, std::span(&spelled, 1), stop_);
+        const auto module = source_view(service_, beside, files.front());
+        return ours == 0 ? Has::another
+               : std::cmp_equal(ours, its.size()) && module && exports_by_its_name(*module, name)
+                   ? Has::exported
+                   : Has::ours;
     }
 
     /// Of Python's `shop.desk`: where it is a file of this folder at all it is one whose path ends
@@ -286,7 +294,10 @@ public:
                     is_here && (hands_on || (original.empty() ? bound : original) == name);
                 const auto has =
                     asks || (is_here && whole) ? here.has(from, spec, name) : Has::untold;
-                if (asks && has != Has::another && !(hands_on && has == Has::nothing)) {
+                if (has == Has::exported && asks && !whole) {
+                    taken_.push_back(imports.range[i].bytes);
+                    others_.push_back(imports.bound_visible[at]); // a name of this file from now on
+                } else if (asks && has != Has::another && !(hands_on && has == Has::nothing)) {
                     named_ = named_ ? named_ : std::optional(imports.range[i].start_line);
                 } else if (bound == name) { // `stow as total`, or a library's
                     others_.push_back(imports.bound_visible[at]);
@@ -301,6 +312,9 @@ public:
 
     /// The line of the import that takes it by its name, or with all that its module has.
     const std::optional<std::uint32_t>& named() const { return named_; }
+
+    /// The statements that take it from the module that exports it by its name.
+    const std::vector<analysis::extract::Span>& taken() const { return taken_; }
 
     /// Whether the name at reference `ref`, which writes it, is what an import of something else
     /// binds there. Python's `from till import *` below that one binds it again.
@@ -338,24 +352,36 @@ private:
     bool from_here_ = false;
     bool all_ = false; // that a module of `here` has
     std::optional<std::uint32_t> named_;
+    std::vector<analysis::extract::Span> taken_;
     std::vector<analysis::extract::Span> others_;                       // where they are seen
     std::map<std::string_view, analysis::extract::Span> other_modules_; // their statements
 };
 
-/// The line, 0-based, on which `from` takes `name` from `here`: of the import that names it, or
-/// else of the first place that `open` says is not explained.
-template <class Open>
-std::optional<std::uint32_t>
-taken(const Here& here, const Importer& from, std::string_view name, bool member, const Open& open,
-      const std::function<ViewPtr()>& view, const std::stop_token& stop) {
+/// The line, 0-based, on which `from` takes `name` from `here` in a way that no edit follows: of
+/// the import that names it, or else of the first place that is not explained. The edits that
+/// follow the others are added to `edits`.
+std::optional<std::uint32_t> taken(Places& places, const Here& here, const Importer& from,
+                                   const std::string& name, const std::string& new_name,
+                                   bool member, std::vector<Edit>& edits,
+                                   const std::stop_token& stop) {
     const FileFacts& facts = from.facts;
     const Taken imports(here, from, name, member);
     if (imports.named()) {
         return imports.named();
     }
+    for (const auto& statement : imports.taken()) {
+        const auto view = from.view();
+        auto its =
+            view ? taken_as_before(places, view, statement, name, new_name) : std::vector<Edit>{};
+        if (its.empty()) {
+            return static_cast<std::uint32_t>(
+                std::ranges::count(view ? view->text().substr(0, statement.begin) : "", '\n'));
+        }
+        std::ranges::move(its, std::back_inserter(edits));
+    }
     for (std::uint32_t r = 0; imports.from_here() && r < facts.refs.size(); ++r) {
-        if (facts.written(r) == name && !imports.is_other(r) && open(r) &&
-            !imports.is_of_another(r, view, stop)) {
+        if (facts.written(r) == name && !imports.is_other(r) && from.open(r) &&
+            !imports.is_of_another(r, from.view, stop)) {
             return facts.refs.range[r].start_line;
         }
     }
@@ -374,13 +400,15 @@ bool is_a_member(const Symbol& symbol, const indexer::IndexSnapshot& snap,
 
 } // namespace
 
-void refuse_other_folders(Service& service, const std::vector<Symbol>& symbols,
-                          const std::string& new_name, const std::stop_token& stop) {
+std::vector<Edit> edits_elsewhere(Service& service, Places& texts,
+                                  const std::vector<Symbol>& symbols, const std::string& new_name,
+                                  const std::stop_token& stop) {
+    std::vector<Edit> edits;
     const Symbol& symbol = symbols.front();
     const auto folders = service.folders().all();
     const auto own = symbol.folder && folders.size() > 1 ? symbol.folder->snapshot(stop) : nullptr;
     if (!own) {
-        return;
+        return edits;
     }
     const std::string language = symbol.view ? std::string(symbol.view->facts(stop).language)
                                              : std::string(own->symbols().language(symbol.row));
@@ -409,9 +437,11 @@ void refuse_other_folders(Service& service, const std::vector<Symbol>& symbols,
         const auto& languages = snap->languages();
         const auto family = languages.family(language);
         refuse_unreadable(*folder, *snap, family, symbol.name);
-        const auto add = [&](const std::string& path, std::optional<std::uint32_t> line) {
-            if (line) {
-                places.push_back(service.uri_for(*folder, path) + ":" + std::to_string(*line + 1));
+        const auto look = [&](const Importer& from) {
+            if (const auto line =
+                    taken(texts, *here, from, symbol.name, new_name, member, edits, stop)) {
+                places.push_back(service.uri_for(*folder, from.path) + ":" +
+                                 std::to_string(*line + 1));
             }
         };
         std::set<std::uint32_t> shown;
@@ -423,15 +453,11 @@ void refuse_other_folders(Service& service, const std::vector<Symbol>& symbols,
                 continue;
             }
             Asked ask = asked_of(service, folder, snap, document, stop);
-            add(document.relative,
-                taken(
-                    *here, {*folder, *snap, document.relative, document.file, ask.facts},
-                    symbol.name, member,
-                    [&](std::uint32_t ref) {
-                        return std::ranges::none_of(resolve(ask, ask.cursor(ref)),
-                                                    &Symbol::certain);
-                    },
-                    [&] { return document.view; }, stop));
+            look({*folder, *snap, document.relative, document.file, ask.facts,
+                  [&] { return document.view; },
+                  [&](std::uint32_t ref) {
+                      return std::ranges::none_of(resolve(ask, ask.cursor(ref)), &Symbol::certain);
+                  }});
         }
         for (std::uint32_t f = 0; f < snap->files().size(); ++f) {
             const auto& record = *snap->files()[f];
@@ -442,17 +468,13 @@ void refuse_other_folders(Service& service, const std::vector<Symbol>& symbols,
             }
             const FileFacts& facts = record.extracted->facts();
             indexer::ProvenOf proven(*snap, f, symbol.name);
-            add(record.path,
-                taken(
-                    *here, {*folder, *snap, record.path, f, facts}, symbol.name, member,
-                    [&](std::uint32_t ref) {
-                        return proven.of(ref, facts.refs.enclosing[ref]).empty();
-                    },
-                    [&] {
-                        return source_view(service, {folder, record.path, snap, f}, record.path);
-                    },
-                    stop));
+            look({*folder, *snap, record.path, f, facts,
+                  [&] { return service.documents().view(service.uri_for(*folder, record.path)); },
+                  [&](std::uint32_t ref) {
+                      return proven.of(ref, facts.refs.enclosing[ref]).empty();
+                  }});
         }
+        refuse_written_since(service, *folder, *snap, symbol.name, edits);
         std::ranges::move(kin->in(folder, snap, language, symbol.name), std::back_inserter(places));
         std::ranges::move(kin->in(folder, snap, language, new_name), std::back_inserter(beside));
     }
@@ -470,6 +492,7 @@ void refuse_other_folders(Service& service, const std::vector<Symbol>& symbols,
                    "other; nothing was changed",
                "choose another name, or rename those first");
     }
+    return edits;
 }
 
 } // namespace ulsp::lsp::detail

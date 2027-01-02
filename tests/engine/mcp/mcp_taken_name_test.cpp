@@ -164,6 +164,18 @@ const std::vector<Taken>& cases() {
          {{"a.cpp", "class Till {\nprivate:\n  virtual int load() { return 1; }\n};\n"
                     "class Low : public Till {\n  int fetch() { return 2; }\n};\n"}},
          {"a.cpp:6  method Low::fetch, which would override this one"}},
+        // It compiles, and a call in the class runs another from then on.
+        {"PrivateMethodThatHidesTheOneAboveCsharp",
+         "Low.cs",
+         {{"Base.cs", "public class Base {\n  public int fetch() { return 1; }\n}\n"},
+          {"Low.cs", "public class Low : Base {\n  private int load() { return 2; }\n}\n"}},
+         {"Base.cs:2  method Base.fetch, which this one would override"}},
+        {"PrivateMethodThatHidesTheOneAbovePhp",
+         "Low.php",
+         {{"Base.php", "<?php\nclass Base {\n  public function fetch() { return 1; }\n}\n"},
+          {"Low.php", "<?php\nclass Low extends Base {\n  private function load() { return 2; }\n"
+                      "  public function go() { return $this->load(); }\n}\n"}},
+         {"Base.php:3  method Base::fetch, which this one would override"}},
         // `t.fetch()` finds the one below first, and may not call it.
         {"PrivateMethodThatHidesTheOneAboveCpp",
          "a.cpp",

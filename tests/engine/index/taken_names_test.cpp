@@ -10,6 +10,7 @@
 #include <chrono>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace ulsp::test {
@@ -190,6 +191,153 @@ TEST_F(TakenNames, AllBelowATypeAreFound) {
     load({{"a.py", text + "\n\nclass Last(C0):\n    pass\n"}});
     indexer::TypeScopes scopes(*snap_);
     EXPECT_EQ(scopes.below(snap_->graph().canonical(node("Base"))).size(), 4201U);
+}
+
+/// How a language writes `Base` with a member `{up}{upper}` and `Till` below it with
+/// `{low}{lower}`, and who may use either: `open`, `shut` of a private one.
+struct Line {
+    std::string language;
+    std::string file;
+    std::string code;
+    std::string open;
+    std::string shut;
+    bool shut_has_none = true; // no type below has a private one
+};
+
+std::vector<Line> lines() {
+    return {
+        {"java", "s/A.java",
+         "package s;\nclass Base {\n  {up}int {upper}() { return 1; }\n}\n"
+         "class Till extends Base {\n  {low}int {lower}() { return 2; }\n}\n",
+         "public ", "private "},
+        {"csharp", "A.cs",
+         "public class Base {\n  {up}int {upper}() { return 1; }\n}\n"
+         "public class Till : Base {\n  {low}int {lower}() { return 2; }\n}\n",
+         "protected ", "private "},
+        {"csharp, where no word is private", "A.cs",
+         "public class Base {\n  {up}int {upper}() { return 1; }\n}\n"
+         "public class Till : Base {\n  {low}int {lower}() { return 2; }\n}\n",
+         "public ", ""},
+        {"php", "a.php",
+         "<?php\nclass Base {\n  {up}function {upper}() { return 1; }\n}\n"
+         "class Till extends Base {\n  {low}function {lower}() { return 2; }\n}\n",
+         "public ", "private "},
+        {"kotlin", "a.kt",
+         "package s\n\nopen class Base {\n  {up}fun {upper}(): Int = 1\n}\n"
+         "class Till : Base() {\n  {low}fun {lower}(): Int = 2\n}\n",
+         "", "private "},
+        {"scala", "a.scala",
+         "package s\nclass Base {\n  {up}def {upper}(): Int = 1\n}\n"
+         "class Till extends Base {\n  {low}def {lower}(): Int = 2\n}\n",
+         "", "private "},
+        {"typescript, whose word is gone when it runs", "a.ts",
+         "class Base {\n  {up}{upper}() { return 1; }\n}\n"
+         "class Till extends Base {\n  {low}{lower}() { return 2; }\n}\n",
+         "", "private ", false},
+    };
+}
+
+std::string filled(std::string text, const std::vector<std::pair<std::string, std::string>>& with) {
+    for (const auto& [mark, word] : with) {
+        for (auto at = text.find(mark); at != std::string::npos; at = text.find(mark)) {
+            text.replace(at, mark.size(), word);
+        }
+    }
+    return text;
+}
+
+// What a type below calls as a member of its base is called takes that one's place, private or not:
+// C# compiles it and means something else, PHP stops, and a base of TypeScript calls it. Only a
+// private one above is nobody's below. It was the other way round: a private one below was passed.
+TEST_F(TakenNames, WhatAPrivateMemberHidesIsSaidByTheOneAbove) {
+    for (const Line& line : lines()) {
+        for (const auto& up : {line.open, line.shut}) {
+            for (const auto& low : {line.open, line.shut}) {
+                const bool hides = up != line.shut || !line.shut_has_none;
+                for (const bool lower_is_renamed : {true, false}) {
+                    SCOPED_TRACE(line.language + ": `" + up + "` above `" + low + "`, the " +
+                                 (lower_is_renamed ? "lower" : "upper") + " one is renamed");
+                    const auto upper = lower_is_renamed ? "total" : "sum";
+                    load({{line.file,
+                           filled(line.code, {{"{up}", up},
+                                              {"{low}", low},
+                                              {"{upper}", upper},
+                                              {"{lower}", lower_is_renamed ? "sum" : "total"}})}});
+                    const std::vector<std::uint32_t> renamed{node("sum")};
+                    const auto found = indexer::taken_beside(*snap_, renamed, "total");
+                    ASSERT_EQ(found.size(), hides ? 1U : 0U);
+                    if (hides) {
+                        EXPECT_TRUE(found[0].one);
+                        EXPECT_EQ(found[0].where, lower_is_renamed
+                                                      ? indexer::TakenBeside::Where::above
+                                                      : indexer::TakenBeside::Where::below);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// `sum` of Till, private, and a `total` of what it is built on.
+struct Above {
+    std::string what;
+    Files files;
+    std::size_t found = 0;
+    bool one = true;
+};
+
+TEST_F(TakenNames, WhoHasAMemberWithoutAWordForIt) {
+    const auto java = [](const std::string& package, const std::string& built) {
+        return "package " + package + ";\npublic abstract class Till " + built +
+               " {\n  private int sum() { return 2; }\n}\n";
+    };
+    const std::string base = "package a;\npublic class Base {\n  int total() { return 1; }\n}\n";
+    const auto swift = [](const std::string& word) {
+        return "class Base {\n  " + word + "var total = 1\n}\n";
+    };
+    const std::string till = "class Till: Base {\n  private var sum = 2\n}\n";
+    const std::vector<Above> cases{
+        {"Java's package", {{"a/Base.java", base}, {"a/Till.java", java("a", "extends Base")}}, 1},
+        {"another package of Java's has none",
+         {{"a/Base.java", base}, {"b/Till.java", java("b", "extends a.Base")}},
+         0},
+        {"what an interface of Java's says is public",
+         {{"a/Base.java", "package a;\npublic interface Base {\n  int total();\n}\n"},
+          {"b/Till.java", java("b", "implements a.Base")}},
+         1},
+        {"and one of C#'s",
+         {{"a.cs", "interface IBase {\n  int total();\n}\n"
+                   "abstract class Till : IBase {\n  int sum() { return 2; }\n}\n"}},
+         1},
+        {"a property that a record of C#'s has by its parameter",
+         {{"a.cs", "record Base(\n  int total);\n"
+                   "record Till(int x) : Base(x) {\n  private int sum => 2;\n}\n"}},
+         1},
+        {"Swift", {{"a.swift", swift("")}, {"b.swift", till}}, 1},
+        {"another file of Swift's", {{"a.swift", swift("fileprivate ")}, {"b.swift", till}}, 0},
+        {"`fileprivate`, which is `private` in the index",
+         {{"a.swift", swift("fileprivate ") + till}},
+         1,
+         false},
+        {"C++ looks for the name before it asks who may use it",
+         {{"a.cpp", "class Base {\npublic:\n  int total() { return 1; }\n};\n"
+                    "class Till : public Base {\n  int sum() { return 2; }\n};\n"}},
+         1},
+        {"a static one of Ruby's is another name",
+         {{"a.rb", "class Base\n  def self.total\n    1\n  end\nend\n"
+                   "class Till < Base\n  private\n\n  def sum\n    2\n  end\nend\n"}},
+         0},
+    };
+    for (const Above& each : cases) {
+        SCOPED_TRACE(each.what);
+        load(each.files);
+        const std::vector<std::uint32_t> renamed{node("sum")};
+        const auto found = indexer::taken_beside(*snap_, renamed, "total");
+        ASSERT_EQ(found.size(), each.found);
+        if (!found.empty()) {
+            EXPECT_EQ(found[0].one, each.one);
+        }
+    }
 }
 
 } // namespace

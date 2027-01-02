@@ -25,7 +25,7 @@ rpc::RpcError modified(const std::string& uri) {
 
 } // namespace
 
-void OpenTexts::check(const std::vector<Edit>& edits) const {
+void OpenTexts::check() const {
     const auto now = documents_.all(); // by URI, as those are
     const auto [one,
                 other] = std::ranges::mismatch(begun_, now, [](const ViewPtr& a, const ViewPtr& b) {
@@ -35,15 +35,8 @@ void OpenTexts::check(const std::vector<Edit>& edits) const {
     if (one != begun_.end() || other != now.end()) {
         throw modified(one != begun_.end() ? (*one)->uri() : (*other)->uri());
     }
-    std::set<const Locator*> known; // a document has one for all of its edits
-    for (const Edit& edit : edits) {
-        if (!edit.text.version || !known.insert(edit.text.locator).second) {
-            continue;
-        }
-        const auto its = std::ranges::find(begun_, edit.text.uri, &DocView::uri);
-        if (its == begun_.end() || (*its)->text() != edit.text.locator->text()) {
-            throw modified(edit.text.uri);
-        }
+    if (documents_.turns() != turns_) {
+        throw modified("a document");
     }
 }
 
@@ -79,7 +72,7 @@ void refuse_written_since(Service& service, const Folder& folder,
 
 rpc::MutVal workspace_edit(Service& service, rpc::MutDoc& out, const std::vector<Edit>& edits,
                            const OpenTexts& texts, const std::optional<FileRename>& renamed) {
-    texts.check(edits);
+    texts.check();
 
     struct File {
         std::optional<std::int64_t> version;

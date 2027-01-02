@@ -21,7 +21,7 @@ std::string_view because(indexer::TestClue clue) {
     case indexer::TestClue::string:
         return " (a string)";
     case indexer::TestClue::bounded_prefix:
-        return " (name in bounded prefix, not proven)";
+        return " (writes the name, too large to be indexed)";
     }
     return "";
 }

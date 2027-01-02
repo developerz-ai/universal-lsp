@@ -125,44 +125,28 @@ std::vector<std::uint32_t> heads_of(const indexer::IndexSnapshot& snap,
 /// What becomes of the calls of two functions that may stand side by side by one name, the one that
 /// says the most last.
 enum class Calls : std::uint8_t {
-    stay,       // none passes what both can take
-    unknown,    // nobody can tell by what the two are
-    may_move,   // some may
-    type_first, // Rust's: of a method of a trait and one that the type has itself, that one runs
+    stay,     // none passes what both can take
+    unknown,  // nobody can tell by what the two are
+    may_move, // some may
 };
 
 Calls calls_beside(const indexer::IndexSnapshot& snap, std::span<const std::uint32_t> nodes,
                    const TakenBeside& taken) {
-    constexpr unsigned most = 32; // that anybody passes
     const auto defined = [&](indexer::Row row) {
         return indexer::DefinedIn{&snap.files()[snap.row_file(row)]->extracted->surface(),
                                   snap.row_def(row)};
-    };
-    // An extension of C# has what it extends among those that it takes.
-    const auto plain = [](const indexer::DefinedIn& of) {
-        return analysis::extract::callable(of.facts->defs.kind[of.def]) &&
-               (of.facts->defs.modifiers[of.def] & analysis::extract::modifier::receiver) == 0;
     };
     const auto other = defined(taken.row);
     bool unknown = false;
     for (const auto node : nodes) {
         const auto own = defined(snap.graph().ref(node).row);
-        if (!plain(own) || !plain(other) ||
-            indexer::side_by_side(own, other) != indexer::SideBySide::perhaps) {
-            unknown = true;
-        } else if (own.facts->language == "rust") { // of two traits the compiler asks which
-            if (own.facts->receiver_of(own.def).empty() !=
-                other.facts->receiver_of(other.def).empty()) {
-                return Calls::type_first;
-            }
-            unknown = true;
-        } else if (std::ranges::any_of(std::views::iota(0U, most), [&](unsigned passed) {
-                       return indexer::can_take(own, passed) && indexer::can_take(other, passed);
-                   })) {
+        const auto one_call = indexer::may_take_one_call(own, other);
+        if (one_call.value_or(false)) {
             return Calls::may_move;
-        } else if (own.facts->language == "cpp" && taken.where != TakenBeside::Where::there) {
-            unknown = true; // the one below hides the other, whatever that takes
         }
+        // In C++ the one below hides the other, whatever that takes.
+        unknown |=
+            !one_call || (own.facts->language == "cpp" && taken.where != TakenBeside::Where::there);
     }
     return unknown ? Calls::unknown : Calls::stay;
 }
@@ -187,10 +171,7 @@ std::string what_calls_run(const ToolEnv& env, std::span<const std::uint32_t> no
     }
     std::string out;
     for (const auto& [calls, what] :
-         {std::pair{Calls::type_first,
-                    "what a type has itself wins over what a trait gives it, so a call on a value "
-                    "may run the other of the two from then on: "},
-          std::pair{Calls::may_move, "takes as many arguments, so a call may run the other of the "
+         {std::pair{Calls::may_move, "takes as many arguments, so a call may run the other of the "
                                      "two from then on: "},
           std::pair{Calls::stay, "takes another number of arguments, so no call changes: "}}) {
         constexpr std::size_t shown = 8;

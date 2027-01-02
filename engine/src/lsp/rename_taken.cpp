@@ -52,16 +52,9 @@ void add_typed(Service& service, const Symbol& symbol, const std::string& new_na
     }
 }
 
-/// Whether a call of one of the two by one name may run the other, as far as their files tell: one
-/// hides the other, or both take as many arguments, and which of them fits better nobody has asked.
+/// Whether a call of one of the two by one name may run the other, and so where nobody can tell.
 bool may_run_the_other(const indexer::DefinedIn& a, const indexer::DefinedIn& b) {
-    const auto side = indexer::side_by_side(a, b);
-    constexpr unsigned most = 32; // that anybody passes
-    return side == indexer::SideBySide::hidden ||
-           (side == indexer::SideBySide::perhaps &&
-            std::ranges::any_of(std::views::iota(0U, most), [&](unsigned passed) {
-                return indexer::can_take(a, passed) && indexer::can_take(b, passed);
-            }));
+    return indexer::may_take_one_call(a, b).value_or(true);
 }
 
 /// Whether both are members of one type, which may have a part in the file of each: `partial class

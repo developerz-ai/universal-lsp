@@ -14,6 +14,12 @@ using analysis::index::Row;
 
 namespace {
 
+/// `type` of `mod r#type;`, whose file is type.rs.
+std::string_view without_escape(std::string_view name) {
+    name.remove_prefix(name.starts_with("r#") ? 2 : 0);
+    return name;
+}
+
 bool is_module(const IndexSnapshot& snap, Row row) {
     const auto& t = snap.symbols();
     return t.kind[row] == analysis::graph::NodeKind::module && t.language(row) == "rust";
@@ -66,7 +72,8 @@ bool declared_again(const IndexSnapshot& snap, Row row, std::uint32_t file) {
     const auto& t = snap.symbols();
     for (Row other = 0; other < t.size(); ++other) {
         if (other == row || !is_module(snap, other) ||
-            (t.name(other) != t.name(row) && !relocated(snap, other))) {
+            (without_escape(t.name(other)) != without_escape(t.name(row)) &&
+             !relocated(snap, other))) {
             continue;
         }
         const auto its = files_of(snap, other);
@@ -91,7 +98,7 @@ std::optional<ModuleFile> module_file(const IndexSnapshot& snap, Row row) {
         return defs.signature[def].end == defs.range[def].bytes.end ? std::optional(ModuleFile{})
                                                                     : std::nullopt;
     }
-    const std::string name(snap.symbols().name(row));
+    const std::string name(without_escape(snap.symbols().name(row)));
     const std::string& path = snap.files()[files.front()]->path;
     const auto folder = path.substr(0, path.rfind('/') + 1); // npos + 1 is 0
     const auto below = folder + name + "/";
@@ -104,8 +111,7 @@ std::optional<ModuleFile> module_file(const IndexSnapshot& snap, Row row) {
 }
 
 std::string module_path(const std::string& file, std::string_view new_name) {
-    new_name.remove_prefix(new_name.starts_with("r#") ? 2 : 0); // `mod r#type;` is type.rs
-    return file.substr(0, file.rfind('/') + 1).append(new_name).append(".rs");
+    return file.substr(0, file.rfind('/') + 1).append(without_escape(new_name)).append(".rs");
 }
 
 } // namespace ulsp::indexer

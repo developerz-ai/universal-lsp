@@ -133,9 +133,10 @@ std::string tests_part(const IndexSnapshot& snap, const indexer::TestEvidence& t
         std::vector<std::string> places;
         places.reserve(tests.possible.size());
         for (const auto& test : tests.possible) {
-            places.push_back(
-                render::possible_test(snap, test) +
-                (test.clue == indexer::TestClue::bounded_prefix ? " (bounded prefix)" : ""));
+            places.push_back(render::possible_test(snap, test) +
+                             (test.clue == indexer::TestClue::bounded_prefix
+                                  ? " (too large to be indexed)"
+                                  : ""));
         }
         out += (tests.proven.empty() ? ", " : ", +") + std::to_string(places.size()) +
                " possible: " + backticked(places, shown);

@@ -9,18 +9,13 @@ namespace ulsp::test {
 namespace {
 
 using lsp::detail::Documents;
-using lsp::detail::Edit;
 using lsp::detail::OpenTexts;
-using lsp::detail::ViewPtr;
 
 constexpr std::string_view kDocument = "file:///w/a.ts";
 
-Edit edit_of(const ViewPtr& view) {
-    return {{view->uri(), &view->locator(), view->client_version()}, {0, 1}, "x"};
-}
-
-// An editor that opens a document again may begin to count its versions anew.
-TEST(LspOpenTexts, AnEditOfATextThatCameAndWentIsOfNone) {
+// An editor that opens a document again may begin to count its versions anew: it has the text and the
+// version then that it had, and what was read in between is of another text.
+TEST(LspOpenTexts, ATextThatCameAndWentIsSeen) {
     Documents documents(
         [](const auto&) {
             return lsp::detail::Languages(lsp::detail::Languages{},
@@ -29,16 +24,16 @@ TEST(LspOpenTexts, AnEditOfATextThatCameAndWentIsOfNone) {
         {});
     const auto shows = [&](const std::string& text) {
         documents.close(kDocument);
-        return documents.open(kDocument, "typescript", 1, text);
+        documents.open(kDocument, "typescript", 1, text);
     };
-    const ViewPtr first = documents.open(kDocument, "typescript", 1, "let a = 1;\n");
+    documents.open(kDocument, "typescript", 1, "let a = 1;\n");
     const OpenTexts texts(documents);
-    const ViewPtr between = shows("// a line\nlet a = 1;\n");
-    EXPECT_THROW(texts.check(), rpc::RpcError);
-    const ViewPtr last = shows("let a = 1;\n");
     EXPECT_NO_THROW(texts.check());
-    EXPECT_NO_THROW(texts.check({edit_of(first), edit_of(last)}));
-    EXPECT_THROW(texts.check({edit_of(first), edit_of(between)}), rpc::RpcError);
+    shows("// a line\nlet a = 1;\n");
+    EXPECT_THROW(texts.check(), rpc::RpcError);
+    shows("let a = 1;\n");
+    EXPECT_THROW(texts.check(), rpc::RpcError);
+    EXPECT_NO_THROW(OpenTexts(documents).check());
 }
 
 /// `bay/use.ts` is opened by nobody, and the index looks at the disk when it is told to.

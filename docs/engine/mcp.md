@@ -835,8 +835,8 @@ too ``:
   another directory: a project has the examples and the tests of several programs, and most of these are no
   collision. Of more than 60 the answer says so, and that stops nothing either. Under the list stands which
   of them a call may run from then on: one that takes as many arguments, `fetch(String)` for the `load("a")` of
-  a `load(Object)`, and in Rust one that the type has itself beside a trait's, which wins. Read those. And
-  which none does, for they take another number.
+  a `load(Object)`. Read those. And which none does, for they take another number. In Rust what the type has
+  itself hides what a trait gives it, so that is in the list above.
 
 A name that the language or a library gives, `len`, `puts`, `Integer`, `maxOf`, has no definition here: that
 the code uses it is what tells of it, in all code that sees the renamed definition by its bare name. That is
@@ -1365,8 +1365,8 @@ affected` does``. `--json` has it as `test_walk_cut`, `ulsp/impact` as `testWalk
 is never counted as proven, `allow_heuristic` or not, and the risk stays that of a change without a
 test until one is proven.
 
-For test candidates above the 4 MiB index limit, a name in the bounded prefix is possible evidence
-only. A prefix miss cannot rule a test out. The answer names unresolved over-limit candidates as
+A test file above the 4 MiB index limit is searched as text, to its end and up to 64 MiB: a name that it
+writes is possible evidence only. The answer names one that is larger, or that could not be read, as
 incomplete coverage, including in `list: "tests"` and when no tests are indexed. A size exclusion
 does not require a retry. The `list: tests` cursor continues through selected paths first,
 then through the named coverage gaps; each counts toward `limit`.

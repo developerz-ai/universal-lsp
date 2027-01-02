@@ -5,6 +5,7 @@
 #include "lsp/rename_local.hpp"
 #include "lsp/service.hpp"
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -19,15 +20,16 @@ class OpenTexts {
 public:
     /// `documents` must outlive it.
     explicit OpenTexts(const Documents& documents)
-        : documents_(documents), begun_(documents.all()) {}
+        : documents_(documents), turns_(documents.turns()), begun_(documents.all()) {}
 
-    /// Throws `ContentModified` when one was edited, opened or closed since, or when one of `edits`
-    /// is of another text of one: a document may be closed and opened, and have by now the text and
-    /// the version that it had at first.
-    void check(const std::vector<Edit>& edits = {}) const;
+    /// Throws `ContentModified` when one was edited, opened or closed since: one that was closed
+    /// and opened again may have the text and the version that it had at first, and what was read
+    /// in between was the file on the disk, or another text.
+    void check() const;
 
 private:
     const Documents& documents_;
+    std::uint64_t turns_; // before begun_: one that comes in between is seen
     std::vector<ViewPtr> begun_;
 };
 

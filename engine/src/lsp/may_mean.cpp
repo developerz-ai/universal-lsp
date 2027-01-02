@@ -306,8 +306,8 @@ bool MayMean::holds_the_module(const Writer& in) {
             // `from app import till` takes a file by its name.
             const bool its = whole ? names_its_file({spec})
                                    : in.facts.language == "python" && names_its_file({item});
-            if (its &&
-                indexer::has_value(in.text, in.facts.str(imports.bound_names[at]), imports.range)) {
+            if (its && indexer::has_value(in.text, in.facts.str(imports.bound_names[at]),
+                                          imports.range, in.facts.language)) {
                 return true;
             }
         }

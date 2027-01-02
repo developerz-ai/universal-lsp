@@ -520,8 +520,9 @@ Scopes are the [`locals` query](#locals-captures) and nothing else.
 What extracts an import is an `@import` capture (with `@import.source` and
 `@import.name`) in `tags` or `facts`. `resolvers` turn a spec into a file, tried in order; the first root of the
 first resolver with an existing candidate wins, with every candidate that exists
-under it. A suffix the spec already ends with is not appended again
-(`require "x.rb"`). `wildcard = true` says an import brings every top-level name
+under it. Where a directory above the importer has the module below the same roots too, as
+`backend/lib/` beside `lib/`, the import is of either and has no edge. A suffix the spec already ends
+with is not appended again (`require "x.rb"`). `wildcard = true` says an import brings every top-level name
 of its target into scope (Ruby `require`).
 
 Languages whose resolution needs project semantics resolve natively in

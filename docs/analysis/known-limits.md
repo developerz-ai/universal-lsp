@@ -1161,6 +1161,10 @@ just read by index. Then:
   started in says which, and nothing here tells it. So is `from shop import Row` in `tests/shop/`
   where that folder has an `__init__.py` and `tests` has none. Of 91,900 imports that the root of
   Django or of Home Assistant answers none has the choice. Pinned: `PythonRoots`.
+- **Ruby: `require "kit"` of a file beside the importer is a guess**, but in a folder called `lib`,
+  `test` or `spec`: it is found there only where somebody has put the folder on the load path, which
+  is not read, and `require "json"` in `lib/shop/` is not `lib/shop/json.rb`. `require_relative` is
+  certain. Pinned: `RubyRequires`.
 - **Python: a value that a class's body gives under a condition has no row.** Nothing is said of the
   uses of `Row` below `if NEW: Row = int` in `Box`. Of a class or a method there it is a guess whether
   that one is meant or the module's, where that has one of the name (`PythonUses::or_outside`), also

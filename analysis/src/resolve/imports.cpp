@@ -72,16 +72,74 @@ Named call_resolver(const ImportRequest& r, const parse::Language& language,
     return out;
 }
 
+/// The directories that `resolver` starts at, without a `/` behind them.
+std::vector<std::string_view> roots_of(const plugin::ImportResolver& resolver,
+                                       std::string_view importer) {
+    std::vector<std::string_view> out;
+    if (resolver.kind == plugin::ResolverKind::relative) {
+        out.push_back(paths::dirname(importer));
+        return out;
+    }
+    for (const std::string_view root : resolver.roots) {
+        out.push_back(root.ends_with('/') ? root.substr(0, root.size() - 1) : root);
+    }
+    return out;
+}
+
+/// Adds the files that `rel` is below `root`; none where it climbs out of the workspace.
+void add_below(const FileSet& files, const plugin::ImportResolver& resolver, std::string_view root,
+               std::string_view rel, std::vector<FileId>& out) {
+    const auto base = paths::join(root, rel);
+    if (!base) {
+        return;
+    }
+    if (resolver.suffixes.empty()) {
+        add_if(files, *base, out);
+    }
+    for (const auto& suffix : resolver.suffixes) {
+        add_if(files, base->ends_with(suffix) ? *base : *base + suffix, out);
+    }
+}
+
+/// `out`, what `rel` is at `root` of the workspace, with what it is in a project inside that the
+/// importer is a part of: `lib/till.rb` and `backend/lib/till.rb`, asked from `backend/lib/desk/`.
+/// Which of them it is says who starts the program. For a file below `root` it is the one there.
+void or_of_a_project(const ImportRequest& r, const FileSet& files,
+                     const plugin::ImportResolver& resolver, std::string_view root,
+                     std::string_view rel, ImportResolution& out) {
+    if (!root.empty() && paths::within(r.importer, root)) {
+        return;
+    }
+    const auto itself = files.find(r.importer);
+    std::vector<FileId> nearer;
+    for (auto dir = paths::dirname(r.importer); !dir.empty() && nearer.empty();
+         dir = paths::dirname(dir)) {
+        for (const auto each : roots_of(resolver, r.importer)) {
+            if (const auto inside = paths::join(dir, each); nearer.empty() && inside) {
+                add_below(files, resolver, *inside, rel, nearer);
+                std::erase_if(nearer, [&](FileId file) {
+                    return file == itself ||
+                           std::ranges::find(out.targets, file) != out.targets.end();
+                });
+            }
+        }
+    }
+    out.perhaps = !nearer.empty();
+    out.targets.insert(out.targets.end(), nearer.begin(), nearer.end());
+}
+
 // A plugin's `imports.resolvers`, in order (docs/plugins/schema.md): the first
 // root of the first resolver with an existing candidate wins, with every
 // candidate that exists under it. A callback's paths are workspace-relative.
+// `beside`: those of kind `relative` are asked too.
 ImportResolution resolve_with_rules(const ImportRequest& r, const FileSet& files,
-                                    const parse::Language& language) {
+                                    const parse::Language& language, bool beside = true) {
     const plugin::ImportRules& rules = language.spec().imports;
     ImportResolution out;
     out.wildcard = rules.wildcard;
     for (const auto& resolver : rules.resolvers) {
-        if (r.relative && resolver.kind != plugin::ResolverKind::relative) {
+        const bool relative = resolver.kind == plugin::ResolverKind::relative;
+        if (relative ? !beside : r.relative) {
             continue;
         }
         if (resolver.kind == plugin::ResolverKind::callback) {
@@ -103,33 +161,39 @@ ImportResolution resolve_with_rules(const ImportRequest& r, const FileSet& files
             continue;
         }
         const auto rel = with_slashes(r.spec, resolver.separator);
-        std::vector<std::string_view> roots;
-        if (resolver.kind == plugin::ResolverKind::relative) {
-            roots.push_back(paths::dirname(r.importer));
-        } else {
-            for (const std::string_view root : resolver.roots) {
-                roots.push_back(root.ends_with('/') ? root.substr(0, root.size() - 1) : root);
-            }
-        }
-        for (const auto root : roots) {
-            const auto joined = paths::join(root, rel);
-            if (!joined) {
-                continue; // climbs above the workspace root
-            }
-            const std::string& base = *joined;
-            if (resolver.suffixes.empty()) {
-                add_if(files, base, out.targets);
-            }
-            for (const auto& suffix : resolver.suffixes) {
-                add_if(files, base.ends_with(suffix) ? base : base + suffix, out.targets);
-            }
+        for (const auto root : roots_of(resolver, r.importer)) {
+            add_below(files, resolver, root, rel, out.targets);
             if (!out.targets.empty()) {
+                if (!relative) {
+                    or_of_a_project(r, files, resolver, root, rel, out);
+                }
                 return out;
             }
         }
     }
     out.external = true;
     return out;
+}
+
+/// Ruby's `require "till"`: of the load path, on which a gem has its `lib`, and who runs its tests
+/// `test` or `spec`. A file beside the importer is none of those elsewhere, as lib/shop/json.rb is
+/// not what `require "json"` in lib/shop/read.rb gives, unless whoever starts the program says so.
+ImportResolution resolve_required(const ImportRequest& r, const FileSet& files,
+                                  const parse::Language& language) {
+    const auto own = paths::dirname(r.importer);
+    const auto folder = paths::basename(own);
+    if (r.relative || r.spec.starts_with('.') || own.empty() || folder == "lib" ||
+        folder == "test" || folder == "spec") {
+        return resolve_with_rules(r, files, language);
+    }
+    if (auto loaded = resolve_with_rules(r, files, language, false); !loaded.targets.empty()) {
+        return loaded;
+    }
+    auto found = resolve_with_rules(r, files, language);
+    std::erase(found.targets, files.find(r.importer));
+    found.perhaps = !found.targets.empty();
+    found.external = found.targets.empty();
+    return found;
 }
 
 } // namespace
@@ -199,6 +263,9 @@ ImportResolution resolve_import(const ImportRequest& request, Workspace& ws) {
                 .wildcard = false,
                 .original = {},
                 .implicit_binding = {}};
+    }
+    if (lang == "ruby") {
+        return resolve_required(request, files, *language);
     }
     auto found = resolve_with_rules(request, files, *language);
     return lang == "scss" ? detail::or_partial(std::move(found), request, files) : found;

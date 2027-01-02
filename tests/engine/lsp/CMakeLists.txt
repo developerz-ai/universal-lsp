@@ -41,7 +41,7 @@ target_sources(engine_lsp_navigation_test PRIVATE
     lsp_unsaved_edges_test.cpp lsp_unsaved_embedded_test.cpp lsp_unsaved_kin_test.cpp lsp_unsaved_members_test.cpp
     lsp_edited_shapes_test.cpp lsp_unsaved_matches_test.cpp
     lsp_unsaved_modules_test.cpp lsp_unsaved_objects_test.cpp
-    lsp_unsaved_rename_test.cpp
+    lsp_unsaved_rename_test.cpp lsp_unsaved_taken_test.cpp
     lsp_workspace_symbol_test.cpp)
 target_compile_definitions(engine_lsp_navigation_test PRIVATE
     ULSP_PLUGIN_SAMPLES="${PROJECT_SOURCE_DIR}/tests/plugins"

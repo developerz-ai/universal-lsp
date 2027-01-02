@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { failure, fakeGh, graphqlWith } from './lib/gh-fake.ts';
 import { EXIT, merge, POLL_MS, wait } from './lib/pr-checks.ts';
-import { called, GREEN, github, HEAD, OTHER, REPO, run, type World } from './lib/pr-world.ts';
+import { BASE, called, GREEN, github, HEAD, OTHER, REPO, run, type World } from './lib/pr-world.ts';
 import { scratchDir } from './lib/scratch.ts';
 import { HELD_ENV } from './lib/tree-lock.ts';
 import { main } from './pr.ts';
@@ -259,8 +259,68 @@ describe('bin/pr merge', () => {
     );
     expect(called(late.calls, 'pr merge')).toEqual([]);
     // Any other PR may be behind: what it lacks is in the next changelog.
-    for (const { deps } of [fakeGh(github({ branch })), fakeGh(github({ behind: 2 }))])
+    const graphLite = branch.replace('ulsp', 'graph-lite'); // its deep checks run at its tag
+    for (const { deps } of [fakeGh(github({ branch: graphLite })), fakeGh(github({ behind: 2 }))])
       expect(await merge(deps, REPO, 7, { wait: false, timeoutMs: 0 })).toBe(EXIT.ok);
+  });
+
+  describe('of a release PR of ulsp', () => {
+    const branch = 'release-please--branches--main--components--ulsp';
+    const deepRun = (head_sha: string, conclusion: string | null = 'success') => ({
+      ...{ head_sha, conclusion, status: conclusion === null ? 'in_progress' : 'completed' },
+    });
+    const same = async (sha: string) => [sha, OTHER]; // OTHER: a release of graph-lite is all between
+    const options = { wait: false, timeoutMs: 0, same };
+    const merging = async (deep: World['deep'], more = {}) => {
+      const fake = fakeGh(github({ branch, ...(deep && { deep }) }));
+      const code = await merge(fake.deps, REPO, 7, { ...options, ...more });
+      return { code, said: fake.out.join('\n'), merged: called(fake.calls, 'pr merge').length };
+    };
+
+    it('merges what the deep checks passed, on its base or on the same code under it', async () => {
+      for (const sha of [BASE, OTHER]) {
+        const { code, said } = await merging([deepRun(sha), deepRun(BASE, 'failure')]);
+        expect(code).toBe(EXIT.ok);
+        expect(said).toContain(`the deep checks passed on ${sha.slice(0, 9)}, which is this code`);
+      }
+    });
+
+    it('says what came to main while they ran, and does not merge: they are void', async () => {
+      const { code, said, merged } = await merging([deepRun('d'.repeat(40))]);
+      expect({ code, merged }).toEqual({ code: EXIT.refused, merged: 0 });
+      expect(said).toBe(
+        'NOT MERGING #7: nobody ran the deep checks on ccccccccc, which this release would ship: they ' +
+          'were green on ddddddddd, and 1 commit(s) came to main since:\n   ccccccccc test: it came late\n' +
+          '   Fix: gh workflow run deep.yml --ref main, an hour, and this command once more',
+      );
+      expect((await merging(undefined)).said).toContain(
+        'ship: they were never green on main. Fix:',
+      );
+    });
+
+    it('does not merge where they are red, and says how to ask again', async () => {
+      const { code, said, merged } = await merging([deepRun(BASE, 'failure')]);
+      expect({ code, merged }).toEqual({ code: EXIT.refused, merged: 0 });
+      expect(said).toContain(
+        '"Deep checks" is failure on ccccccccc, which this release would ship.',
+      );
+      expect(said).toContain('gh run rerun 0 --failed');
+    });
+
+    it('waits for them with --wait, and says that they run without', async () => {
+      const now = await merging([deepRun(BASE, null)]);
+      expect(now).toMatchObject({ code: EXIT.refused, merged: 0 });
+      expect(now.said).toContain('the deep checks still run on ccccccccc');
+      let polls = 0;
+      const world = () => ({ branch, deep: [deepRun(BASE, polls < 3 ? null : 'success')] });
+      const fake = fakeGh((args) => {
+        if (args.join(' ').includes('deep.yml')) polls += 1;
+        return github(world())(args);
+      });
+      const waits = { ...options, wait: true, timeoutMs: 3_600_000 };
+      expect(await merge(fake.deps, REPO, 7, waits)).toBe(EXIT.ok);
+      expect(fake.slept.length).toBeGreaterThan(0);
+    });
   });
 
   it('refuses a CLEAN PR whose checks never reported', async () => {

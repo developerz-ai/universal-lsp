@@ -29,8 +29,8 @@ export const EXIT_CODES = `exit codes:
   1  a gh call failed (its command and stderr are printed), or a reply failed
   2  the command line is wrong; nothing was done
   3  refused or not ready: the replies file does not check out, the PR is not CLEAN,
-     a thread is open, a check failed, the review was skipped, it conflicts with its base;
-     nothing was posted or merged
+     a thread is open, a check failed, the review was skipped, it conflicts with its base,
+     or it is a release whose code the deep checks have not passed; nothing was posted or merged
   4  the head moved while waiting: someone pushed
   5  timed out waiting`;
 
@@ -164,8 +164,8 @@ export const COMMANDS: Command[] = [
   {
     usage: 'bin/pr merge <N> [--wait] [--timeout 4h]',
     about:
-      'squash-merge at the head, only when CLEAN with no open thread; --wait polls until then ' +
-      'and stops at a failed check or a new thread',
+      'squash-merge at the head, only when CLEAN with no open thread, and a release of ulsp only when ' +
+      'the deep checks passed on its code; --wait polls until then and stops at a failed check or a new thread',
     switches: ['--wait'],
     valued: ['--timeout', '--repo'],
     args: [1, 1],

@@ -2,6 +2,7 @@
  * A pull request's head, checks and merge state, and the two loops that wait on them:
  * `wait` (until CI and the review have spoken) and `merge` (until GitHub says CLEAN).
  */
+import { deepVerdict, type SameCode, sameHere } from './deep-verdict.ts';
 import { type Deps, PrError, type Repo, read } from './gh.ts';
 import { ciReport } from './pr-ci.ts';
 import { REVIEW_CHECK, reviewTexts, skippedReview } from './pr-review.ts';
@@ -267,18 +268,42 @@ function notReady(state: PrState): string | undefined {
   return undefined;
 }
 
+/** Of a release PR: the commit of its base that it is made of, and what its base has got since. */
+async function releasedFrom(deps: Deps, repo: Repo, { head, base }: PrState) {
+  const path = `repos/${repo.slug}/compare/${head}...${base}?per_page=1`;
+  const answer = JSON.parse(await read(deps, ['api', path])) as {
+    ahead_by: number;
+    merge_base_commit: { sha: string };
+  };
+  return { newer: answer.ahead_by, sha: answer.merge_base_commit.sha };
+}
+
 /**
- * Why a release PR is not the release of what it would be merged on; undefined where it is, and of every
- * other PR. The next release begins behind this one's merge: what `main` got after `bin/release pr` wrote
- * the changelog would be in neither.
+ * Why a release PR is not to be merged now; undefined where it may be, and of every other PR. The next
+ * release begins behind this one's merge: what `main` got after `bin/release pr` wrote the changelog would be in
+ * neither. And ulsp's ships what the deep checks have to have passed: a merge while they ran makes them
+ * void (deep-verdict.ts). graph-lite's own part of them runs at its tag.
  */
-async function outdatedRelease(deps: Deps, repo: Repo, state: PrState) {
+async function releaseBlocked(
+  deps: Deps,
+  repo: Repo,
+  state: PrState,
+  same: SameCode,
+): Promise<{ why: string; wait: boolean } | undefined> {
   if (!state.branch.startsWith('release-please--')) return undefined;
-  const path = `repos/${repo.slug}/compare/${state.head}...${state.base}?per_page=1`;
-  const { ahead_by: newer } = JSON.parse(await read(deps, ['api', path])) as { ahead_by: number };
-  return newer === 0
-    ? undefined
-    : `${newer} commit(s) of ${state.base} are newer than this release PR, and no changelog would have them. Fix: bin/release pr`;
+  const { newer, sha } = await releasedFrom(deps, repo, state);
+  if (newer > 0)
+    return {
+      why: `${newer} commit(s) of ${state.base} are newer than this release PR, and no changelog would have them. Fix: bin/release pr`,
+      wait: false,
+    };
+  if (!state.branch.endsWith('--ulsp')) return undefined;
+  const verdict = await deepVerdict(deps, repo, sha, same);
+  if ('void' in verdict) return { why: verdict.void, wait: false };
+  if ('running' in verdict)
+    return { why: `the deep checks still run on ${verdict.running.slice(0, 9)}`, wait: true };
+  deps.out(`the deep checks passed on ${verdict.passed.slice(0, 9)}, which is this code`);
+  return undefined;
 }
 
 /**
@@ -290,7 +315,7 @@ export async function merge(
   deps: Deps,
   repo: Repo,
   pr: number,
-  options: Poll & { wait: boolean },
+  options: Poll & { wait: boolean; same?: SameCode },
 ): Promise<number> {
   const refuse = (why: string) => {
     deps.out(`NOT MERGING #${pr}: ${why}`);
@@ -319,8 +344,9 @@ export async function merge(
     if (unreviewed !== undefined) return refuse(unreviewed);
     const blocker = notReady(state);
     if (blocker === undefined) {
-      const outdated = await outdatedRelease(deps, repo, state);
-      if (outdated !== undefined) return refuse(outdated);
+      const blocked = await releaseBlocked(deps, repo, state, options.same ?? sameHere);
+      if (blocked?.wait && options.wait) return 'wait';
+      if (blocked !== undefined) return refuse(blocked.why);
       // The thread lookup takes time too: past the deadline, nothing merges.
       if (options.wait && deps.now() >= deadline) {
         deps.out(`TIMED OUT: the deadline passed before #${pr} could merge`);

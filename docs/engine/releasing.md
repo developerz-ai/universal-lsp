@@ -70,7 +70,7 @@ touches `tests/graph-lite/` or `docs/graph-lite/` appears in neither.
    prints the version and the changelog and writes nothing.
 3. **Run the deep checks on `main`**: `gh workflow run deep.yml --ref main`, about an hour, and merge the
    release PR once they are green and before anything else is merged ([the deep checks](#the-deep-checks):
-   what they are, and what the release does when nobody ran them). Rust's ground truth runs at the tag by
+   what they are, and why `bin/pr merge` refuses a release without them). Rust's ground truth runs at the tag by
    itself; to know before:
    `gh workflow run rust-truth.yml --ref main`, and after a change to what is compiled
    `gh workflow run release-build.yml --ref main` ([the rehearsal](#the-rehearsal)). When that says
@@ -159,12 +159,14 @@ of graph-lite waits for its own part of them, a job of `release.yml` (the last p
 command from going out without: it did not build with GCC 13, and the thread check had not linked for
 weeks.
 
-| Case                                                | What happens                                                                                      | Costs the release |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ----------------- |
-| green on `main`, then the release PR is merged      | the run at the tag finds that verdict and starts no job                                           | nothing           |
-| nobody ran them, or they are not over               | the run at the tag does all of them, beside the builds                                            | about 40 minutes  |
-| red or cancelled on `main`, and merged all the same | the same: no verdict but a green one counts                                                       | about 40 minutes  |
-| red at the tag                                      | nothing is signed, the draft stays: re-run a flake, or fix `main` and take the next patch version | the version       |
+| Case                                           | What happens                                                                                      | Costs the release |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------- | ----------------- |
+| green on `main`, then the release PR is merged | the run at the tag finds that verdict and starts no job                                           | nothing           |
+| not over on `main`                             | `bin/pr merge <N> --wait` waits for them                                                          | nothing           |
+| green, and then something else came to `main`  | `bin/pr merge` refuses the release PR, and names the commits that made them void                  | the run once more |
+| red or cancelled on `main`, or nobody ran them | the same refusal, with what to do                                                                 | the run           |
+| merged by hand all the same                    | the run at the tag does all of them, beside the builds: no verdict but a green one counts         | about 40 minutes  |
+| red at the tag                                 | nothing is signed, the draft stays: re-run a flake, or fix `main` and take the next patch version | the version       |
 
 - **The tag is never the commit that was checked**: it is the release PR's, one on top. So a green run
   counts for the commit above it that adds what release-please writes and nothing else: the version, on
@@ -173,7 +175,9 @@ weeks.
   a script or a page of docs too, and all of it runs at the tag: start the run on the head of `main`
   that the release PR will be merged on.
 - **Before the merge, not after**: a defect that is found at the tag costs a version, because a tag never
-  moves. On `main` it costs a pull request.
+  moves. On `main` it costs a pull request. So `bin/pr merge` asks before a release of ulsp is merged
+  (`scripts/lib/deep-verdict.ts`), by the same rule as the run at the tag. While 1.7 was being cut a pull request came to
+  `main` during the run, which made it void, and nobody was told.
 - **A cancelled run is a red one.** Its last job says so, and the release stops at once instead of waiting
   for a verdict that never comes.
 - A second run on one commit waits for the first and then has nothing to do. `gh run rerun <id> --failed`

@@ -8,6 +8,8 @@ import { type Answer, graphqlWith } from './gh-fake.ts';
 export const REPO: Repo = { owner: 'acme', name: 'widget', slug: 'acme/widget' };
 export const HEAD = 'a'.repeat(40);
 export const OTHER = 'b'.repeat(40);
+/** The commit of main that the pull request is on. */
+export const BASE = 'c'.repeat(40);
 
 export const run = (name: string, conclusion: string | null = 'success', status = 'completed') => ({
   __typename: 'CheckRun',
@@ -22,6 +24,8 @@ export interface World {
   branch?: string;
   /** How many commits its base has that it has not. */
   behind?: number;
+  /** The runs of deep.yml: of BASE, or of a commit under it that main had before. */
+  deep?: Array<{ head_sha: string; status: string; conclusion: string | null }>;
   mergeState?: string;
   checks?: unknown[];
   threads?: Array<{ id: string; resolved?: boolean }>;
@@ -48,7 +52,17 @@ export function github(world: World | (() => World)) {
         mergeStateStatus: w.mergeState ?? 'CLEAN',
         statusCheckRollup: w.checks ?? GREEN,
       };
-    if (joined.includes(`/compare/${w.head ?? HEAD}...main`)) return { ahead_by: w.behind ?? 0 };
+    if (joined.includes(`/compare/${w.head ?? HEAD}...main`))
+      return { ahead_by: w.behind ?? 0, merge_base_commit: { sha: BASE } };
+    if (joined.includes('/workflows/deep.yml/runs?')) {
+      const sha = /head_sha=(\w+)/.exec(joined)?.[1];
+      const runs = (w.deep ?? []).map((one, id) => ({ id, ...one }));
+      const fits = ({ head_sha, conclusion }: (typeof runs)[number]) =>
+        sha === undefined ? conclusion === 'success' : head_sha === sha;
+      return { workflow_runs: runs.filter(fits) };
+    }
+    if (joined.endsWith(`...${BASE}`))
+      return { commits: [{ sha: BASE, commit: { message: 'test: it came late\n\nmore' } }] };
     if (joined.startsWith('pr view')) return { headRefOid: w.head ?? HEAD };
     if (graphqlWith(args, 'reviewThreads'))
       return {

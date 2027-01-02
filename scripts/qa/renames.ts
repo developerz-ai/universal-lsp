@@ -1,5 +1,5 @@
 /**
- * `bin/qa renames <directory> --as typescript|python [--symbols N] [--seed S] [--against <ulsp>]`:
+ * `bin/qa renames <directory> --as typescript|python [--symbols N] [--seed S] [--against <version|ulsp>]`:
  * what a rename would write, judged by the project's SCIP index as `bin/qa callers` is. Nothing is
  * applied: each symbol is renamed in a preview.
  *
@@ -20,6 +20,7 @@ import { run } from '../lib/cmd.ts';
 import { ok, step } from '../lib/log.ts';
 import { type As, indexed } from './callers.ts';
 import { intFlag, parseArgs } from './lib/args.ts';
+import { olderUlsp } from './lib/older.ts';
 import { reportDir, Scratch, ulspBin, writeReport } from './lib/paths.ts';
 import { fnv1a, QaError } from './lib/stats.ts';
 import { markdownTable } from './lib/table.ts';
@@ -238,7 +239,10 @@ export function judge({ name, own }: Subject, preview: Preview, lines: Lines): J
 }
 
 /** Its handle, where the answer lists several definitions that were named and asks for one. */
-export function handleAt(text: string, { path, line }: Subject): string | undefined {
+export function handleAt(
+  text: string,
+  { path, line }: Pick<Subject, 'path' | 'line'>,
+): string | undefined {
   const its = `(${path}:${line}) #`;
   const listed = text.split('\n').find((each) => each.startsWith('- ') && each.includes(its));
   return listed && /\) (#\w+)/.exec(listed)?.[1];
@@ -279,7 +283,7 @@ export async function renamesMain(argv: string[]): Promise<number> {
   const [directory] = p.positional;
   if (!directory)
     throw new QaError(
-      'usage: bin/qa renames <directory> --as typescript|python [--symbols N] [--seed S] [--against <ulsp>]',
+      'usage: bin/qa renames <directory> --as typescript|python [--symbols N] [--seed S] [--against <version|ulsp>]',
     );
   using scratch = new Scratch('renames');
   const { name, root, index, text } = await indexed(
@@ -294,7 +298,11 @@ export async function renamesMain(argv: string[]): Promise<number> {
   const drawn = all.sort((a, b) => order(a) - order(b)).slice(0, n);
   step(`${name}: ${all.length} symbols, ${drawn.length} drawn`);
 
-  const builds = [ulspBin(), ...(p.values['--against'] ? [p.values['--against']] : [])];
+  const against = p.values['--against'];
+  const builds = [
+    ulspBin(),
+    ...(against ? [await olderUlsp(against, join(scratch.dir, 'older'))] : []),
+  ];
   const answers: Asked[] = [];
   for (const [i, bin] of builds.entries()) {
     const said = await ask(bin, join(root, 'ulsp'), join(scratch.cacheHome, `${i}`), drawn);

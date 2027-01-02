@@ -232,9 +232,10 @@ _(2026-12)_
 `memcpy` go byte by byte then, where glibc's take 32 at a time. One more bit in tree-sitter's `QueryState`
 made it 20 bytes from 16: `init` of Elixir's source took 42% more CPU time in the binary of 1.7's first
 rehearsal, and 2% more in each build with glibc.
-**Fix:** time the binary that ships before the tag: `gh run download` of the rehearsal, and `init` of a few
-big projects by turns with the last release. Where one is slower, `valgrind --tool=callgrind` of both, with
-`ulsp.debug` of their debug archives beside them, and look at `memmove` first.
+**Fix:** the rehearsal counts it, by language and beside the last release (`scripts/perf/release-cost.ts`, its job
+`cost`). Where one is dearer, `valgrind --tool=callgrind` of both, with `ulsp.debug` of their debug archives
+beside them, and look at `memmove` first. What only a large project shows: `init` of a few by turns with the last
+release.
 _(2026-12)_
 
 ---

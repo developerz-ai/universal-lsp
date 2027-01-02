@@ -18,6 +18,7 @@ import type { SourceTree } from './source-tree.ts';
 export const FIRST = 'CMakeLists.txt';
 
 export interface Command {
+  /** In small letters, however the file has it. */
   name: string;
   /** Its arguments, quotes and parentheses taken off: in a loop, each with all it is in turn. */
   args: string[][];
@@ -107,14 +108,14 @@ export function commandsOf(text: string, offWindows = false): Command[] {
       else if (name === 'endforeach') skipped--;
       continue;
     }
-    if (/^(?:if|elseif|else)$/i.test(name)) {
-      const had = /^if$/i.test(name) ? false : (branches.pop()?.had ?? false);
-      const holds = /^else$/i.test(name) ? true : holdsOnWindows(args.slice(1, -1));
+    if (/^(?:if|elseif|else)$/.test(name)) {
+      const had = name === 'if' ? false : (branches.pop()?.had ?? false);
+      const holds = name === 'else' ? true : holdsOnWindows(args.slice(1, -1));
       branches.push({ off: had || holds === false, had: had || holds === true });
-    } else if (/^endif$/i.test(name)) branches.pop();
+    } else if (name === 'endif') branches.pop();
     const off = offWindows || branches.some((branch) => branch.off);
-    if (/^(?:function|macro)$/i.test(name)) called++;
-    else if (/^end(?:function|macro)$/i.test(name)) called--;
+    if (/^(?:function|macro)$/.test(name)) called++;
+    else if (/^end(?:function|macro)$/.test(name)) called--;
     const written = args
       .filter((word) => word !== '(' && word !== ')')
       .flatMap((word) => word.replace(/^"|"$/g, '').split(';'));

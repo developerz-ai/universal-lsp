@@ -7,7 +7,7 @@ describe('peak-memory', () => {
   it('flags a suite that reads the peak and shares its process, and passes the others', async () => {
     const fx = await fixture({
       'tests/analysis/CMakeLists.txt':
-        '# suites\nulsp_add_test(one\n    SOURCES plain.cpp peak.cpp\n    LINK    ulsp::analysis)\n' +
+        '# suites\nULSP_ADD_TEST (one\n    SOURCES plain.cpp peak.cpp\n    LINK    ulsp::analysis)\n' +
         'ulsp_add_test(two\n    SOURCES peak.cpp\n    ISOLATED "a test reads the peak")\n' +
         'ulsp_add_test(three SOURCES plain.cpp)\n',
       'tests/analysis/peak.cpp': 'long peak() { return usage.ru_maxrss; }\n',

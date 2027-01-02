@@ -11,6 +11,7 @@ import {
 } from 'node:fs';
 
 import { run } from './lib/cmd.ts';
+import { sshTo } from './lib/fixture-ssh.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { scratchDir } from './lib/scratch.ts';
 
@@ -31,6 +32,10 @@ async function release(made: string[], conclusion = 'success', meanwhile = ':') 
   await Bun.write(
     `${base}/bin/gh`,
     `#!/bin/sh
+case "$*" in
+  *acme/origin*) ;;
+  *) echo "acme/upstream has no such run" >&2; exit 1 ;;
+esac
 case "$2" in
   repos/*)
     commit=$(echo "$2" | sed 's/.*head_sha=\\([0-9a-f]*\\).*/\\1/')
@@ -54,6 +59,7 @@ esac
     GIT_COMMITTER_NAME: 't',
     GIT_COMMITTER_EMAIL: 't@t',
     PATH: `${base}/bin:${process.env.PATH}`,
+    GH_REPO: 'acme/upstream',
     ULSP_REMOTE_POLL_MS: '1',
   });
 }
@@ -65,6 +71,7 @@ beforeEach(async () => {
   mkdirSync(`${base}/bin`);
   await git(base, 'init', '-q', '--bare', '-b', 'main', 'origin.git');
   await git(base, 'clone', '-q', 'origin.git', 'repo');
+  await sshTo(base, root, 'acme/origin');
   await git(root, 'checkout', '-q', '-B', 'main');
   cpSync(`${REPO_ROOT}/scripts`, `${root}/scripts`, { recursive: true });
   await Bun.write(
@@ -140,7 +147,7 @@ describe('bin/dev profile-release', () => {
     const done = await release(['linux', 'darwin', 'windows'], 'success', edit);
     expect(done.code).toBe(1);
     expect(done.stderr).toContain('darwin.tar.zst was changed here while the runners worked');
-    expect(done.stderr).toContain('gh run download 7 -n profile-darwin');
+    expect(done.stderr).toContain('gh run download 7 --repo acme/origin -n profile-darwin');
     expect(await profile('darwin')).toBe('mine\n');
     expect(await profile('linux')).toBe('new linux\n');
   });

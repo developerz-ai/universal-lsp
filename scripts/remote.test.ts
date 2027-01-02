@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, setDefaultTimeout } from '
 import { chmodSync, cpSync, existsSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
 
 import { run } from './lib/cmd.ts';
+import { sshTo } from './lib/fixture-ssh.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { PINNED_CLANG_FORMAT } from './lib/prereqs.ts';
 import { scratchDir } from './lib/scratch.ts';
@@ -9,7 +10,10 @@ import { scratchDir } from './lib/scratch.ts';
 // A hang guard, not a speed check (scripts/deps.test.ts).
 setDefaultTimeout(60_000);
 
-/** A clone with an origin of its own, on branch feat/a, and a `gh` that answers for GitHub. */
+/**
+ * A clone of acme/origin, a fork of acme/upstream, on branch feat/a, and a `gh` that answers for GitHub.
+ * Whoever asks it without a name is told about the upstream, as GH_REPO says here.
+ */
 let base: string;
 let root: string;
 
@@ -48,6 +52,10 @@ const github = async ({ over = true, lost = false, early = false } = {}) => {
     `${base}/bin/gh`,
     `#!/bin/sh
 echo "$@" >> ${base}/asked
+case "$*" in
+  *acme/origin*) ;;
+  *) echo "acme/upstream has no such run" >&2; exit 1 ;;
+esac
 case "$2" in
   repos/*)
     commit=$(echo "$2" | sed 's/.*head_sha=\\([0-9a-f]*\\).*/\\1/')
@@ -82,6 +90,7 @@ const remote = (...args: string[]) =>
     GIT_COMMITTER_NAME: 't',
     GIT_COMMITTER_EMAIL: 't@t',
     PATH: `${base}/bin:${process.env.PATH}`,
+    GH_REPO: 'acme/upstream',
     ULSP_REMOTE_POLL_MS: '1',
   });
 const branches = () => git(`${base}/origin.git`, 'for-each-ref', '--format=%(refname:short)');
@@ -95,6 +104,7 @@ beforeEach(async () => {
   for (const dir of ['bin', 'there']) mkdirSync(`${base}/${dir}`);
   await git(base, 'init', '-q', '--bare', '-b', 'main', 'origin.git');
   await git(base, 'clone', '-q', 'origin.git', 'repo');
+  await sshTo(base, root, 'acme/origin');
   await git(root, 'checkout', '-q', '-B', 'main');
   cpSync(`${REPO_ROOT}/scripts`, `${root}/scripts`, { recursive: true });
   await Bun.write(`${root}/.gitignore`, '/tmp/\n/secret\n');
@@ -216,7 +226,7 @@ describe('bin/dev remote', () => {
     await git(root, 'add', '-f', '.env');
     await git(root, 'commit', '-qm', 'secret');
     await git(root, 'push', '-q', 'origin', 'feat/a'); // private, and has it
-    await git(root, 'remote', 'set-url', '--push', 'origin', open);
+    await git(root, 'remote', 'set-url', '--push', 'origin', 'git@github.com:acme/public.git');
     const { code, stderr } = await remote('true');
     expect({ code, stderr }).toMatchObject({
       code: 1,
@@ -272,7 +282,9 @@ describe('bin/dev remote', () => {
     expect(done.stderr).toContain(
       'it passed, but what it wrote did not come back: no route to host',
     );
-    expect(done.stderr).toContain(`gh run download 7 -n out -D ${root}/tmp/remote/7`);
+    expect(done.stderr).toContain(
+      `gh run download 7 --repo acme/origin -n out -D ${root}/tmp/remote/7`,
+    );
     expect(done.stdout).not.toContain('done;');
   });
 
@@ -297,14 +309,25 @@ describe('bin/dev remote', () => {
     await run(['pkill', '-INT', '-f', `${root}/scripts/remote.ts`]);
     expect((await running).code).not.toBe(0);
     expect(await branches()).toBe('main');
-    expect(await cancelled()).toEqual(['run cancel 7']);
+    expect(await cancelled()).toEqual(['run cancel 7 --repo acme/origin']);
   });
 
   it('cancels its own run alone when it is stopped before it has seen it', async () => {
     await github({ early: true });
     expect((await remote('sleep 999')).code).not.toBe(0);
     expect(await branches()).toBe('main');
-    expect(await cancelled()).toEqual(['run cancel 7']);
+    expect(await cancelled()).toEqual(['run cancel 7 --repo acme/origin']);
+  });
+
+  it('pushes nothing to a place that is no repository of GitHub: no run would start', async () => {
+    await github();
+    await git(root, 'remote', 'set-url', 'origin', `https://me:hidden@host/${base}/origin.git`);
+    const done = await remote('true');
+    expect(done.code).not.toBe(0);
+    expect(done.stderr).toContain("origin is pushed to 'https://host/");
+    expect(done.stderr).toContain('which is no <owner>/<name> on GitHub');
+    expect(done.stdout + done.stderr).not.toContain('hidden');
+    expect(existsSync(`${base}/asked`)).toBe(false);
   });
 
   it('runs a commit of another branch, with nothing of the checkout it was typed in', async () => {

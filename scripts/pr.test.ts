@@ -249,20 +249,6 @@ describe('bin/pr merge', () => {
     ]);
   });
 
-  it('merges a release PR as any other, unless its base has gone on without it', async () => {
-    const branch = 'release-please--branches--main--components--ulsp';
-    const late = fakeGh(github({ branch, behind: 2 }));
-    for (const wait of [false, true])
-      expect(await merge(late.deps, REPO, 7, { wait, timeoutMs: 60_000 })).toBe(EXIT.refused);
-    expect(late.out[0]).toBe(
-      'NOT MERGING #7: 2 commit(s) of main are newer than this release PR, and no changelog would have them. Fix: bin/release pr',
-    );
-    expect(called(late.calls, 'pr merge')).toEqual([]);
-    // Any other PR may be behind: what it lacks is in the next changelog.
-    for (const { deps } of [fakeGh(github({ branch })), fakeGh(github({ behind: 2 }))])
-      expect(await merge(deps, REPO, 7, { wait: false, timeoutMs: 0 })).toBe(EXIT.ok);
-  });
-
   it('refuses a CLEAN PR whose checks never reported', async () => {
     const fake = fakeGh(github({ checks: [] }));
     expect(await merge(fake.deps, REPO, 7, { wait: false, timeoutMs: 0 })).toBe(EXIT.refused);

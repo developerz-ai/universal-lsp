@@ -16,8 +16,8 @@ const SOURCE = /^[\w./-]+\.(?:c|cc|cpp|h|hpp)$/;
 /** The commands whose sources are the list of what is built. */
 export const LISTS = ['add_library', 'add_executable', 'target_sources', 'ulsp_add_test'];
 /** `return` too, and nothing closes it: what follows stands in the condition that did not take it. */
-const OPENS = /^(?:if|foreach|while|function|macro|return)$/i;
-const CLOSES = /^end(?:if|foreach|while|function|macro)$/i;
+const OPENS = /^(?:if|foreach|while|function|macro|return)$/;
+const CLOSES = /^end(?:if|foreach|while|function|macro)$/;
 
 /** What each argument of `ulsp_add_test` may hold in a suite that builds alike everywhere. */
 const PLAIN: Record<string, RegExp> = {
@@ -44,12 +44,15 @@ interface Command {
   suite?: string;
 }
 
-/** Each command of a CMakeLists.txt, in order: its name, and its words with every parenthesis. */
+/**
+ * Each command of a CMakeLists.txt, in order: its name, and its words with every parenthesis. CMake takes
+ * ADD_TEST for add_test, so the name is in small letters here, whoever asks.
+ */
 export function callsOf(text: string): { name: string; args: string[] }[] {
   const words = [...text.matchAll(WORD)].map(([word]) => word).filter((word) => word[0] !== '#');
   const calls: { name: string; args: string[] }[] = [];
   for (let i = 0; i < words.length; ) {
-    const name = words[i] as string;
+    const name = (words[i] as string).toLowerCase();
     const args: string[] = [];
     let depth = 0;
     do {

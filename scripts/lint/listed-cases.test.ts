@@ -23,10 +23,10 @@ describe('listed-cases', () => {
     expect(found[0]?.message).toContain('one.cpp');
   });
 
-  it('reads a source however it is written: quoted, or C', async () => {
+  it('reads a suite and its source however they are written: in capitals, quoted, or C', async () => {
     const fx = await fixture({
       'tests/engine/CMakeLists.txt':
-        'ulsp_add_test(one SOURCES "one.cpp")\nulsp_add_test(two\n  SOURCES two.cc\n  LINK x)\n',
+        'ulsp_add_test(one SOURCES "one.cpp")\nULSP_ADD_TEST (two\n  SOURCES two.cc\n  LINK x)\n',
       'tests/engine/one.cpp': LISTED,
       'tests/engine/two.cc': LISTED,
     });

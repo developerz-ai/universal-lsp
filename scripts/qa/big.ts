@@ -1,5 +1,5 @@
 /**
- * `bin/qa big [project...] [--against <binary>]` — the large public projects of
+ * `bin/qa big [project...] [--against <version|binary>]` — the large public projects of
  * tests/corpus/big.json, each at one commit: indexed cold, asked what an agent asks, and what
  * the answers say of the code held against the code. `--against` runs an older binary over the
  * same questions beside it, and lists what only that one finds (docs/engine/real-projects.md).
@@ -8,12 +8,13 @@
  * run writes every answer to `tmp/qa/<date>/big/<binary>/<project>/`, to be read.
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { fail, ok, step } from '../lib/log.ts';
 import { type LostFile, lost, lostText, type Symbols, symbolsOf } from './big-lost.ts';
 import { parseArgs } from './lib/args.ts';
 import { plainGit } from './lib/checkout.ts';
+import { olderUlsp } from './lib/older.ts';
 import { corpusDir, REPO_ROOT, reportDir, Scratch, ulspBin, writeReport } from './lib/paths.ts';
 import { type Timed, timed } from './lib/proc.ts';
 import { QaError } from './lib/stats.ts';
@@ -128,7 +129,7 @@ interface ProjectRun {
 }
 
 /** The clone of `p`, made when it is not there: one commit, and the tree of it. */
-async function clone(p: BigProject): Promise<string> {
+export async function clone(p: BigProject): Promise<string> {
   const dir = join(corpusDir(), 'big', `${p.name}-${p.commit.slice(0, 12)}`);
   if (existsSync(dir)) return dir;
   step(`${p.name}: fetching ${p.commit.slice(0, 12)}`);
@@ -272,8 +273,9 @@ export async function bigMain(argv: string[]): Promise<number> {
   const chosen = all.filter(
     (p) => args.positional.length === 0 || args.positional.includes(p.name),
   );
-  const old = args.values['--against'];
-  if (old !== undefined && !existsSync(old)) throw new QaError(`no binary at ${old}`);
+  using older = new Scratch('big-older');
+  const against = args.values['--against'];
+  const old = against === undefined ? undefined : await olderUlsp(against, older.dir);
   const dir = join(reportDir(new Date()), 'big');
   const [now, before]: [ProjectRun[], ProjectRun[]] = [[], []];
   // After each project: what stops the run half way takes nothing of an hour's work along.
@@ -289,7 +291,7 @@ export async function bigMain(argv: string[]): Promise<number> {
     }
     const found: Symbols[] = [];
     const keep = (symbols: Symbols) => found.push(symbols);
-    before.push(await runProject(p, resolve(old), join(dir, 'before', p.name), keep));
+    before.push(await runProject(p, old, join(dir, 'before', p.name), keep));
     const result = await runProject(p, ulspBin(), join(dir, 'now', p.name), keep);
     const [had, has] = found;
     if (had && has) {

@@ -147,7 +147,10 @@ export function parseUserPath(printed: string): UserPath | undefined {
  */
 const userPath = async () => parseUserPath(await must(['reg', 'query', ENVIRONMENT]));
 
-/** Names the prefix in a PATH below, for the installer: a variable that Windows expands or does not. */
+/**
+ * Names the prefix in a PATH below: a variable of the user's, which Windows expands or does not. The
+ * process that installs has an older value of it, as a terminal that was open when the user changed it.
+ */
 const PREFIX_VARIABLE = 'ULSP_SMOKE_PREFIX';
 
 /** The PATHs that `-AddToPath` is tried on, and whether it has to add its directory to each. */
@@ -175,8 +178,10 @@ export async function installOnPath(
   using scratch = scratchDir('ulsp-user-path-');
   const saved = join(scratch.dir, 'environment.reg');
   await must(['reg', 'export', ENVIRONMENT, saved, '/y']);
-  process.env[PREFIX_VARIABLE] = prefix;
+  process.env[PREFIX_VARIABLE] = `${prefix}-before`;
+  const variable = [ENVIRONMENT, '/v', PREFIX_VARIABLE];
   try {
+    await must(['reg', 'add', ...variable, '/t', 'REG_SZ', '/d', prefix, '/f']);
     let binary = '';
     for (const { kind, value, adds } of PATHS) {
       await must(['reg', 'add', ...PATH_VALUE, '/t', kind, '/d', value, '/f']);
@@ -189,6 +194,7 @@ export async function installOnPath(
     return binary;
   } finally {
     await must(before ? ['reg', 'import', saved] : ['reg', 'delete', ...PATH_VALUE, '/f']);
+    await must(['reg', 'delete', ...variable, '/f']); // an import takes nothing away
   }
 }
 

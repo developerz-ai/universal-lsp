@@ -23,12 +23,14 @@ when done. Local sibling checkouts are read, never written.
 | `bin/qa smoke [repo...]`                  | `init` (time, peak RSS), `status`, no-op `sync`, one-file edit then `sync`, a query mix on the top-PageRank symbols; checks against [performance.md](performance.md).                                                                                                                                                                                                                                                                                                                                                             |
 | `bin/qa big [project...] [--against bin]` | 22 large public projects at one commit each: a cold index, an agent's questions, places held to the code, an older binary beside it and what only that one finds. [real-projects.md](real-projects.md).                                                                                                                                                                                                                                                                                                                           |
 | `bin/qa typing [dir] [--changes N]`       | What an editor sends: every plugin's samples, or files of a directory, cut off or with a word missing. All are indexed, then the language server is asked all it offers about each. Any that ends the process is kept in `tmp/qa/<date>/typing/`, exit 1. It found two crashes of 1.5.1 in seconds.                                                                                                                                                                                                                               |
+| `bin/qa edited [project...]`              | Whether a comment at the end of an open file changes an answer of the language server about what stands above it: places drawn by a seed in the projects of `bin/qa big` or a directory, each asked what an editor asks. Exits 1 where one does, and where no answer had anything in it. [Below](#after-an-edit-binqa-edited).                                                                                                                                                                                                    |
 | `bin/qa python-names [N] [--seed S]`      | What a name of a Python module means, held to Python: N small projects drawn by a seed (stars, cycles, `__all__`, a file named like a function, values, stand-ins for a module), run by `python3` whichever module is imported first, then indexed. A certain edge that some run did not take exits 1, and so does no edge where a run took one. [The rule](../analysis/README.md).                                                                                                                                               |
 | `bin/qa pull [project\|directory...]`     | Ten public projects at the two ends of a real pull ([`pulls.json`](../../tests/corpus/pulls.json)), or `--commits N` of a checkout's own history: index, two edits, the pull, the way back, then all of it under a daemon; every edge as a fresh index has it. [Below](#a-pull).                                                                                                                                                                                                                                                  |
 | `bin/qa mcp [repo]`                       | A scripted stdio session against `ulsp serve --mcp --no-daemon`: lifecycle errors, every tool with representative and bad arguments, cancellation, missing-index `isError`, EOF exit.                                                                                                                                                                                                                                                                                                                                             |
 | `bin/qa diff-codegraph [repo]`            | Same questions to ulsp and codegraph (callers, callees, impact, search) for N sampled symbols; Jaccard over reached symbols and files, ours-only / theirs-only lists, timings.                                                                                                                                                                                                                                                                                                                                                    |
 | `bin/qa callers <dir> --as <language>`    | Who calls a function, asked of ulsp and codegraph and judged by neither: 2 × N functions drawn by a seed from the SCIP index of the project (`typescript`, `python`). Calling files found, files named wrongly, whole answers right. A measurement, no gate. [Below](#who-calls-it-binqa-callers).                                                                                                                                                                                                                                |
 | `bin/qa renames <dir> --as <language>`    | What a rename would write, judged by the same index: N symbols drawn by a seed, each previewed. Those it can apply, wrong lines, lines it says nothing of, lines that are open without need. `--against <ulsp>` asks an older build the same. Exits 1 on a wrong line. [Below](#what-a-rename-writes-binqa-renames).                                                                                                                                                                                                              |
+| `bin/qa sweep [project...] --against v`   | The same renames by the last release and by this build, applied to copies of the projects of `bin/qa big`, and each line that only one of them wrote. Exits 1 on an answer that does not come or is not what stands on the disk, and where nothing was compared. [Below](#the-sweep-binqa-sweep).                                                                                                                                                                                                                                 |
 | `bin/qa recall <repo...> [--names N]`     | Of the files that call a function, how many ulsp names and proves: the 50 functions and 50 methods called from the most files, against a text search outside comments and strings. A measurement, no gate. [Below](#files-that-call-a-function).                                                                                                                                                                                                                                                                                  |
 | `bin/qa soak [minutes]`                   | One runner-mode MCP process, concurrent clients, a seeded edit storm plus `sync`; memory every 5 s. Flat heap floor (below), zero protocol errors, p99 ≤ 300 ms.                                                                                                                                                                                                                                                                                                                                                                  |
 | `bin/qa load [minutes]`                   | One shared daemon, generated repositories (100 to 4000 files) opened cold together, agents that write files and ask for every one of them in the next calls, a session killed mid-request every 5 s. p50/p99 per repository, daemon memory over time; fails on a stale answer, a lost call, a repository never served, a run without a kill, or a daemon that died or is gone at the end.                                                                                                                                         |
@@ -270,6 +272,47 @@ before a change to `engine/src/index/name_*.cpp` goes out: what a rename writes 
   index does not say of which type), and what a long answer cut off.
 - **Told wrongly**: members that the index does not say are one. A class that implements a type written in place
   (`type Escaped = { on: true }`, `class Node implements Escaped`), and most of what overrides a method in Python.
+
+## After an edit (`bin/qa edited`)
+
+`bin/qa edited django --files 40 --places 6 --seed 2` opens 40 files of a project, asks 13 things about each of six
+names in every one (definition, references, rename, completion, who calls it, …), sends one line of comment for the end of
+the file, as an editor does, and asks the same again. None of it may change, and nobody has to know what the right
+answer is. An edited file is answered from its text and not from the index, and that is what an editor shows nearly always:
+before 1.7 52 of 10,738 answers differed, with every test green.
+
+- **What differs is printed whole**, each thing that only one of the two answers has, in
+  `tmp/qa/<date>/edited/<project>.txt`. `not as before without the comment` is worse: taking the edit back did not bring the
+  first answer back.
+- **Use a new seed** to see whether a fix holds for more than the places it was made for.
+- The edited answer may be the better one. Then the index is what has to change.
+
+## The sweep (`bin/qa sweep`)
+
+```bash
+ULSP_BIN=build/release/ulsp bin/qa sweep --against 1.7.0              # all projects, 10 renames each
+ULSP_BIN=build/release/ulsp bin/qa sweep redis django --against 1.7.0 --symbols 25
+```
+
+The names that the certain edges of a project use most are renamed by both builds, each in a copy of its own
+with a server of its own: a preview, `apply`, what is other on the disk than before, and all of it put back
+before the next. Uncertain uses are written too, so a line that only one wrote may be a guess. An answer that ran
+out of time is asked again, as it says. `--against` takes a published version,
+which it installs for the run, or a binary; so do `bin/qa big` and `bin/qa renames`.
+
+Before 1.7 it found, with every test green, names that could no longer be renamed at all (`HttpContext`), uses
+that a fix had lost (`$crate::Name`), and edits that depended on how much time was left. Those were in the
+projects that a first sweep of half of them had left out: run all of them before the release's pull request.
+
+- **Read each difference**: `tmp/qa/<date>/sweep/<project>.txt` has every line that only one of the two wrote, and
+  what each says where one can rename a name and the other cannot. A line less is a use lost or a mistake mended,
+  and ulsp cannot say which. So differences are no failure.
+- **It fails** where an answer does not come or ends the server; where an answer says that it wrote nothing, or
+  fewer files, than stand changed on the disk; where a file came, went or has another number of lines; and where not
+  one rename of a project was written by both, for then nothing was compared. So it is where both are one binary.
+- **Let the language judge what you cannot.** Nothing of a project is run here. For Go `go vet -atomic ./...` in a copy, with
+  `GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=0`, type checks a rename and runs none of its code.
+- `bin/qa renames` asks another question: whether the lines are right, by a compiler's index, on a project that has one.
 
 ## Ground truth (`bin/qa scip`)
 

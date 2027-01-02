@@ -70,7 +70,7 @@ touches `tests/graph-lite/` or `docs/graph-lite/` appears in neither.
    prints the version and the changelog and writes nothing.
 3. **Run the deep checks on `main`**: `gh workflow run deep.yml --ref main`, about an hour, and merge the
    release PR once they are green and before anything else is merged ([the deep checks](#the-deep-checks):
-   what they are, and what the release does when nobody ran them). Rust's ground truth runs at the tag by
+   what they are, and why `bin/pr merge` refuses a release without them). Rust's ground truth runs at the tag by
    itself; to know before:
    `gh workflow run rust-truth.yml --ref main`, and after a change to what is compiled
    `gh workflow run release-build.yml --ref main` ([the rehearsal](#the-rehearsal)). When that says
@@ -82,7 +82,9 @@ touches `tests/graph-lite/` or `docs/graph-lite/` appears in neither.
    two hours on a machine that does nothing else, and read each `lost.txt` and the times of `init`
    ([real projects](real-projects.md)): the last run before 1.3 ended on two crashes, in ktor and in
    Rails, and found 14 functions of a Redis header gone, with every suite green. The one before 1.4
-   found swift-nio slower to index, which no bench times.
+   found swift-nio slower to index, which no bench times. And `bin/qa sweep --against <the last release>`, which
+   applies the same renames with both and lists each line that only one of them wrote: read it
+   ([the sweep](qa.md#the-sweep-binqa-sweep)).
 4. **Merge it when `main` is what you want to ship**: `bin/pr merge <N> --wait`, once you have read its
    diff. It is a pull request as any other: its CI starts by itself, and it is reviewed. With both
    release PRs open, merge one, then `bin/release pr` again: they edit neighbouring lines of the manifest,
@@ -94,12 +96,12 @@ touches `tests/graph-lite/` or `docs/graph-lite/` appears in neither.
    body and publishes it as the last step. **When it fails half way, run it again**: it reads what GitHub
    has, and does the rest.
 
-   | It ended with                      | The next run                                                                      |
-   | ---------------------------------- | --------------------------------------------------------------------------------- |
-   | the PR merged, and no tag          | does all of it                                                                    |
-   | the tag, and no draft              | opens the draft; a tag at another commit it refuses                               |
-   | the draft, and the PR not labelled | labels it, and opens no second draft, which GitHub would take                     |
-   | a run that GitHub did not start    | starts the ones that are missing. One that was red is re-run, not started (below) |
+   | It ended with                      | The next run                                                                                                                       |
+   | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+   | the PR merged, and no tag          | does all of it                                                                                                                     |
+   | the tag, and no draft              | opens the draft; a tag at another commit it refuses                                                                                |
+   | the draft, and the PR not labelled | labels it, and opens no second draft, which GitHub would take                                                                      |
+   | a run that GitHub did not start    | starts the ones that are missing, a bench also when the release is public by then. One that was red is re-run, not started (below) |
 
 ### Who makes a release
 
@@ -157,12 +159,14 @@ of graph-lite waits for its own part of them, a job of `release.yml` (the last p
 command from going out without: it did not build with GCC 13, and the thread check had not linked for
 weeks.
 
-| Case                                                | What happens                                                                                      | Costs the release |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ----------------- |
-| green on `main`, then the release PR is merged      | the run at the tag finds that verdict and starts no job                                           | nothing           |
-| nobody ran them, or they are not over               | the run at the tag does all of them, beside the builds                                            | about 40 minutes  |
-| red or cancelled on `main`, and merged all the same | the same: no verdict but a green one counts                                                       | about 40 minutes  |
-| red at the tag                                      | nothing is signed, the draft stays: re-run a flake, or fix `main` and take the next patch version | the version       |
+| Case                                           | What happens                                                                                      | Costs the release |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------- | ----------------- |
+| green on `main`, then the release PR is merged | the run at the tag finds that verdict and starts no job                                           | nothing           |
+| not over on `main`                             | `bin/pr merge <N> --wait` waits for them                                                          | nothing           |
+| green, and then something else came to `main`  | `bin/pr merge` refuses the release PR, and names the commits that made them void                  | the run once more |
+| red or cancelled on `main`, or nobody ran them | the same refusal, with what to do                                                                 | the run           |
+| merged by hand all the same                    | the run at the tag does all of them, beside the builds: no verdict but a green one counts         | about 40 minutes  |
+| red at the tag                                 | nothing is signed, the draft stays: re-run a flake, or fix `main` and take the next patch version | the version       |
 
 - **The tag is never the commit that was checked**: it is the release PR's, one on top. So a green run
   counts for the commit above it that adds what release-please writes and nothing else: the version, on
@@ -171,7 +175,9 @@ weeks.
   a script or a page of docs too, and all of it runs at the tag: start the run on the head of `main`
   that the release PR will be merged on.
 - **Before the merge, not after**: a defect that is found at the tag costs a version, because a tag never
-  moves. On `main` it costs a pull request.
+  moves. On `main` it costs a pull request. So `bin/pr merge` asks before a release of ulsp is merged
+  (`scripts/lib/deep-verdict.ts`), by the same rule as the run at the tag. While 1.7 was being cut a pull request came to
+  `main` during the run, which made it void, and nobody was told.
 - **A cancelled run is a red one.** Its last job says so, and the release stops at once instead of waiting
   for a verdict that never comes.
 - A second run on one commit waits for the first and then has nothing to do. `gh run rerun <id> --failed`
@@ -386,7 +392,7 @@ done.
 | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
 | `tag`                           | refuses any ref but a release tag, then: tag == version in the tree. Every other job waits for it                                                                                                        | read                       |
 | `verify`                        | waits for CI's required `Aggregate CI` on the tagged commit and those under it; at an engine tag also for the Rust ground truth and [the deep checks](#the-deep-checks) (`scripts/release/ci-passed.ts`) | read, `checks: read`       |
-| `build`                         | `release-build.yml`, the nine jobs indented here                                                                                                                                                         | read                       |
+| `build`                         | `release-build.yml`, the ten jobs indented here                                                                                                                                                          | read                       |
 | · `linux`                       | `linux-x64`, `linux-arm64`: `docker/release.Dockerfile`, each on its own CPU                                                                                                                             | read                       |
 | · `native`                      | `darwin-arm64`, `darwin-x64`, `windows-x64`: `scripts/release/native-build.ts` on hosted runners ([off Linux](#off-linux))                                                                               | read                       |
 | · `sbom`                        | CycloneDX from `third_party/manifest.json`                                                                                                                                                               | read                       |
@@ -395,6 +401,7 @@ done.
 | · `installers`                  | `install.sh`, `install.ps1` as release assets                                                                                                                                                            | read                       |
 | · `manifests`                   | `ulsp.rb`, `ulsp.json`, winget's three and `server.json`, from the templates of `packaging/` and the sums of the archives (`scripts/release/manifests.ts`)                                               | read                       |
 | · `image`                       | the container image of the two Linux tarballs, on both CPUs, to a registry of its own ([The image](#the-image))                                                                                          | read                       |
+| · `cost`                        | not at a tag: [what it costs to index](#the-rehearsal) with the linux-x64 binary, beside the last release's                                                                                              | read                       |
 | · `install`                     | on each of the five systems, the files as a user installs them (`scripts/release/install-smoke.ts`)                                                                                                      | read                       |
 | `macos`                         | the engine's whole suite on macOS ([off Linux](#off-linux)), from the objects of main's compiler cache                                                                                                   | read                       |
 | `graph-lite`, `graph-lite-deep` | at a graph-lite tag alone: the library's archive, built from what is packed; its fuzzers and thread check ([the deep checks](#the-deep-checks))                                                          | read                       |
@@ -461,8 +468,24 @@ the engine: a pull request that touches the engine alone rehearses nothing eithe
 gh workflow run release-build.yml --ref main     # before the release PR, after a big change
 ```
 
-It needs no secret and publishes nothing. It costs about 70 machine minutes, 20 to 25 on the
+It needs no secret and publishes nothing. It costs about 75 machine minutes, 20 to 25 on the
 clock: the five builds took 66 on 2026-12-25, where those of 1.1.0 took 105.
+
+**What the shipped binary costs** is counted there and nowhere else: every other check counts a build
+with GCC and glibc. The job `cost` indexes our samples of each language (`tests/plugins/`) with the packaged
+linux-x64 binary and with the last release's, under valgrind, and is red when a language takes more than
+15 % and two million instructions more (`scripts/perf/release-cost.ts`): to start takes six to seven, which is most of
+a small sample. The last release is the measure, so there is no number to pin: what one brings is what the next is
+held to. From 1.6.0 to 1.7.0 no language with a sample of some size took more than 6 % more; the first rehearsal of
+1.7, which was 42 % slower on Elixir's source and green everywhere, is 84 %
+over on Elixir's samples. It adds about four machine minutes and none on the clock, beside `image` and `install`. Red and
+worth it: say why in the release PR; nothing waits for that job but the mark that a recipe was rehearsed. At a
+tag it does not run, for there it could mend nothing. Here:
+
+```bash
+gh run download <rehearsal> -n dist-linux-x64 -D tmp/dist && tar -xzf tmp/dist/ulsp-linux-x64.tar.gz -C tmp/dist
+bun run scripts/perf/release-cost.ts tmp/dist/ulsp-linux-x64/bin/ulsp     # --against <binary>: than another one
+```
 
 **No cache, here or at the tag**, for anything that ships: not the compiler's, not the dependencies',
 not Bun's. An entry is what an earlier run of main left, and a release cannot tell what that was.

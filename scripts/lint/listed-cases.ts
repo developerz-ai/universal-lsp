@@ -16,7 +16,7 @@ import { REPO_ROOT } from '../lib/git.ts';
 import type { Finding } from '../lib/guard.ts';
 import { sourceTree } from '../lib/source-tree.ts';
 
-const SUITE = /\bulsp_add_test\(\s*(\w+)([^)]*)\)/g;
+const SUITE = /\bulsp_add_test\s*\(\s*(\w+)([^)]*)\)/gi;
 const LIST = /\bValuesIn\s*\(/;
 
 export const name = 'listed-cases';

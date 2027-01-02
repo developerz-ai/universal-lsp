@@ -23,8 +23,8 @@ const ADDS = ['ulsp_add_test', 'gtest_discover_tests', 'add_test'];
 export function suiteNames(tree: SourceTree): SuiteName[] {
   const functions: string[] = []; // that are open, the innermost last
   return [...filesRead(tree).values()].flat().flatMap(({ name: command, args }): SuiteName[] => {
-    if (/^(?:function|macro)$/i.test(command)) functions.push(args[0]?.[0] ?? '');
-    else if (/^end(?:function|macro)$/i.test(command)) functions.pop();
+    if (/^(?:function|macro)$/.test(command)) functions.push(args[0]?.[0] ?? '');
+    else if (/^end(?:function|macro)$/.test(command)) functions.pop();
     if (!ADDS.includes(command)) return [];
     const plain = command === 'add_test';
     // A keyword where it comes first alone: behind the name it is an argument of the command.

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { rmSync } from 'node:fs';
 
 import { run } from './cmd.ts';
 import { type Fixture, fixture } from './fixture.ts';
@@ -7,6 +8,7 @@ import {
   filesBetween,
   mainCheckout,
   mergedTree,
+  trackedFiles,
   UNKNOWN_BASE,
   workingTreeFiles,
 } from './git.ts';
@@ -55,6 +57,31 @@ describe('git path listings', () => {
     const changed = await changedFiles('base', repo.root);
     expect(changed).toContain('README.md');
     expect(changed).toContain('READ.md');
+  });
+
+  // An empty list reads as "nothing changed", and the gate is then green over what it never looked at.
+  it('changedFiles does not take a git that fails half way for a clean checkout', async () => {
+    const index = `${repo.root}/.git/index`;
+    const kept = await Bun.file(index).bytes();
+    await Bun.write(`${repo.root}/engine/src/unsaved.cpp`, 'int z;\n');
+    try {
+      await Bun.write(index, 'no index');
+      const broken = await run(['git', 'diff', '--name-only', 'HEAD'], repo.root);
+      expect(broken.code).not.toBe(0);
+      // What the commits say needs no index, so that much of the answer would be there.
+      const commits = await run(['git', 'diff', '--name-only', 'base...'], repo.root);
+      expect(commits.code).toBe(0);
+      expect(await changedFiles('base', repo.root)).toEqual([UNKNOWN_BASE]);
+      await expect(trackedFiles([], repo.root)).rejects.toThrow('git ls-files exited 128');
+    } finally {
+      await Bun.write(index, kept);
+      rmSync(`${repo.root}/engine/src/unsaved.cpp`);
+    }
+  });
+
+  it('trackedFiles returns a non-ASCII path verbatim, and no untracked one', async () => {
+    expect(await trackedFiles([], repo.root)).toEqual(['READ.md', ODD].sort());
+    expect(await trackedFiles(['*.cpp'], repo.root)).toEqual([ODD]);
   });
 
   it('filesBetween names what differs between two trees, and says when git cannot', async () => {

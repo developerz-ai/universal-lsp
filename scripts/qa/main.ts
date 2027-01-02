@@ -30,7 +30,7 @@ export const COMMANDS: Command[] = [
     run: async (args) => (await import('./smoke.ts')).smokeMain(args),
   },
   {
-    usage: 'bin/qa big [project...] [--against <binary>]',
+    usage: 'bin/qa big [project...] [--against <version|binary>]',
     about: "large public projects: cold index, an agent's questions, places held to the code",
     valued: ['--against'],
     args: MANY,
@@ -65,11 +65,18 @@ export const COMMANDS: Command[] = [
   },
   {
     usage:
-      'bin/qa renames <directory> --as typescript|python [--symbols N] [--seed S] [--against <ulsp>]',
+      'bin/qa renames <directory> --as typescript|python [--symbols N] [--seed S] [--against <version|ulsp>]',
     about: 'what a rename would write, judged by the same index: wrong, silent or needlessly open',
     valued: ['--as', '--symbols', '--seed', '--against'],
     args: [1, 1],
     run: async (args) => (await import('./renames.ts')).renamesMain(args),
+  },
+  {
+    usage: 'bin/qa sweep [project...] --against <version|binary> [--symbols N]',
+    about: 'renames applied to copies of the large projects by the last release and this build',
+    valued: ['--against', '--symbols'],
+    args: MANY,
+    run: async (args) => (await import('./sweep.ts')).sweepMain(args),
   },
   {
     usage: 'bin/qa typing [directory] [--changes N] [--files N] [--seed S]',
@@ -77,6 +84,13 @@ export const COMMANDS: Command[] = [
     valued: ['--changes', '--files', '--seed'],
     args: [0, 1],
     run: async (args) => (await import('./typing.ts')).typingMain(args),
+  },
+  {
+    usage: 'bin/qa edited [project|directory...] [--files N] [--places N] [--seed S]',
+    about: 'a comment at the end of an open file must change no answer about what is above it',
+    valued: ['--files', '--places', '--seed'],
+    args: MANY,
+    run: async (args) => (await import('./edited.ts')).editedMain(args),
   },
   {
     usage: 'bin/qa python-names [projects] [--seed S] [--show N]',

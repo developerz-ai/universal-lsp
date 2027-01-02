@@ -3,6 +3,7 @@
  * `gh` and release-please's own requests both reach it. Its files are this checkout's, so what is
  * released here is what the configuration in the tree would release.
  */
+import { runsAt } from '../release/cut.ts';
 import { REPO_ROOT } from './git.ts';
 
 export const SLUG = 'acme/widget';
@@ -135,6 +136,7 @@ export class ReleaseWorld {
     this.tags[tag] = this.merge(pull);
     pull.labels = [{ name: 'autorelease: tagged' }];
     this.draft(tag).draft = false;
+    this.runs.push(...runsAt(tag).map((workflow) => `${workflow} ${tag}`));
   }
 
   draft(tag: string): FakeRelease {

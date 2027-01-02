@@ -181,6 +181,7 @@ Each layer has one home, cheapest first:
 | Repo tooling (`scripts/**/*.test.ts`, incl. `bin/qa`'s pure logic)     | `bun test scripts/` in `bin/check` and CI                      | every PR                                   |
 | Query cost per indexed file (`scripts/perf/query-growth.ts`)           | `bin/check` = CI, release build                                | every PR that builds                       |
 | Cost of ripgrep's index and of three answers (`answer-cost.ts`)        | `bin/check` = CI, release build; CI's compiler alone compares  | every PR that builds                       |
+| Cost of each language's samples, of the static binary that ships       | `release-build.yml`, beside the last release                   | the rehearsal of a release                 |
 | clang-tidy, the checks that can fail a run                             | `bin/check` = CI                                               | every PR, on what it reaches               |
 | Micro kernels, instruction counts (`scripts/perf/micro.ts`)            | `micro.yml`; `bin/check` estimates it                          | a PR that reaches a kernel; every release  |
 | Macro benches on the pinned corpora                                    | `perf.yml`                                                     | every engine release                       |

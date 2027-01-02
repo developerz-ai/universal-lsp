@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <string>
@@ -112,7 +113,7 @@ struct Scope {
     std::size_t variables = 0;
     /// The local names around it are not seen from inside.
     bool isolated = false;
-    /// A function's, with its parameters: its body is the next one.
+    /// A function's, with its parameters, and that of Go's receiver: its body is the next one.
     bool function = false;
     /// A TypeScript namespace's, which has its `var`s as a function has.
     bool space = false;
@@ -158,6 +159,20 @@ inline std::optional<Sym> nominal_seen(const std::vector<Scope>& scopes, const T
         }
     }
     return std::nullopt;
+}
+
+/// Go: the variable of the block `scopes` end in that `name := ..` gives a value, which keeps its
+/// type. A receiver, a parameter and a result are of the body's block. Null: it makes a new one.
+inline const Binding* of_block(const std::vector<Scope>& scopes, std::string_view name) {
+    for (auto scope = scopes.rbegin(); scope != scopes.rend(); ++scope) {
+        if (const auto known = scope->names.find(name); known != scope->names.end()) {
+            return &known->second;
+        }
+        if (const auto around = std::next(scope); around == scopes.rend() || !around->function) {
+            break;
+        }
+    }
+    return nullptr;
 }
 
 /// Python: whether code at `at` runs before the module declares `name`, and below a star: what it

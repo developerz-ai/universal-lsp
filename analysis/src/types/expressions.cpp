@@ -2,6 +2,7 @@
 #include "analysis/parse/children.hpp"
 #include "arguments.hpp"
 #include "generator.hpp"
+#include "go_types.hpp"
 #include "seen_names.hpp"
 
 #include <algorithm>
@@ -59,8 +60,7 @@ TermId Generator::expr(TSNode n, int depth) {
     case Role::transparent: {
         if (!r->operators.empty() &&
             std::ranges::find(r->operators, text(field(n, r->field))) == r->operators.end()) {
-            children(n, depth); // Go `<-ch`: not its operand's type
-            return store_.unknown();
+            return GoTypes(*this).received(n, depth); // `<-ch`: not its operand's type
         }
         // The first named child, or `value` alone: what else the node holds
         // is no expression (Swift's `try` before it, a label `id:`).
@@ -361,6 +361,10 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
             }
             return store_.unknown();
         }
+    }
+    if (const auto made = bare ? GoTypes(*this).made(callee, arg_nodes, depth) : kNoId;
+        made != kNoId) {
+        return made;
     }
     std::vector<TermId> args;
     TermId callee_type = kNoId;

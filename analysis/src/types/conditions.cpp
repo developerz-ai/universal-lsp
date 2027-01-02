@@ -6,6 +6,7 @@
 // (declares), and C's preprocessor conditionals with one branch.
 #include "analysis/parse/parent_cache.hpp"
 #include "generator.hpp"
+#include "go_types.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -143,9 +144,6 @@ TSNode Generator::element_name(TSNode target) {
         return target;
     }
     const auto names = named(target);
-    if (std::string_view(ts_node_type(target)) == "expression_list") { // Go: `index, value`
-        return names.size() == 2 && is_name(names[1]) ? names[1] : TSNode{};
-    }
     const auto* r = rule(target); // Swift's `pattern` around one name
     const bool one = r != nullptr && r->role == Role::declares && names.size() == 1;
     return one && is_name(names.front()) ? names.front() : TSNode{};
@@ -175,7 +173,7 @@ bool Generator::enters(TSNode n, const NodeRule& r, int depth) {
 }
 
 void Generator::declares(TSNode n, const NodeRule& r, int depth) {
-    if (preprocessed(n, r, depth) || enters(n, r, depth)) {
+    if (preprocessed(n, r, depth) || enters(n, r, depth) || GoTypes(*this).gives(n, depth)) {
         return;
     }
     if (!r.present.empty()) {
@@ -186,7 +184,7 @@ void Generator::declares(TSNode n, const NodeRule& r, int depth) {
     const auto note = field(n, r.annotation);
     const auto value = field(n, r.value);
     const auto body = field(n, r.body);
-    // `for _, item := range items`: what the names are given one of; not `for (key in object)`.
+    // `for (Store each : all)`: what the names are given one of; not `for (key in object)`.
     const bool each = r.operators.empty() ||
                       std::ranges::find(r.operators, text(field(n, r.field))) != r.operators.end();
     const auto whole = each ? field(n, r.object) : TSNode{};

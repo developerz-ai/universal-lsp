@@ -27,6 +27,10 @@ Builtins builtins_for(TypeStore& store, const TypeRules& rules) {
             b.then = store.intern("then");
         }
     }
+    if (rules.style == Style::go) {
+        b.channel = store.intern(kGoChannel);
+        b.map = store.intern(kGoMap);
+    }
     b.open_classes = rules.open_classes;
     b.open_bases = rules.style == Style::typescript;
     b.closed_classes = rules.closed_classes;

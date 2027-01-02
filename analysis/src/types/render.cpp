@@ -72,8 +72,8 @@ class Renderer {
 public:
     Renderer(const TypeStore& store, const Solver& solver, const TypeRules& rules)
         : store_(store), solver_(solver), ts_(rules.style == Style::typescript),
-          ruby_(rules.style == Style::ruby), how_(spelling(rules.style)), array_(rules.array_type),
-          nullish_(rules.nullish) {}
+          ruby_(rules.style == Style::ruby), go_(rules.style == Style::go),
+          how_(spelling(rules.style)), array_(rules.array_type), nullish_(rules.nullish) {}
 
     std::string render(TermId type) {
         auto out = spell(type, 0);
@@ -252,6 +252,13 @@ private:
             }
             return std::string(how_.array_open) + element + std::string(how_.array_close);
         }
+        if (go_ && args.size() == 1 && name == kGoChannel) {
+            return name + " " + spell(args[0], depth + 1);
+        }
+        if (go_ && args.size() == 2 && name == kGoMap) {
+            auto key = spell(args[0], depth + 1);
+            return name + "[" + std::move(key) + "]" + spell(args[1], depth + 1);
+        }
         std::string out = name + std::string(how_.arguments_open);
         for (std::size_t i = 0; i < args.size() && !exhausted_; ++i) {
             out += (i == 0 ? "" : ", ") + spell(args[i], depth + 1);
@@ -274,6 +281,7 @@ private:
     const Solver& solver_;
     bool ts_;
     bool ruby_;
+    bool go_;
     Spelling how_;
     const std::string& array_;
     const std::vector<std::string>& nullish_;

@@ -1,6 +1,6 @@
 language go
 def constant Pi @8:7-8:16 name@8:7-8:9 vis=public sig="Pi = 3.14"
-def variable registry @10:5-10:34 name@10:5-10:13 vis=private sig="registry = map[string]Shape{}"
+def variable registry @10:5-10:34 name@10:5-10:13 vis=private type=map<Shape> sig="registry = map[string]Shape{}"
 def interface Shape @13:6-15:2 name@13:6-13:11 vis=public sig="Shape interface {" doc="// Shape has an area."
   def method Shape.Area @14:2-14:16 name@14:2-14:6 vis=public sig="Area() float64"
 def struct Circle @18:6-20:2 name@18:6-18:12 vis=public sig="Circle struct {" doc="// Circle is round."

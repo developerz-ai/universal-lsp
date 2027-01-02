@@ -38,7 +38,8 @@ std::vector<WrapperRule> wrappers_of(const plugin::TypeRuleTables& tables) {
     if (tables.style == "c") {
         return out; // a definition's type is a name there, and an array has none
     }
-    const auto also = [&](const std::string& type, const std::vector<std::string>& gives) {
+    const auto also = [&](const std::string& type, const std::vector<std::string>& gives,
+                          std::uint32_t argument = 1) {
         if (type.empty()) {
             return;
         }
@@ -48,6 +49,7 @@ std::vector<WrapperRule> wrappers_of(const plugin::TypeRuleTables& tables) {
         if (row == out.end()) {
             WrapperRule made;
             made.types = {type};
+            made.argument = argument;
             made.gives = gives;
             out.push_back(std::move(made));
         } else {
@@ -56,6 +58,10 @@ std::vector<WrapperRule> wrappers_of(const plugin::TypeRuleTables& tables) {
     };
     also(tables.promise_type, {"await"});
     also(tables.array_type, {"[]", "for"});
+    if (tables.style == "go") {
+        also(std::string(kGoChannel), {std::string(kGoReceive), std::string(kGoRange)});
+        also(std::string(kGoMap), {"[]", "for"}, 2); // of `map[K]V` the V
+    }
     return out;
 }
 

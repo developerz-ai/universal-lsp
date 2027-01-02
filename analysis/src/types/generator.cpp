@@ -3,6 +3,7 @@
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/ts_handles.hpp"
 #include "engine/core/error.hpp"
+#include "go_types.hpp"
 
 #include <algorithm>
 
@@ -305,6 +306,9 @@ void Generator::visit(TSNode n, int depth) {
         }
         if (r != nullptr) {
             break;
+        }
+        if (GoTypes(*this).gives(n, depth)) {
+            return;
         }
         // `if (a) {} else if (b) {} else if ...` is a list that the grammar nests: the last child
         // is read where the node is, or the thirtieth branch is too deep.

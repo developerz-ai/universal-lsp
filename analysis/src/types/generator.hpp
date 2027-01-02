@@ -40,6 +40,7 @@ public:
 
 private:
     friend class Expected;
+    friend class GoTypes;
     friend class MacroTokens;
     friend class UnnamedTypes;
     using Rows = RuleIndex::Rows;
@@ -67,8 +68,7 @@ private:
     /// A `declares` row with `present` (conditions.cpp): each name of `name`
     /// has the `present` child after it, not null (Swift `if let a = x`).
     void condition_bindings(TSNode n, const NodeRule& r, int depth);
-    /// A `declares` row with `alternatives` (C `#ifdef X`): an include guard read, else its
-    /// declarations unknown.
+    /// A `declares` row with `alternatives`, C's `#ifdef X`: whether it was one, and is read.
     bool preprocessed(TSNode n, const NodeRule& r, int depth);
 
     void hoist(TSNode block, int depth, Assigned* assigned = nullptr);

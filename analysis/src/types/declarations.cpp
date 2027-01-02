@@ -5,6 +5,7 @@
 #include "analysis/parse/parent_cache.hpp"
 #include "arguments.hpp"
 #include "generator.hpp"
+#include "go_types.hpp"
 
 #include <algorithm>
 #include <array>
@@ -269,6 +270,7 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
         }
         equal(ret, declared, said != kNoId ? n : note, "result");
         handed = declared;
+        GoTypes(*this).results(note, depth);
     }
     const bool provides = provided_.provider(field(n, r.name));
     const auto yielded = provides && yielding ? store_.fresh_var(solver_.level()) : kNoId;

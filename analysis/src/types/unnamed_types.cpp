@@ -84,8 +84,12 @@ TermId UnnamedTypes::struct_in_place(TSNode n, int depth) {
     // By its braces: the field that it is the type of begins where the struct does, and is none of
     // its members.
     const auto body = walk_->field(n, walk_->rule(n)->body);
-    const auto known = in_place_.find(body.id);
-    return known != in_place_.end() ? known->second : class_at(body, walk_->named(body), depth);
+    return of_members(body, walk_->named(body), depth);
+}
+
+TermId UnnamedTypes::of_members(TSNode n, std::span<const TSNode> members, int depth) {
+    const auto known = in_place_.find(n.id);
+    return known != in_place_.end() ? known->second : class_at(n, members, depth);
 }
 
 TermId UnnamedTypes::class_at(TSNode n, std::span<const TSNode> members, int depth) {

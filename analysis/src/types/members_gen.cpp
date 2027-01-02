@@ -3,6 +3,7 @@
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "generator.hpp"
+#include "go_types.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -132,6 +133,7 @@ void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
                      documented(m, "type", depth));
         site(name, SiteKind::name, s);
         site(name, SiteKind::def_type, s);
+        GoTypes(*this).beside(m, *r, klass, s);
         self_.pop_back();
         return;
     }

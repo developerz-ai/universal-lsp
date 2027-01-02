@@ -627,16 +627,21 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   certain, by `import` or by `const { shared } = require(...)`. Pinned: `ImportedValues`.
 - **A value taken out of a library type has a type where the plugin lists how it is taken**
   (`types.wrappers`): `rows.first().unwrap()`, `for (var row : rows)`, `(await load()).grade()`.
-  Unknown: a Go map or channel (`range byName`, `<-ch`, `byName["a"].Run()`); a struct's fields in
-  a pattern (`Row { near, .. }`), an or-pattern, `Err(e)`; what a method returns whose own result
-  decides (`map()`, `collect()`, `zip()`); Kotlin's `it` and Swift's `$0`; in TypeScript
+  Unknown: a struct's fields in a pattern (`Row { near, .. }`), an or-pattern, `Err(e)`; what a
+  method returns whose own result decides (`map()`, `collect()`, `zip()`); Kotlin's `it` and Swift's `$0`; in TypeScript
   `find()` and `filter()`, which a type guard may make a list of another type.
   Pinned: `LoopElements`, `HandedOn`, `NotHandedOn`.
+- **Go: what a channel, a map, a list of structs without a name and a case of a type switch give has a
+  type** (`types/go_types.cpp`). Not that of a channel, a map or a list by a name of its own (`type
+  Pods []Pod`), of the key of a map, of what an iterator gives (`iter.Seq[Pod]`), of a struct without
+  a name that embeds another type, of a variable of another file, or of `x` in `case A, B:`. In
+  `s, err := open()` an `s` that the block has keeps the type that it was declared with, and has none
+  where nobody told that one. A conversion to a type of another package, `api.Kind(s)`, and an alias
+  that another file declares (`api.Case`) say no type either. Pinned: `GoValues`.
 - **Go: a rename of a type takes the field along that a struct has by embedding it**, `Meta:` in
   `api.Pod{..}` and `pod.Meta`, by Go's own rule: what is the fewest structs down is meant
-  (`indexer::FileNames::embedded`). It asks where the type before it is not told: `pods[0].Meta`, what a
-  channel gives, a `tc.Meta` of a `tc` from a list of structs without a name, `type Case = api.Pod`. So it
-  does where an import leads to no indexed package, and where a struct on the way embeds one that is not
+  (`indexer::FileNames::embedded`). It asks where the type before it is not told (the entry above),
+  where an import leads to no indexed package, and where a struct on the way embeds one that is not
   here. In a file that names a struct with a field `Meta` of its own, and none that embeds the type, it
   does not ask: the line is left as it is, and told. In an unsaved document the structs are those of the
   last save. Generated files are not indexed, so they are to be generated anew.

@@ -2,6 +2,7 @@
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/node_parts.hpp"
 #include "generator.hpp"
+#include "go_types.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -40,7 +41,7 @@ TermId Generator::annotation(TSNode n, int depth) {
         return store_.unknown();
     }
     if (r == nullptr) {
-        return script() ? unnamed_.read(n, depth) : store_.unknown();
+        return script() ? unnamed_.read(n, depth) : GoTypes(*this).read(n, depth);
     }
     const auto inner = named(n);
     auto by_text = [&](std::string_view name) {

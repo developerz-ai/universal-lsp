@@ -4,6 +4,8 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdint>
+
 namespace ulsp::test {
 namespace {
 
@@ -27,7 +29,8 @@ protected:
 
 TEST_F(LspImpact, OverLimitTestIsNamed) {
     const std::string path = "tests/test_over_limit.py";
-    spit(repo() / path, std::string((4U << 20) + 1U, '\n'));
+    spit(repo() / path, std::string(9U << 10, '\n'));
+    fs::resize_file(repo() / path, (std::uintmax_t{64} << 20) + 1); // which nobody searches
     const std::string possible_path = "tests/test_prefix.py";
     spit(repo() / possible_path,
          "def test_prefix():\n    assert _spare()\n" + std::string(4U << 20, '\n'));

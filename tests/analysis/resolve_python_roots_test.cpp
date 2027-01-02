@@ -34,6 +34,20 @@ EdgeCase asks(const char* what, const std::string& importer, const std::string& 
     return out;
 }
 
+/// An app/models.py at the root, and one in the project `backend`.
+EdgeCase two_have(const char* what, const std::string& importer, const std::string& models,
+                  const std::string& expected) {
+    return {what,
+            {{"app/__init__.py", ""},
+             {"app/models.py", kRow},
+             {"backend/app/__init__.py", ""},
+             {"backend/app/models.py", kRow},
+             {importer, kGo}},
+            importer + ":go",
+            models + ":Row.run",
+            expected};
+}
+
 INSTANTIATE_TEST_SUITE_P(
     Folders, PythonRoots,
     ::testing::Values(
@@ -57,15 +71,10 @@ INSTANTIATE_TEST_SUITE_P(
                  "scripts/quality/tests/test_check.py:test_run",
                  "scripts/quality/check.py:run",
                  "certain"},
-        EdgeCase{"the root's own comes first",
-                 {{"app/__init__.py", ""},
-                  {"app/models.py", kRow},
-                  {"backend/app/__init__.py", ""},
-                  {"backend/app/models.py", kRow},
-                  {"backend/app/main.py", kGo}},
-                 "backend/app/main.py:go",
-                 "app/models.py:Row.run",
-                 "certain"},
+        two_have("from the package itself", "backend/app/main.py", "app/models.py", "candidate"),
+        two_have("its own", "backend/app/main.py", "backend/app/models.py", "candidate"),
+        two_have("from the package at the root", "app/main.py", "app/models.py", "certain"),
+        two_have("from a folder of it", "app/api/main.py", "app/models.py", "certain"),
         // The library's: in `far.json` it is another module that has the name.
         EdgeCase{"a library with the name of a package",
                  {{"far/__init__.py", ""},
@@ -440,14 +449,19 @@ INSTANTIATE_TEST_SUITE_P(
               "backend/jobs/app/__init__.py"}),
         asks("the folder above is a package", "backend/tests/test_row.py", "backend/app/models.py",
              {"backend/__init__.py", "backend/app/__init__.py"}, "none"),
-        EdgeCase{"the root's own comes first",
-                 {{"app/models.py", kRow},
-                  {"backend/app/__init__.py", ""},
+        // Which of the two it is the folder says that the tests are started in.
+        two_have("the root's, from the tests of the project", "backend/tests/test_row.py",
+                 "app/models.py", "candidate"),
+        two_have("the project's, from its tests", "backend/tests/test_row.py",
+                 "backend/app/models.py", "candidate"),
+        two_have("the root's, from its tests", "tests/test_row.py", "app/models.py", "certain"),
+        EdgeCase{"the one in `src`, from the tests of the project",
+                 {{"src/app/models.py", kRow},
                   {"backend/app/models.py", kRow},
                   {"backend/tests/test_row.py", kGo}},
                  "backend/tests/test_row.py:go",
-                 "app/models.py:Row.run",
-                 "certain"},
+                 "src/app/models.py:Row.run",
+                 "candidate"},
         // `python tools/jobs/send.py` gets the library's: no path has `tools`.
         EdgeCase{"a folder with the name of a library",
                  {{"tools/email/__init__.py", "def message():\n    return 1\n"},

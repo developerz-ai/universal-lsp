@@ -84,6 +84,10 @@ const std::vector<Save> kSaves{
      {{"use.php", "<?php\nrequire 'till.inc.php';\n"}},
      {{"till.inc.php", "<?php\n$ready = true;\n"}}},
     {"OfRuby", {{"use.rb", "require_relative 'till.gen'\n"}}, {{"till.gen.rb", "$ready = true\n"}}},
+    {"OfAProjectOfPythonBesideTheOneAtTheRoot",
+     {{"app/models.py", "def run():\n    return 1\n"},
+      {"backend/app/main.py", "from app.models import run\n\nrun()\n"}},
+     {{"backend/app/models.py", "def run():\n    return 2\n"}}},
     {"OfAModuleOfRustWithAnEscapedName",
      {{"src/lib.rs", "mod r#type;\nuse r#type::text;\nfn run() { text(); }\n"}},
      {{"src/type.rs", "pub fn text() {}\n"}}}};

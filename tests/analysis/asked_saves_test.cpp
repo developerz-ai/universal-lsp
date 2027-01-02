@@ -349,6 +349,17 @@ const std::vector<test::Save> kSaves{
                  "class Two\n  def tally\n  end\nend\n"},
       {"use.rb", "class Till\n  def go\n    tally\n  end\nend\n"}},
      {{"a.rb", "class Till < One\nend\n"}}},
+    // What the base has is meant before what the class around has.
+    {"JavaTheBaseOfAnInnerClassGetsTheMethodToo",
+     {{"a/Base.java", "package a;\npublic class Base {}\n"},
+      {"b/Outer.java", "package b;\nclass Outer {\n  void hit() {}\n"
+                       "  class In extends a.Base { void go() { hit(); } }\n}\n"}},
+     {{"a/Base.java", "package a;\npublic class Base { public void hit() {} }\n"}}},
+    {"KotlinTheBaseIsBuiltOnOneThatHasTheFunction",
+     {{"Base.kt", "package k\nopen class Base\n"},
+      {"Top.kt", "package k\nopen class Top { fun hit() {} }\n"},
+      {"Use.kt", "package k\nfun hit() {}\nclass In : Base() { fun go() { hit() } }\n"}},
+     {{"Base.kt", "package k\nopen class Base : Top()\n"}}},
     // The macro of `on!` is written in a module of one whose file is not there yet.
     {"RustTheFileOfAMacroModuleComes",
      {{"src/lib.rs", "#[macro_use]\nmod rules;\nmod net;\nuse net::dial;\nfn run() { dial(); }\n"},

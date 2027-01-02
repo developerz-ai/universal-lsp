@@ -259,10 +259,11 @@ bool python_value(Service& service, const Context& ctx, const FileFacts& facts,
 }
 
 std::vector<std::string> python_files(Service& service, const Context& ctx, const DocView& view,
+                                      std::span<const std::uint32_t> rows,
                                       const std::stop_token& stop) {
     const FileFacts& facts = view.facts(stop);
     const auto& imports = facts.imports;
-    std::vector<std::string> out(imports.size());
+    std::vector<std::string> out(rows.size());
     if (!ctx.snap || !ctx.folder) {
         return out;
     }
@@ -271,19 +272,20 @@ std::vector<std::string> python_files(Service& service, const Context& ctx, cons
     if (!own) {
         return out;
     }
-    for (std::uint32_t i = 0; i < imports.size(); ++i) {
+    for (std::size_t r = 0; r < rows.size(); ++r) {
+        const auto i = rows[r];
         const auto spec = facts.str(imports.spec[i]);
         const bool package = spec.find_first_not_of('.') == std::string_view::npos;
         if (package && imports.bound_count[i] == 1) {
             const auto name = facts.str(imports.exported_names[imports.first_bound[i]]);
             const auto its = python_taken(modules, *own, i, name);
             if (its.defs.empty() && its.modules.size() == 1) {
-                out[i] = modules.path(its.modules.front());
+                out[r] = modules.path(its.modules.front());
                 continue;
             }
         }
         if (const auto files = modules.called(*own, spec); !files.empty()) {
-            out[i] = modules.path(files.front());
+            out[r] = modules.path(files.front());
         }
     }
     return out;

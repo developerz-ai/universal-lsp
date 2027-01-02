@@ -107,10 +107,19 @@ std::set<std::string_view> names_of(Asked& ask, const Symbol& symbol,
         !of_a_module(symbol, ask.stop)) {
         return out;
     }
+
+    // Those alone whose name is used: a file imports more, and to follow each of them takes as long
+    // as the rest of the answer.
+    struct Bound {
+        std::uint32_t import;
+        std::size_t module; // into `rows`
+        std::string_view name;
+        std::string_view exported;
+    };
+
     const auto& imports = facts.imports;
-    std::optional<std::vector<std::string>> modules; // read for the first that needs it
-    FilesNow files(ask.service, ask.ctx, ask.stop);
-    Owners owners(ask.service, ask.view, ask.ctx, ask.stop);
+    std::vector<Bound> asked;
+    std::vector<std::uint32_t> rows; // their imports
     for (std::uint32_t i = 0; i < imports.size(); ++i) {
         for (std::uint32_t k = 0; k < imports.bound_count[i] && imports.reexport[i] == 0; ++k) {
             const auto at = imports.first_bound[i] + k;
@@ -118,22 +127,32 @@ std::set<std::string_view> names_of(Asked& ask, const Symbol& symbol,
             const auto said = facts.str(imports.exported_names[at]);
             const bool by_default = (imports.conditional[i] & Imports::kDefault) != 0;
             const auto exported = said.empty() && by_default ? std::string_view("default") : said;
-            if (!used.contains(bound) || out.contains(bound) || exported.empty() ||
-                exported == analysis::extract::kWholeModule) {
-                continue;
+            if (used.contains(bound) && !out.contains(bound) && !exported.empty() &&
+                exported != analysis::extract::kWholeModule) {
+                if (rows.empty() || rows.back() != i) {
+                    rows.push_back(i);
+                }
+                asked.push_back({i, rows.size() - 1, bound, exported});
             }
-            if (!modules) {
-                modules = imported_files(ask.service, ask.ctx, *ask.view, ask.stop)
-                              .value_or(std::vector<std::string>(imports.size()));
-            }
-            const auto& path = (*modules)[i];
-            const auto taken = !path.empty() && may_hand_on(files, path, exported, symbol.name)
-                                   ? owners.taken(owners.here(), i, bound)
-                                   : std::vector<Symbol>{};
-            if (std::ranges::any_of(
-                    taken, [&](const Symbol& each) { return same_definition(each, symbol); })) {
-                out.insert(bound);
-            }
+        }
+    }
+    if (asked.empty()) {
+        return out;
+    }
+    const auto modules = imported_files(ask.service, ask.ctx, *ask.view, rows, ask.stop)
+                             .value_or(std::vector<std::string>(rows.size()));
+    FilesNow files(ask.service, ask.ctx, ask.stop);
+    Owners owners(ask.service, ask.view, ask.ctx, ask.stop);
+    for (const auto& [import, module, bound, exported] : asked) {
+        const auto& path = modules[module];
+        if (out.contains(bound) || path.empty() ||
+            !may_hand_on(files, path, exported, symbol.name)) {
+            continue;
+        }
+        const auto taken = owners.taken(owners.here(), import, bound);
+        if (std::ranges::any_of(
+                taken, [&](const Symbol& each) { return same_definition(each, symbol); })) {
+            out.insert(bound);
         }
     }
     return out;

@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <map>
+#include <numeric>
 #include <optional>
 #include <utility>
 
@@ -68,7 +69,9 @@ rpc::MutVal links(Service& service, rpc::RequestContext& context, const ViewPtr&
         out.set(to, "tooltip", out.string(target));
         out.push(list, to);
     };
-    if (const auto files = imported_files(service, ctx, *view, context.stop())) {
+    std::vector<std::uint32_t> imports(facts.imports.size());
+    std::iota(imports.begin(), imports.end(), std::uint32_t{0});
+    if (const auto files = imported_files(service, ctx, *view, imports, context.stop())) {
         for (std::uint32_t i = 0; i < files->size(); ++i) {
             if (!(*files)[i].empty()) {
                 link(i, (*files)[i]);

@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -19,11 +20,12 @@ namespace ulsp::lsp::detail {
 /// TypeScript and JavaScript, whose modules are files.
 bool script(std::string_view language);
 
-/// The path, in the folder, of what each import of the document is of, "" where that is not here:
-/// where a jump at the module goes. nullopt: in the document's language nothing here follows a
-/// module.
+/// The path, in the folder, of what each of `imports`, rows of the document's, is of, "" where that
+/// is not here: where a jump at the module goes. nullopt: in the document's language nothing here
+/// follows a module.
 std::optional<std::vector<std::string>> imported_files(Service& service, const Context& ctx,
                                                        const DocView& view,
+                                                       std::span<const std::uint32_t> imports,
                                                        const std::stop_token& stop);
 
 /// At `"./till"` of an import, an export, `import("./till")` or `require("./till")` the file: none

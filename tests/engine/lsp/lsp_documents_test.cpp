@@ -52,5 +52,33 @@ TEST(LspDocuments, OneThatGetsItsTextBackIsNeverReadFromTheDisk) {
     EXPECT_GT(read + refused, 0U);
 }
 
+// A client may spell one file in two ways, and close one of them.
+TEST(LspDocuments, AFileIsOpenForAsLongAsOneOfItsNamesIs) {
+    const TempDir scratch;
+    const auto path = fs::canonical(scratch.path()) / "berth.txt";
+    spit(path, "on the disk\n");
+    const std::string uri = lsp::path_to_uri(path);
+    std::string other = uri;
+    other.replace(other.rfind("berth"), 1, "%62");
+    const auto languages = analysis::parse::borrowed(analysis::parse::LanguageRegistry::builtin());
+    lsp::detail::Documents documents(
+        [&](const std::optional<std::filesystem::path>&) { return languages; }, {});
+    EXPECT_EQ(documents.find_path(path), nullptr);
+
+    documents.open(uri, "", 1, "one\n");
+    documents.open(other, "", 1, "two\n");
+    documents.open(uri, "", 2, "one again\n");
+    documents.close(uri);
+    ASSERT_NE(documents.find_path(path), nullptr);
+    EXPECT_EQ(documents.find_path(path)->uri(), other);
+    documents.lose(other); // nobody knows what the editor shows
+    EXPECT_EQ(documents.find_path(path), nullptr);
+    documents.open(other, "", 2, "three\n");
+    ASSERT_NE(documents.find_path(path), nullptr);
+    EXPECT_EQ(documents.find_path(path)->text(), "three\n");
+    documents.close(other);
+    EXPECT_EQ(documents.find_path(path), nullptr);
+}
+
 } // namespace
 } // namespace ulsp::test

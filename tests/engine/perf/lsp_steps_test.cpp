@@ -222,6 +222,35 @@ TEST_F(LspSteps, TheHighlightsOfANameThatIsAlsoALocal) {
     EXPECT_LE(growth(cost, 100), linear);
 }
 
+// At each file that an answer comes to it asks whether an editor has that open. With 200 documents
+// open who uses a function of 400 files took 64 ms, and 9 ms with one.
+TEST_F(LspSteps, TheReferencesInManyFilesBesideManyOpenDocuments) {
+    load(25, [&](const std::string& in, int n) {
+        put(in + "port.ts", "export function dock() { return 1; }\n");
+        for (int i = 0; i < n; ++i) {
+            put(in + "user" + std::to_string(i) + ".ts",
+                "import { dock } from './port';\nexport const moor = dock();\n");
+            put(in + "idle" + std::to_string(i) + ".ts", "export const idle = 1;\n");
+            put(in + "calm" + std::to_string(i) + ".ts", "export const calm = 1;\n");
+        }
+    });
+    const auto cost = [&](int n) {
+        const auto path = directory(n) + "port.ts";
+        show(path);
+        for (int i = 0; i < n; ++i) {
+            show(directory(n) + "idle" + std::to_string(i) + ".ts");
+            show(directory(n) + "calm" + std::to_string(i) + ".ts");
+        }
+        const auto [reply, taken] =
+            measured("textDocument/references", R"({"textDocument":{"uri":")" + uri(path) +
+                                                    R"("},"position":)" + position(0, 17) +
+                                                    R"(,"context":{"includeDeclaration":false}})");
+        EXPECT_EQ(reply.result().elements().size(), static_cast<std::size_t>(n) * 2);
+        return taken;
+    };
+    EXPECT_LE(growth(cost, 25), linear);
+}
+
 // A buffer that is not saved, whose functions each import the name for themselves.
 TEST_F(LspSteps, TheReferencesInABufferThatIsNotSaved) {
     load(100, [&](const std::string& in, int n) {

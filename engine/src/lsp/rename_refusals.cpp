@@ -410,6 +410,33 @@ void refuse_mangled(Service& service, const Symbol& symbol, const std::vector<Si
     }
 }
 
+void refuse_unreadable(const Folder& folder, const indexer::IndexSnapshot& snap,
+                       std::string_view family, const std::string& name) {
+    const auto& all = snap.status().unreadable;
+    if (all == nullptr) {
+        return;
+    }
+    const auto& languages = snap.languages();
+    std::string list;
+    std::size_t count = 0;
+    for (const auto& [path, reason, language] : *all) {
+        const bool may = language.empty() || languages.family(language) == family; // "": who knows
+        if (may && ++count <= uses_named) {
+            list += count == 1 ? "" : ", ";
+            list += path;
+            list += ": ";
+            list += reason;
+        }
+    }
+    if (count != 0) {
+        refuse("rename of `" + name + "` refused: " + std::to_string(count) + " path(s) of " +
+                   folder.uri + " cannot be read, and may take the name from this folder (" + list +
+                   (count > uses_named ? ", ..." : "") + "); nothing was changed",
+               "make it readable, or leave it out (`exclude` under [index] in that folder's "
+               "ulsp.toml)");
+    }
+}
+
 void refuse_another(const Cursor& cursor, const Symbol& symbol, std::string_view uri,
                     const std::vector<Site>& sites) {
     const bool written = std::ranges::any_of(sites, [&](const Site& site) {

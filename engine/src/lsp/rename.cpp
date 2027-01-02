@@ -403,7 +403,7 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
             refuse_left(places, twin, edited, stay, stop);
         }
     }
-    refuse_other_folders(service, renamed, stop);
+    refuse_other_folders(service, renamed, bare, stop);
     if (own) {
         check_scopes(*own, places.doc(own->view), bare, stop);
     }

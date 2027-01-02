@@ -7,16 +7,18 @@
 #include "lsp/navigation.hpp"
 
 #include <stop_token>
+#include <string>
 #include <vector>
 
 namespace ulsp::lsp::detail {
 
 /// While a file or an open document of another folder of the workspace imports from the folder of
 /// `symbols`, which are renamed together, and writes their name, with no definition of its own that
-/// this is proven to mean; while the files of one are still being indexed; and while something of
-/// one that may do so cannot be read.
+/// this is proven to mean, or hands on all that a module of it has; while a member there overrides
+/// one of them or is overridden, or would once it is called `new_name`; while the files of one are
+/// still being indexed; and while something of one that may do so cannot be read.
 void refuse_other_folders(Service& service, const std::vector<Symbol>& symbols,
-                          const std::stop_token& stop);
+                          const std::string& new_name, const std::stop_token& stop);
 
 } // namespace ulsp::lsp::detail
 

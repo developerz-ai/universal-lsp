@@ -89,6 +89,11 @@ void refuse_new_name(const Symbol& symbol, const std::vector<indexer::SitePlace>
 void refuse_mangled(Service& service, const Symbol& symbol, const std::vector<Site>& sites,
                     const std::string& new_name, const std::stop_token& stop);
 
+/// While something of `folder`, another one of the workspace, whose index is `snap`, cannot be
+/// read, and may be of `family`: what is in it takes the name from this one, or does not.
+void refuse_unreadable(const Folder& folder, const indexer::IndexSnapshot& snap,
+                       std::string_view family, const std::string& name);
+
 /// When the reference at `cursor` of document `uri` is none of `sites`: an edge is of a whole
 /// function, and in `lib.open() + open()` one of the two is another's.
 void refuse_another(const Cursor& cursor, const Symbol& symbol, std::string_view uri,

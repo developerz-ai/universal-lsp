@@ -42,7 +42,7 @@ target_sources(engine_lsp_navigation_test PRIVATE
     lsp_edited_shapes_test.cpp lsp_unsaved_matches_test.cpp
     lsp_unsaved_modules_test.cpp lsp_unsaved_objects_test.cpp
     lsp_unsaved_rename_test.cpp lsp_unsaved_taken_test.cpp
-    lsp_workspace_symbol_test.cpp)
+    lsp_workspace_edit_test.cpp lsp_workspace_symbol_test.cpp)
 target_compile_definitions(engine_lsp_navigation_test PRIVATE
     ULSP_PLUGIN_SAMPLES="${PROJECT_SOURCE_DIR}/tests/plugins"
     ULSP_ANALYSIS_FIXTURES="${PROJECT_SOURCE_DIR}/tests/analysis/fixtures")

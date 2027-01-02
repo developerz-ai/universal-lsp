@@ -8,8 +8,11 @@
   (signature) @name) @item
 
 (assignment
-  .
-  (call_expression) @name) @item
+  . [
+    (call_expression) @name
+    (typed_expression . (call_expression)) @name
+    (where_expression) @name
+  ]) @item
 
 (macro_definition
   "macro" @context

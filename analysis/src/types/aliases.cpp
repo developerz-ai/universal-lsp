@@ -4,9 +4,9 @@
 #include "generator.hpp"
 
 #include <algorithm>
-#include <ranges>
 #include <iterator>
 #include <optional>
+#include <ranges>
 
 namespace ulsp::analysis::types::detail {
 

@@ -89,11 +89,10 @@ INSTANTIATE_TEST_SUITE_P(
 // `text` in the code is of the module that the path before it leads to.
 INSTANTIATE_TEST_SUITE_P(
     BesideAModuleOfTheName, RustEscaped,
-    ::testing::Values(beside("the nearest", "r#type::text()", "src/lib.rs:desk::r#type::text"),
-                      beside("that of the module", "self::r#type::text()",
-                             "src/lib.rs:desk::r#type::text"),
-                      beside("the root's", "crate::r#type::text()", "src/type.rs:text"),
-                      beside("that of the module around", "super::r#type::text()",
-                             "src/type.rs:text")));
+    ::testing::Values(
+        beside("the nearest", "r#type::text()", "src/lib.rs:desk::r#type::text"),
+        beside("that of the module", "self::r#type::text()", "src/lib.rs:desk::r#type::text"),
+        beside("the root's", "crate::r#type::text()", "src/type.rs:text"),
+        beside("that of the module around", "super::r#type::text()", "src/type.rs:text")));
 
 } // namespace

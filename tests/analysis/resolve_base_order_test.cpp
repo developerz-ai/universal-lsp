@@ -254,22 +254,20 @@ EdgeCase of_two(const char* what, const std::string& till, const char* expected)
 
 INSTANTIATE_TEST_SUITE_P(
     PastOneThatIsHereTwice, BaseOrder,
-    ::testing::Values(of_two("Java: it may be built on that one", "implements Gone, Mix",
-                             "candidate"),
-                      of_two("wherever it is written", "implements Mix, Gone", "candidate"),
-                      of_two("and so what is built on it", "implements Near, Mix", "candidate"),
-                      of_two("a library's is not", "implements Far, Mix", "certain"),
-                      of_two("nor what is built on a library's", "implements Next, Mix", "certain"),
-                      EdgeCase{"Swift: a protocol that is here twice",
-                               {{"Sources/App/a.swift",
-                                 "protocol Mix {}\nextension Mix { func shut() {} }\n"},
-                                {"Sources/App/b.swift", "protocol Gone: Mix {}\n"},
-                                {"Sources/App/c.swift", "protocol Gone {}\n"},
-                                {"Sources/App/d.swift",
-                                 "struct Till: Gone, Mix { func go() { shut() } }\n"}},
-                               "Sources/App/d.swift:Till.go",
-                               "Sources/App/a.swift:Mix.shut",
-                               "candidate"}));
+    ::testing::Values(
+        of_two("Java: it may be built on that one", "implements Gone, Mix", "candidate"),
+        of_two("wherever it is written", "implements Mix, Gone", "candidate"),
+        of_two("and so what is built on it", "implements Near, Mix", "candidate"),
+        of_two("a library's is not", "implements Far, Mix", "certain"),
+        of_two("nor what is built on a library's", "implements Next, Mix", "certain"),
+        EdgeCase{"Swift: a protocol that is here twice",
+                 {{"Sources/App/a.swift", "protocol Mix {}\nextension Mix { func shut() {} }\n"},
+                  {"Sources/App/b.swift", "protocol Gone: Mix {}\n"},
+                  {"Sources/App/c.swift", "protocol Gone {}\n"},
+                  {"Sources/App/d.swift", "struct Till: Gone, Mix { func go() { shut() } }\n"}},
+                 "Sources/App/d.swift:Till.go",
+                 "Sources/App/a.swift:Mix.shut",
+                 "candidate"}));
 
 // What an interface has in the place of another's hides that one, whichever a class names first.
 const std::string kRefined = "interface Mix { default void shut() {} default void turn() {} }\n"

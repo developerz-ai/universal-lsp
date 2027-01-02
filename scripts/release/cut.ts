@@ -13,6 +13,7 @@ import type { GitHub } from 'release-please';
 import { byVersion } from '../lib/changelog.ts';
 import { call, type Deps, GhError, query, type Repo, read } from '../lib/gh.ts';
 import { EXIT } from '../lib/pr-checks.ts';
+import { MANIFEST } from '../lint/version-sync.ts';
 import { CONFIG, type ReleaseConfig, staleReleaseAs, tagFor } from './release-as-check.ts';
 
 /** Who the token of a workflow run is. */
@@ -182,11 +183,11 @@ export async function releasePulls(deps: ReleaseDeps, repo: Repo, token: string,
   return EXIT.ok;
 }
 
-/** What runs at a tag. First what release.yml waits for, last what nothing waits for: the benches. */
+/** What nothing waits for: a release may be public before one of these was started. */
+const BENCHES = ['micro.yml', 'perf.yml'];
+/** What runs at a tag. First what release.yml waits for, last the benches. */
 export const runsAt = (tag: string): string[] =>
-  tag.startsWith('v')
-    ? ['rust-truth.yml', 'deep.yml', 'release.yml', 'micro.yml', 'perf.yml']
-    : ['release.yml'];
+  tag.startsWith('v') ? ['rust-truth.yml', 'deep.yml', 'release.yml', ...BENCHES] : ['release.yml'];
 const VERSION_TAG = /^(?:graph-lite-)?v\d/;
 
 /** Whether `workflow` was started at `tag`, however that run ended: a red one is run again by itself. */
@@ -261,18 +262,27 @@ export async function releaseTags(deps: ReleaseDeps, repo: Repo, token: string, 
     const left = at === undefined ? 'tag and draft' : 'draft';
     deps.out(`${of(name) === undefined ? left : 'label as released'}: ${name}, from ${from}`);
   }
+  // The last of each product, where it is public already: release.yml may be through before somebody
+  // comes back for a bench that GitHub refused. Of an older one GitHub has forgotten the runs.
+  const config = await github.getFileJson<ReleaseConfig>(CONFIG, MAIN);
+  const versions = await github.getFileJson<Record<string, string>>(MANIFEST, MAIN);
+  const last = Object.entries(config.packages)
+    .map(([path, product]) => tagFor(product, versions[path] ?? ''))
+    .filter((tag) => of(tag)?.draft === false);
+
   const runs: Array<[string, string]> = [];
-  for (const tag of tags)
+  for (const tag of new Set([...tags, ...last]))
     for (const workflow of runsAt(tag))
-      if (!(await started(deps, repo, workflow, tag))) runs.push([workflow, tag]);
+      if (tags.has(tag) || BENCHES.includes(workflow))
+        if (!(await started(deps, repo, workflow, tag))) runs.push([workflow, tag]);
   for (const [workflow, tag] of runs) deps.out(`start: ${workflow} at ${tag}`);
 
   for (const { number, title } of await openPulls(deps, repo)) {
     const line = `#${number} is not merged, so it gets no tag: ${title}`;
-    if (merged.length + drafts.length > 0) deps.out(line);
+    if (merged.length + drafts.length + runs.length > 0) deps.out(line);
     else why.push(line);
   }
-  if (merged.length + drafts.length + why.length === 0)
+  if (merged.length + drafts.length + runs.length + why.length === 0)
     why.push('no release PR is merged or open. Fix: bin/release pr');
   if (why.length > 0) return refuse(deps, why);
   if (merged.length + runs.length === 0)

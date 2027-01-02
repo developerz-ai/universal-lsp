@@ -94,12 +94,12 @@ touches `tests/graph-lite/` or `docs/graph-lite/` appears in neither.
    body and publishes it as the last step. **When it fails half way, run it again**: it reads what GitHub
    has, and does the rest.
 
-   | It ended with                      | The next run                                                                      |
-   | ---------------------------------- | --------------------------------------------------------------------------------- |
-   | the PR merged, and no tag          | does all of it                                                                    |
-   | the tag, and no draft              | opens the draft; a tag at another commit it refuses                               |
-   | the draft, and the PR not labelled | labels it, and opens no second draft, which GitHub would take                     |
-   | a run that GitHub did not start    | starts the ones that are missing. One that was red is re-run, not started (below) |
+   | It ended with                      | The next run                                                                                                                       |
+   | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+   | the PR merged, and no tag          | does all of it                                                                                                                     |
+   | the tag, and no draft              | opens the draft; a tag at another commit it refuses                                                                                |
+   | the draft, and the PR not labelled | labels it, and opens no second draft, which GitHub would take                                                                      |
+   | a run that GitHub did not start    | starts the ones that are missing, a bench also when the release is public by then. One that was red is re-run, not started (below) |
 
 ### Who makes a release
 

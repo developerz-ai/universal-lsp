@@ -201,10 +201,10 @@ describe('bin/release tag', () => {
     await release('pr');
     const pull = world.pulls.find(({ state, title }) => state === 'open' && /lite/.test(title));
     world.merge(pull as (typeof world.pulls)[number]);
-    world.runs = [];
+    const before = world.runs.length;
     const { code, said } = await release('tag');
     expect(code).toBe(EXIT.ok);
-    expect(world.runs).toEqual([expect.stringMatching(/^release\.yml graph-lite-v/)]);
+    expect(world.runs.slice(before)).toEqual([expect.stringMatching(/^release\.yml graph-lite-v/)]);
     expect(said).toContain(`is not merged, so it gets no tag: ${TITLE}`);
   });
 

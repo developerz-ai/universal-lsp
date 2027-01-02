@@ -180,6 +180,8 @@ struct NameSubject {
     struct FieldOwners {
         std::map<std::string, std::set<std::string>, std::less<>> ours;
         std::map<std::string, std::set<std::string>, std::less<>> others;
+        /// The files with a struct of no name that embeds one of all these: `struct{ meta.Meta }`.
+        std::set<std::uint32_t> unnamed;
     };
 
     /// From any thread (name_embedded.cpp).

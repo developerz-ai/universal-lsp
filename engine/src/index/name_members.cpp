@@ -224,10 +224,11 @@ NameVerdict FileNames::through(const NameSubject& subject, const Place& place,
     // any, and else maybe of a module.
     const bool members = std::ranges::any_of(
         subject.namesakes(), [](const auto& other) { return !other.second.empty(); });
-    // Go's `struct { Till }` has a field of the type's name, no definition of its own.
-    const bool embedded = subject.type && spoken.id() == "go";
-    if (value && !members && (embedded || module_is_value(spoken.id()))) {
-        return NameVerdict::open;
+    // Go's `struct { Till }` has a field of the type's name, no definition of its own: where no
+    // struct is seen to embed the type, nothing is its.
+    const bool field = subject.type && spoken.id() == "go";
+    if (value && !members && (field || module_is_value(spoken.id()))) {
+        return field && !subject.embedded ? NameVerdict::presumed : NameVerdict::open;
     }
     return value && handed_on_whole(subject) ? NameVerdict::presumed : NameVerdict::explained;
 }

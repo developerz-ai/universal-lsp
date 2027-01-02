@@ -135,7 +135,13 @@ const NameSubject::FieldOwners& NameSubject::field_owners(const IndexSnapshot& s
         for (std::size_t i = 0; i < queue.size(); ++i) {
             const auto one = queue[i];
             for (const QueryEdge& e : snap.graph().in(one)) {
-                if (embeds(e)) {
+                if (!embeds(e)) {
+                    continue;
+                }
+                const NodeRef& from = snap.graph().ref(e.node);
+                if (from.row == kNoIndex || !names_type(t.kind[from.row])) {
+                    field_owners_.unnamed.insert(from.file); // what a variable or a function writes
+                } else {
                     add(e.node);
                 }
             }
@@ -172,6 +178,9 @@ std::set<std::string_view> FileNames::packages(std::string_view qualifier, std::
 /// subject.
 bool FileNames::names_others_alone(const NameSubject& subject) {
     const auto& owners = subject.field_owners(snap_);
+    if (owners.unnamed.contains(file_)) {
+        return false;
+    }
     const auto& refs = facts_->refs;
     std::map<std::string_view, std::set<std::string_view>> known; // packages(), by the qualifier
     const auto has = [&](const auto& structs, std::uint32_t ref) {
@@ -201,31 +210,38 @@ bool FileNames::names_others_alone(const NameSubject& subject) {
 /// What the key of a literal or the member at `begin` is to a type that is embedded: `taken` where
 /// the struct it is of has that as a field, `explained` where it has another or none. Where nobody
 /// says which struct that is, `presumed` in a file that names one with another and none with that.
-/// Nothing for any other place, and for a type that none embeds.
+/// Nothing for any other place. Of a type that none embeds it knows what is called alone.
 std::optional<NameVerdict> FileNames::embedded(const NameSubject& subject, const Place& place,
                                                std::uint32_t begin) {
     const bool key = place.kind == Place::Kind::key;
     const bool member = place.kind == Place::Kind::member && !place.receiver.empty();
-    if (!subject.embedded || language_->id() != "go" || (!key && !member)) {
+    if (!subject.type || language_->id() != "go" || (!key && !member)) {
         return std::nullopt;
     }
     const std::string_view receiver = place.receiver;
-    if (member && first_part(receiver) == receiver && !binding(receiver, begin).empty()) {
+    const auto package = [&] { // called what its files say, not what its path ends in: `shop/v2`
+        const Row row = snap_.graph().ref(subject.nodes.front()).row;
+        return std::string_view(snap_.files()[snap_.row_file(row)]->extracted->surface().package);
+    };
+    if (member && first_part(receiver) == receiver &&
+        (!binding(receiver, begin).empty() || receiver == package())) {
         return std::nullopt; // `meta.ObjectMeta`, of the package
     }
-    std::string_view type = key ? receiver : std::string_view{};
+    // `x.Meta()` is a method, for a struct is not called: a `type Meta func()` may be.
     const auto ref = key ? std::nullopt : reference(subject.name, begin);
+    if (ref && facts_->refs.context[*ref] == RefContext::call &&
+        snap_.symbols().kind[snap_.graph().ref(subject.nodes.front()).row] != NodeKind::type) {
+        return NameVerdict::explained;
+    }
+    if (!subject.embedded) {
+        return std::nullopt;
+    }
+    std::string_view type = key ? receiver : std::string_view{};
     if (ref) {
         type = proven_type(subject, *ref);
     }
     type.remove_prefix(std::min(type.find_first_not_of("*&"), type.size()));
     if (type.empty() || type.find_first_of(" []{}()") != std::string_view::npos) {
-        // `x.Meta()` is a method, for a struct is not called: a `type Meta func()` may be.
-        const auto row = snap_.graph().ref(subject.nodes.front()).row;
-        if (ref && facts_->refs.context[*ref] == RefContext::call &&
-            snap_.symbols().kind[row] != NodeKind::type) {
-            return NameVerdict::explained;
-        }
         const auto [named, unasked] = fields_.try_emplace({&subject, std::string{}}, Has::either);
         if (unasked && names_others_alone(subject)) {
             named->second = Has::another;

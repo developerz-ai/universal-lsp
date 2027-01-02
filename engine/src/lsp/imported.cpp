@@ -214,18 +214,19 @@ std::optional<std::vector<Symbol>> module_named(Service& service, const DocView&
 
 std::optional<std::vector<std::string>> imported_files(Service& service, const Context& ctx,
                                                        const DocView& view,
+                                                       std::span<const std::uint32_t> imports,
                                                        const std::stop_token& stop) {
     const FileFacts& facts = view.facts(stop);
     if (facts.language == "python") {
-        return python_files(service, ctx, view, stop);
+        return python_files(service, ctx, view, imports, stop);
     }
     if (!script(facts.language)) {
         return std::nullopt;
     }
     std::vector<std::string_view> specs;
-    specs.reserve(facts.imports.size());
-    for (const auto spec : facts.imports.spec) {
-        specs.push_back(facts.str(spec));
+    specs.reserve(imports.size());
+    for (const auto import : imports) {
+        specs.push_back(facts.str(facts.imports.spec[import]));
     }
     return module_files(service, ctx, specs, stop);
 }

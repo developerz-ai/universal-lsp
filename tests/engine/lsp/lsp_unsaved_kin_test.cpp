@@ -22,6 +22,10 @@ protected:
               {"bay/hull.ts", "export class Hull {\n  heel() { return 1; }\n}\n"
                               "export class Keel extends Hull {\n}\n"
                               "export class Fin extends Keel {\n  heel() { return 2; }\n}\n"},
+              {"bay/deck.ts", "export class Deck { trim() { return 1; } }\n"
+                              "export class Spar extends Deck { trim() { return 2; } }\n"
+                              "export class Boom extends Spar { trim() { return 3; } }\n"
+                              "export class Gaff extends Boom { trim() { return 4; } }\n"},
               {"quay/Base.java", "package quay;\nclass Base {\n  void step(int a) {}\n}\n"},
               {"quay/Mine.java", "package quay;\nclass Mine extends Base {\n}\n"},
               {"quay/Own.java",
@@ -173,6 +177,19 @@ TEST_F(LspUnsavedKin, AMethodThatWasTypedInBetweenHasThoseBelowIt) {
     EXPECT_EQ(implementations(heel), Places{spot("bay/hull.ts", "heel", 1)});
     EXPECT_EQ(implementations(spot("bay/hull.ts", "heel", 1)),
               Places{spot("bay/hull.ts", "heel", 2)});
+}
+
+// And what the index says to override one that is no more overrides the one above that.
+TEST_F(LspUnsavedKin, AMethodBelowOneThatWasDeletedIsOfTheOneAbove) {
+    const auto trim = spot("bay/deck.ts", "trim");
+    const auto first = [&] { return Places{spot("bay/deck.ts", "trim", 1)}; };
+    EXPECT_EQ(implementations(trim), first());
+    edit("bay/deck.ts", "Spar extends Deck { trim() { return 2; } }", "Spar extends Deck { }");
+    EXPECT_EQ(implementations(trim), first()); // the one of `Boom`
+    edit("bay/deck.ts", "Boom extends Spar { trim()", "Boom extends Spar { veer()");
+    EXPECT_EQ(implementations(trim), first()); // the one of `Gaff`
+    edit("bay/deck.ts", "Spar extends Deck { }", "Spar extends Deck { trim() { return 2; } }");
+    EXPECT_EQ(implementations(trim), first());
 }
 
 // No name in the text says what `super(1)` calls: whether it is there still has to be looked at.

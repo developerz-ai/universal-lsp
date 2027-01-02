@@ -72,13 +72,13 @@ protected:
         }
     }
 
-    /// Puts `line` on top of what the editor shows of the file.
-    void type(const std::string& path, const std::string& line) {
-        notify("textDocument/didChange",
-               R"({"textDocument":{"uri":")" + uri(path) +
-                   R"(","version":2},"contentChanges":[{"range":{"start":)" + position(0, 0) +
-                   R"(,"end":)" + position(0, 0) + R"(},"text":)" + json_string(line + "\n") +
-                   "}]}");
+    /// Puts `line` on top of what the editor shows of the file, as its `version`.
+    void type(const std::string& path, const std::string& line, int version = 2) {
+        notify("textDocument/didChange", R"({"textDocument":{"uri":")" + uri(path) +
+                                             R"(","version":)" + std::to_string(version) +
+                                             R"(},"contentChanges":[{"range":{"start":)" +
+                                             position(0, 0) + R"(,"end":)" + position(0, 0) +
+                                             R"(},"text":)" + json_string(line + "\n") + "}]}");
     }
 
     /// The steps of a request, asked once before: what is read once for all of them is no part of
@@ -220,6 +220,35 @@ TEST_F(LspSteps, TheHighlightsOfANameThatIsAlsoALocal) {
         return taken;
     };
     EXPECT_LE(growth(cost, 100), linear);
+}
+
+// At each file that an answer comes to it asks whether an editor has that open. With 200 documents
+// open who uses a function of 400 files took 64 ms, and 9 ms with one.
+TEST_F(LspSteps, TheReferencesInManyFilesBesideManyOpenDocuments) {
+    load(25, [&](const std::string& in, int n) {
+        put(in + "port.ts", "export function dock() { return 1; }\n");
+        for (int i = 0; i < n; ++i) {
+            put(in + "user" + std::to_string(i) + ".ts",
+                "import { dock } from './port';\nexport const moor = dock();\n");
+            put(in + "idle" + std::to_string(i) + ".ts", "export const idle = 1;\n");
+            put(in + "calm" + std::to_string(i) + ".ts", "export const calm = 1;\n");
+        }
+    });
+    const auto cost = [&](int n) {
+        const auto path = directory(n) + "port.ts";
+        show(path);
+        for (int i = 0; i < n; ++i) {
+            show(directory(n) + "idle" + std::to_string(i) + ".ts");
+            show(directory(n) + "calm" + std::to_string(i) + ".ts");
+        }
+        const auto [reply, taken] =
+            measured("textDocument/references", R"({"textDocument":{"uri":")" + uri(path) +
+                                                    R"("},"position":)" + position(0, 17) +
+                                                    R"(,"context":{"includeDeclaration":false}})");
+        EXPECT_EQ(reply.result().elements().size(), static_cast<std::size_t>(n) * 2);
+        return taken;
+    };
+    EXPECT_LE(growth(cost, 25), linear);
 }
 
 // A buffer that is not saved, whose functions each import the name for themselves.
@@ -375,6 +404,38 @@ TEST_F(LspSteps, WhoCallsAFunctionReadsNoModuleThatHasItsOwnOfWhatItGives) {
     const auto saved = cost();
     type("all.ts", "// said");
     EXPECT_LE(cost(), 3 * saved);
+}
+
+// A file imports more than it calls, and each import was followed as soon as one of them was
+// called: with ten files of Python edited, of 120 imports each, who calls a function took 3.5 ms
+// for that, and 0.75 ms without.
+TEST_F(LspSteps, WhoCallsAFunctionFollowsTheImportsOfWhatIsCalledAlone) {
+    constexpr int modules = 200;
+    put("quay.ts", "export function dock() { return 1; }\n");
+    for (int i = 0; i < modules; ++i) {
+        put("part" + std::to_string(i) + ".ts",
+            "export function moor" + std::to_string(i) + "() { return 1; }\n");
+    }
+    put("all.ts", "import { dock } from './quay';\n" +
+                      lines(modules,
+                            [](const auto& i) {
+                                return "import { moor" + i + " } from './part" + i + "';";
+                            }) +
+                      "export function all() {\n  dock();\n  return [\n" +
+                      lines(modules, [](const auto& i) { return "    moor" + i + ","; }) +
+                      "  ];\n}\n");
+    start();
+    settle_index();
+    show("quay.ts");
+    show("all.ts", "// said");
+    const auto cost = [&] {
+        const auto [reply, taken] = measured("callHierarchy/incomingCalls", item("quay.ts", 0, 17));
+        EXPECT_EQ(reply.result().elements().size(), 1U);
+        return taken;
+    };
+    const auto none = cost();
+    type("all.ts", "moor0();", 3);
+    EXPECT_LE(2 * cost(), 3 * none);
 }
 
 } // namespace

@@ -10,6 +10,7 @@
 #include "lsp/ends.hpp"
 #include "lsp/imported.hpp"
 #include "lsp/module_exports.hpp"
+#include "lsp/other_names.hpp"
 #include "lsp/rename_family.hpp"
 #include "lsp/rename_local.hpp"
 #include "lsp/rename_modules.hpp"
@@ -449,7 +450,7 @@ std::vector<Edit> edits_elsewhere(Service& service, Places& texts,
             if (document.file) {
                 shown.insert(*document.file);
             }
-            if (document.view->text().find(symbol.name) == std::string::npos) {
+            if (!may_use(document.view->text(), symbol.name, language)) {
                 continue;
             }
             Asked ask = asked_of(service, folder, snap, document, stop);

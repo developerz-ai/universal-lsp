@@ -243,8 +243,13 @@ void DiagnosticsPublisher::schedule(ViewPtr view) {
 
 void DiagnosticsPublisher::forget(const std::string& uri) {
     const std::scoped_lock lock(wake_->mutex);
+    drop(uri);
+}
+
+void DiagnosticsPublisher::drop(const std::string& uri) {
     pending_.erase(uri);
     owed_.erase(uri);
+    std::erase(unopened_, uri);
     if (publishing_ == uri) {
         publishing_.reset();
     }
@@ -262,6 +267,13 @@ void DiagnosticsPublisher::told(ViewPtr view, Told told, std::uint64_t seen) {
         std::string uri = view->uri();
         pending_.erase(uri);
         owed_.erase(uri);
+        std::erase(unopened_, uri);
+        if (!view->client_version()) {
+            unopened_.push_back(uri);
+        }
+        if (unopened_.size() > most_unopened) {
+            drop(std::string(unopened_.front()));
+        }
         (late ? pending_ : owed_)
             .emplace(std::move(uri), Pending{std::move(view), wake_->due, std::move(told)});
         ++wake_->generation;
@@ -283,6 +295,7 @@ void DiagnosticsPublisher::forget_all() {
     const std::scoped_lock lock(wake_->mutex);
     pending_.clear();
     owed_.clear();
+    unopened_.clear();
     publishing_.reset();
 }
 

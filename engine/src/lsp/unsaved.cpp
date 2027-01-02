@@ -5,7 +5,9 @@
 #include "lsp/ends.hpp"
 #include "lsp/in_sight.hpp"
 #include "lsp/members.hpp"
+#include "lsp/other_names.hpp"
 #include "lsp/owners.hpp"
+#include "lsp/told.hpp"
 #include "lsp/unsaved_documents.hpp"
 
 #include <algorithm>
@@ -22,63 +24,6 @@
 #include <vector>
 
 namespace ulsp::lsp::detail {
-namespace {
-
-/// What the index says of one reference of a buffer that is as it was.
-enum class Told : std::uint8_t {
-    another, // it means another symbol than the one asked about
-    guess,
-    proven,
-};
-
-/// What the index has of a symbol in a file, for told().
-class Sites {
-public:
-    explicit Sites(std::span<const indexer::ReferenceSite> sites) {
-        for (const auto& site : sites) {
-            proven_.emplace(site.begin, site.certain);
-            if (site.shared) {
-                shared_.insert(site.begin);
-            }
-        }
-    }
-
-    /// Of a reference that is as `were` were.
-    Told told(const Compared::Alike& were) const {
-        std::optional<Told> all;
-        for (const auto begin : were) {
-            const auto site = proven_.find(begin);
-            const auto one = site == proven_.end() ? Told::another
-                             : site->second        ? Told::proven
-                                                   : Told::guess;
-            if (all.value_or(one) != one) {
-                return Told::guess;
-            }
-            all = one;
-        }
-        return all.value_or(Told::another);
-    }
-
-    /// Whether another place of its code is proven, and of one that is as `were` were only the text
-    /// says what it means: `this.exists = file.exists()`.
-    bool of_the_text(const Compared::Alike& were) const {
-        return std::ranges::all_of(were, [&](auto begin) { return shared_.contains(begin); });
-    }
-
-    /// Whether the index has each for a guess, and no proof beside it in its code.
-    bool guesses(const Compared::Alike& were) const {
-        return std::ranges::all_of(were, [&](auto begin) {
-            const auto site = proven_.find(begin);
-            return site != proven_.end() && !site->second && !shared_.contains(begin);
-        });
-    }
-
-private:
-    std::map<std::uint32_t, bool> proven_; // by where it begins
-    std::set<std::uint32_t> shared_;       // indexer::ReferenceSite::shared
-};
-
-} // namespace
 
 std::vector<Symbol> proven_by_text(const Asked& ask, const Cursor& cursor) {
     constexpr std::size_t kFew = 8;
@@ -261,7 +206,7 @@ public:
 
     /// Whether `ref` means the symbol; `left_out`: to the index it does not. nullopt: nobody says.
     std::optional<bool> operator()(std::uint32_t ref, bool left_out) {
-        const auto cursor = ask_.cursor(ref);
+        const auto cursor = ask_.cursor(ref, symbol_.name);
         if (in_a_string(ask_.view->tree(), cursor.begin)) {
             return names_it(path_of(ask_.facts, ref));
         }
@@ -342,8 +287,9 @@ std::vector<LiveUse> live_uses(Asked& ask, const Symbol& symbol,
     std::vector<std::size_t> at;   // each one's index among the uses
     std::set<std::size_t> edged;   // those of `untold` that the index has an edge for
     std::set<std::size_t> guessed; // and those that it guessed, which say less than they look like
+    std::set<std::size_t> had;     // and those that it has one for where the same was written
     for (std::uint32_t r = 0; r < live.refs.size(); ++r) {
-        if (live.refs.keyword_owner(r) != nullptr || live.written(r) != symbol.name) {
+        if (live.refs.keyword_owner(r) != nullptr || !writes(live, r, symbol.name)) {
             continue;
         }
         const auto* const were = compared->as(r);
@@ -361,9 +307,13 @@ std::vector<LiveUse> live_uses(Asked& ask, const Symbol& symbol,
         const bool asked =
             were != nullptr && told.at(were) == Told::guess && its.of_the_text(*were);
         if (were == nullptr || asked) {
-            const auto* like = !asked && compared->same_names() ? compared->written_as(r) : nullptr;
+            const auto* like = asked ? nullptr : compared->written_as(r);
             if (asked) {
                 edged.insert(untold.size());
+            } else if (like != nullptr && !compared->same_names()) {
+                if (its.told(*like) != Told::another) {
+                    had.insert(untold.size());
+                }
             } else if (like != nullptr) {
                 const auto [known, fresh] = guesses.try_emplace(like, false);
                 known->second = fresh ? its.guesses(*like) : known->second;
@@ -398,7 +348,8 @@ std::vector<LiveUse> live_uses(Asked& ask, const Symbol& symbol,
         // `(' '):open()`: it is as good a guess as it was.
         const bool guess = guessed.contains(i);
         use.certain = said.value_or(false);
-        use.open = !said && !guess;
+        // An overload was typed: `open(1)` may be of that one by now, or still of this.
+        use.open = !said && !guess && !(anew && had.contains(i));
         use.by_text = use.certain && !subject;
         anothers[at[i]] = said == false && !guess;
     }

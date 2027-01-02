@@ -3,9 +3,11 @@
 #include "analysis/extract/code_words.hpp"
 #include "analysis/parse/node_parts.hpp"
 #include "index/name_syntax.hpp"
+#include "lsp/other_names.hpp"
 
 #include <algorithm>
 #include <map>
+#include <set>
 #include <utility>
 
 namespace ulsp::lsp::detail {
@@ -120,13 +122,13 @@ std::vector<Spelled> spelled_in(Asked& ask, std::string_view name) {
     const FileFacts& facts = ask.facts;
     const std::string_view text = view.text();
     std::vector<Spelled> out;
-    if (name.empty() || view.language() == nullptr || text.find(name) == std::string_view::npos) {
+    if (name.empty() || view.language() == nullptr || !may_use(text, name, facts.language)) {
         return out;
     }
     std::map<std::uint32_t, std::uint32_t> refs; // by where the name begins
     for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
-        if (facts.written(r) == name && facts.refs.keyword_owner(r) == nullptr) {
-            refs.try_emplace(identifier_in(text, facts.refs.range[r].bytes, name).begin, r);
+        if (writes(facts, r, name) && facts.refs.keyword_owner(r) == nullptr) {
+            refs.try_emplace(ask.cursor(r).begin, r);
         }
     }
     std::map<std::uint32_t, std::uint32_t> defs;
@@ -147,16 +149,11 @@ std::vector<Spelled> spelled_in(Asked& ask, std::string_view name) {
         each.how = how;
         return each;
     };
-    for (auto at = text.find(name); at != std::string_view::npos; at = text.find(name, at + 1)) {
-        const auto begin = static_cast<std::uint32_t>(at);
-        const auto end = begin + static_cast<std::uint32_t>(name.size());
-        if (!indexer::whole_word(text, begin, end)) {
-            continue;
-        }
+    const auto visit = [&](std::uint32_t begin, std::uint32_t end) {
         if (const auto def = defs.find(begin); def != defs.end()) {
             add({Cursor::Kind::definition, def->second, std::string(name), begin, end, def->second},
                 Spelled::How::bare);
-            continue;
+            return;
         }
         const auto place = syntax.at(begin, end);
         Spelled* added = nullptr;
@@ -164,7 +161,7 @@ std::vector<Spelled> spelled_in(Asked& ask, std::string_view name) {
             const auto how = in_a_string(tree, begin)                      ? Spelled::How::quoted
                              : facts.refs.receiver[ref->second].length > 0 ? Spelled::How::member
                                                                            : Spelled::How::bare;
-            added = &add(ask.cursor(ref->second), how);
+            added = &add(ask.cursor(ref->second, std::string(name)), how);
         } else if (const auto stands = stands_as(place)) {
             added = &add({Cursor::Kind::word, kNone, std::string(name), begin, end,
                           enclosing_def(facts, begin)},
@@ -181,6 +178,26 @@ std::vector<Spelled> spelled_in(Asked& ask, std::string_view name) {
             added->shorthand = place.shorthand;
             added->handed_out = handed_out(begin, end);
         }
+    };
+    const auto each = [&](std::string_view word, const auto& wanted) {
+        for (auto at = text.find(word); at != std::string_view::npos;
+             at = text.find(word, at + 1)) {
+            const auto begin = static_cast<std::uint32_t>(at);
+            const auto end = begin + static_cast<std::uint32_t>(word.size());
+            if (indexer::whole_word(text, begin, end) && wanted(begin)) {
+                visit(begin, end);
+            }
+        }
+    };
+    each(name, [](std::uint32_t) { return true; });
+    if (const auto other = spelling(name, facts.language); other != name) {
+        std::set<std::uint32_t> known;
+        for (const Spelled& place : out) {
+            known.insert(place.cursor.begin);
+        }
+        // `level` by itself is another name than `level=`.
+        each(other, [&](std::uint32_t at) { return refs.contains(at) && !known.contains(at); });
+        std::ranges::stable_sort(out, {}, [](const Spelled& place) { return place.cursor.begin; });
     }
     return out;
 }

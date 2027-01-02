@@ -4,6 +4,7 @@
 #include "analysis/graph/vocabulary.hpp"
 #include "engine/index/callers.hpp"
 #include "engine/index/reference_sites.hpp"
+#include "lsp/compared.hpp"
 #include "lsp/ends.hpp"
 #include "lsp/import_names.hpp"
 
@@ -56,6 +57,14 @@ bool means_another(Asked& ask, std::uint32_t ref, const std::vector<std::uint32_
     });
 }
 
+/// Whether reference `ref` of the buffer of `ask` is a member of something, and the indexed text
+/// has none of its name on the same there: `b.level` in place of `a.level`. What `x().level` is
+/// called on it does not say, and there it is as good as it was.
+bool on_another_value(const Asked& ask, std::uint32_t ref) {
+    return ask.record != nullptr && ask.facts.refs.receiver[ref].length != 0 &&
+           ask.view->compared(ask.record, ask.stop)->written_as(ref) == nullptr;
+}
+
 /// How definition `def` of `facts` writes any of `words`, but where `left_out(ref)`.
 std::set<RefContext> ways_of(const FileFacts& facts, std::uint32_t def,
                              const std::set<std::string>& words, const auto& left_out) {
@@ -100,7 +109,7 @@ bool still_calls(const indexer::IndexSnapshot& snap, std::uint32_t source, Asked
     if (!words.empty()) {
         const auto before = ways_of(indexed, from, words, [](std::uint32_t) { return false; });
         const auto now = ways_of(ask.facts, def, words, [&](std::uint32_t each) {
-            return means_another(ask, each, targets);
+            return means_another(ask, each, targets) || on_another_value(ask, each);
         });
         const bool called = std::ranges::any_of(before, [](RefContext way) { return calls(way); });
         return std::ranges::any_of(now, [&](RefContext way) {

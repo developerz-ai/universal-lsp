@@ -180,6 +180,30 @@ TEST_F(LspPullLayers, TheClientAsksAgainOfAFileThatItDidNotOpen) {
     EXPECT_EQ(codes(pull(log_ts_)), both);
 }
 
+// Nobody tells the server of a file that an agent writes, and the editor has it in a tab that it
+// has not read: what the client was told of it holds until the next look.
+TEST_F(LspPullLayers, TheClientAsksAgainWhenAFileThatItDidNotOpenIsWritten) {
+    start_client(kPulls, refreshes_);
+    settle_index();
+    const std::string text = slurp(repo() / "src/log.ts");
+    EXPECT_EQ(codes(pull(log_ts_)), both);
+    const auto written = [&](const std::string& now, const std::vector<std::string>& said) {
+        const auto before = log_.size();
+        spit(repo() / "src/log.ts", now);
+        settle_index();
+        (void)log_.wait(is_refresh, "the server asks the client to ask again", before);
+        EXPECT_EQ(codes(pull(log_ts_)), said);
+    };
+    written("export const log = (1;\n", syntax); // which no index knows
+    written("export const log = 1;\n", none);
+    written(text, both);
+    // Another file says that the import leads nowhere.
+    const auto before = log_.size();
+    fs::remove(repo() / "src/main.ts");
+    settle_index();
+    (void)log_.wait(is_refresh, "the server asks the client to ask again", before);
+}
+
 // An edit takes the warnings away, for they are of the text on the disk; the save, which changes
 // nothing in the buffer, has them back. A client that asks after edits alone would not see them
 // again.
@@ -282,6 +306,34 @@ TEST_F(LspToldDocuments, AreLookedAtAtEachEventAfterTheirAnswer) {
         const std::scoped_lock lock(mutex_);
         looked_.clear();
     }
+}
+
+// A client may ask of every file of a repository, and never say that it is done with one.
+TEST_F(LspToldDocuments, TheFilesThatNobodyOpenedAreTheLastFew) {
+    const auto file = [](std::size_t nth) { return "untitled:" + std::to_string(nth); };
+    const auto unopened = [](const std::string& doc_uri) {
+        return std::make_shared<const lsp::detail::DocView>(
+            doc_uri, std::nullopt, nullptr, std::nullopt, std::string(),
+            analysis::parse::TreeHandle{},
+            lsp::detail::Languages(std::shared_ptr<void>(),
+                                   &analysis::parse::LanguageRegistry::builtin()));
+    };
+    publisher_->told(document("untitled:open"), {}, publisher_->events());
+    for (std::size_t i = 0; i < Publisher::most_unopened; ++i) {
+        publisher_->told(unopened(file(i)), {}, publisher_->events());
+    }
+    publisher_->told(unopened(file(0)), {}, publisher_->events()); // again: it is the last now
+    publisher_->told(unopened(file(Publisher::most_unopened)), {}, publisher_->events());
+    publisher_->index_completed()();
+    for (std::size_t i = 0; i <= Publisher::most_unopened; ++i) {
+        EXPECT_TRUE(i == 1 || looked_at(file(i))) << i;
+    }
+    EXPECT_TRUE(looked_at("untitled:open"));
+    publisher_->schedule(document("untitled:behind"));
+    clock_.advance(delay_);
+    ASSERT_TRUE(looked_at("untitled:behind"));
+    const std::scoped_lock lock(mutex_);
+    EXPECT_FALSE(looked_.contains(file(1)));
 }
 
 // Closed, or asked for again, while it is looked at: nobody waits for what that finds.

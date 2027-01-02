@@ -2,6 +2,7 @@
 
 #include "analysis/extract/code_words.hpp"
 #include "engine/core/hash.hpp"
+#include "engine/index/disk_looks.hpp"
 #include "engine/index/queries.hpp"
 #include "index/place_verdict.hpp"
 #include "index/single_refs.hpp"
@@ -11,6 +12,7 @@
 #include "lsp/led_files.hpp"
 #include "lsp/may_mean.hpp"
 #include "lsp/members.hpp"
+#include "lsp/other_names.hpp"
 #include "lsp/owners.hpp"
 #include "lsp/receivers.hpp"
 #include "lsp/unsaved.hpp"
@@ -229,6 +231,25 @@ std::vector<Site> unsaved_uses(Service& service, Places& places, const Symbol& s
     return out;
 }
 
+std::vector<Site> uses_of_its_old_name(Service& service, Places& places, const Symbol& symbol,
+                                       const std::string& old_name, const std::stop_token& stop) {
+    std::vector<Site> out;
+    const auto snap = symbol.folder ? symbol.folder->snapshot(stop) : nullptr;
+    if (!snap) {
+        return out;
+    }
+    Symbol before = symbol;
+    before.name = old_name;
+    Uses uses(service, before, *snap, stop);
+    for (const auto& document : unsaved_documents(service, symbol.folder, *snap, uses.language())) {
+        if (!document.file) {
+            add_written(uses, places, asked_of(service, symbol.folder, snap, document, stop),
+                        old_name, true, out);
+        }
+    }
+    return out;
+}
+
 std::vector<Site> uses_ahead(Service& service, Places& places, const Symbol& symbol,
                              const std::stop_token& stop) {
     std::vector<Site> out;
@@ -251,16 +272,33 @@ std::vector<Site> uses_ahead(Service& service, Places& places, const Symbol& sym
     }
     const auto& languages = snap->languages();
     const auto family = languages.family(uses.language());
+    indexer::DiskLooks looks;
     for (std::uint32_t f = 0; f < snap->files().size(); ++f) {
         const auto& record = *snap->files()[f];
         if (record.is_config() || changed.contains(f) ||
-            languages.family(record.extracted->summary().language) != family ||
-            !analysis::extract::may_have(record.extracted->beside().words, symbol.name)) {
+            languages.family(record.extracted->summary().language) != family) {
             continue;
         }
         if (stop.stop_requested()) {
             throw core::Cancelled("lsp references", "stopped while files were read",
                                   "none: the request was cancelled");
+        }
+        if (!looks.as_indexed(*snap, symbol.folder->root, f)) {
+            const auto now = places.file(*symbol.folder, record.path);
+            if (!now || !may_use(now->locator->text(), symbol.name, uses.language())) {
+                continue; // it is gone from the disk, or has no use of it
+            }
+            if (now->content != record.content) {
+                // It was written since: nothing that the index has of it says what it may mean.
+                for (const auto& anew : as_new(service, symbol.folder, snap, {f})) {
+                    add_written(uses, places, asked_of(service, symbol.folder, snap, anew, stop),
+                                symbol.name, false, out);
+                }
+                continue;
+            }
+        }
+        if (!analysis::extract::may_have(record.extracted->beside().words, symbol.name)) {
+            continue;
         }
         const FileFacts& facts = record.extracted->facts();
         const auto* language = languages.find(facts.language);
@@ -271,7 +309,7 @@ std::vector<Site> uses_ahead(Service& service, Places& places, const Symbol& sym
         indexer::ProvenOf proven(*snap, f, symbol.name);
         Places::Text text{};
         for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
-            if (facts.written(r) != symbol.name || facts.refs.keyword_owner(r) != nullptr ||
+            if (!writes(facts, r, symbol.name) || facts.refs.keyword_owner(r) != nullptr ||
                 !proven.of(r, facts.refs.enclosing[r]).empty()) {
                 continue;
             }
@@ -281,14 +319,6 @@ std::vector<Site> uses_ahead(Service& service, Places& places, const Symbol& sym
                     break; // it is gone from the disk
                 }
                 text = std::move(*loaded);
-                if (core::hash128(text.locator->text()) != record.content) {
-                    // It was written since, and no place in it is where the index has it.
-                    for (const auto& now : as_new(service, symbol.folder, snap, {f})) {
-                        add_written(uses, places, asked_of(service, symbol.folder, snap, now, stop),
-                                    symbol.name, false, out);
-                    }
-                    break;
-                }
             }
             const std::string_view written = text.locator->text();
             if (uses.may_mean({facts, ctx, written, language->rules(), !held}, r)) {

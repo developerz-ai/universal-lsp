@@ -50,6 +50,8 @@ public:
 
     /// What the cursor is on at reference `ref` of the document.
     Cursor cursor(std::uint32_t ref) const;
+    /// The same where that writes what is called `name`, by writes(): `level=` at `till.level = 1`.
+    Cursor cursor(std::uint32_t ref, std::string name) const;
 
     Service& service;
     const ViewPtr view;

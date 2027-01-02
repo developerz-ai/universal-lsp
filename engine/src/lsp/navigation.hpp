@@ -16,6 +16,7 @@
 #ifndef ULSP_ENGINE_SRC_LSP_NAVIGATION_HPP
 #define ULSP_ENGINE_SRC_LSP_NAVIGATION_HPP
 
+#include "engine/core/hash.hpp"
 #include "engine/index/index_snapshot.hpp"
 #include "engine/index/name_uses.hpp"
 #include "engine/index/reference_sites.hpp"
@@ -78,10 +79,11 @@ struct Symbol {
     // A keyword binding is proof about the indexed revision of the callee.
     bool requires_exact_text = false;
     // A Python parameter (a FileFacts::params row, not a definition): of
-    // `view`'s facts when set, else of snapshot file `param_file`. When both
-    // are set the buffer is the indexed text, so the rows agree.
+    // `view`'s facts when set, else of snapshot file `param_file`.
     std::uint32_t param = kNone;
     std::uint32_t param_file = kNone;
+    // That parameter in the indexed text of `param_file`.
+    std::uint32_t param_indexed = kNone;
     // A local or a parameter of `view`; `def` is set when it is a definition too.
     std::optional<Local> local = std::nullopt;
     // A syntax-only declaration with no named definition row.
@@ -130,6 +132,14 @@ Row indexed_row(const indexer::IndexSnapshot& snap, std::uint32_t file, const Fi
 Row indexed_row(const indexer::IndexSnapshot& snap, std::uint32_t file, const DocView& view,
                 std::uint32_t def, const std::stop_token& stop);
 
+/// Parameter `parameter` of an indexed file in the document `view` of it: of the same function, and
+/// bound by a label if it was. kNone: that has it no more.
+std::uint32_t live_param(const indexer::IndexSnapshot& snap, indexer::ParameterRef parameter,
+                         const DocView& view, const std::stop_token& stop);
+/// The same the other way round: what `param` of the document `view` is in file `file`.
+std::uint32_t indexed_param(const indexer::IndexSnapshot& snap, std::uint32_t file,
+                            const DocView& view, std::uint32_t param, const std::stop_token& stop);
+
 /// `symbol` is a definition of `view` that the bare name at `cursor` does not see: `run()` below
 /// `check(function run() {})`.
 bool out_of_sight(const Symbol& symbol, const DocView& view, const Cursor& cursor,
@@ -171,6 +181,8 @@ public:
     struct Text {
         std::string uri;
         const Locator* locator = nullptr;
+        /// Of the text: a file of the index that has the same is this text.
+        core::Hash128 content{};
         /// Of the client's document; nullopt when this is the file on disk.
         std::optional<std::int64_t> version = std::nullopt;
     };
@@ -179,17 +191,23 @@ public:
     /// nullopt when the file is unreadable.
     std::optional<Text> file(const Folder& folder, std::string_view relative);
 
+    /// How many bytes of files it holds, for as long as it is there.
+    std::size_t held() const noexcept { return held_; }
+
 private:
     struct Owned {
-        explicit Owned(std::string bytes) : text(std::move(bytes)), locator(text) {}
+        explicit Owned(std::string bytes)
+            : text(std::move(bytes)), locator(text), content(core::hash128(text)) {}
 
         std::string text;
         Locator locator;
+        core::Hash128 content;
     };
 
     Service& service_;
     std::vector<ViewPtr> views_;
     std::map<std::string, std::unique_ptr<Owned>, std::less<>> disk_;
+    std::size_t held_ = 0;
 };
 
 /// Where a symbol's definition is.
@@ -218,6 +236,8 @@ struct Site {
     bool overloaded = false; // as LiveUse::overloaded
 };
 
+struct UsesOfMany; // uses_of_many.hpp
+
 /// The scoped variable that `symbol` is in the file that declares it, open or on disk:
 /// what proves its uses there. nullopt when it is none.
 std::optional<Local> own_local(Service& service, const Symbol& symbol, const std::stop_token& stop);
@@ -225,15 +245,18 @@ std::optional<Local> own_local(Service& service, const Symbol& symbol, const std
 /// Where `symbol` is used: the index's reference sites, with each open
 /// file's re-read from its buffer (live_uses), and those of the documents that the index has not
 /// (unsaved_uses). For a symbol only in an open document, the uses in all of them, and what the
-/// index has of it under the name that it had. The declaration first when asked for.
+/// index has of it under the name that it had. The declaration first when asked for. `many`: of
+/// several symbols, `symbol` among them.
 std::vector<Site> references(Service& service, Places& places, const Symbol& symbol,
-                             bool include_declaration, const std::stop_token& stop);
+                             bool include_declaration, const std::stop_token& stop,
+                             UsesOfMany* many = nullptr);
 
-/// The uses of `symbol` that spell another name, so no rename of it may touch them: where
-/// an instance is made of the type it is a constructor of, and where an import gives it
-/// another name (indexer::construction_sites, alias_sites).
-std::vector<Site> uses_by_other_names(Service& service, Places& places, const Symbol& symbol,
-                                      const std::stop_token& stop);
+/// The same, and the uses of `symbol` that spell another name, so no rename of it may touch them:
+/// where an instance is made of the type it is a constructor of, and where an import gives it
+/// another name (indexer::construction_sites, alias_sites). What an editor lists, and counts.
+std::vector<Site> all_uses(Service& service, Places& places, const Symbol& symbol,
+                           bool include_declaration, const std::stop_token& stop,
+                           UsesOfMany* many = nullptr);
 
 /// How the text is searched for the symbol's name: an open document's from its buffer.
 indexer::NameScan name_scan(Service& service, const Symbol& symbol, std::size_t limit,

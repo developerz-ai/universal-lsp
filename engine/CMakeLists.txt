@@ -540,7 +540,9 @@ add_library(ulsp_index
     src/lsp/alike_defs.cpp
     src/lsp/assist.cpp
     src/lsp/built_on.cpp
+    src/lsp/callees.cpp
     src/lsp/calls.cpp
+    src/lsp/calls_written.cpp
     src/lsp/compared.cpp
     src/lsp/completion.cpp
     src/lsp/def_like.cpp
@@ -606,6 +608,7 @@ add_library(ulsp_index
     src/lsp/unsaved.cpp
     src/lsp/unsaved_documents.cpp
     src/lsp/unsaved_uses.cpp
+    src/lsp/uses_of_many.cpp
     src/lsp/wire.cpp
     src/lsp/workspace_edit.cpp
     src/mcp/code_tools.cpp

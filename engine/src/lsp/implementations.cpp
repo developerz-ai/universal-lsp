@@ -146,7 +146,7 @@ private:
     bool add_methods(const Symbol& type, bool below) {
         bool any = false;
         for (Symbol& each : of_name(type)) {
-            if (told(each) && in_line(type.row)) {
+            if (told(each) && in_line(type.row) && !freed(each)) {
                 any = any || has_edge(each);
                 continue;
             }
@@ -237,6 +237,43 @@ private:
             graph.out(snap_->row_node(other.row)), [&](const indexer::QueryEdge& e) {
                 return e.kind == EdgeKind::overrides && graph.canonical(e.node) == its;
             });
+    }
+
+    /// Whether the index has `other` for an override of one that is none by now, and that one, by
+    /// however many such steps, for one of the method: the text says what it overrides then.
+    bool freed(const Symbol& other) const {
+        const auto& graph = snap_->graph();
+        const auto its = graph.canonical(snap_->row_node(method_.row));
+        std::vector<Row> open{other.row};
+        std::set<Row> seen{other.row};
+        while (!open.empty()) {
+            const Row from = open.back();
+            open.pop_back();
+            for (const indexer::QueryEdge& e : graph.out(snap_->row_node(from))) {
+                if (e.kind != EdgeKind::overrides) {
+                    continue;
+                }
+                if (graph.canonical(e.node) == its) {
+                    if (from != other.row) {
+                        return true;
+                    }
+                    continue;
+                }
+                const Row row = graph.ref(e.node).row;
+                if (row != kNoRow && seen.insert(row).second && !stands(row)) {
+                    open.push_back(row);
+                }
+            }
+        }
+        return false;
+    }
+
+    /// Whether the method of an indexed row is there as it was, by its name too.
+    bool stands(Row row) const {
+        const Symbol its = symbol_for_row(service_, method_.folder, snap_, row, true, stop_);
+        return !its.view ||
+               (its.def != kNone && as_indexed(its, stop_) &&
+                its.view->facts(stop_).str(its.view->facts(stop_).defs.name[its.def]) == its.name);
     }
 
     /// What `type` declares by the name of the method.

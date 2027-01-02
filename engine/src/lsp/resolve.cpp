@@ -10,6 +10,7 @@
 #include "lsp/asked.hpp"
 #include "lsp/compared.hpp"
 #include "lsp/included_files.hpp"
+#include "lsp/other_names.hpp"
 #include "lsp/patterns.hpp"
 #include "lsp/unsaved.hpp"
 #include "lsp/unsaved_documents.hpp"
@@ -210,6 +211,12 @@ Cursor Asked::cursor(std::uint32_t ref) const {
             facts.refs.enclosing[ref]};
 }
 
+Cursor Asked::cursor(std::uint32_t ref, std::string name) const {
+    Cursor out = cursor(ref);
+    out.name = std::move(name);
+    return out;
+}
+
 /// The parameter that keyword label `ref` of the document binds, as the index has it of the calls
 /// that stood as the one around it does.
 static std::optional<indexer::ParameterRef> bound_by(const Asked& ask, std::uint32_t ref) {
@@ -259,16 +266,26 @@ std::vector<Symbol> resolve_past_locals(Asked& ask, const Cursor& cursor) {
             if (const auto p = bound_by(ask, cursor.index)) {
                 Symbol target{ctx.folder, ctx.snap, kNoRow, nullptr, kNone, true, cursor.name};
                 target.requires_exact_text = true;
-                target.param = p->parameter;
+                target.param = target.param_indexed = p->parameter;
                 target.param_file = p->file;
-                const auto& indexed = ctx.snap->files()[p->file];
-                target.view = open_view(ask.service, *ctx.folder, indexed->path);
-                if (!target.view || target.view->content() == indexed->content) {
+                target.view = open_view(ask.service, *ctx.folder, ctx.snap->files()[p->file]->path);
+                if (target.view) {
+                    target.param = live_param(*ctx.snap, *p, *target.view, ask.stop);
+                }
+                if (target.param != kNone) {
                     out.push_back(std::move(target));
                 }
             }
         }
         return out;
+    }
+    // `till.level = 1` calls `level=`, where a class has one: an `attr_accessor :level` is `level`.
+    if (cursor.kind == Cursor::Kind::reference && sets(facts, cursor.index) &&
+        cursor.name == facts.written(cursor.index)) {
+        auto setters = resolve_past_locals(ask, ask.cursor(cursor.index, cursor.name + "="));
+        if (std::ranges::any_of(setters, std::logical_not{}, &Symbol::namesake)) {
+            return setters;
+        }
     }
     // What the file itself has of the name, where the place sees it.
     const auto declared_here = [&] {
@@ -375,8 +392,12 @@ std::vector<Symbol> resolve(Asked& ask, const Cursor& cursor) {
         const auto& spans = facts.params.span;
         if (const auto p = std::ranges::find(spans, local->declaration()); p != spans.end()) {
             symbol.param = static_cast<std::uint32_t>(p - spans.begin());
-            if (ask.indexed && ctx.file) {
-                symbol.snap = ctx.snap; // calls that name it (`f(x=1)`) are the index's
+            if (ask.record != nullptr) { // calls that name it (`f(x=1)`) are the index's
+                symbol.param_indexed =
+                    indexed_param(*ctx.snap, *ctx.file, *view, symbol.param, ask.stop);
+            }
+            if (symbol.param_indexed != kNone) {
+                symbol.snap = ctx.snap;
                 symbol.param_file = *ctx.file;
             }
         }

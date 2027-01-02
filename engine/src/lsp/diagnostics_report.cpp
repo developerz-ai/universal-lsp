@@ -32,7 +32,7 @@ rpc::MutVal report(rpc::RequestContext& context, rpc::MutVal items) {
     return result;
 }
 
-/// `view` for who has to know which document it is, and no more: a client may ask of every file.
+/// `view` for who has to know which document it is, and no more: its text may be long.
 ViewPtr without_text(const DocView& view) {
     return std::make_shared<const DocView>(view.uri(), view.path(), nullptr, view.client_version(),
                                            std::string(), analysis::parse::TreeHandle{},
@@ -95,10 +95,10 @@ void register_diagnostics(Service& service, rpc::Dispatcher& dispatcher,
             if (service.client().refreshes_diagnostics) {
                 const auto open = service.documents().find(view->uri());
                 if (open == view) {
-                    publisher.told(view, std::move(index.found), seen);
-                } else if (open == nullptr && !view->client_version() && !index.whole) {
-                    // A file that it did not open: looked at once more, as it is by then.
-                    publisher.told(without_text(*view), std::move(index.found), seen);
+                    publisher.told(view, {std::move(index.found)}, seen);
+                } else if (open == nullptr && !view->client_version()) { // it did not open it
+                    publisher.told(without_text(*view), {std::move(index.found), view->content()},
+                                   seen);
                 }
             }
             return report(context,

@@ -1,6 +1,7 @@
 // L3 navigation: definition, declaration, typeDefinition (best effort),
 // implementation, references, documentHighlight.
 #include "engine/index/reference_sites.hpp"
+#include "lsp/asked.hpp"
 #include "lsp/ends.hpp"
 #include "lsp/features.hpp"
 #include "lsp/imported.hpp"
@@ -166,9 +167,15 @@ rpc::MutVal implementation(Service& service, rpc::RequestContext& context, const
     if (!cursor) {
         return context.out().null();
     }
+    Asked ask(service, view, context.stop());
     std::vector<Symbol> found;
-    for (const Symbol& symbol : resolve(service, view, *cursor, context.stop())) {
-        if (symbol.row != kNoRow || (symbol.view && symbol.def != kNone && !symbol.local)) {
+    for (Symbol& symbol : resolve(ask, *cursor)) {
+        // One that the scopes know as they know a variable is a definition like any other: a class
+        // of Python, one that a function has for itself.
+        if (symbol.local && symbol.def != kNone) {
+            symbol = ask.symbol(symbol.def, symbol.certain, symbol.name);
+        }
+        if (symbol.row != kNoRow || symbol.def != kNone) {
             std::ranges::move(implementations_of(service, symbol, context.stop()),
                               std::back_inserter(found));
         }
@@ -189,9 +196,7 @@ rpc::MutVal find_references(Service& service, rpc::RequestContext& context, cons
     std::vector<Site> sites;
     for (const Symbol& symbol : resolve(service, view, *cursor, context.stop())) {
         context.throw_if_cancelled();
-        std::ranges::move(references(service, places, symbol, declaration, context.stop()),
-                          std::back_inserter(sites));
-        std::ranges::move(uses_by_other_names(service, places, symbol, context.stop()),
+        std::ranges::move(all_uses(service, places, symbol, declaration, context.stop()),
                           std::back_inserter(sites));
         if (symbol.certain) {
             break; // a proven target answers alone; guesses answer together

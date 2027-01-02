@@ -73,6 +73,15 @@ struct DeclaredNames {
     /// Whether `position` is in a statement that imports.
     bool imports(std::uint32_t position) const;
 
+    /// The uses of a variable of the document's names, by position.
+    std::span<const analysis::parse::LocalNames::Use* const> uses(std::uint32_t variable) const;
+
+    /// The statements that import something by `name`.
+    std::span<const analysis::extract::Span> binding(std::string_view name) const;
+
+    /// The references that write `name` as a member of some value, `till.name`.
+    std::span<const std::uint32_t> members(std::string_view name) const;
+
     /// Whether a function or a class of the name, written in a function, stands between `local`
     /// and its use at `offset`: `function f(run) { function run() {} run(); }`.
     bool hide(const analysis::parse::LocalNames::Variable& local, std::uint32_t offset) const;
@@ -83,6 +92,11 @@ private:
     std::unordered_map<std::string_view, std::vector<std::uint32_t>> called_;
     /// By where they begin; each ends where the last of those up to it does.
     std::vector<analysis::extract::Span> imports_;
+    std::unordered_map<std::string_view, std::vector<analysis::extract::Span>> binding_;
+    std::unordered_map<std::string_view, std::vector<std::uint32_t>> members_;
+    /// By variable, those of each from first_[variable] on.
+    std::vector<const analysis::parse::LocalNames::Use*> uses_;
+    std::vector<std::uint32_t> first_;
     /// Where the names begin of what a scope has of a function in it.
     std::map<std::pair<std::string_view, std::uint32_t>, std::vector<std::uint32_t>> taken_;
 };

@@ -34,6 +34,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <span>
 #include <stop_token>
 #include <string>
@@ -184,6 +185,11 @@ public:
     /// The open document, or null.
     ViewPtr find(std::string_view uri) const;
     ViewPtr find_path(const std::filesystem::path& path) const;
+
+    /// How often one was opened or closed. Who reads the documents more than once asks before and
+    /// after: one that was closed and opened again may have the text and the version that it had,
+    /// and the file on the disk was the document in between.
+    std::uint64_t turns() const;
     /// By URI.
     std::vector<ViewPtr> all() const;
     /// What an open one was last, lost or not; null for one that was lost before it had a text.
@@ -220,6 +226,8 @@ private:
     ViewPtr relabel(Live& live, std::int64_t version, std::string_view text, Languages registry);
     ViewPtr publish(Live& live, std::int64_t version);
     Live& live(std::string_view uri);
+    /// Takes `uri` out of `live_`, under the lock.
+    void drop(std::string_view uri);
 
     LanguagesOf languages_;
     Overrides overrides_;
@@ -227,7 +235,11 @@ private:
     // is touched only by its document's lane, outside the lock.
     mutable std::mutex mutex_;
     std::map<std::string, std::unique_ptr<Live>, std::less<>> live_;
+    /// The URIs of `live_` by the file that they name, for an answer asks at each file that it
+    /// comes to whether that is open. A client may spell one file in two ways.
+    std::map<std::filesystem::path, std::set<std::string>> by_path_;
     Lost lost_;
+    std::uint64_t turns_ = 0;
 };
 
 /// Why nothing is said of document `uri`, whose text here is not the editor's.

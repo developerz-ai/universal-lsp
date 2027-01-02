@@ -59,7 +59,7 @@ inline constexpr std::array method_reads{
     MethodReads{"textDocument/diagnostic", Reads::its_own,
                 Claims::nothing}, // the client is told to ask again when there is more
     MethodReads{"textDocument/documentHighlight", Reads::its_own, Claims::nothing},
-    MethodReads{"textDocument/codeLens", Reads::its_own,
+    MethodReads{"textDocument/codeLens", Reads::every,
                 Claims::nothing}, // no count while files are missing
     MethodReads{"textDocument/hover", Reads::every, Claims::what_it_finds_of_a_name},
     MethodReads{"textDocument/signatureHelp", Reads::every, Claims::what_it_finds},

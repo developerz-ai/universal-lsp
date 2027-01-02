@@ -140,8 +140,9 @@ per document, and an edit that changes nothing that is said costs the client not
 A pull has the layer warnings that the index can give at that moment: while it is not complete those of
 what it has read so far, and none of a text that is not saved. When a save or the end of a load has more
 to say of a document, or less, than its client was told, the server sends one
-`workspace/diagnostic/refresh`, to a client that takes it (`workspace.diagnostics.refreshSupport`). Of a
-file that the client asked about and did not open it looks once, when the load has ended.
+`workspace/diagnostic/refresh`, to a client that takes it (`workspace.diagnostics.refreshSupport`). A file
+that the client asked about and did not open is looked at too, and for another text on the disk as well:
+the last 16 of them, for nothing says when such a file is shown no longer.
 `workspace/diagnostic` is not served: a list of every file that does not parse, in a clone of anything,
 is mostly of files that nobody means to fix.
 
@@ -255,7 +256,7 @@ one that no other client uses is unloaded after the grace period.
 | L4   | `signatureHelp`                                             | the callee's signature span, parameters split at top-level commas, active parameter by comma count                                                                                                                                                                                             |
 | L4   | `completion`                                                | behind a member operator the receiver's members, or nothing (below); in an import the modules the workspace knows; nothing in a string or a comment; else locals in scope, file definitions, imported names, workspace symbols by prefix, plugin keywords and snippets (grammar keywords else) |
 | L5   | `documentLink`                                              | each import that leads to a file of the workspace, a `.pyi` too, as the jump at it goes                                                                                                                                                                                                        |
-| L5   | `codeLens`                                                  | `N references` on functions, methods, classes, interfaces and types                                                                                                                                                                                                                            |
+| L5   | `codeLens`                                                  | `N references` on functions, methods, classes, interfaces and types: as many as `references` lists there, in unsaved text too                                                                                                                                                                  |
 
 A C or C++ function, or a C++ class, declared in a header and defined once is one symbol
 ([ADR 0020](../architecture/decisions/0020-one-cpp-function-several-declarations.md)):

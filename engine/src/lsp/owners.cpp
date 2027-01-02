@@ -4,6 +4,7 @@
 #include "engine/index/queries.hpp"
 #include "index/name_subject.hpp"
 #include "lsp/import_names.hpp"
+#include "lsp/imported_python.hpp"
 #include "lsp/unsaved_documents.hpp"
 
 #include <algorithm>
@@ -103,6 +104,10 @@ std::optional<Declared> Owners::lookup(std::string_view path, const Source& from
         return std::nullopt;
     }
     const FileFacts& facts = *from.facts;
+    if (const auto there = facts.language == "python" ? written_in(from) : std::nullopt;
+        there && python_value(service_, *there, facts, first_of(path), stop_)) {
+        return std::nullopt; // whatever class has the name, this is not for certain that one
+    }
     std::optional<std::uint32_t> own;
     for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
         if (facts.str(facts.defs.name[d]) == name && wanted(facts.defs.kind[d]) &&

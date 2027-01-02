@@ -7,11 +7,13 @@
 #include "lsp/ends.hpp"
 #include "lsp/led_files.hpp"
 #include "lsp/navigation.hpp"
+#include "lsp/other_names.hpp"
 #include "lsp/renamed_defs.hpp"
 #include "lsp/type_imports.hpp"
 #include "lsp/unsaved.hpp"
 #include "lsp/unsaved_documents.hpp"
 #include "lsp/unsaved_uses.hpp"
+#include "lsp/uses_of_many.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -30,18 +32,8 @@ using analysis::extract::Span;
 
 /// Where a local is used in its document: every one of them, proven, but for an import that binds
 /// it anew, whose name is the module's: `try: from fast import run` below `def run()`.
-void local_sites(Places& places, const Local& local, const FileFacts& facts,
-                 std::vector<Site>& out) {
-    const auto& imports = facts.imports;
-    std::vector<Span> binding;
-    for (std::uint32_t i = 0; i < imports.size(); ++i) {
-        const auto bound =
-            std::span(imports.bound_names).subspan(imports.first_bound[i], imports.bound_count[i]);
-        if (std::ranges::any_of(
-                bound, [&](const auto& name) { return facts.str(name) == local.meant().name; })) {
-            binding.push_back(imports.range[i].bytes);
-        }
-    }
+void local_sites(Places& places, const Local& local, std::vector<Site>& out) {
+    const auto binding = local.view->declared({}).binding(local.meant().name);
     const auto text = places.doc(local.view);
     const auto declared = local.declaration().begin;
     for (const auto* use : local.uses()) {
@@ -60,11 +52,9 @@ void local_sites(Places& places, const Local& local, const FileFacts& facts,
 void leave_to_scopes(const Local& own, const FileFacts& facts, std::vector<Site>& sites) {
     const auto& name = own.meant().name;
     std::set<std::uint32_t> members;
-    for (std::uint32_t r = 0; r < facts.refs.size() && !own.of_type; ++r) {
-        if (facts.str(facts.refs.name[r]) == name && facts.refs.receiver_is_path[r] == 0 &&
-            !facts.str(facts.refs.receiver[r]).empty()) {
-            members.insert(identifier_in(own.view->text(), facts.refs.range[r].bytes, name).begin);
-        }
+    for (const auto ref :
+         own.of_type ? std::span<const std::uint32_t>{} : own.view->declared({}).members(name)) {
+        members.insert(identifier_in(own.view->text(), facts.refs.range[ref].bytes, name).begin);
     }
     std::erase_if(sites, [&](const Site& site) {
         if (site.text.uri != own.view->uri() || site.declaration) {
@@ -90,7 +80,7 @@ void unmoved_sites(Places& places, const Symbol& symbol,
             checked = site.file;
             const auto& indexed = snap.files()[site.file];
             current = places.file(*symbol.folder, indexed->path);
-            if (current && core::hash128(current->locator->text()) != indexed->content) {
+            if (current && current->content != indexed->content) {
                 current.reset();
             }
         }
@@ -104,37 +94,69 @@ void unmoved_sites(Places& places, const Symbol& symbol,
     }
 }
 
-/// A parameter's uses from the index: the keyword labels bound to it and,
-/// unless its document answered them (`live`), the body's reads.
-void indexed_parameter_sites(Places& places, const Symbol& symbol, bool live,
-                             std::vector<Site>& out) {
-    auto sites = indexer::parameter_sites(*symbol.snap, {symbol.param_file, symbol.param});
+/// A parameter's uses from the index: the keyword labels bound to it and, unless its document
+/// answered them (`live`), the body's reads. What the label of a call in an edited buffer binds
+/// that says itself.
+void indexed_parameter_sites(Service& service, Places& places, const Symbol& symbol, bool live,
+                             const std::stop_token& stop, std::vector<Site>& out) {
+    const indexer::IndexSnapshot& snap = *symbol.snap;
+    auto sites = indexer::parameter_sites(snap, {symbol.param_file, symbol.param_indexed});
     if (live) {
         std::erase_if(sites, [](const auto& site) { return !site.keyword; });
     }
     unmoved_sites(places, symbol, sites, out);
+    for (const auto& document :
+         unsaved_documents(service, symbol.folder, snap,
+                           snap.files()[symbol.param_file]->extracted->summary().language)) {
+        if (document.view->language() == nullptr) {
+            continue;
+        }
+        Asked ask = asked_of(service, symbol.folder, symbol.snap, document, stop);
+        const auto binds_it = [&](const Symbol& each) {
+            return each.param_file == symbol.param_file &&
+                   each.param_indexed == symbol.param_indexed;
+        };
+        for (const auto label : ask.facts.refs.keyword_labels) {
+            if (ask.facts.written(label) == symbol.name &&
+                std::ranges::any_of(resolve_past_locals(ask, ask.cursor(label)), binds_it)) {
+                out.push_back({places.doc(document.view), ask.facts.refs.range[label].bytes, true,
+                               false, false});
+            }
+        }
+    }
 }
 
 /// The files of the index that an editor has another text of, one that writes the symbol's name.
 /// Those that it has not are unsaved_uses()'s.
 std::set<std::uint32_t> changed_files(Service& service, const Symbol& symbol) {
     const indexer::IndexSnapshot& snap = *symbol.snap;
+    const auto language = snap.symbols().language(symbol.row);
     std::set<std::uint32_t> out;
-    for (const auto& document :
-         unsaved_documents(service, symbol.folder, snap, snap.symbols().language(symbol.row))) {
-        if (document.file && document.view->text().find(symbol.name) != std::string::npos) {
+    for (const auto& document : unsaved_documents(service, symbol.folder, snap, language)) {
+        if (document.file && may_use(document.view->text(), symbol.name, language)) {
             out.insert(*document.file);
         }
     }
     return out;
 }
 
+/// What the index has of `symbol`. An edge says that a function uses `total`, not where: `o.total`
+/// beside it is read apart.
+std::vector<indexer::ReferenceSite> settled(Service& service, const Symbol& symbol,
+                                            const std::stop_token& stop, const UsesOfMany* many) {
+    const auto node = symbol.snap->row_node(symbol.row);
+    if (many != nullptr) {
+        if (const auto known = many->settled.find(node); known != many->settled.end()) {
+            return known->second;
+        }
+    }
+    return indexer::settled_sites(*symbol.snap, node, name_scan(service, symbol, 0, stop), false);
+}
+
 void indexed_sites(Service& service, Places& places, const Symbol& symbol,
-                   const std::stop_token& stop, std::vector<Site>& out) {
+                   const std::stop_token& stop, const UsesOfMany* many, std::vector<Site>& out) {
     const indexer::IndexSnapshot& snap = *symbol.snap;
-    // An edge says that a function uses `total`, not where: `o.total` beside it is read apart.
-    const auto sites = indexer::settled_sites(snap, snap.row_node(symbol.row),
-                                              name_scan(service, symbol, 0, stop), false);
+    const auto sites = settled(service, symbol, stop, many);
     auto files = changed_files(service, symbol);
     for (const auto& site : sites) {
         files.insert(site.file);
@@ -163,22 +185,8 @@ void indexed_sites(Service& service, Places& places, const Symbol& symbol,
         if (!text) {
             continue;
         }
-        const FileFacts& facts = snap.files()[file]->extracted->facts();
-        std::vector<bool> found(here.size());
-        for (std::uint32_t ref = 0; ref < facts.refs.size(); ++ref) {
-            const auto begin = facts.refs.range[ref].bytes.begin;
-            const auto at =
-                std::ranges::lower_bound(here, begin, {}, &indexer::ReferenceSite::begin);
-            if (at == here.end() || at->begin != begin ||
-                found[static_cast<std::size_t>(at - here.begin())]) {
-                continue;
-            }
-            found[static_cast<std::size_t>(at - here.begin())] = true;
-            out.push_back({*text,
-                           {at->begin, at->end},
-                           at->certain,
-                           facts.refs.context[ref] == RefContext::write,
-                           false});
+        for (const auto& site : here) {
+            out.push_back({*text, {site.begin, site.end}, site.certain, site.write, false});
         }
     }
 }
@@ -212,17 +220,16 @@ void moved_sites(const DocView& open, const Places::Text& text, const indexer::R
     }
 }
 
-} // namespace
-
-std::vector<Site> uses_by_other_names(Service& service, Places& places, const Symbol& symbol,
-                                      const std::stop_token& stop) {
-    std::vector<Site> out;
+/// The uses of `symbol` that spell another name.
+void uses_by_other_names(Service& service, Places& places, const Symbol& symbol,
+                         const std::stop_token& stop, UsesOfMany* many, std::vector<Site>& out) {
     if (!symbol.snap || symbol.row == kNoRow) {
-        return out;
+        return;
     }
     const auto node = symbol.snap->row_node(symbol.row);
-    for (const auto& sites : {indexer::construction_sites(*symbol.snap, node),
-                              indexer::alias_sites(*symbol.snap, node)}) {
+    auto* read = many == nullptr ? nullptr : &many->refs;
+    for (const auto& sites : {indexer::construction_sites(*symbol.snap, node, read),
+                              indexer::alias_sites(*symbol.snap, node, read)}) {
         unmoved_sites(places, symbol, sites, out);
         for (auto first = sites.begin(); first != sites.end();) {
             const auto last = std::find_if(
@@ -235,6 +242,16 @@ std::vector<Site> uses_by_other_names(Service& service, Places& places, const Sy
             first = last;
         }
     }
+}
+
+} // namespace
+
+std::vector<Site> all_uses(Service& service, Places& places, const Symbol& symbol,
+                           bool include_declaration, const std::stop_token& stop,
+                           UsesOfMany* many) {
+    auto out = references(service, places, symbol, include_declaration, stop, many);
+    uses_by_other_names(service, places, symbol, stop, many, out);
+    unique_sites(out);
     return out;
 }
 
@@ -290,6 +307,10 @@ std::optional<Local> own_local(Service& service, const Symbol& symbol,
     if (symbol.local) {
         return symbol.local;
     }
+    if (symbol.view && symbol.param != kNone) { // that a label of a call names
+        const FileFacts& facts = symbol.view->facts(stop);
+        return local_at(symbol.view, facts, facts.params.span[symbol.param].begin, stop);
+    }
     ViewPtr view = symbol.view;
     std::uint32_t def = symbol.def;
     if (!view && symbol.snap && symbol.row != kNoRow) {
@@ -329,7 +350,8 @@ static std::optional<Symbol> before_its_rename(Service& service, const Symbol& s
 }
 
 std::vector<Site> references(Service& service, Places& places, const Symbol& symbol,
-                             bool include_declaration, const std::stop_token& stop) {
+                             bool include_declaration, const std::stop_token& stop,
+                             UsesOfMany* many) {
     std::vector<Site> out;
     if (include_declaration || symbol.requires_exact_text) {
         const auto defined = place(places, symbol, stop);
@@ -350,17 +372,19 @@ std::vector<Site> references(Service& service, Places& places, const Symbol& sym
     const auto own = own_local(service, symbol, stop);
     std::vector<Site> under_old_name;
     if (symbol.param != kNone && symbol.snap && symbol.param_file != kNone) {
-        indexed_parameter_sites(places, symbol, symbol.local.has_value(), out);
+        indexed_parameter_sites(service, places, symbol, own.has_value(), stop, out);
     }
     if ((own && !own->shared) || symbol.param != kNone) {
         // no row, and nothing else means it
     } else if (symbol.snap && symbol.row != kNoRow) {
-        indexed_sites(service, places, symbol, stop, out);
+        indexed_sites(service, places, symbol, stop, many, out);
         std::ranges::move(unsaved_uses(service, places, symbol, stop), std::back_inserter(out));
     } else if (symbol.folder && symbol.folder->snapshot(stop)) {
         std::ranges::move(unsaved_uses(service, places, symbol, stop), std::back_inserter(out));
         if (const auto before = before_its_rename(service, symbol, stop)) {
-            indexed_sites(service, places, *before, stop, under_old_name);
+            indexed_sites(service, places, *before, stop, many, under_old_name);
+            std::ranges::move(uses_of_its_old_name(service, places, symbol, before->name, stop),
+                              std::back_inserter(under_old_name));
         }
     } else if (symbol.view && symbol.def != kNone) {
         // Of a document that is in no folder: its same-name uses within the
@@ -383,7 +407,7 @@ std::vector<Site> references(Service& service, Places& places, const Symbol& sym
         if (own->shared) {
             leave_to_scopes(*own, own->view->facts(stop), out);
         }
-        local_sites(places, *own, own->view->facts(stop), out);
+        local_sites(places, *own, out);
     }
     std::ranges::move(under_old_name, std::back_inserter(out));
     unique_sites(out);

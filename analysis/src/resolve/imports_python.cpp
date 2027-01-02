@@ -143,10 +143,11 @@ bool holds(const ModuleFileLookup& files, std::string_view dir, std::string_view
 }
 
 /// `first`, of which the import names a part, is another one than that in `dir`, a folder above the
-/// importer: the workspace's own, or that of a folder nearer to the importer.
-bool means_another(const Asked& asked, std::string_view dir) {
+/// importer: that of a folder nearer to the importer, or the workspace's own, which a caller that
+/// `has_it` holds beside this one.
+bool means_another(const Asked& asked, std::string_view dir, bool has_it) {
     const auto& files = asked.files;
-    if (holds(files, "", asked.first) || holds(files, "src", asked.first)) {
+    if (!has_it && (holds(files, "", asked.first) || holds(files, "src", asked.first))) {
         return true;
     }
     for (auto at = paths::dirname(asked.request.importer); at != dir; at = paths::dirname(at)) {
@@ -168,8 +169,9 @@ void watch_packages(const ImportRequest& r) {
 /// a part of that package: `backend` for `backend/app/api/main.py`, by the `__init__.py` of each
 /// folder below it, or by an import that starts with the name of one, `app.models`. Any other
 /// folder above the importer is when a project inside the workspace is run from there: `backend`
-/// for `backend/tests/test_api.py`. A folder that is a package is none.
-Files above(const Asked& asked) {
+/// for `backend/tests/test_api.py`. A folder that is a package is none. `rooted`: the root of the
+/// workspace or its `src` has the module too.
+Files above(const Asked& asked, bool rooted) {
     auto below = paths::dirname(asked.request.importer);
     bool packages = true; // each folder from the importer's up to `below`
     for (auto dir = paths::dirname(below); !dir.empty(); dir = paths::dirname(dir)) {
@@ -177,7 +179,8 @@ Files above(const Asked& asked) {
         if (auto found = in(asked, dir); !found.empty()) {
             watch_packages(asked.request);
             if (!is_package(asked.files, dir) &&
-                (packages || paths::basename(below) == asked.first || !means_another(asked, dir))) {
+                (packages || paths::basename(below) == asked.first ||
+                 !means_another(asked, dir, rooted))) {
                 return found;
             }
         }
@@ -318,14 +321,17 @@ PythonLead lead(const ImportRequest& r, const ModuleFileLookup& files) {
         }
     }
     const bool library = of_the_library(first);
-    if (here != Own::yes && root.empty() && src.empty() && !library && !alone) {
+    const bool rooted = !root.empty() || !src.empty();
+    Files project;
+    if (here != Own::yes && !library && !alone && !(rooted && at_root)) {
         // `import json` in far/json/read.py is the library's, run as a script or from the root.
-        // That a folder above is a root as well nothing here says.
-        root = above(asked);
+        // That a folder above is a root as well nothing here says. Where both have the module, the
+        // one that the program is started in decides.
+        project = above(asked, rooted);
     }
     if (here == Own::perhaps) { // `python shop/main.py` finds shop/tool.py before any other
         place(std::move(beside));
-        out.outside = library || (root.empty() && src.empty());
+        out.outside = library || (!rooted && project.empty());
     }
     if (at_root && !src.empty() && first != r.spec) {
         // Python looks for `till` of `shop.till` in the first `shop` that it finds. The root's has
@@ -335,6 +341,7 @@ PythonLead lead(const ImportRequest& r, const ModuleFileLookup& files) {
     }
     place(std::move(root));
     place(std::move(src));
+    place(std::move(project));
     out.outside = out.outside || out.places.empty();
     if (alone && r.facts != nullptr) {
         watch_packages(r);

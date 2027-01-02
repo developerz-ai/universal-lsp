@@ -1155,13 +1155,12 @@ just read by index. Then:
   for that: three tests of Django do, and `from app1.models import ..` has no edge there. In a folder
   without an `__init__.py` the file beside it is certain, but for a name of Python's library, a file
   with a relative import, and a module that the root has too. Pinned: `PythonRoots`.
-- **Python: a module that the root of the workspace has is the root's for a project inside it.** With
-  an `app/models.py` at the root and in `backend/`, `from app.models import Row` in
-  `backend/tests/test_row.py` is for certain the root's, also where the tests are started in `backend`.
-  To take both would make a guess of each such import where the tests are in a folder that is called
-  as the package is, `shop` in `tests`. Of 91,500 imports that the root of Django or of Home Assistant
-  answers none has the choice.
-  Pinned: `PythonRoots`, "the root's own comes first".
+- **Python: a module that the root of the workspace and a project inside it have is a guess in the
+  project.** With an `app/models.py` at the root and in `backend/`, `from app.models import Row` in
+  `backend/app/main.py` or `backend/tests/test_row.py` is of either: the folder that the program is
+  started in says which, and nothing here tells it. So is `from shop import Row` in `tests/shop/`
+  where that folder has an `__init__.py` and `tests` has none. Of 91,900 imports that the root of
+  Django or of Home Assistant answers none has the choice. Pinned: `PythonRoots`.
 - **Python: a value that a class's body gives under a condition has no row.** Nothing is said of the
   uses of `Row` below `if NEW: Row = int` in `Box`. Of a class or a method there it is a guess whether
   that one is meant or the module's, where that has one of the name (`PythonUses::or_outside`), also

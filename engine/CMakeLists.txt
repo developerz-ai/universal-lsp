@@ -540,7 +540,9 @@ add_library(ulsp_index
     src/lsp/alike_defs.cpp
     src/lsp/assist.cpp
     src/lsp/built_on.cpp
+    src/lsp/callees.cpp
     src/lsp/calls.cpp
+    src/lsp/calls_written.cpp
     src/lsp/compared.cpp
     src/lsp/completion.cpp
     src/lsp/def_like.cpp

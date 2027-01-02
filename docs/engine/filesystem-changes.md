@@ -112,9 +112,8 @@ What this does not cover:
   opened, with nothing known of it, is an error. A directory whose `.gitignore` cannot be read is one
   of these: a `!keep.py` in there brings back what a rule above leaves out. A file that is indexed stays so
   long, and is followed. So is a file without an
-  extension: that `deploy` is a script its first line says. Open: a file that
-  `ulsp.toml` excludes since stays in the index while a file beside it cannot be looked at, until that
-  is over.
+  extension: that `deploy` is a script its first line says. What `ulsp.toml` excludes meanwhile goes
+  all the same.
 - **A change made by another machine** on a network mount, or behind a container's: the kernel here
   reports none. Only a call that writes, and a walk, find it.
 - **A directory created in a burst, with no request**: inotify reports nothing below it

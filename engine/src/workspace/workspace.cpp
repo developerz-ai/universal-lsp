@@ -260,8 +260,7 @@ void Workspace::commit(const watch::Batch& batch) {
         }
         walk_into(std::move(starts), scan);
     }
-    const auto kept =
-        unlisted_.empty() ? std::vector<core::FileId>{} : table_.live_under(unlisted_);
+    const auto kept = kept_unlisted();
     for (const core::FileId id : table_.live_under(scan.subtrees)) {
         const std::string& path = table_.path(id);
         if (scan.candidates.contains(path) || std::ranges::binary_search(kept, id)) {

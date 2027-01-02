@@ -211,6 +211,11 @@ private:
     /// Whether `path` is indexed and below a `.gitignore` that cannot be read, which may be what
     /// brings it back. By every rule but git's it is to be indexed still.
     bool stays_by_unread_rules(std::string_view path) const;
+    /// Whether every rule but git's takes `path` and the directories above it: what is known of a
+    /// file where git's rules, or the directory, cannot be read.
+    bool known_rules_take(std::string_view path) const;
+    /// What stays of the directories that could not be listed, sorted.
+    std::vector<core::FileId> kept_unlisted() const;
     /// The watch limit was reached, or is no longer: what `status` says, and the rescans.
     void follow_coverage();
     void check_path(const std::string& path, Scan& scan);

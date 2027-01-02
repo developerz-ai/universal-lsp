@@ -47,10 +47,13 @@ bool says_directory(std::string_view spec) {
     return name.empty() || name == "." || name == "..";
 }
 
-// The file a module path names: as is, with an extension, as a directory
-// index; TS ESM's `./x.js` that is really `./x.ts` included.
+std::optional<FileId> directory_file(std::string_view directory, const ModuleFileLookup& lookup,
+                                     bool typed, const ProjectConfig* config);
+
+// The file a module path names: as is, with an extension, as a directory; TS ESM's `./x.js` that
+// is really `./x.ts` included. `config`: whose package.json says what a directory stands for.
 std::optional<FileId> first_js_file(std::string_view base, const ModuleFileLookup& lookup,
-                                    bool typed) {
+                                    bool typed, const ProjectConfig* config) {
     const auto ext = paths::extension(base);
     const bool runtime = ext == ".js" || ext == ".jsx" || ext == ".mjs" || ext == ".cjs";
     const std::string stripped(runtime ? paths::without_extension(base) : base);
@@ -84,7 +87,7 @@ std::optional<FileId> first_js_file(std::string_view base, const ModuleFileLooku
             return found;
         }
     }
-    if (const auto found = index_file(stripped, lookup)) {
+    if (const auto found = directory_file(stripped, lookup, typed, config)) {
         return found;
     }
     return typed ? json() : std::nullopt;
@@ -96,7 +99,7 @@ std::optional<FileId> first_js_file(std::string_view base, const ModuleFileLooku
 // Nothing when the target exists or no source file mirrors it.
 std::optional<FileId> package_file(const ModuleFileLookup& lookup, std::string_view pkg_dir,
                                    std::string_view target, bool typed) {
-    const auto out = first_js_file(target, lookup, typed);
+    const auto out = first_js_file(target, lookup, typed, nullptr); // it names a file, or an index
     if (out) {
         return out;
     }
@@ -122,7 +125,21 @@ std::optional<FileId> package_file(const ModuleFileLookup& lookup, std::string_v
             return out; // `x.ts.d.ts`, which is what no x.ts becomes
         }
     }
-    return first_js_file(source, lookup, typed);
+    return first_js_file(source, lookup, typed, nullptr);
+}
+
+/// What `directory` stands for: the file that its package.json names, else its `index`.
+std::optional<FileId> directory_file(std::string_view directory, const ModuleFileLookup& lookup,
+                                     bool typed, const ProjectConfig* config) {
+    const auto* package = config == nullptr
+                              ? nullptr
+                              : config->package_around(std::string(directory) + "/package.json");
+    if (package != nullptr && package->dir == directory && !package->main.empty()) {
+        if (const auto found = package_file(lookup, package->dir, package->main, typed)) {
+            return found;
+        }
+    }
+    return index_file(directory, lookup);
 }
 
 // `@scope/pkg/sub` -> ("@scope/pkg", "./sub"); `pkg` -> ("pkg", ".").
@@ -224,9 +241,9 @@ JsModule js_module(std::string_view importer, std::string_view spec, const Modul
     const auto ext = paths::extension(importer);
     const bool typed = ext == ".ts" || ext == ".tsx" || ext == ".mts" || ext == ".cts";
     const auto file_at = [&](std::string_view base, bool directory) {
-        return directory
-                   ? detail::index_file(base.substr(0, base.find_last_not_of('/') + 1), lookup)
-                   : detail::first_js_file(base, lookup, typed);
+        return directory ? detail::directory_file(base.substr(0, base.find_last_not_of('/') + 1),
+                                                  lookup, typed, config)
+                         : detail::first_js_file(base, lookup, typed, config);
     };
     const auto js_file = [&](std::string_view base) {
         return file_at(base, detail::says_directory(spec));

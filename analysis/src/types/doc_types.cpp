@@ -1,9 +1,12 @@
 #include "doc_types.hpp"
 
+#include "analysis/parse/parent_cache.hpp"
+#include "analysis/parse/query_runner.hpp"
 #include "generator.hpp"
 
 #include <algorithm>
 #include <array>
+#include <ranges>
 
 namespace ulsp::analysis::types::detail {
 namespace {
@@ -34,8 +37,8 @@ std::string_view trimmed(std::string_view s) {
 
 } // namespace
 
-std::string_view doc_comment(std::string_view source, std::uint32_t at) {
-    auto end = std::min<std::size_t>(at, source.size());
+std::string_view doc_comment(std::string_view source, TSNode n) {
+    auto end = std::min<std::size_t>(ts_node_start_byte(n), source.size());
     const auto stop = end > kMaxHead ? end - kMaxHead : 0;
     // `export const f = `: words, on this line.
     while (end > stop && source[end - 1] != '\n' &&
@@ -46,16 +49,24 @@ std::string_view doc_comment(std::string_view source, std::uint32_t at) {
     while (end > 0 && space(source[end - 1])) {
         --end;
     }
-    if (end < 2 || source[end - 1] != '/' || source[end - 2] != '*') {
+    if (!source.substr(0, end).ends_with("*/")) {
         return {};
     }
-    const auto from = end > kMaxComment ? end - kMaxComment : 0;
-    const auto near = source.substr(from, end - from);
-    const auto begin = near.rfind("/*", near.size() - 3);
-    if (begin == std::string_view::npos || near.substr(begin, 3) != "/**") {
-        return {};
+    // Where it begins the tree says: there may be a `/*` in it, `src/*.ts`, or in a string before.
+    for (; !ts_node_is_null(n) && ts_node_start_byte(n) >= end; n = parse::parent_of(n)) {
+        for (const TSNode each : parse::siblings_before(n) | std::views::reverse) {
+            if (ts_node_start_byte(each) >= end) {
+                continue; // a word between the two
+            }
+            if (ts_node_end_byte(each) != end) {
+                break;
+            }
+            const auto text = parse::node_text(each, source);
+            const bool read = text.starts_with("/**") && text.size() <= kMaxComment;
+            return read ? text : std::string_view{};
+        }
     }
-    return near.substr(begin);
+    return {};
 }
 
 std::string_view doc_type(std::string_view comment, std::string_view tag, std::string_view name) {
@@ -137,7 +148,7 @@ TermId Generator::documented(TSNode n, std::string_view tag, int depth, std::str
     if (!rules_.doc_types || ts_node_is_null(n)) {
         return kNoId;
     }
-    const auto spelled = doc_type(doc_comment(source_, ts_node_start_byte(n)), tag, name);
+    const auto spelled = doc_type(doc_comment(source_, n), tag, name);
     if (spelled.empty()) {
         return kNoId;
     }

@@ -127,6 +127,9 @@ bool CodeBefore::from_root(std::size_t at) const {
 
 std::string_view CodeBefore::receiver(std::size_t at) const {
     const std::size_t end = this->end(at);
+    if (end != at && text_.substr(at, 2) == "::" && from_root(at)) {
+        return {}; // `const ::a`, `return ::a`
+    }
     std::size_t begin = end;
     for (;;) {
         std::size_t word = begin;

@@ -3,6 +3,7 @@
 #include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "engine/core/path_encoding.hpp"
+#include "index/attribute_names.hpp"
 #include "index/mutation_safety.hpp"
 #include "index/mutation_text.hpp"
 #include "index/name_syntax.hpp"
@@ -90,7 +91,8 @@ std::string_view python_string(const Evidence& e, TSNode node, std::string_view 
 /// (index/short_names.hpp).
 std::string_view attribute(const Evidence& e, TSNode node) {
     constexpr std::string_view suffix = "Attribute";
-    const auto full = spelling(parse::field(node, "name"), e.text);
+    const auto written = attribute_name(spelling(parse::field(node, "name"), e.text));
+    const std::string_view full = written;
     const auto stem = full.substr(0, full.find('<'));
     const auto dot = stem.rfind('.');
     const bool qualified = dot != std::string_view::npos;

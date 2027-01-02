@@ -156,12 +156,9 @@ private:
         auto scan =
             name_scan_to_write(env_, all ? std::numeric_limits<std::size_t>::max() : rename_limit);
         scan.again = scan.modules_told = true; // spell_modules()
-        do {
-            uses_ = indexer::family_uses(snap_, family_, scan);
-        } while (p_.allow_heuristic &&
-                 indexer::take_in(snap_, family_,
-                                  open_definitions(snap_, old_name_, uses_.unexplained, p_.keep),
-                                  name_scan(env_, rename_limit)));
+        scan.as_one = p_.allow_heuristic;
+        uses_ = p_.allow_heuristic ? uses_in_rounds(env_, p_, node_, family_, scan)
+                                   : indexer::family_uses(snap_, family_, scan);
     }
 
     /// Every site with its text checked. False: a file drifted, `f` says so.
@@ -184,7 +181,8 @@ private:
                 definitions_[{file, at.begin}] = row == row_ ? kOwnLine : name.start_line + 1;
             }
         }
-        for (const auto& s : indexer::family_sites(snap_, family_, name_scan(env_, rename_limit))) {
+        for (const auto& s :
+             indexer::family_sites(snap_, family_, name_scan_to_the_end(env_, rename_limit))) {
             const auto* text = text_of(s.file, f);
             if (text == nullptr) {
                 return false;
@@ -389,8 +387,7 @@ private:
             places.push_back({s.file, s.begin});
         }
         // Read to the end, whatever the search took: these are the edits themselves.
-        auto scan = name_scan(env_, rename_limit);
-        scan.expired = [this] { return env_.deadline.stop().stop_requested(); };
+        const auto scan = name_scan_to_the_end(env_, rename_limit);
         const auto spelled = indexer::renamed_spellings(snap_, node_, places, p_.new_name, scan);
         for (std::size_t i = 0; i < renamed.size(); ++i) {
             const Site& s = *renamed[i];

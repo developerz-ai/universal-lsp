@@ -16,6 +16,7 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ulsp::indexer {
@@ -43,6 +44,11 @@ public:
     /// `std::fmt`, `App\Models\User`. False when it may be the workspace's. From any thread.
     bool outside(std::string_view spec, std::string_view language);
 
+    /// The same of `name`, which code of `language` begins with and nothing there imports or
+    /// declares: `Vec` is no file vec.rs, for its case is part of a name. An import may be written
+    /// in another one than the file has. From any thread.
+    bool outside_name(std::string_view name, std::string_view language);
+
     /// Python: whether module `spec`, which the file at `path` imports, whose facts those are, is
     /// one that a package here has not, by which it is none of outside(): it was moved, and who
     /// imports it not yet. From any thread.
@@ -61,6 +67,10 @@ public:
     /// handed_aliases() (elixir_files.hpp) of the workspace. From any thread.
     const std::vector<HandedAlias>& aliases_handed();
 
+    /// related_types() (name_subject.hpp), looked up once: of a name that hundreds of types have it
+    /// goes through them all, and each of their members asks. From any thread.
+    bool related(std::string_view a, std::string_view b);
+
     const std::filesystem::path& root() const noexcept { return root_; }
 
 private:
@@ -77,6 +87,8 @@ private:
     const PathWords* paths_ = nullptr; // the snapshot's
     std::mutex handed_mutex_;
     std::map<std::uint32_t, bool> handed_on_; // by file
+    std::mutex related_mutex_;
+    std::map<std::pair<std::string, std::string>, bool> related_;
     core::Once aliases_read_;
     std::shared_ptr<const std::vector<HandedAlias>> aliases_;
 };

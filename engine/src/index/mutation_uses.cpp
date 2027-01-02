@@ -5,6 +5,7 @@
 #include "analysis/parse/parser_pool.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "engine/core/path_encoding.hpp"
+#include "index/attribute_names.hpp"
 #include "index/file_now.hpp"
 #include "index/file_text.hpp"
 #include "index/mutation_safety.hpp"
@@ -230,7 +231,9 @@ bool may_hold_one(const Subject& subject, std::string_view path, std::string_vie
     }
     if (facts.language == "csharp") {
         const auto end = subject.name.size() - (subject.name.ends_with("Attribute") ? 9 : 0);
-        return has(subject.name.substr(0, end)) && has("[");
+        const auto brief = subject.name.substr(0, end);
+        return has("[") && ((!subject.owner.empty() && behind_a_dot(text, subject.owner, brief)) ||
+                            (own && takes_types(text, brief)));
     }
     return subject.global && has(kGlobal) && has(subject.name) &&
            (subject.parent == kNone || has(facts.str(defs.name[subject.parent])));
@@ -399,8 +402,7 @@ std::optional<MutationBlocker> mutation_uses(const IndexSnapshot& snap,
     for (const MutationDefinition& each : definitions) {
         subjects.emplace_back(each, is_global(snap, each, scan));
     }
-    constexpr std::size_t max_parse_bytes = std::size_t{16} * 1024 * 1024;
-    auto budget = std::min(scan.most_parsed, max_parse_bytes);
+    auto budget = scan.most_parsed;
 
     std::vector<std::uint32_t> files;
     std::map<std::uint32_t, FileText> held; // of Elixir: a macro may stand in a later file

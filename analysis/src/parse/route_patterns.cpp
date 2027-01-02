@@ -204,12 +204,17 @@ bool RouteText::stands(std::string_view source, std::size_t start, const Word& w
         while (at != std::string_view::npos && at >= 1 && source[at] == '/' &&
                source[at - 1] == '*') {
             const auto from = at > kLongestComment ? at - kLongestComment : 0;
-            const auto open = source.substr(from, at - 1 - from).rfind("/*");
-            // None in the window, or one with a `*/` inside (Rust nests them:
-            // `/* a /* b */ c */`): where it opens is not sure. Let it through.
+            const auto inside = source.substr(from, at - 1 - from);
+            const auto open = inside.rfind("/*");
+            const auto around = open == std::string_view::npos || open == 0
+                                    ? std::string_view::npos
+                                    : inside.rfind("/*", open - 1);
+            // None in the window, one with a `*/` inside (Rust nests them:
+            // `/* a /* b */ c */`), or one in another (`/* of src/*.rs */`): where it
+            // opens is not sure. Let it through.
             if (open == std::string_view::npos ||
-                source.substr(from + open + 2, at - 1 - (from + open + 2)).find("*/") !=
-                    std::string_view::npos) {
+                inside.find("*/", open + 2) != std::string_view::npos ||
+                (around != std::string_view::npos && inside.find("*/", around + 2) >= open)) {
                 return true;
             }
             at = from + open == 0 ? std::string_view::npos

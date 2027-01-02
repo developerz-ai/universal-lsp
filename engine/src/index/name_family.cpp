@@ -314,7 +314,9 @@ namespace {
 template <class Place, class Certain>
 void leave_renamed(const IndexSnapshot& snap, const NameFamily& family, const NameScan& scan,
                    std::vector<Place>& places, const Certain& certain) {
-    for (const auto node : family.nodes) {
+    // A family may have hundreds, and each is asked of every place.
+    const auto named = [&](std::uint32_t node) { return may_have_another_name(snap, node); };
+    for (const auto node : family.nodes | std::views::filter(named)) {
         std::vector<ReferenceSite> sites;
         sites.reserve(places.size());
         for (const Place& each : places) {
@@ -409,19 +411,6 @@ std::vector<ReferenceSite> family_sites(const IndexSnapshot& snap, const NameFam
     std::vector<ReferenceSite> out;
     std::ranges::move(found | std::views::values, std::back_inserter(out));
     leave_renamed(snap, family, scan, out, [](const ReferenceSite& site) { return site.certain; });
-    return out;
-}
-
-std::vector<ReferenceSite> family_accessors(const IndexSnapshot& snap, const NameFamily& family) {
-    std::map<std::pair<std::uint32_t, std::uint32_t>, ReferenceSite> found;
-    for (const auto node : family.nodes) {
-        for (auto& site : accessor_sites(snap, node)) {
-            const std::pair place{site.file, site.begin};
-            found.try_emplace(place, std::move(site));
-        }
-    }
-    std::vector<ReferenceSite> out;
-    std::ranges::move(found | std::views::values, std::back_inserter(out));
     return out;
 }
 

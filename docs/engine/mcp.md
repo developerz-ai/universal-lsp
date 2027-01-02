@@ -641,7 +641,8 @@ apart by what stands before it. A shorthand is written as a pair, `{ run }` as
 `{ run: start }`, so the object keeps its key. A type takes along what other definitions
 call the same: its constructors in Java, C#, Dart and C++, its destructor, and the type
 before a C++ member that stands outside it (`int Gate::run() {}`). A handle of one of them
-renames the type: none is renamed alone. An import statement that is proven to take the symbol is
+renames the type: none is renamed alone. In Go it takes along the field that each struct has which
+embeds it, `Meta:` in `api.Pod{..}` and `pod.Meta`. An import statement that is proven to take the symbol is
 written too, also where its file only hands the name on: `export { open as start } from './a'`
 keeps `start`. So does a name that a module chose and that is spelled as the symbol's:
 `export { start as open }`, or `pub use a::start as open;`, stays, and with it the imports and calls

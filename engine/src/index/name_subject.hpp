@@ -10,11 +10,13 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <ranges>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -173,6 +175,16 @@ struct NameSubject {
     /// of a different one.
     std::optional<bool> part(analysis::index::Row row) const;
 
+    /// Go: the structs that have a field of the type's name, for they embed it or what does, and
+    /// those where that is another's: by their names, each with the directories of its packages.
+    struct FieldOwners {
+        std::map<std::string, std::set<std::string>, std::less<>> ours;
+        std::map<std::string, std::set<std::string>, std::less<>> others;
+    };
+
+    /// From any thread (name_embedded.cpp).
+    const FieldOwners& field_owners(const IndexSnapshot& snap) const;
+
     /// The definitions of its whole name, itself too: `open/1` and `open/2` of one module.
     std::span<const analysis::index::Row> of_whole_name(const IndexSnapshot& snap) const;
 
@@ -196,6 +208,7 @@ struct NameSubject {
     /// and where a class's constants and types are attributes like any other those too.
     bool inherited = false;
     bool type = false;      // analysis::graph::names_type
+    bool embedded = false;  // Go: a struct or an interface is built on it (is_embedded)
     bool file_only = false; // no other file can name it (C++ anonymous namespace)
     bool provider = false;  // a framework hands its result to who takes its name (pytest)
     /// Code of any other language may use it by its bare name (named_abroad).
@@ -232,6 +245,8 @@ private:
     }
 
     std::vector<analysis::index::Row> rows_; // of `nodes`, sorted
+    mutable core::Once field_owners_asked_;
+    mutable FieldOwners field_owners_;
     SymbolParts::Family family_;
     /// The files of used_in(), sorted: read when it is first asked, for a name can be imported
     /// by as many files as use it.
@@ -252,6 +267,9 @@ std::string_view module_part(const IndexSnapshot& snap, analysis::index::Row row
 /// (plugin.lua `runs`), `perform_later` of `perform`.
 std::vector<std::string_view> run_words(const IndexSnapshot& snap, const NameSubject& subject);
 
+/// Whether an edge says that a type is built on one of `types`, dense nodes (name_embedded.cpp).
+bool is_embedded(const IndexSnapshot& snap, std::span<const std::uint32_t> types);
+
 /// What Ruby's setter `total=` is to the getter `total` of the same class: true where one word
 /// declares both, `attr_accessor :total`; false for a `def total=(v)`, which may be renamed with
 /// it or stay. Nothing for any other two.
@@ -262,9 +280,8 @@ std::optional<bool> setter_of(const IndexSnapshot& snap, analysis::index::Row ge
 analysis::index::Row type_of_member(const IndexSnapshot& snap, analysis::index::Row row);
 
 /// The names of the types that one called `type` is built on, itself first and the nearest before
-/// the others: up to one called `until`, and no more than some hundreds.
-std::vector<std::string_view> built_on(const IndexSnapshot& snap, std::string_view type,
-                                       std::string_view until = {});
+/// the others, and no more than some hundreds of those above them.
+std::vector<std::string_view> built_on(const IndexSnapshot& snap, std::string_view type);
 /// Whether `type` is `base`, or may be built on it: too many are in between to tell.
 bool is_built_on(const IndexSnapshot& snap, std::string_view type, std::string_view base);
 /// Whether they are one, or one is built on the other.

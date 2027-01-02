@@ -338,6 +338,9 @@ NameVerdict FileNames::by_syntax(const NameSubject& subject, std::uint32_t begin
     if (const auto ours = by_use(subject, place, begin, end)) {
         return *ours ? NameVerdict::taken : NameVerdict::explained;
     }
+    if (const auto field = embedded(subject, place, begin)) {
+        return *field;
+    }
     // `const { run } = m` of `import * as m from './run'` reads `m.run`, and no edge says so.
     const bool pattern = place.kind == Place::Kind::key || place.shorthand;
     if (!subject.member && !subject.nested && pattern && !place.receiver.empty() &&

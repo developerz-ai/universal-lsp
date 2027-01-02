@@ -102,10 +102,18 @@ std::vector<std::uint32_t> FileNames::binding(std::string_view name,
 }
 
 bool FileNames::outside(std::string_view spec) {
-    const auto [known, fresh] = outside_.try_emplace(std::string(spec), false);
+    const auto [known, fresh] = outside_.try_emplace({false, std::string(spec)}, false);
     if (fresh) { // a file may use one library at ten thousand places
         known->second = words_.outside(spec, language_->id()) &&
                         !words_.lacks(snap_.files()[file_]->path, *facts_, spec);
+    }
+    return known->second;
+}
+
+bool FileNames::outside_name(std::string_view name) {
+    const auto [known, fresh] = outside_.try_emplace({true, std::string(name)}, false);
+    if (fresh) {
+        known->second = words_.outside_name(name, language_->id());
     }
     return known->second;
 }

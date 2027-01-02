@@ -6,6 +6,7 @@
 #include "engine/index/name_uses.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/mcp/tool_env.hpp"
+#include "mcp/tools/rename_symbol.hpp"
 #include "mcp/tools/write_plan.hpp"
 
 #include <cstddef>
@@ -40,12 +41,12 @@ std::string outside_lines(const indexer::IndexSnapshot& snap, const indexer::Nam
 /// Why such a base stops a rename, for its summary; "" for none.
 std::string outside_reason(const indexer::IndexSnapshot& snap, const indexer::NameFamily& family);
 
-/// The definitions called `name` among `uses` (NameUses::unexplained), but for those that `keep`
-/// has.
-std::vector<std::uint32_t> open_definitions(const indexer::IndexSnapshot& snap,
-                                            const std::string& name,
-                                            const std::vector<indexer::NameUse>& uses,
-                                            const Keep& keep);
+/// What `scan` finds of the name of `family`, which has `node` and is to be renamed with every
+/// other definition that may be its own (RenameParams::allow_heuristic): those are taken in, and
+/// what they ask for is looked for again, till there is none left. Cut short where the time is up;
+/// the same call sent again goes on with that round.
+indexer::NameUses uses_in_rounds(const ToolEnv& env, const RenameParams& params, std::uint32_t node,
+                                 indexer::NameFamily& family, const indexer::NameScan& scan);
 
 /// Whether `rows` are one symbol: a C/C++ function's declarations, the definitions a type is
 /// written in. One that only may be is too: the rename lists it.

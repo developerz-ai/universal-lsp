@@ -997,7 +997,11 @@ jobs:
         run: ccache --zero-stats && echo "at=$(date +%s)" >> "$GITHUB_OUTPUT"
       - name: Configure
         run: cmake --preset "$PRESET" -DULSP_DEBUG_INFO="$DEBUG_INFO"
+      # Where all of it has to be compiled, `asan` takes longer than the job may. It ends before that, and
+      # what it has by then is saved: a job that is cut off saves nothing, and the next one begins anew.
       - name: Build
+        timeout-minutes: 22
+        continue-on-error: true
         run: bun run scripts/ci/compile-objects.ts "$PRESET" "$SHARD"
       # To the release build of this run, and to the next push.
       - if: ${{ !cancelled() && github.event_name == 'pull_request' }}

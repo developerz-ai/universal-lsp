@@ -1,10 +1,13 @@
 // What a spec has to start with to be a library's (engine/src/index/workspace_words.hpp).
+#include "index/name_subject.hpp"
 #include "index/workspace_words.hpp"
 #include "name_uses_fixture.hpp"
 
 #include <cstddef>
+#include <map>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace ulsp::test {
@@ -65,6 +68,230 @@ TEST_F(WorkspaceWords, APackageHasWhatItsFilesDeclare) {
     EXPECT_FALSE(words.outside("com.acme.bank.open", "kotlin"));
     EXPECT_TRUE(words.outside("com.acme.bank.shut", "kotlin"));
     EXPECT_TRUE(words.outside("com.other.open", "kotlin"));
+}
+
+/// A type with a member, a use of it at `used`, one at `own` behind `name`, which the language has,
+/// and a file or a folder that is called so but for its case.
+struct Builtin {
+    std::string handle;
+    Files files;
+    std::string name;
+    std::string language;
+    std::string used;
+    std::string own;
+};
+
+std::vector<Builtin> builtins() {
+    return {
+        {"src/lib.rs:Till::new",
+         {{"Cargo.toml", "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"},
+          {"src/lib.rs", "mod r#box;\nmod vec;\npub struct Till(u8);\nimpl Till {\n"
+                         "    pub fn new() -> Self {\n        Self(1)\n    }\n}\n"},
+          {"src/box.rs", "use crate::Till;\npub fn run() {\n    drop(Till::new());\n}\n"},
+          {"src/vec.rs", "pub fn run() -> Vec<u8> {\n    Vec::new()\n}\n"}},
+         "Vec",
+         "rust",
+         "src/box.rs:3",
+         "src/vec.rs:2"},
+        {"till.ts:Till.resolve",
+         {{"till.ts",
+           "export class Till {\n  static resolve(a: number) {\n    return a;\n  }\n}\n"},
+          {"use.ts", "import { Till } from './till';\nexport const a = Till.resolve(1);\n"
+                     "export const b = Promise.resolve(2);\n"},
+          {"promise.ts", "export const x = 1;\n"}},
+         "Promise",
+         "typescript",
+         "use.ts:2",
+         "use.ts:3"},
+        {"shop/Till.java:shop.Till.of",
+         {{"shop/Till.java", "package shop;\npublic class Till {\n"
+                             "    static int of(int a) { return a; }\n}\n"},
+          {"shop/Use.java", "package shop;\nclass Use {\n    int a() { return Till.of(1); }\n"
+                            "    int b() { return Integer.of(2); }\n}\n"},
+          {"shop/integer/Desk.java", "package shop.integer;\npublic class Desk {\n}\n"}},
+         "Integer",
+         "java",
+         "shop/Use.java:3",
+         "shop/Use.java:4"},
+        {"Till.cs:Shop.Till.Parse",
+         {{"Till.cs", "namespace Shop;\npublic class Till {\n"
+                      "    public static int Parse(string a) => 1;\n}\n"},
+          {"Use.cs",
+           "using System;\nnamespace Shop;\nclass Use {\n"
+           "    int A() => Till.Parse(\"a\");\n    object B() => Guid.Parse(\"b\");\n}\n"},
+          {"GUID.cs", "namespace Shop;\nclass Desk {\n}\n"}},
+         "Guid",
+         "csharp",
+         "Use.cs:4",
+         "Use.cs:5"},
+        {"Till.swift:Till.random",
+         {{"Till.swift", "struct Till {\n    static func random(a: Int) -> Int { return a }\n}\n"},
+          {"Use.swift", "func use() {\n    _ = Till.random(a: 1)\n    _ = Int.random(a: 2)\n}\n"},
+          {"int.swift", "func other() {\n}\n"}},
+         "Int",
+         "swift",
+         "Use.swift:2",
+         "Use.swift:3"},
+        {"till.hpp:Till::make",
+         {{"till.hpp",
+           "#pragma once\nstruct Till {\n    static int make(int a) { return a; }\n};\n"},
+          {"use.cpp", "#include \"till.hpp\"\nint use() {\n    String::make(1);\n"
+                      "    return Till::make(2);\n}\n"},
+          {"string.hpp", "#pragma once\nint other();\n"}},
+         "String",
+         "cpp",
+         "use.cpp:4",
+         "use.cpp:3"},
+        {"till.dart:Till.parse",
+         {{"till.dart", "class Till {\n  static int parse(int a) => a;\n}\n"},
+          {"use.dart", "import 'till.dart';\nint use() {\n  Uri.parse('a');\n"
+                       "  return Till.parse(2);\n}\n"},
+          {"uri.dart", "int other() => 1;\n"}},
+         "Uri",
+         "dart",
+         "use.dart:4",
+         "use.dart:3"},
+    };
+}
+
+// The case of a name is part of it in code, where the file vec.rs made `Vec` a word of the
+// workspace: with it there, each `Vec::new()` of a project was asked about by a rename of any
+// `new`.
+TEST_F(WorkspaceWords, WhatTheLanguageHasIsNoFileThatIsCalledAlmostSo) {
+    for (const auto& [handle, files, name, language, used, own] : builtins()) {
+        SCOPED_TRACE(handle);
+        load(files);
+        const auto uses = told(handle);
+        EXPECT_TRUE(uses.contains(used));
+        EXPECT_FALSE(uses.contains(own));
+        indexer::WorkspaceWords words(*snap_, repo(), language);
+        EXPECT_TRUE(words.outside_name(name, language));
+        EXPECT_FALSE(words.outside(name, language)) << "an import may be written in any case";
+        EXPECT_FALSE(words.outside_name("Till", language)) << "declared here";
+    }
+}
+
+// `enum Value { Vec(..) }` is a `Value::Vec` and never a `Vec` before `::`: with one in any file
+// each `Vec::new()` might have been of the workspace, and so each `Promise.resolve()` was.
+TEST_F(WorkspaceWords, WhatTheLanguageHasIsNoMemberOfAnEnum) {
+    const std::map<std::string, std::pair<std::string, std::string>> enums{
+        {"rust", {"src/kind.rs", "pub enum Kind {\n    Vec(u8),\n}\n"}},
+        {"typescript", {"kind.ts", "export enum Kind {\n  Promise,\n}\n"}},
+        {"swift", {"Kind.swift", "enum Kind {\n    case Int\n}\n"}},
+        {"cpp", {"kind.hpp", "enum class Kind {\n    String,\n};\n"}},
+        {"dart", {"kind.dart", "enum Kind { Uri }\n"}},
+    };
+    std::size_t asked = 0;
+    for (auto [handle, files, name, language, used, own] : builtins()) {
+        const auto kind = enums.find(language);
+        if (kind == enums.end()) {
+            continue;
+        }
+        SCOPED_TRACE(handle);
+        files.push_back(kind->second);
+        load(files);
+        ASSERT_FALSE(indexer::resolve_symbol(*snap_, kind->second.first + ":Kind").empty());
+        const auto uses = told(handle);
+        EXPECT_TRUE(uses.contains(used));
+        EXPECT_FALSE(uses.contains(own));
+        ++asked;
+    }
+    EXPECT_EQ(asked, enums.size());
+}
+
+// A type, a module and an alias of another file may stand there, and so may a value before a dot.
+TEST_F(WorkspaceWords, WhatAnotherFileDeclaresMayStandBeforeAMember) {
+    load(
+        {{"Cargo.toml", "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"},
+         {"src/lib.rs", "pub mod kind;\npub mod one;\npub struct Till(u8);\nimpl Till {\n"
+                        "    pub fn new() -> Self {\n        Self(1)\n    }\n"
+                        "    pub fn open(&self) {}\n}\n"},
+         {"src/kind.rs", "pub type Desk = crate::Till;\npub static MAIN: crate::Till = todo!();\n"},
+         {"src/one.rs", "use crate::kind::*;\npub fn run() {\n    Desk::new();\n"
+                        "    MAIN.open();\n}\n"}});
+    EXPECT_TRUE(told("src/lib.rs:Till::new").contains("src/one.rs:3"));
+    EXPECT_TRUE(told("src/lib.rs:Till::open").contains("src/one.rs:4"));
+}
+
+// What a type is built on is known by its name, and `Till` is a struct here and a trait there. So
+// `State::new` was asked about by a rename of `Till::new`, and with allow_heuristic it was taken
+// in, with all that it took in itself.
+TEST_F(WorkspaceWords, AStructOfRustIsBuiltOnNoOther) {
+    load({{"Cargo.toml", "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"},
+          {"src/lib.rs",
+           "pub mod state;\npub mod user;\npub trait Made {\n    fn made() -> Self;\n}\n"
+           "pub struct Till(u8);\nimpl Till {\n    pub fn new() -> Self {\n"
+           "        Self(1)\n    }\n}\nimpl Made for Till {\n"
+           "    fn made() -> Self {\n        Self(2)\n    }\n}\n"},
+          {"src/state.rs", "pub trait Till {}\npub struct State;\nimpl Till for State {}\n"
+                           "impl State {\n    pub fn new() -> Self {\n        State\n    }\n}\n"},
+          {"src/user.rs", "use crate::Made;\npub fn run<T: Made>() -> T {\n    T::made()\n}\n"}});
+    EXPECT_FALSE(told("src/lib.rs:Till::new").contains("src/state.rs:5"));
+    EXPECT_TRUE(told("src/lib.rs:Till::made").contains("src/user.rs:3")) << "by its trait";
+}
+
+// A walk through what a type is built on ends after 256, and takes what it did not reach for
+// related. It counted the types it began with: of 300 that are called `State` each was related to
+// every other type there is.
+TEST_F(WorkspaceWords, ManyTypesOfOneNameAreNotBuiltOnWhateverThereIs) {
+    Files files{{"till.ts", "export class Till {\n  open(): void {}\n}\n"},
+                {"below.ts", "import { Till } from './till';\n"
+                             "export class Below extends Till {\n  open(): void {}\n}\n"}};
+    for (int i = 0; i < 300; ++i) {
+        files.emplace_back("s" + std::to_string(i) + ".ts",
+                           "export class State {\n  open(): void {}\n}\n");
+    }
+    load(files);
+    EXPECT_FALSE(indexer::related_types(*snap_, "State", "Till"));
+    EXPECT_TRUE(indexer::related_types(*snap_, "Below", "Till"));
+    EXPECT_TRUE(indexer::related_types(*snap_, "Till", "Below"));
+    for (const auto& place : told("till.ts:Till.open")) {
+        EXPECT_FALSE(place.starts_with('s')) << place;
+    }
+}
+
+// What a macro writes of its own crate, in any: no tree says more of it than its words.
+TEST_F(WorkspaceWords, TheCrateOfAMacroIsOfTheWorkspace) {
+    load({{"Cargo.toml", "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"},
+          {"src/lib.rs", "pub mod kind;\n#[macro_export]\nmacro_rules! kind {\n"
+                         "    [open] => { $crate::kind::Kind::Open };\n"
+                         "    [shut] => { $crate::Kind::Shut };\n}\npub use kind::Kind;\n"},
+          {"src/kind.rs", "pub enum Kind {\n    Open,\n    Shut,\n}\n"}});
+    const auto uses = told("src/kind.rs:Kind");
+    EXPECT_TRUE(uses.contains("src/lib.rs:4"));
+    EXPECT_TRUE(uses.contains("src/lib.rs:5"));
+}
+
+// A framework hands files out under names that no code declares: `till` of till.ts, `tillBox` of
+// till-box.ts, and `Desk` of the component desk.vue. Ruby loads `JSON` from json.rb.
+TEST_F(WorkspaceWords, AFileThatANameMayStandForIsOfTheWorkspace) {
+    load({{"utils/till.ts", "export default { open() {} };\n"},
+          {"utils/till-box.ts", "export default { open() {} };\n"},
+          {"components/desk.vue", "<template><p/></template>\n"},
+          {"app/components/store/till-row/index.vue", "<template><p/></template>\n"},
+          {"app/components/store/Sum.vue", "<template><p/></template>\n"},
+          {"Cargo.toml", "[package]\nname = \"shop-kit\"\nversion = \"0.1.0\"\n"},
+          {"src/lib.rs", "pub mod Mutex;\n"},
+          {"src/Mutex.rs", "pub fn lock() {}\n"},
+          {"lib/json.rb", "X = 1\n"}});
+    indexer::WorkspaceWords scripts(*snap_, repo(), "typescript");
+    for (const auto* name :
+         {"till", "tillBox", "TillBox", "Desk", "TillRow", "StoreTillRow", "StoreSum"}) {
+        EXPECT_FALSE(scripts.outside_name(name, "typescript")) << name;
+    }
+    for (const auto* name : {"Till", "TILL", "Promise", "ComponentsDesk", "AppStoreSum"}) {
+        EXPECT_TRUE(scripts.outside_name(name, "typescript")) << name;
+    }
+    indexer::WorkspaceWords rust(*snap_, repo(), "rust");
+    for (const auto* name :
+         {"Mutex", "r#Mutex", "shop_kit", "crate", "self", "super", "", "$crate", "$given"}) {
+        EXPECT_FALSE(rust.outside_name(name, "rust")) << name;
+    }
+    for (const auto* name : {"mutex", "ShopKit", "std", "Vec"}) {
+        EXPECT_TRUE(rust.outside_name(name, "rust")) << name;
+    }
+    indexer::WorkspaceWords ruby(*snap_, repo(), "ruby");
+    EXPECT_FALSE(ruby.outside_name("JSON", "ruby"));
 }
 
 } // namespace

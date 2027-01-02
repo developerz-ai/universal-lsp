@@ -165,7 +165,7 @@ TEST_F(NameFamily, AUniqueMethodNeedsNoBesideWalk) {
         }
         load({{language == "python" ? "a.py" : "A.java", code}});
         const auto method = node("Base.unique");
-        const auto beside = indexer::overridden_beside(*snap_, method);
+        const auto beside = indexer::overridden_beside(*snap_, method, 256);
         EXPECT_TRUE(beside.complete);
         EXPECT_TRUE(beside.targets.empty());
         const auto uses = indexer::unexplained_uses(*snap_, method, {.root = repo()});

@@ -209,7 +209,7 @@ ulsp_add_test(engine_symbol_spec_test
     LISTED_CASES
     SOURCES symbol_spec_test.cpp meant_symbol_test.cpp nearest_symbols_test.cpp
             path_scope_test.cpp reopened_test.cpp implicit_uses_test.cpp file_answers_test.cpp
-            text_scans_test.cpp
+            text_scans_test.cpp attribute_names_test.cpp
     LINK    ulsp::index)
 target_include_directories(engine_symbol_spec_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_compile_definitions(engine_symbol_spec_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
@@ -237,7 +237,7 @@ ulsp_add_test(engine_name_uses_test
         renamed_names_test.cpp name_given_test.cpp other_case_test.cpp lost_module_test.cpp
         open_uses_test.cpp use_lines_test.cpp proven_sites_test.cpp proven_elsewhere_test.cpp
         name_aliases_test.cpp symbol_parts_test.cpp files_ahead_test.cpp name_words_test.cpp
-        unread_files_test.cpp
+        unread_files_test.cpp mutation_targets_test.cpp scan_progress_test.cpp
         name_prose_test.cpp
         name_objects_test.cpp name_pages_test.cpp name_saved_test.cpp qualified_uses_test.cpp
         framework_uses_test.cpp accessor_uses_test.cpp name_abroad_test.cpp name_in_programs_test.cpp

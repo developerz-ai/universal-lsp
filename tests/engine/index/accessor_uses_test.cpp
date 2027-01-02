@@ -197,5 +197,34 @@ TEST_F(AccessorUses, AGetterIsNoPropertyInALanguageWithoutAccessors) {
     }
 }
 
+// Of what is renamed together one of them has the place: for 2,000 each line was copied 2,000
+// times.
+TEST_F(AccessorUses, OfWhatIsRenamedTogetherAPlaceIsKeptOnce) {
+    Files files{{"Use.cs", "[Audit]\nclass Use {}\n"}};
+    std::vector<std::string> names;
+    for (const std::string space : {"Bow", "Hold", "Keel"}) {
+        files.emplace_back(space + ".cs",
+                           "namespace " + space +
+                               " {\n  class AuditAttribute : System.Attribute {}\n}\n");
+        names.push_back(space + ".cs:AuditAttribute");
+    }
+    load(files);
+    std::vector<std::uint32_t> nodes;
+    for (const auto& name : names) {
+        nodes.push_back(node(name));
+    }
+    indexer::NameScan scan{.root = repo(), .limit = 100, .again = true};
+    const auto listed = [&] {
+        std::size_t places = 0;
+        for (const auto& uses : indexer::unexplained_uses(*snap_, nodes, scan)) {
+            places += uses.unexplained.size();
+        }
+        return places;
+    };
+    EXPECT_EQ(listed(), 3U);
+    scan.as_one = true;
+    EXPECT_EQ(listed(), 1U);
+}
+
 } // namespace
 } // namespace ulsp::test

@@ -41,6 +41,9 @@ struct PathWords {
         return core::hash64(normalized);
     }
 
+    /// `word` without what separates its parts: the crate `shop-kit` is `shop_kit` in code.
+    static std::string letters(std::string_view word);
+
     analysis::FlatSet<std::uint64_t> stems;
     analysis::FlatSet<std::uint64_t> dirs;
     analysis::FlatSet<std::uint64_t> pairs; // `a/b`: b directly in the directory a
@@ -48,6 +51,9 @@ struct PathWords {
     analysis::FlatSet<std::uint64_t> folders;
     /// Names config documents give: npm packages, tsconfig aliases, crates.
     analysis::FlatSet<std::uint64_t> declared;
+    /// What code may call any of these, in letters(): the names of files and folders in the case
+    /// they have, and those that a framework makes of a script's.
+    analysis::FlatSet<std::uint64_t> spelled;
     std::vector<std::string> go_modules;
 };
 

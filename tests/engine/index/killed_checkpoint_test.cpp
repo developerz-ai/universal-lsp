@@ -12,6 +12,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <csignal>
 #include <exception>
@@ -322,6 +323,71 @@ TEST_F(KilledCheckpoint, ASnapshotThatComesToNothingLeavesNoIndex) {
         }
     }
     EXPECT_GE(nothing, 2) << "before the index, and before that part";
+}
+
+// What it had made was there for good, and the next one refused the directory until somebody
+// emptied it. The index has moved on since, so what was taken is no part of what comes.
+TEST_F(KilledCheckpoint, ASnapshotAfterOneThatWasKilledIsWholeAndAlone) {
+    ASSERT_EQ(save(0), 0);
+    const auto older = scratch_.path() / "older";
+    copy_tree(cache(), older);
+    spit(repo() / "go/kill.go", "package main\n\nfunc kill1() {}\n");
+    ASSERT_EQ(save(0), 0);
+    const auto parts = cache::checkpoint_parts(cache());
+    std::set<std::string> names(parts.begin(), parts.end());
+    names.emplace(cache::index_file);
+    const auto old_parts = cache::checkpoint_parts(older);
+    const auto to = scratch_.path() / "snapshot";
+    int half_way = 0;
+    for (int nth = 1;; ++nth) {
+        ASSERT_LT(nth, 100);
+        SCOPED_TRACE("killed before change " + std::to_string(nth));
+        fs::remove_all(to);
+        const auto ended = kill_before_change(nth, [&] {
+            static_cast<void>(cache::export_snapshot(older, to, {}));
+            return Went::well;
+        });
+        if (ended == Ended::not_traced && nth == 1) {
+            GTEST_SKIP() << "this system lets no process be watched";
+        }
+        if (ended == Ended::by_itself) {
+            break; // it makes no more changes
+        }
+        ASSERT_EQ(ended, Ended::killed);
+        if (fs::exists(to / cache::index_file)) {
+            EXPECT_EQ(in_child([&] {
+                          EXPECT_TRUE(cache::load_checkpoint(to, {}).missing_facts.empty());
+                      }),
+                      0)
+                << "it has its name, and is not whole";
+            continue;
+        }
+        half_way +=
+            std::ranges::any_of(old_parts, [&](const auto& each) { return fs::exists(to / each); })
+                ? 1
+                : 0;
+        ASSERT_EQ(in_child([&] { static_cast<void>(cache::export_snapshot(cache(), to, {})); }), 0);
+        std::set<std::string> there;
+        for (const auto& entry : fs::directory_iterator(to)) {
+            there.insert(entry.path().filename().string());
+        }
+        EXPECT_EQ(there, names);
+    }
+    EXPECT_GE(half_way, 1) << "with a part there, and no index";
+}
+
+// What was there before is no leaving of an export, whatever lies beside it.
+TEST_F(KilledCheckpoint, ASnapshotRefusesADirectoryWithAFileOfSomebodyInIt) {
+    ASSERT_EQ(save(0), 0);
+    const auto to = scratch_.path() / "snapshot";
+    const auto part = cache::checkpoint_parts(cache()).front();
+    for (const auto& mine : {std::string("notes.txt"), part}) {
+        fs::create_directories(to / ".ulsp-tmp-1"); // of one that was killed before it had an index
+        spit(to / mine, "mine");
+        EXPECT_THROW(static_cast<void>(cache::export_snapshot(cache(), to, {})), core::FileExists);
+        EXPECT_EQ(slurp(to / mine), "mine");
+        fs::remove_all(to);
+    }
 }
 #endif
 

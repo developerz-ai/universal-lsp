@@ -62,10 +62,12 @@ std::string end_declarations(const ToolEnv& env, const fs::path& old, const fs::
 std::optional<render::Frame> end_stopped_call(const ToolEnv& env, const std::string& from,
                                               const std::string& to) {
     std::vector<fs::path> back;
+    std::vector<fs::path> pending;
     const auto end = [&](const std::string& old, const std::string& now) {
         auto resumed = edit::finish_move(env.root, env.root / core::path_from_utf8(old),
                                          env.root / core::path_from_utf8(now));
         std::ranges::move(resumed.back, std::back_inserter(back));
+        std::ranges::move(resumed.pending, std::back_inserter(pending));
         return resumed.finished;
     };
     const auto finished = end(from, to);
@@ -73,7 +75,21 @@ std::optional<render::Frame> end_stopped_call(const ToolEnv& env, const std::str
     const auto now = edit::declarations_of(to);
     const bool two = !beside.empty() && !now.empty();
     if (two) {
-        static_cast<void>(end(beside, now));
+        // The declaration receipt can report pending cleanup, but cannot prove the script moved.
+        end(beside, now);
+    }
+    if (!pending.empty()) {
+        auto f = back.empty() ? render::Frame{} : put_back(env, back);
+        f.status = "error";
+        f.summary = from + " → " + to + ": recovery cleanup is incomplete";
+        f.body += first_of(pending.size(), [&](std::size_t i) {
+            return "- " + core::path_beneath(env.root, pending[i]) + "\n";
+        });
+        f.body += "retry: check the retained paths, settle, then make the same call\n";
+        if (back.empty()) {
+            f.next.push_back({"settle", {}});
+        }
+        return f;
     }
     if (!back.empty()) {
         return put_back(env, back);

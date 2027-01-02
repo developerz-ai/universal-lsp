@@ -56,15 +56,18 @@ std::string unproven(const fs::path& root, const fs::path& aside, const FileText
     }
     const auto name = core::path_beneath(root, kept.path);
     const auto which = held_at(kept.path); // before it is read
+    if (!old.only || !kept.only || !file_id(aside) || !file_id(kept.path)) {
+        return "the identities of the two files could not be verified";
+    }
     const auto other = another_file(root, kept.path, aside);
     if (!other || *other != kept.text.value_or(*text)) {
         return name + " is not another file with the text that was to go there";
     }
-    if (kept.only && which != kept.only) {
+    if (which != kept.only || which != held_at(kept.path)) {
         return name +
                " is another file by now than the one that was to go there, with the same text";
     }
-    if (!has_access_of(aside, kept.path)) {
+    if (!replaceable(aside) || !replaceable(kept.path) || !has_access_of(aside, kept.path)) {
         return "its owner, its mode or its access list is not that of " + name;
     }
     return {};
@@ -74,7 +77,8 @@ std::string unproven(const fs::path& root, const fs::path& aside, const FileText
 
 bool is_there(const fs::path& path) {
     std::error_code ec;
-    return fs::exists(fs::symlink_status(path, ec));
+    const auto status = fs::symlink_status(path, ec);
+    return ec != std::errc::no_such_file_or_directory && status.type() != fs::file_type::not_found;
 }
 
 fs::path below(const fs::path& path, const fs::path& root) {
@@ -151,16 +155,21 @@ Target at_new_place(const fs::path& root, const FileMove& move) {
         }
     }
     const auto id = file_id(move.to);
-    if (!id) {
-        return {};
-    }
     const auto name = core::path_beneath(root, move.to);
+    if (!id) {
+        return is_there(move.to) ? blocked(name + " is there but its identity cannot be verified",
+                                           "check its access or choose another path")
+                                 : Target{};
+    }
     if (id == file_id(move.from)) {
         if (!respellings(root, move.from, move.to).empty()) {
             return {Target::Is::respelled, {}, {}};
         }
-        // Without a second name it is there twice by a mount.
-        return has_other_name(move.to) && !move.changes()
+        // A bind alias of a parent is not another directory entry, even when the
+        // inode also has genuine hard links elsewhere.
+        const bool same_entry = move.to.filename() == move.from.filename() &&
+                                file_id(move.to.parent_path()) == file_id(move.from.parent_path());
+        return !same_entry && has_other_name(move.to) && !move.changes()
                    ? Target{Target::Is::done, {}, {}}
                    : blocked(name + " and " + core::path_beneath(root, move.from) +
                                  " are one file, by two names",
@@ -175,7 +184,8 @@ Target at_new_place(const fs::path& root, const FileMove& move) {
             // its own, and so has the old one. Nor is a record, where a call was killed before it
             // had put anything there: but one of ours is open to whom the old one is.
             auto records = records_of_new(move.to, move.from, *old, *there);
-            return !records.empty() && has_access_of(move.to, move.from)
+            return !records.empty() && file_id(move.from) && replaceable(move.from) &&
+                           replaceable(move.to) && has_access_of(move.to, move.from)
                        ? Target{Target::Is::done, {}, std::move(records)}
                        : blocked(name +
                                      " is there already, with the text that was to go there, and "
@@ -204,6 +214,13 @@ Target at_new_place(const fs::path& root, const FileMove& move) {
 
 Target target_of(const fs::path& root, const FileMove& move) {
     auto target = at_new_place(root, move);
+    if (target.is != Target::Is::in_the_way && move.changes() && !replaceable(move.from)) {
+        return {Target::Is::in_the_way,
+                {core::path_beneath(root, move.from) +
+                     " has links or metadata that cannot be preserved",
+                 "move it without changing its bytes or edit it by hand"},
+                {}};
+    }
     if (target.is == Target::Is::nothing || target.is == Target::Is::done) {
         // Else the move would be made with the old file still there, for everybody to edit.
         if (const auto refused = leave_refused(move.from)) {
@@ -265,8 +282,11 @@ std::string who_names(const fs::path& root, std::span<const FileMove> moves,
     return {};
 }
 
-TakenAway take_away(const fs::path& root, const FileText& old, const FileText& kept, bool& wait,
-                    const ReplaceFault& fault, const std::function<void()>& proven) {
+namespace {
+
+TakenAway remove_old(const fs::path& root, const FileText& old, const FileText& kept, bool& wait,
+                     const ReplaceFault& fault, const std::function<void()>& proven,
+                     fs::path& receipt) {
     using Left = MoveOutcome::Left;
     try {
         AsideFile aside(root, old.path,
@@ -295,10 +315,11 @@ TakenAway take_away(const fs::path& root, const FileText& old, const FileText& k
             why = e.problem();
         }
         if (why.empty()) {
-            if (proven) {
-                proven();
-            }
             if (aside.remove()) {
+                receipt = aside.path().parent_path();
+                if (proven) {
+                    proven();
+                }
                 return {};
             }
             why = "it cannot be removed";
@@ -311,6 +332,18 @@ TakenAway take_away(const fs::path& root, const FileText& old, const FileText& k
     } catch (const core::Error& e) { // nothing can be made beside it
         return is_there(old.path) ? TakenAway{Left{old.path, e.problem()}} : TakenAway{{}, true};
     }
+}
+
+} // namespace
+
+TakenAway take_away(const fs::path& root, const FileText& old, const FileText& kept, bool& wait,
+                    const ReplaceFault& fault, const std::function<void()>& proven) {
+    fs::path receipt;
+    auto result = remove_old(root, old, kept, wait, fault, proven, receipt);
+    if (!receipt.empty() && is_there(receipt)) {
+        result.left = MoveOutcome::Left{receipt, "the cleanup receipt could not be removed"};
+    }
+    return result;
 }
 
 // ---- directories

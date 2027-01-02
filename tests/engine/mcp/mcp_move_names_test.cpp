@@ -189,21 +189,22 @@ TEST_F(EngineMcpMoveRead, AnImportWithAFragmentOfAFileThatIsSetAside) {
 TEST_F(EngineMcpMoveRead, ImportsThatEscapeALetter) {
     const std::map<std::string, std::string> files{{"package.json", kModules},
                                                    {"src/till.js", kTill},
-                                                   {"src/main.js", "import './t\\u0069ll.js';\n"
-                                                                   "import './t\\x69ll.js';\n"
-                                                                   "import './t\\u{69}ll.js';\n"}};
+                                                   {"src/main.js",
+                                                    "import './t\\u0069ll.js';\n"
+                                                    "import './t\\x69ll.js';\n"
+                                                    "import './t\\u{69}ll.js';\n"
+                                                    "import '\\x2e\\u002ftill.js';\n"}};
     write_only(files);
     start();
     const auto r = move("src/till.js", "src/desk.js", kApply);
-    EXPECT_TRUE(r.text.starts_with("status: refused\n")) << r.text;
-    for (const std::string line : {"1", "2", "3"}) {
-        const auto at = r.text.find("- src/main.js:" + line + "  import './t");
-        ASSERT_NE(at, std::string::npos) << r.text;
-        EXPECT_EQ(r.text.find("\n  it names src/till.js by an escape or with a fragment", at),
-                  r.text.find('\n', at))
-            << r.text;
-    }
-    expect_all(files, r.text);
+    ASSERT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
+    auto expected = files;
+    expected.erase("src/till.js");
+    expected["src/desk.js"] = kTill;
+    expected["src/main.js"] = "import './desk.js';\nimport './desk.js';\n"
+                              "import './desk.js';\nimport './desk.js';\n";
+    expect_all(expected, r.text);
+    EXPECT_FALSE(ulsp::test::fs::exists(repo() / "src/till.js"));
 }
 
 // The string would end there.
@@ -253,7 +254,10 @@ TEST_F(EngineMcpMoveRead, ABundleThatImportsTheFileByAnAlias) {
     start();
     const auto r = move("src/till.ts", "src/desk.ts", kApply);
     EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
-    expect_all({{"src/main.ts", "import { open } from './desk';\n" + icon}}, r.text);
+    expect_all(
+        {{"src/main.ts", "import { open } from '@app/register';\n" + icon},
+         {"tsconfig.json", R"({"compilerOptions":{"paths":{"@app/register":["./src/desk.ts"]}}})"}},
+        r.text);
 }
 
 // What is behind such a comment is not guessed at.
@@ -266,7 +270,9 @@ TEST_F(EngineMcpMoveRead, ABundleWithALongCommentBeforeTheAlias) {
     start();
     const auto r = move("src/till.ts", "src/desk.ts", kApply);
     EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
-    expect_all({{"src/main.ts", "import(" + comment + "'./desk');\n" + icon}}, r.text);
+    expect_all({{"src/main.ts", "import(" + comment + "'@alias');\n" + icon},
+                {"tsconfig.json", R"({"compilerOptions":{"paths":{"@alias":["./src/desk.ts"]}}})"}},
+               r.text);
 }
 
 // JavaScript takes more for a blank than a space and a line break: here a form feed, a no-break
@@ -278,11 +284,12 @@ TEST_F(EngineMcpMoveRead, ABundleWithAnotherBlankBeforeTheAlias) {
         {"src/till.ts", kTill}};
     auto after = files;
     after.erase("src/till.ts");
+    after["tsconfig.json"] = R"({"compilerOptions":{"paths":{"@app/register":["./src/desk.ts"]}}})";
     int made = 0;
     for (const std::string blank : {"\f", "\xC2\xA0", "\xE2\x80\x83"}) {
         const auto path = "src/main" + std::to_string(++made) + ".ts";
         files[path] = "import" + blank + "'@app/register';\n" + icon;
-        after[path] = "import" + blank + "'./desk';\n" + icon;
+        after[path] = files.at(path);
     }
     write_only(files);
     start();

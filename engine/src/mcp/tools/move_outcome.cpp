@@ -22,6 +22,11 @@ std::string listed(const std::string& what, std::size_t count, const auto& line)
 /// The old names that could not go; of a move that was not made, the new ones.
 void say_what_stays(render::Frame& f, const fs::path& root, const edit::MoveOutcome& done) {
     if (!done.left.empty()) {
+        if (f.status == "applied") {
+            f.status = "error";
+        }
+        f.body +=
+            "retry: check the retained paths, close any holder, settle, then retry the move\n";
         f.summary += "; " + core::counted(done.left.size(), "path") + " could not go";
     }
     f.body += listed("still there", done.left.size(), [&](std::size_t i) {
@@ -43,13 +48,21 @@ bool leads_nowhere(const fs::path& path) {
 /// one is the only one then.
 void say_which_are_two(render::Frame& f, const fs::path& root, const edit::MoveOutcome& done,
                        std::span<const edit::FileMove> moves) {
+    for (const auto& left : done.left) {
+        const auto move = std::ranges::find(moves, left.path, &edit::FileMove::from);
+        std::error_code error;
+        if (move != moves.end() &&
+            fs::symlink_status(move->to, error).type() == fs::file_type::regular &&
+            fs::equivalent(move->from, move->to, error)) {
+            f.body += "same file by both names: " + core::path_beneath(root, move->from) + " and " +
+                      core::path_beneath(root, move->to) + "\n";
+        }
+    }
     const auto two = std::ranges::find_if(done.left, [&](const edit::MoveOutcome::Left& left) {
         const auto move = std::ranges::find(moves, left.path, &edit::FileMove::from);
         std::error_code ignored; // then nothing says that it is one
-        return !fs::is_directory(left.path, ignored) &&
-               (move == moves.end() ||
-                (fs::exists(fs::symlink_status(move->to, ignored)) && !leads_nowhere(move->to) &&
-                 !fs::equivalent(move->from, move->to, ignored)));
+        return move != moves.end() && !leads_nowhere(move->to) &&
+               !fs::equivalent(move->from, move->to, ignored) && !ignored;
     });
     if (two == done.left.end()) {
         return;

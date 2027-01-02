@@ -91,7 +91,10 @@ bool is_done_with(const fs::path& staging, const StagingRecord& of,
         if (of.what == Staged::made) {
             return of.becomes(*text); // that of a plan, and what it was made from is still there
         }
-        return there && is_of_it(*text) && is_of_it(*there) && has_access_of(file, place);
+        // A written record can also hold a displaced move original. Matching bytes and access
+        // do not account for extra links or metadata the replacement could not carry.
+        return there && is_of_it(*text) && is_of_it(*there) && has_access_of(file, place) &&
+               replaceable(file);
     };
     // Both texts are there where the kill came inside of swap_by_link().
     const std::size_t most = of.what == Staged::written ? 2 : 1;

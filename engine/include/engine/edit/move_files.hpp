@@ -122,8 +122,9 @@ MoveOutcome move_files(const std::filesystem::path& root, std::span<const FileMo
 
 /// What a call that was killed with files out of their places has left.
 struct Resumed {
-    std::size_t finished = 0;                // the new file is proven: the old one is gone
-    std::vector<std::filesystem::path> back; // it is not, or not any more: back in its place
+    std::size_t finished = 0;                   // the new file is proven: the old one is gone
+    std::vector<std::filesystem::path> back;    // it is not, or not any more: back in its place
+    std::vector<std::filesystem::path> pending; // matching cleanup is not yet proven complete
 };
 
 /// Looks for such files of `from`, a file or a directory that was to go to `to`, and for those of

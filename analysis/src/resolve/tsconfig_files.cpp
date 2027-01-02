@@ -104,6 +104,11 @@ const TsConfig* ProjectConfig::config_of(std::string_view file) const {
 }
 
 const TsConfig* ProjectConfig::extended_by(const TsConfig& config) const {
+    const auto base = paths::basename(config.extends);
+    if (base != "tsconfig.json" && base != kJsConfig) {
+        const auto local = inherited_.find(config.extends);
+        return local == inherited_.end() ? nullptr : &local->second;
+    }
     const auto at =
         config.extends.empty() ? tsconfigs_.end() : tsconfigs_.find(paths::dirname(config.extends));
     if (at == tsconfigs_.end()) {

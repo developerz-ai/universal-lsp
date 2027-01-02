@@ -127,8 +127,10 @@ std::string written(const indexer::IndexSnapshot& snap, const edit::MovePlan& pl
         out.say("not every directory was searched for symbolic links to it\n");
     }
     out.say(
-        "not searched for it: ignored files, binary ones (UTF-16 is to git), files over 4 MiB, and "
-        "kinds that ulsp does not read (.txt, .ini, justfile)\n");
+        "mention search excludes ignored files, binary ones (UTF-16 is to git), files over 4 MiB, "
+        "and other file kinds (.txt, .ini). The move separately checks supported literal paths "
+        "in TypeScript configs, justfiles, Procfiles, setup.cfg and CODEOWNERS; computed forms "
+        "are not fully covered.\n");
     return out.take();
 }
 

@@ -51,9 +51,11 @@ set(_suites
     move_closed
     move_disk
     move_doubt
+    move_fidelity
     move_mentions
     move_names
     move_outcome
+    move_path_users
     move_paths
     move_python
     move_python_open
@@ -259,6 +261,33 @@ add_test(NAME engine_mcp_mutation_test.ulsp_18_write_targets COMMAND ${CMAKE_COM
     -P "${CMAKE_CURRENT_BINARY_DIR}/mutation-matrix-$<CONFIG>.cmake")
 set_tests_properties(engine_mcp_mutation_test.ulsp_18_write_targets PROPERTIES
     LABELS "integration;concurrency")
+
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/move-fidelity-$<CONFIG>.cmake" CONTENT [=[
+function(must_pass binary case)
+    execute_process(COMMAND "${binary}" "--gtest_filter=${case}" --gtest_color=no
+        RESULT_VARIABLE status OUTPUT_VARIABLE transcript ERROR_VARIABLE errors)
+    message("${transcript}${errors}")
+    string(FIND "${transcript}" "[       OK ] ${case} (" passed)
+    if(NOT status STREQUAL "0" OR passed EQUAL -1)
+        message(SEND_ERROR "Move case did not pass: ${case} (${status})")
+    endif()
+endfunction()
+must_pass("${paths}" MovePathUsers.ExplicitPathsFollowTheMove)
+must_pass("${paths}" MovePathUsers.RelevantShellSyntaxBlocksTheMove)
+must_pass("${paths}" MovePathUsers.CustomExtendsTargetMoves)
+must_pass("${paths}" MovePathUsers.RelevantUnsupportedPathSyntaxBlocksWrites)
+must_pass("${paths}" MovePathUsers.DestinationCannotShadowAnUnchangedReference)
+must_pass("${names}" EngineMcpMoveRead.ImportsThatEscapeALetter)
+must_pass("${fidelity}" MoveFidelity.StationaryHardLinkBlocksAllWrites)
+must_pass("${fidelity}" MoveFidelity.LateStationaryHardLinkRollsBack)
+must_pass("${fidelity}" MoveFidelity.CleanupFaultLeavesBothNamesUntilRetry)
+]=])
+add_test(NAME ulsp_18_move_fidelity COMMAND ${CMAKE_COMMAND}
+    -Dpaths=$<TARGET_FILE:engine_mcp_move_path_users_test>
+    -Dnames=$<TARGET_FILE:engine_mcp_move_names_test>
+    -Dfidelity=$<TARGET_FILE:engine_mcp_move_fidelity_test>
+    -P "${CMAKE_CURRENT_BINARY_DIR}/move-fidelity-$<CONFIG>.cmake")
+set_tests_properties(ulsp_18_move_fidelity PROPERTIES LABELS "integration;concurrency")
 
 # The built binary over stdio: `ulsp init`, then `ulsp serve --mcp --no-daemon`
 # with scripted requests (explore, impact, a bad call), checked end to end.

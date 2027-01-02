@@ -120,6 +120,7 @@ std::string ProjectConfig::relativize(std::string_view dir, std::string_view pat
 }
 
 void ProjectConfig::remove(std::string_view path) {
+    inherited_.erase(std::string(path));
     const std::string key(paths::dirname(path));
     const auto base = paths::basename(path);
     if (const auto at = tsconfigs_.find(key); tsconfig_name(base) && at != tsconfigs_.end()) {
@@ -138,18 +139,30 @@ void ProjectConfig::remove(std::string_view path) {
 }
 
 core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view content) {
+    return set_document(path, content, std::nullopt);
+}
+
+core::Result<bool> ProjectConfig::set_ts_document(std::string_view path, std::string_view content,
+                                                  std::string extends) {
+    return set_document(path, content, std::move(extends));
+}
+
+core::Result<bool> ProjectConfig::set_document(std::string_view path, std::string_view content,
+                                               std::optional<std::string> extends) {
     const std::string dir(paths::dirname(path));
     const auto base = paths::basename(path);
     const Doc doc = parse_json(content);
     yyjson_val* root = doc ? yyjson_doc_get_root(doc.get()) : nullptr;
-    if (root == nullptr) {
+    if (root == nullptr || (extends && !yyjson_is_obj(root))) {
         remove(path);
         return core::fail(bad(path, "not valid JSON"));
     }
-    if (tsconfig_name(base)) {
+    if (extends || tsconfig_name(base)) {
         TsConfig ts;
         ts.dir = dir;
-        if (const auto ext = str(yyjson_obj_get(root, "extends")); ext.starts_with('.')) {
+        if (extends) {
+            ts.extends = std::move(*extends);
+        } else if (const auto ext = str(yyjson_obj_get(root, "extends")); ext.starts_with('.')) {
             const std::string whole = std::string(ext) + (ext.ends_with(".json") ? "" : ".json");
             if (tsconfig_name(paths::basename(whole))) { // else the one beside it is another
                 ts.extends = relativize(dir, whole);
@@ -215,6 +228,12 @@ core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view co
                 }
             }
             ts.paths.emplace_back(std::string(str(key)), std::move(targets));
+        }
+        if (!tsconfig_name(base)) {
+            const auto before = inherited_.find(path);
+            const bool changed = before == inherited_.end() || before->second != ts;
+            inherited_.insert_or_assign(std::string(path), std::move(ts));
+            return changed;
         }
         auto& here = tsconfigs_[dir];
         auto& held = base == kJsConfig ? here.js : here.ts;

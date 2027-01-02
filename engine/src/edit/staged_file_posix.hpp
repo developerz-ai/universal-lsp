@@ -240,16 +240,18 @@ class StagedFile {
 public:
     StagedFile(const fs::path& target, std::string_view text,
                const std::optional<fs::path>& original, const std::string& tag = {},
-               const fs::path& root = {})
+               const fs::path& root = {}, bool strict = false)
         : target_(target), name_(core::path_to_utf8(target.filename())),
           dir_(root, target.has_parent_path() ? target.parent_path() : fs::path("."),
-               [&tag] { return random_staging_name(tag); }) {
+               [&tag] { return random_staging_name(tag); }),
+          strict_(strict) {
         const auto here = open();
         link_ = link_text(here.parent.get());
         if (original) {
-            require_movable();
-            const core::UniqueFd source(
-                ::open(original->c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC));
+            require_movable(target_);
+            constexpr int flags = O_RDONLY | O_NONBLOCK | O_CLOEXEC;
+            const auto ordinary = [&] { return core::UniqueFd(::open(original->c_str(), flags)); };
+            const auto source = strict_ ? open_move_entry(root, *original) : ordinary();
 
             struct stat info {};
 
@@ -262,14 +264,17 @@ public:
                                     "edit regular files only");
             }
             access_ = FileAccess::read(source.get());
+            if (strict_ && !(original_ = eligible_entry(source.get()))) {
+                cannot("preserve the links or metadata of", *original, ENOTSUP, "move it by hand");
+            }
             if (!access_) {
                 cannot("read the access rules of", target_, errno, "edit it by hand");
             }
         }
         // Owner-only until the text is complete and the original's rules are on it.
-        core::UniqueFd file(::openat(here.dir.get(), unfinished_name,
-                                     O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
-                                     original ? 0600 : 0666));
+        constexpr int create_flags = O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC;
+        core::UniqueFd file(
+            ::openat(here.dir.get(), unfinished_name, create_flags, original ? 0600 : 0666));
         if (!file.valid()) {
             cannot("create", path(), errno, space_fix);
         }
@@ -288,9 +293,11 @@ public:
             cannot("preserve the owner and access rules of", target_, errno,
                    "edit it by hand, or run as its owner");
         }
-        // Before the swap: it takes the old text's last name away, and a machine that stops
-        // later must find the new one, not an empty file. A network filesystem may report a
-        // lost write only in the close.
+        if (strict_ && !replaceable(file.get())) {
+            cannot("preserve the metadata of", target_, ENOTSUP, "move it by hand");
+        }
+        // Sync before swapping away the old text. A network filesystem can report a lost write
+        // only at close.
         if (::fsync(file.get()) != 0 || !file.close()) {
             cannot("write", path(), errno, space_fix);
         }
@@ -302,12 +309,21 @@ public:
 
     fs::path path() const { return dir_.path() / name_; }
 
-    /// Whether the target still is the kind of file it was, with the access
-    /// rules the staged one took.
     bool target_unchanged() const {
         const auto here = open();
+        if (strict_) {
+            return matches_original(open_entry_at(here.parent.get(), name_).get());
+        }
         const auto entry = open_entry(here.parent.get(), here.parent.get());
         return entry.link == link_ && FileAccess::read(entry.file.get()) == access_;
+    }
+
+    bool source_unchanged(const fs::path& root, const fs::path& source) const {
+        return matches_original(open_move_entry(root, source).get());
+    }
+
+    bool target_replaceable() const {
+        return replaceable(open_entry_at(open().parent.get(), name_).get());
     }
 
     Swap exchange() {
@@ -340,6 +356,8 @@ public:
 
             if (::fstatat(here.dir.get(), staged_name, &there, AT_SYMLINK_NOFOLLOW) != 0) {
                 dir_.holds(name_); // which is the staged one again
+            } else if (strict_) {
+                keep();
             } else if (::fstatat(here.parent.get(), name_.c_str(), &there, AT_SYMLINK_NOFOLLOW) ==
                        0) {
                 // A later save has the place. The two together say that nothing has it (taken_out).
@@ -380,31 +398,23 @@ public:
 
     /// Whether what is held here is the target as it was staged for, with `text`.
     bool holds_original(std::string_view text) const {
+        if (strict_) {
+            const auto file = open_held();
+            return entry_has_text(file.get(), text) && matches_original(file.get());
+        }
         return link_text(open().dir.get()) == link_ && has_staged_access() && has_text(text);
     }
 
     /// Whether what is held here has the access rules the staged file took.
-    bool has_staged_access() const { return FileAccess::read(open_held().get()) == access_; }
+    bool has_staged_access() const {
+        const auto file = open_held();
+        return FileAccess::read(file.get()) == access_ && (!strict_ || replaceable(file.get()));
+    }
 
     /// Compares as it reads: what is no longer `text` may be endless.
-    bool has_text(std::string_view text) const {
-        const auto file = open_held();
-        std::array<char, std::size_t{64} * 1024> chunk{};
-        for (;;) {
-            const auto n = ::read(file.get(), chunk.data(), chunk.size());
-            if (n < 0 && errno == EINTR) {
-                continue;
-            }
-            if (n <= 0) {
-                return n == 0 && text.empty();
-            }
-            const std::string_view got(chunk.data(), static_cast<std::size_t>(n));
-            if (!text.starts_with(got)) {
-                return false;
-            }
-            text.remove_prefix(got.size());
-        }
-    }
+    bool has_text(std::string_view text) const { return entry_has_text(open_held().get(), text); }
+
+    bool retained() const noexcept { return retained_; }
 
     Held held() const {
         struct stat info {};
@@ -415,7 +425,10 @@ public:
         return held_of(info);
     }
 
-    void keep() noexcept { dir_.keep(); }
+    void keep() noexcept {
+        retained_ = true;
+        dir_.keep();
+    }
 
 private:
     /// Brings the names of a directory to the disk, before the old text loses its last one. The
@@ -441,7 +454,6 @@ private:
                         : std::optional(std::string(text.data(), static_cast<std::size_t>(size)));
     }
 
-    /// The entry in `directory`, open, with its link text.
     struct Entry {
         std::optional<std::string> link;
         core::UniqueFd file;
@@ -460,22 +472,14 @@ private:
 
     core::UniqueFd open_held() const {
         const auto here = open();
+        if (strict_) {
+            return open_entry_at(here.dir.get(), name_);
+        }
         return open_entry(here.dir.get(), here.parent.get()).file;
     }
 
-    /// A mount point cannot be renamed over: a container mounts single files.
-    void require_movable() const {
-#if defined(__linux__)
-        constexpr std::uint64_t mount_root =
-            0x2000; // STATX_ATTR_MOUNT_ROOT: newer than some headers
-
-        struct statx info {};
-
-        if (::statx(AT_FDCWD, target_.c_str(), AT_SYMLINK_NOFOLLOW, 0, &info) == 0 &&
-            (info.stx_attributes & info.stx_attributes_mask & mount_root) != 0) {
-            cannot("replace", target_, EBUSY, "it is a mount point: edit the file it mounts");
-        }
-#endif
+    bool matches_original(int fd) const {
+        return original_ && eligible_entry(fd) == original_ && FileAccess::read(fd) == access_;
     }
 
     fs::path target_;
@@ -483,6 +487,9 @@ private:
     StagingDir dir_;
     std::optional<std::string> link_;
     std::optional<FileAccess> access_;
+    std::optional<Held> original_;
+    bool strict_;
+    bool retained_ = false;
 };
 
 } // namespace ulsp::edit::detail

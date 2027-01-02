@@ -10,8 +10,8 @@
 #include "staged_file_posix.hpp"
 #include "staged_file_win.hpp"
 #include "workspace/find_directories.hpp"
-#include "workspace/read_text.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <filesystem>
 #include <functional>
@@ -58,66 +58,140 @@ bool is_below(const fs::path& path, const fs::path& dir) {
 /// there, each the path itself or a directory with it. `finished` counts those that are gone,
 /// `back` gets those that are in their places again.
 void end_one(const fs::path& root, const fs::path& staging, const fs::path& was, const fs::path& is,
-             std::size_t& finished, std::vector<fs::path>& back) {
+             std::size_t& finished, Resumed& out, bool undo) {
     const auto of = record_of(staging);
     if (!of || of->what != Staged::old || owner_of(staging, *of) != Owner::gone) {
         return;
     }
+    std::error_code listing;
+    const bool empty = fs::is_empty(staging, listing);
     const auto held = entries_of(staging);
-    std::error_code ignored; // it stays, and is told
-    if (held.empty()) {      // it was not out of its place yet, or was gone already
-        const bool asked = of->names(was) && of->leads(was, is);
-        const auto now = asked && !is_there(was) ? known_text(is) : std::nullopt;
-        if (now && of->becomes(*now)) {
+    const auto remove = [](const fs::path& path) {
+        std::error_code error;
+        fs::remove(path, error);
+        return !is_there(path);
+    };
+    if (held.empty()) { // it was not out of its place yet, or was gone already
+        auto old = was;
+        auto kept = is;
+        if (is_below(staging, was)) {
+            const auto source_dir = staging.parent_path();
+            const auto target_dir = (is / below(source_dir, was)).lexically_normal();
+            for (const auto& dir : {source_dir, target_dir}) {
+                for (const auto& entry : entries_of(dir)) {
+                    const auto source = source_dir / entry.filename();
+                    const auto target = (target_dir / entry.filename()).lexically_normal();
+                    if (of->names(source) && of->leads(source, target)) {
+                        old = source;
+                        kept = target;
+                        break;
+                    }
+                }
+            }
+        }
+        if (!of->names(old)) {
+            return;
+        }
+        if (!of->leads(old, kept)) {
+            if (empty && !listing && is_there(old)) {
+                static_cast<void>(remove(staging)); // stale receipt, unrelated to this request
+            }
+            return;
+        }
+        if (!empty || listing) {
+            out.pending.push_back(staging);
+            return;
+        }
+        const auto now = known_text(kept);
+        const bool complete = !is_there(old) && now && (of->becomes(*now) || of->becomes("")) &&
+                              of->is_for(held_at(kept));
+        if (complete) {
+            for (const auto& record : stagings_in(kept.parent_path())) {
+                const auto made = record_of(record);
+                if (made && made->what == Staged::made && made->names(kept) &&
+                    made->leads(kept, old) && made->before == of->before && made->becomes(*now) &&
+                    (owner_of(record, *made) != Owner::gone || !remove(record))) {
+                    out.pending.push_back(record);
+                    return;
+                }
+            }
+        }
+        if ((!complete && !is_there(old)) || !remove(staging)) {
+            out.pending.push_back(staging);
+        } else if (complete) {
             ++finished;
         }
-        // Else it is the receipt of another call, which would find nothing without it: till the
-        // file is there again. In a directory that goes itself it would only be in the way.
-        if (asked || (of->names(was) && is_there(was)) || is_below(staging, was)) {
-            fs::remove(staging, ignored);
-        }
         return;
     }
-    const auto& file = held.front();
-    if (held.size() != 1 || !of->names(file) || kind_of(file) != fs::file_type::regular) {
+    const auto names = [&](const fs::path& entry) { return of->names(entry); };
+    const auto named = std::ranges::find_if(held, names);
+    if (named == held.end()) {
         return;
     }
+    const auto& file = *named;
     const auto old = staging.parent_path() / file.filename();
     if (!is_below(old, was)) {
         return;
     }
-    const auto rest = below(old, was);   // `.` where it is the file itself
-    if (is_same_file(root, old, file)) { // it was put back by a second name, as in move_new
-        fs::remove(file, ignored);
-        fs::remove(staging, ignored);
+    const auto rest = below(old, was); // `.` where it is the file itself
+    const auto kept = rest == "." ? is : is / rest;
+    const bool leads = of->leads(old, kept);
+    if (held.size() != 1 || kind_of(file) != fs::file_type::regular) {
+        if (leads) {
+            out.pending.push_back(staging);
+        }
         return;
     }
-    const auto kept = rest == "." ? is : is / rest;
+    if (is_same_file(root, old, file)) { // it was put back by a second name, as in move_new
+        if ((!remove(file) || !remove(staging)) && leads) {
+            out.pending.push_back(staging);
+        }
+        return;
+    }
     // Else it was to go for another file than the one that is asked for now. This one may have the
     // text by chance, or be a copy or one more name: no call of ours has put it there. So may the
     // one that has come to the new place since. And whoever changed whom one of the two lets in has
     // seen neither go.
-    const bool leads = of->leads(old, kept);
     bool proven = leads && is_same_file(root, kept, file);
+    std::vector<fs::path> records;
     if (leads && !proven) {
         const auto which = held_at(kept);            // before it is read
         const bool busy = is_open_for_writing(file); // before it is read as well
-        const auto text = workspace::read_text_if_exists(file);
-        const auto other = another_file(root, kept, file);
-        proven = !busy && text && other && of->was(*text) && of->becomes(*other) &&
-                 of->is_for(which) && has_access_of(file, kept);
+        const auto text = known_text(file);
+        const auto other = known_text(kept);
+        const bool known = file_id(file) && file_id(kept) && of->is_for(which);
+        proven = !busy && known && text && other && core::stays_beneath(root, below(kept, root)) &&
+                 of->was(*text) && of->becomes(*other) && replaceable(file) && replaceable(kept) &&
+                 has_access_of(file, kept) && which == held_at(kept);
         if (proven) {
-            for (const auto& record : records_of_new(kept, old, *text, *other)) {
-                fs::remove(record, ignored);
-            }
+            records = records_of_new(kept, old, *text, *other);
+            proven = undo || !records.empty();
         }
     }
-    if (proven && fs::remove(file, ignored)) {
-        ++finished;
+    if (proven) {
+        if (!remove(file)) {
+            out.pending.push_back(file);
+            return;
+        }
+        for (const auto& record : records) {
+            if (!remove(record)) {
+                out.pending.push_back(record);
+                return;
+            }
+        }
+        if (remove(staging)) {
+            ++finished;
+        } else {
+            out.pending.push_back(staging);
+        }
     } else if (!is_there(old) && !move_new(root, file, old)) {
-        back.push_back(old);
+        out.back.push_back(old);
+        if (!remove(staging) && leads) {
+            out.pending.push_back(staging);
+        }
+    } else if (leads) {
+        out.pending.push_back(file);
     }
-    fs::remove(staging, ignored);
 }
 
 } // namespace
@@ -126,21 +200,24 @@ Resumed finish_move(const fs::path& root, const fs::path& from, const fs::path& 
     Resumed out;
     std::size_t undone = 0; // a new file that was taken back: the move is still to be made
     const auto end_in = [&](const fs::path& dir, const fs::path& was, const fs::path& is,
-                            std::size_t& finished) {
+                            std::size_t& finished, bool undo = false) {
         if (core::stays_beneath(root, below(dir / "x", root))) {
             for (const auto& staging : stagings_in(dir)) {
-                end_one(root, staging, was, is, finished, out.back);
+                end_one(root, staging, was, is, finished, out, undo);
             }
         }
     };
-    const auto directories = directories_of(from);
-    if (directories.empty()) {
+    const auto old_dirs = directories_of(from);
+    const auto new_dirs = directories_of(to);
+    if (old_dirs.empty() && new_dirs.empty()) {
         end_in(from.parent_path(), from, to, out.finished);
-        end_in(to.parent_path(), to, from, undone);
+        end_in(to.parent_path(), to, from, undone, true);
     }
-    for (const auto& dir : directories) {
+    for (const auto& dir : old_dirs) {
         end_in(dir, from, to, out.finished);
-        end_in(dir == from ? to : to / below(dir, from), to, from, undone);
+    }
+    for (const auto& dir : new_dirs) {
+        end_in(dir, to, from, undone, true);
     }
     return out;
 }

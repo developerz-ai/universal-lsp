@@ -34,14 +34,21 @@
 
 namespace ulsp::edit::detail {
 
+ReplaceOutcome replace_for_move(std::span<const Replacement> files, const ReplaceFault& fault,
+                                const fs::path& root, const std::function<bool()>& place);
+
 /// A replacement complete beside its file, access rules included: everything
 /// that can be refused has been.
 class StagedWrite {
 public:
     /// `tag` and `root` as for StagedFile.
     StagedWrite(const fs::path& path, std::string_view text, const std::string& tag = {},
-                const fs::path& root = {})
-        : path_(path) {
+                const fs::path& root = {}, bool strict = false)
+        : path_(path), strict_(strict) {
+        if (strict) {
+            staged_ = std::make_unique<StagedFile>(path, text, path, tag, root, true);
+            return;
+        }
         std::error_code ec;
         // The file whose access rules the new one takes: a symlink's target.
         std::optional<fs::path> original = fs::canonical(path, ec);
@@ -73,7 +80,23 @@ public:
             busy = staged_->is_written_to(); // before it is read: nobody does so after that
             return !busy && staged_->holds_original(before);
         };
-        switch (exchange(fault)) {
+        if (fault) {
+            fault(path_);
+        }
+        if (strict_ && !staged_->target_replaceable()) {
+            return false;
+        }
+        const auto swap = [&] {
+            try {
+                return staged_->exchange();
+            } catch (const core::Error& e) {
+                if (retained()) {
+                    keep_copy(e);
+                }
+                throw;
+            }
+        };
+        switch (swap()) {
         case Swap::drifted:
             return false;
         case Swap::unsupported:
@@ -152,6 +175,34 @@ public:
     /// have been made from the new text, or is nothing.
     bool in_doubt() const noexcept { return in_doubt_; }
 
+    bool retained() const noexcept { return strict_ && staged_ && staged_->retained(); }
+
+    void finish(std::string_view before) {
+        if (!strict_) {
+            return;
+        }
+        const auto receipt = staged_->path().parent_path();
+        try {
+            if (!staged_->holds_original(before)) {
+                throw core::IoError("edit::move_files",
+                                    "the displaced original changed after publication",
+                                    "compare it with the replacement before removing it");
+            }
+        } catch (const core::Error& e) {
+            keep_copy(e);
+        }
+        staged_.reset();
+        std::error_code error;
+        const auto status = fs::symlink_status(receipt, error);
+        if (status.type() != fs::file_type::not_found &&
+            error != std::errc::no_such_file_or_directory) {
+            throw core::IoError("edit::move_files",
+                                "replacement cleanup could not be verified at " +
+                                    core::path_to_utf8(receipt),
+                                "check the retained path, settle, then retry");
+        }
+    }
+
 private:
     std::string text_in_place() const {
         auto now = workspace::read_text_if_exists(path_);
@@ -179,6 +230,9 @@ private:
             }
             return swapped == Swap::done;
         } catch (const core::Error& e) {
+            if (retained()) {
+                keep_copy(e);
+            }
             if (staged_->held() == placed_) {
                 throw; // the new text alone is held
             }
@@ -209,7 +263,7 @@ private:
     [[noreturn]] void keep_copy(const core::Error& e) {
         staged_->keep();
         std::error_code ignored; // then it is not there either
-        if (!fs::exists(fs::symlink_status(staged_->path(), ignored))) {
+        if (!strict_ && !fs::exists(fs::symlink_status(staged_->path(), ignored))) {
             throw core::IoError("edit::atomic_write", e.problem(), e.fix());
         }
         throw core::IoError("edit::atomic_write",
@@ -258,6 +312,7 @@ private:
     std::unique_ptr<StagedFile> staged_;
     Held placed_{}; // the file that publish_over put in place
     bool in_doubt_ = false;
+    bool strict_;
 };
 
 } // namespace ulsp::edit::detail

@@ -1,5 +1,4 @@
-// edit::move_files and a file that others have: a process that writes to it, another name, a second
-// call of the same move. What does not change is not copied, so nothing of it is left behind.
+// edit::move_files with open files, other names and repeated calls: unchanged files are not copied.
 #include "edit_files.hpp"
 #include "engine/core/error.hpp"
 #include "engine/core/handles.hpp"
@@ -288,46 +287,62 @@ TEST_F(EngineMoveOpenFiles, AStopTakesTheNewNameBackAndNotTheFile) {
 // kept, and the answer has its path. What is in place was saved over the new text, so both files
 // that it may import are there.
 TEST_F(EngineMoveOpenFiles, AStopByAProgramThatNeverStopsSavingNamesTheCopyItKeeps) {
+    dir_.write("other.ts", "import './util'\n");
+    auto users = main();
+    users.push_back({at("other.ts"), "import './util'\n", "import './lib/util'\n"});
     int saves = 0;
-    const auto out = move_files(dir_.path(), log(), main(), {}, [&](const fs::path& path) {
-        if (path == at("main.ts") && saves < 100) {
+    bool undo = false;
+    const auto out = move_files(dir_.path(), util(), users, {}, [&](const fs::path& path) {
+        if (path == at("other.ts")) {
+            undo = true;
+            throw ulsp::core::IoError("test", "the disk is gone", "none");
+        }
+        if (undo && path == at("main.ts")) {
             ulsp::test::save_by_rename(path, std::to_string(++saves));
         }
     });
-    EXPECT_TRUE(fs::equivalent(at("dev.log"), at("lib/dev.log")));
+    EXPECT_EQ(slurp(at("util.ts")), "import './log'\n");
+    EXPECT_EQ(slurp(at("lib/util.ts")), "import '../log'\n");
     ASSERT_TRUE(out.failed);
     const auto kept = ulsp::test::staged_beside(at("main.ts"));
     ASSERT_FALSE(kept.empty());
     EXPECT_EQ(slurp(kept / "main.ts"), std::to_string(saves));
-    EXPECT_NE(out.failed->problem.find(ulsp::core::path_to_utf8(kept / "main.ts")),
+    ASSERT_EQ(out.stuck.size(), 1U);
+    EXPECT_NE(out.stuck[0].problem.find(ulsp::core::path_to_utf8(kept / "main.ts")),
               std::string::npos)
-        << out.failed->problem;
+        << out.stuck[0].problem;
 }
 
-// Somebody saved the importer right before it was written, and again with the new import in it, and
-// then the first save cannot be put back. The file that the import leads to stays.
+// A save races with rollback, then a later save uses the new import. Both saves and both import
+// targets survive the interrupted rollback.
 TEST_F(EngineMoveOpenFiles, ASaveMadeFromTheNewTextKeepsWhatItImports) {
     const std::string with_more = "import './lib/util'\n// mine\n";
+    dir_.write("other.ts", "import './util'\n");
+    auto users = main();
+    users.push_back({at("other.ts"), "import './util'\n", "import './lib/util'\n"});
     int calls = 0;
-    const auto out = move_files(dir_.path(), util(), main(), {}, [&](const fs::path& path) {
+    const auto out = move_files(dir_.path(), util(), users, {}, [&](const fs::path& path) {
+        if (path == at("other.ts")) {
+            throw ulsp::core::IoError("test", "the disk is gone", "none");
+        }
         if (path != at("main.ts")) {
             return;
         }
-        if (++calls == 1) {
+        if (++calls == 2) {
             ulsp::test::save_by_rename(path, "import './util'\n// first\n");
-        } else if (calls == 2) {
+        } else if (calls == 3) {
             ulsp::test::save_by_rename(path, with_more);
-            throw ulsp::core::IoError("test", "the disk is gone", "none");
+            throw ulsp::core::IoError("test", "rollback was interrupted", "none");
         }
     });
     EXPECT_EQ(slurp(at("main.ts")), with_more);
     EXPECT_EQ(slurp(at("lib/util.ts")), "import '../log'\n");
     EXPECT_EQ(slurp(at("util.ts")), "import './log'\n");
     EXPECT_TRUE(out.failed);
-    EXPECT_EQ(out.stuck.size(), 1U);
+    ASSERT_EQ(out.stuck.size(), 1U);
+    EXPECT_EQ(slurp(ulsp::test::kept_copy(out.stuck[0].problem)), "import './util'\n// first\n");
 }
 #endif
-
 #if defined(__linux__)
 /// Whether the system says of `file` that nobody has it open for writing.
 bool tells_of_writers(const fs::path& file) {

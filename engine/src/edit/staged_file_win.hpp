@@ -31,21 +31,15 @@
 namespace ulsp::edit::detail {
 
 /// The entry itself, whatever else has it open; empty, with the last error set, when it refuses.
-inline core::WinHandle opened(const fs::path& path, DWORD access) {
-    return core::own_handle(::CreateFileW(
-        path.c_str(), access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-        OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+inline constexpr DWORD share_entry = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+
+inline core::WinHandle opened(const fs::path& path, DWORD access, DWORD sharing = share_entry) {
+    constexpr DWORD flags = FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT;
+    return core::own_handle(
+        ::CreateFileW(path.c_str(), access, sharing, nullptr, OPEN_EXISTING, flags, nullptr));
 }
 
-/// Nothing, with the last error set, when it cannot be read.
-inline std::optional<BY_HANDLE_FILE_INFORMATION> information(const fs::path& path) {
-    const auto file = opened(path, FILE_READ_ATTRIBUTES);
-    BY_HANDLE_FILE_INFORMATION info{};
-    if (!file || ::GetFileInformationByHandle(file.get(), &info) == 0) {
-        return std::nullopt;
-    }
-    return info;
-}
+std::optional<BY_HANDLE_FILE_INFORMATION> information(const fs::path& path);
 
 /// Which file `path` is, of a link the link itself; nullopt: none, or its file system does not say.
 inline std::optional<FileId> file_id(const fs::path& path) {
@@ -169,9 +163,39 @@ inline std::error_code set_mode(const fs::path& /*root*/, const fs::path& /*dir*
     return {};
 }
 
-/// Not compared here: the two would have the lists of their directories in them.
-inline bool has_access_of(const fs::path& /*file*/, const fs::path& /*other*/) {
-    return true;
+std::optional<std::string> file_security(const fs::path& path);
+
+inline bool has_access_of(const fs::path& file, const fs::path& other) {
+    const auto first = file_security(file);
+    return first && first == file_security(other);
+}
+
+inline bool replaceable(const fs::path& path) {
+    const auto handle = opened(path, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE);
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (!handle || !::GetFileInformationByHandle(handle.get(), &info) || info.nNumberOfLinks != 1 ||
+        (info.dwFileAttributes & ~(FILE_ATTRIBUTE_ARCHIVE | FILE_ATTRIBUTE_NORMAL)) != 0) {
+        return false;
+    }
+    WIN32_FIND_STREAM_DATA stream{};
+    const auto find = ::FindFirstStreamW(path.c_str(), FindStreamInfoStandard, &stream, 0);
+    if (find == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    const core::Handle<void, ::FindClose> streams(find);
+    const bool unnamed = std::wstring_view(stream.cStreamName) == L"::$DATA";
+    const bool extra = ::FindNextStreamW(streams.get(), &stream) != 0;
+    return unnamed && !extra && ::GetLastError() == ERROR_HANDLE_EOF && file_security(path);
+}
+
+inline void require_replaceable(const fs::path& root, const fs::path& path) {
+    const auto parent = hold_dir(root, path.parent_path());
+    if (!replaceable(path)) {
+        throw core::IoError("edit::move_files",
+                            core::path_to_utf8(path) +
+                                " has another link or metadata that cannot be preserved",
+                            "move it without changing its bytes or edit it by hand");
+    }
 }
 
 /// Moves a file to where nothing may be; Windows says that something is by one of two errors.
@@ -320,7 +344,7 @@ class StagedFile {
 public:
     StagedFile(const fs::path& target, std::string_view text,
                const std::optional<fs::path>& original, const std::string& tag = {},
-               const fs::path& root = {})
+               const fs::path& root = {}, bool strict = false)
         : target_(checked(root, target)), link_(fs::is_symlink(target)),
           dir_(fs::absolute(target).parent_path(), staging_name(fs::absolute(target), tag)),
           held_(dir_.path() / staged_name), free_(dir_.path() / replaced_name) {
@@ -332,7 +356,24 @@ public:
         out.sync(); // before the swap takes the old text away
         out.close();
         if (original) {
+            const auto parent =
+                strict ? hold_dir(root, original->parent_path()) : core::WinHandle{};
+            constexpr DWORD sharing = FILE_SHARE_READ | FILE_SHARE_WRITE;
+            const auto source =
+                strict ? opened(*original, FILE_READ_ATTRIBUTES, sharing) : core::WinHandle{};
+            if (strict) {
+                original_ = file_id(*original);
+                access_ = file_security(*original);
+                if (!source || !original_ || !access_ || !replaceable(*original)) {
+                    cannot("preserve the links or metadata of", *original, ERROR_ACCESS_DENIED,
+                           "move it without changing its bytes");
+                }
+            }
             core::copy_file_access(unfinished, *original);
+            if (strict && !preserved(unfinished)) {
+                cannot("preserve the owner and access rules of", *original, ERROR_ACCESS_DENIED,
+                       "move it without changing its bytes");
+            }
         }
         if (const auto refused = move_new(unfinished, held_)) {
             cannot("create", held_, refused.value(), space_fix);
@@ -343,15 +384,26 @@ public:
 
     /// Whether the target still is the kind of file it was. Not its access
     /// rules: ReplaceFile gives the new file those the old one has by then.
-    bool target_unchanged() const { return fs::is_symlink(target_) == link_; }
+    bool target_unchanged() const {
+        return original_ ? matches(target_) : fs::is_symlink(target_) == link_;
+    }
 
-    /// For a disk that gives second names and has no swap. None is known here.
+    bool target_replaceable() const { return target_unchanged(); }
+
+    bool source_unchanged(const fs::path& root, const fs::path& source) const {
+        const auto parent = hold_dir(root, source.parent_path());
+        return matches(source);
+    }
+
     template <class Proof>
     static Swap exchange_by_link(const Proof& /*is_expected*/) {
         return Swap::unsupported;
     }
 
     Swap exchange() {
+        if (original_) {
+            return exchange_strict();
+        }
         if (!target_unchanged()) {
             return Swap::drifted;
         }
@@ -401,11 +453,13 @@ public:
         return file && file.value().view() == text;
     }
 
-    bool holds_original(std::string_view text) const { return has_text(text); }
+    bool holds_original(std::string_view text) const {
+        return has_text(text) && (!original_ || matches(held_));
+    }
 
     /// ReplaceFile gives what it puts in place the rules of the file there, so
     /// changed ones are never only on the file held here.
-    bool has_staged_access() const { return true; }
+    bool has_staged_access() const { return !original_ || preserved(held_); }
 
     Held held() const {
         const auto held = held_at(held_);
@@ -420,6 +474,8 @@ public:
         dir_.keep_contents(true);
     }
 
+    bool retained() const noexcept { return kept_; }
+
 private:
     fs::path target_;
     bool link_;
@@ -428,6 +484,12 @@ private:
     fs::path held_;
     fs::path free_;
     bool kept_ = false;
+    std::optional<FileId> original_;
+    std::optional<std::string> access_;
+
+    Swap exchange_strict();
+    bool preserved(const fs::path& path) const;
+    bool matches(const fs::path& path) const;
 };
 
 } // namespace ulsp::edit::detail

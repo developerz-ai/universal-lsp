@@ -129,6 +129,7 @@ protected:
     void expect_that_the_next_call_ends_it() const {
         const auto resumed = ulsp::edit::finish_move(dir_->path(), at("src"), at("lib"));
         EXPECT_TRUE(resumed.back.empty());
+        EXPECT_TRUE(resumed.pending.empty()) << ::testing::PrintToString(resumed.pending);
         if (fs::exists(at("src"))) {
             const auto out = move();
             EXPECT_TRUE(out.moved) << (out.blocked.empty() ? "" : out.blocked[0].problem);

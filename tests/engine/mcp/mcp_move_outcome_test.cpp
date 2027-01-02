@@ -107,6 +107,7 @@ TEST_F(EngineMcpMoveOutcome, NorIsAnOldFileThatStaysBesideItsNewOne) {
     MoveOutcome done;
     done.moved = true;
     done.left = {{root_ / "src/b.ts", "it was saved since"}};
+    ulsp::test::spit(root_ / "src/b.ts", "a later save");
     ulsp::test::spit(root_ / "lib/b.ts", "b");
     const auto f = said(done);
     EXPECT_EQ(f.status, "error");
@@ -118,9 +119,8 @@ TEST_F(EngineMcpMoveOutcome, NorIsAnOldFileThatStaysBesideItsNewOne) {
         << f.body;
 }
 
-// Counter-examples: a directory that stays, and one file that has both names for as long as
-// somebody has it open.
-TEST_F(EngineMcpMoveOutcome, ADirectoryOrANameThatStaysIsToldBesideASuccess) {
+// Both names can keep working while cleanup remains incomplete.
+TEST_F(EngineMcpMoveOutcome, ADirectoryOrANameThatStaysMakesCleanupIncomplete) {
     const ulsp::test::TempDir dir;
     ulsp::test::spit(dir.path() / "src/a.ts", "a");
     fs::create_directories(dir.path() / "lib");
@@ -133,8 +133,11 @@ TEST_F(EngineMcpMoveOutcome, ADirectoryOrANameThatStaysIsToldBesideASuccess) {
     Frame f;
     f.status = "applied";
     ulsp::mcp::detail::say_of_move(f, dir.path(), done, moves);
-    EXPECT_EQ(f.status, "applied") << f.body;
+    EXPECT_EQ(f.status, "error") << f.body;
     EXPECT_NE(f.summary.find("2 paths could not go"), std::string::npos) << f.summary;
+    EXPECT_NE(f.body.find("src/a.ts"), std::string::npos) << f.body;
+    EXPECT_NE(f.body.find("lib/a.ts"), std::string::npos) << f.body;
+    EXPECT_NE(f.body.find("retry"), std::string::npos) << f.body;
 }
 
 // Another process made the same move, as far as anybody can see.

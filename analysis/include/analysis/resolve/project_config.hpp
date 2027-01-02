@@ -186,6 +186,11 @@ public:
     /// `==` compares, or an edit of it is taken for none. Fails with a ConfigError naming the
     /// file when it does not parse; the previous version is dropped either way.
     core::Result<bool> set(std::string_view path, std::string_view content);
+    /// Register a local config for a move layout. Only canonical filenames select projects.
+    /// `extends` is the exact workspace-relative parent, or empty. As in set(), a successful
+    /// false value means the effective document did not change.
+    core::Result<bool> set_ts_document(std::string_view path, std::string_view content,
+                                       std::string extends);
     void remove(std::string_view path);
     /// Has the include directories of each file under the path that `now` gives it.
     void move_compiled(const std::function<std::string(std::string_view path)>& now);
@@ -222,6 +227,10 @@ public:
     static constexpr std::size_t max_include_dirs = 1024;
 
 private:
+    core::Result<bool> set_document(std::string_view path, std::string_view content,
+                                    std::optional<std::string> extends);
+    std::map<std::string, TsConfig, std::less<>> inherited_;
+
     /// The configs of one directory. As for TypeScript, jsconfig.json counts where there is no
     /// tsconfig.json; `extends` names either.
     struct TsConfigs {

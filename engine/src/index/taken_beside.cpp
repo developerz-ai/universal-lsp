@@ -56,6 +56,15 @@ bool one_scope(const analysis::extract::FileFacts& facts, std::uint32_t a, std::
             analysis::extract::owns_members(defs.kind[around]));
 }
 
+/// Whether `of` is a member of a class whose text does not say who may use it.
+bool has_no_word(const DefinedIn& of) {
+    const auto& defs = of.facts->defs;
+    const auto around = defs.parent[of.def];
+    return defs.visibility[of.def] == analysis::extract::Visibility::unspecified &&
+           around != analysis::extract::kNone &&
+           defs.kind[around] != analysis::extract::DefKind::interface;
+}
+
 class Beside {
 public:
     Beside(const IndexSnapshot& snap, std::string_view name)
@@ -72,11 +81,9 @@ public:
             return;
         }
         const auto node = canonical(type);
-        if (own_.try_emplace(node, row).second && (!own_alone(row) || t_.language(row) == "cpp")) {
+        if (own_.try_emplace(node, row).second) {
             for (const auto& [base, proven] : scopes_.above(node)) {
-                auto& known = above_.try_emplace(base, row, proven).first->second;
-                known.first = own_alone(known.first) ? row : known.first;
-                known.second = known.second || proven;
+                above_[base].emplace_back(row, proven);
             }
         }
     }
@@ -99,26 +106,52 @@ public:
         if (const auto own = own_.find(node); own != own_.end()) {
             return judged(own->second, other, Where::there, true);
         }
-        // C++ looks for the name before it asks who may use it: a private one below hides this too.
-        if (const auto base = above_.find(node);
-            base != above_.end() &&
-            (is_virtual(other) || (!own_alone(other) && (!own_alone(base->second.first) ||
-                                                         t_.language(other) == "cpp")))) {
-            return judged(base->second.first, other, Where::above, base->second.second);
-        }
-        // A private one below hides it all the same, or is taken for one that overrides it.
         std::optional<TakenBeside> out;
+        const auto add = [&](Row row, Where where, bool proven) {
+            const auto reached = where == Where::above ? reach(other, row) : reach(row, other);
+            const auto found = reached == Reach::none
+                                   ? std::nullopt
+                                   : judged(row, other, where, proven && reached == Reach::told);
+            if (found && (!out || (found->one && !out->one))) {
+                out = found;
+            }
+        };
+        if (const auto base = above_.find(node); base != above_.end()) {
+            for (const auto& [row, proven] : base->second) {
+                add(row, Where::above, proven);
+            }
+        }
         for (const auto& [base, proven] : scopes_.above(node)) {
-            const auto own = own_.find(base);
-            if (own != own_.end() && (is_virtual(own->second) || !own_alone(own->second)) &&
-                (!out || proven)) {
-                out = judged(own->second, other, Where::below, proven);
+            if (const auto own = own_.find(base); own != own_.end()) {
+                add(own->second, Where::below, proven);
             }
         }
         return out;
     }
 
 private:
+    enum class Reach : std::uint8_t { none, untold, told };
+
+    /// Whether a type below has `upper`, so that `lower`, which it calls the same, takes its place
+    /// there. Who may use `lower` is no matter: a private one hides a public one from the code of
+    /// its own type, in C++ from all, and most compilers take it for one that overrides badly.
+    Reach reach(Row upper, Row lower) const {
+        if (is_virtual(upper)) {
+            return Reach::told;
+        }
+        const auto up = defined(upper);
+        if (indexer::own_alone(up, name_)) {
+            // Swift's `fileprivate` is as private to us, and the classes of the file have it.
+            return t_.language(upper) == "swift" && snap_.row_file(upper) == snap_.row_file(lower)
+                       ? Reach::untold
+                       : Reach::none;
+        }
+        // Java: what has no word is of its package, and public in an interface.
+        const bool of_its_package = t_.language(upper) == "java" && has_no_word(up) &&
+                                    up.facts->package != defined(lower).facts->package;
+        return of_its_package ? Reach::none : Reach::told;
+    }
+
     /// The type that has `row` as a member; none has Kotlin's `fun Till.load()` at the top of a
     /// file.
     Row type_that_has(Row row) const {
@@ -254,8 +287,6 @@ private:
                    : std::nullopt;
     }
 
-    bool own_alone(Row row) const { return indexer::own_alone(defined(row), name_); }
-
     /// C++: what a class below has of its name and arguments overrides it, whoever may call either.
     bool is_virtual(Row row) const {
         namespace modifier = analysis::extract::modifier;
@@ -270,8 +301,8 @@ private:
     TypeScopes scopes_;
     std::map<std::uint32_t, Row> own_;        // by the type that has it
     std::map<std::uint32_t, Row> extensions_; // by the type each is written for
-    /// By a type that one of those is built on, and whether that is proven.
-    std::map<std::uint32_t, std::pair<Row, bool>> above_;
+    /// By a type that those are built on, and whether that is proven of each.
+    std::map<std::uint32_t, std::vector<std::pair<Row, bool>>> above_;
     std::vector<Row> free_; // in no type
 };
 
@@ -280,6 +311,10 @@ private:
 bool own_alone(const DefinedIn& of, std::string_view name) {
     constexpr std::array<std::string_view, 4> also{"php", "cpp", "swift", "scala"};
     const auto& language = of.facts->language;
+    if (speech(language) == speech("typescript")) {
+        // `private` is a word of the compiler's: when it runs, a base calls what a class below has.
+        return name.starts_with('#');
+    }
     const auto& defs = of.facts->defs;
     const auto parent = defs.parent[of.def];
     const bool mangles =
@@ -287,7 +322,8 @@ bool own_alone(const DefinedIn& of, std::string_view name) {
         of.facts->str(defs.name[parent]).find_first_not_of('_') != std::string_view::npos;
     return (language == "python" && mangles && name.starts_with("__") && !name.ends_with("__")) ||
            (defs.visibility[of.def] == analysis::extract::Visibility::private_ &&
-            (enforces_private(language) || one_of(language, also)));
+            (enforces_private(language) || one_of(language, also))) ||
+           (language == "csharp" && has_no_word(of));
 }
 
 bool hidden_in_one_scope(const analysis::extract::FileFacts& facts, std::uint32_t a,

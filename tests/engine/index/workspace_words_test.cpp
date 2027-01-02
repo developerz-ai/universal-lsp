@@ -312,7 +312,7 @@ TEST_F(WorkspaceWords, AModuleIsHandedOnWhereItIsAValue) {
 }
 
 // A framework hands files out under names that no code declares: `till` of till.ts, `tillBox` of
-// till-box.ts, and `Desk` of the component desk.vue. Ruby loads `JSON` from json.rb.
+// till-box.ts, and `Desk` of the component desk.vue. Ruby makes a module of a folder.
 TEST_F(WorkspaceWords, AFileThatANameMayStandForIsOfTheWorkspace) {
     load({{"utils/till.ts", "export default { open() {} };\n"},
           {"utils/till-box.ts", "export default { open() {} };\n"},
@@ -322,7 +322,7 @@ TEST_F(WorkspaceWords, AFileThatANameMayStandForIsOfTheWorkspace) {
           {"Cargo.toml", "[package]\nname = \"shop-kit\"\nversion = \"0.1.0\"\n"},
           {"src/lib.rs", "pub mod Mutex;\n"},
           {"src/Mutex.rs", "pub fn lock() {}\n"},
-          {"lib/json.rb", "X = 1\n"}});
+          {"lib/json/box.rb", "X = 1\n"}});
     indexer::WorkspaceWords scripts(*snap_, repo(), "typescript");
     for (const auto* name :
          {"till", "tillBox", "TillBox", "Desk", "TillRow", "StoreTillRow", "StoreSum"}) {
@@ -341,6 +341,55 @@ TEST_F(WorkspaceWords, AFileThatANameMayStandForIsOfTheWorkspace) {
     }
     indexer::WorkspaceWords ruby(*snap_, repo(), "ruby");
     EXPECT_FALSE(ruby.outside_name("JSON", "ruby"));
+}
+
+/// What stands behind `name` in each file of `files`, held against a method or a function.
+struct FileCalledSo {
+    std::string handle;
+    Files files;
+    std::set<std::string> asked;
+};
+
+// A constant of Ruby is what some file declares, and a module of Python is there for who imports
+// it: neither is a file by its name alone. `JSON.parse` was asked about wherever a json.rb stood.
+TEST_F(WorkspaceWords, AFileGivesNoNameThatNobodyBringsIn) {
+    const std::string till = "class Till\n  def self.parse(x)\n    x\n  end\nend\n";
+    const std::string kind = "class Till:\n    @classmethod\n    def fromkeys(cls, x):\n"
+                             "        return x\n";
+    const std::string use = "def go(x)\n  JSON.parse(x)\nend\n";
+    const std::vector<FileCalledSo> cases{
+        {"lib/till.rb:Till.parse",
+         {{"lib/till.rb", till},
+          {"lib/json.rb", "module Shop\n  def self.dump(x)\n    x\n  end\nend\n"},
+          {"lib/use.rb", use}},
+         {}},
+        {"lib/till.rb:Till.parse",
+         {{"lib/till.rb", till}, {"lib/json.rb", "JSON = Till\n"}, {"lib/use.rb", use}},
+         {"lib/use.rb:2"}},
+        {"lib/till.rb:Till.parse", // not read: it may declare whatever there is
+         {{"lib/till.rb", till},
+          {"lib/json.rb", "x = '" + std::string(70000, 'x') + "'\n"},
+          {"lib/use.rb", use}},
+         {"lib/use.rb:2"}},
+        {"till.py:Till.fromkeys",
+         {{"till.py", kind},
+          {"dict.py", "def dump():\n    return 1\n"},
+          {"use.py", "dict.fromkeys(2)\n"}},
+         {}},
+        {"desk/dict.py:fromkeys",
+         {{"desk/__init__.py", "__all__ = [name for name in ('dict',)]\n"},
+          {"desk/dict.py", "def fromkeys(x):\n    return x\n"},
+          {"own.py", "dict.fromkeys(2)\n"},
+          {"use.py", "from desk import *\n\ndict.fromkeys(2)\n"}},
+         {"use.py:3"}},
+    };
+    for (const auto& each : cases) {
+        load(each.files);
+        auto places = told(each.handle);
+        places.merge(listed(each.handle));
+        EXPECT_EQ(places, each.asked)
+            << each.files[1].first << ": " << each.files[1].second.substr(0, 40);
+    }
 }
 
 } // namespace

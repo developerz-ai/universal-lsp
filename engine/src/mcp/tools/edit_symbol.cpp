@@ -290,12 +290,6 @@ render::Frame edit_symbol(const ToolEnv& env, const EditParams& p) {
         detail::audit(env, request, "refused_astray file=" + v.path);
         return not_there(request.target, plan.astray);
     }
-    if (p.op == "delete") {
-        const auto node = snap.row_node(*row);
-        if (auto refused = detail::refuse_unseen(env, request, {&node, 1}, std::nullopt)) {
-            return std::move(*refused);
-        }
-    }
     request.files.push_back({file, *before, plan.edits, plan.aim});
     const auto name = snap.symbols().qualified_name(*row);
     const auto had = declared(was.facts, name);
@@ -307,6 +301,12 @@ render::Frame edit_symbol(const ToolEnv& env, const EditParams& p) {
                                         .facts,
                                     name);
     const bool removes = has == 0;
+    if (p.op == "delete" || removes) { // a text of another name leaves nothing of this one either
+        const auto node = snap.row_node(*row);
+        if (auto refused = detail::refuse_unseen(env, request, {&node, 1}, std::nullopt)) {
+            return std::move(*refused);
+        }
+    }
     if (removes) {
         if (auto ended = given_back()) {
             return *std::move(ended);

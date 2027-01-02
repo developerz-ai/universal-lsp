@@ -328,6 +328,7 @@ core::Result<FileFacts> extract_file_facts(const parse::Language& language, std:
         facts.skip = reason;
         return facts;
     }
+    const parse::DefaultLimit limit;
     std::vector<parse::MacroSpan> unseen;
     auto tree = parse::parse({.language = language.ts_language(),
                               .bytes = bytes,
@@ -343,6 +344,7 @@ core::Result<FileFacts> extract_file_facts(const parse::Language& language, std:
 
 core::Result<FileFacts> extract_from_tree(const parse::Language& language, const TSTree* tree,
                                           std::string_view bytes, const ExtractContext& context) {
+    const parse::DefaultLimit limit;
     const auto unseen = parse::unseen_macros(language.ts_language(), bytes);
     return facts_of(language, tree, bytes, unseen, context);
 }

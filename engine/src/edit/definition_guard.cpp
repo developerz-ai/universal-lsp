@@ -291,7 +291,8 @@ Definitions read_definitions(const analysis::parse::LanguageRegistry& languages,
         }
     }
     throw core::Cancelled("edit::read_definitions", "stopped while reading the edited file",
-                          "none: the request was cancelled");
+                          "none: the request was cancelled, or the text takes more processor time "
+                          "to read than a file may");
 }
 
 std::vector<Harm> harm(const Definitions& before, const std::vector<TextEdit>& edits,

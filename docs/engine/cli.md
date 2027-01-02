@@ -86,7 +86,7 @@ open is one as well, and every answer is about all of its places, which it lists
 
 The 4 MiB index limit still applies. A test above it can appear in the selection on bounded
 prefix evidence, but never in `--sure` on that evidence. A prefix miss does not rule a test out:
-`affected` names unresolved candidates on stderr and in JSON `test_files_over_limit`, and exits 1.
+`affected` names unresolved candidates on stderr and in JSON `test_files_over_limit`, and exits 1. So does `impact`.
 CI should fall back to its full test command rather than treat that partial list as exhaustive.
 An empty `--sure` list does not mean it is safe to skip tests when coverage is incomplete.
 For an unknown language, a candidate needs a test path; other sources need a test path or

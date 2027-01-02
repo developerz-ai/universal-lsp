@@ -23,6 +23,7 @@ when done. Local sibling checkouts are read, never written.
 | `bin/qa smoke [repo...]`                  | `init` (time, peak RSS), `status`, no-op `sync`, one-file edit then `sync`, a query mix on the top-PageRank symbols; checks against [performance.md](performance.md).                                                                                                                                                                                                                                                                                                                                                             |
 | `bin/qa big [project...] [--against bin]` | 22 large public projects at one commit each: a cold index, an agent's questions, places held to the code, an older binary beside it and what only that one finds. [real-projects.md](real-projects.md).                                                                                                                                                                                                                                                                                                                           |
 | `bin/qa typing [dir] [--changes N]`       | What an editor sends: every plugin's samples, or files of a directory, cut off or with a word missing. All are indexed, then the language server is asked all it offers about each. Any that ends the process is kept in `tmp/qa/<date>/typing/`, exit 1. It found two crashes of 1.5.1 in seconds.                                                                                                                                                                                                                               |
+| `bin/qa edited [project...]`              | Whether a comment at the end of an open file changes an answer of the language server about what stands above it: places drawn by a seed in the projects of `bin/qa big` or a directory, each asked what an editor asks. Exits 1 where one does, and where no answer had anything in it. [Below](#after-an-edit-binqa-edited).                                                                                                                                                                                                    |
 | `bin/qa python-names [N] [--seed S]`      | What a name of a Python module means, held to Python: N small projects drawn by a seed (stars, cycles, `__all__`, a file named like a function, values, stand-ins for a module), run by `python3` whichever module is imported first, then indexed. A certain edge that some run did not take exits 1, and so does no edge where a run took one. [The rule](../analysis/README.md).                                                                                                                                               |
 | `bin/qa pull [project\|directory...]`     | Ten public projects at the two ends of a real pull ([`pulls.json`](../../tests/corpus/pulls.json)), or `--commits N` of a checkout's own history: index, two edits, the pull, the way back, then all of it under a daemon; every edge as a fresh index has it. [Below](#a-pull).                                                                                                                                                                                                                                                  |
 | `bin/qa mcp [repo]`                       | A scripted stdio session against `ulsp serve --mcp --no-daemon`: lifecycle errors, every tool with representative and bad arguments, cancellation, missing-index `isError`, EOF exit.                                                                                                                                                                                                                                                                                                                                             |
@@ -271,6 +272,20 @@ before a change to `engine/src/index/name_*.cpp` goes out: what a rename writes 
   index does not say of which type), and what a long answer cut off.
 - **Told wrongly**: members that the index does not say are one. A class that implements a type written in place
   (`type Escaped = { on: true }`, `class Node implements Escaped`), and most of what overrides a method in Python.
+
+## After an edit (`bin/qa edited`)
+
+`bin/qa edited django --files 40 --places 6 --seed 2` opens 40 files of a project, asks 13 things about each of six
+names in every one (definition, references, rename, completion, who calls it, …), sends one line of comment for the end of
+the file, as an editor does, and asks the same again. None of it may change, and nobody has to know what the right
+answer is. An edited file is answered from its text and not from the index, and that is what an editor shows nearly always:
+before 1.7 52 of 10,738 answers differed, with every test green.
+
+- **What differs is printed whole**, each thing that only one of the two answers has, in
+  `tmp/qa/<date>/edited/<project>.txt`. `not as before without the comment` is worse: taking the edit back did not bring the
+  first answer back.
+- **Use a new seed** to see whether a fix holds for more than the places it was made for.
+- The edited answer may be the better one. Then the index is what has to change.
 
 ## The sweep (`bin/qa sweep`)
 

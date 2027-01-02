@@ -86,6 +86,13 @@ export const COMMANDS: Command[] = [
     run: async (args) => (await import('./typing.ts')).typingMain(args),
   },
   {
+    usage: 'bin/qa edited [project|directory...] [--files N] [--places N] [--seed S]',
+    about: 'a comment at the end of an open file must change no answer about what is above it',
+    valued: ['--files', '--places', '--seed'],
+    args: MANY,
+    run: async (args) => (await import('./edited.ts')).editedMain(args),
+  },
+  {
     usage: 'bin/qa python-names [projects] [--seed S] [--show N]',
     about: 'small Python projects drawn by a seed: which definition a name means, held to Python',
     valued: ['--seed', '--show'],

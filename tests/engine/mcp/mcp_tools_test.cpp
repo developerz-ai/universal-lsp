@@ -398,6 +398,33 @@ TEST_F(EngineMcpTools, StatusOfOneRepositoryLeavesTheOthersOut) {
     EXPECT_EQ(one.text.find(fs::canonical(repo()).string()), std::string::npos) << one.text;
 }
 
+// What a daemon serves to others was told as what the session asks about: 10,591 characters where
+// seven repositories were open.
+TEST_F(EngineMcpTools, StatusHasALineForEachRepositoryOfOthers) {
+    const auto other = scratch_.path() / "other";
+    spit(other / "a.py", "def alone():\n    return 1\n");
+    const auto lease = session_->registry().acquire(other); // of another client
+    const auto root = fs::canonical(other).string();
+    const auto mine = call("status");
+    EXPECT_NE(mine.text.find("\nworkspaces: 2\n- root: " + fs::canonical(repo()).string() +
+                             "\n  state: "),
+              std::string::npos)
+        << mine.text;
+    EXPECT_EQ(mine.text.find("- root: " + root), std::string::npos) << mine.text;
+    const auto line = mine.text.find("\nothers: 1, a line for each. All of one: `status` with its "
+                                     "`projectPath`");
+    ASSERT_NE(line, std::string::npos) << mine.text;
+    EXPECT_GT(mine.text.find("\n- " + root + ": "), line) << mine.text;
+    EXPECT_EQ(mine.text.find("cache_dir: "), mine.text.rfind("cache_dir: ")) << mine.text;
+    // One that the session has asked about is its own as well.
+    ASSERT_FALSE(
+        call("search", R"({"query":"alone","projectPath":")" + other.generic_string() + R"("})")
+            .is_error);
+    const auto both = call("status");
+    EXPECT_NE(both.text.find("\n- root: " + root + "\n"), std::string::npos) << both.text;
+    EXPECT_EQ(both.text.find("\nothers: "), std::string::npos) << both.text;
+}
+
 TEST_F(EngineMcpTools, ExploreDoesNotDedupByDefault) {
     const auto a = call("explore", R"({"query":"open_store"})");
     const auto b = call("explore", R"({"query":"open_store"})");

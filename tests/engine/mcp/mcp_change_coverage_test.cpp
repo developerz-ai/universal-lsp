@@ -101,6 +101,24 @@ TEST_F(ChangeCoverage, OversizedTestsAreSelectedOrNamed) {
               std::string::npos);
 }
 
+TEST_F(ChangeCoverage, DefaultImpactNamesInlineTestsBeyondThePrefix) {
+    spit(repo() / "src/target.rs", "pub fn coverage_target() {}\n");
+    const std::string padding(workspace::max_index_bytes, '\n');
+    spit(repo() / "src/lib.rs", "fn caller() { coverage_target(); }\n" + padding +
+                                    "#[test]\nfn checks_coverage() { caller(); }\n");
+    spit(repo() / "src/unrelated.rs",
+         "fn other() {}\n" + padding + "#[test]\nfn checks_other() { other(); }\n");
+    start();
+    const auto answer = call("impact", R"({"handles":["coverage_target"]})");
+    ASSERT_FALSE(answer.is_error) << answer.text;
+    EXPECT_TRUE(answer.text.starts_with("status: partial\n")) << answer.text;
+    EXPECT_NE(answer.text.find("incomplete test coverage, over the 4 MiB index limit: src/lib.rs"),
+              std::string::npos)
+        << answer.text;
+    EXPECT_EQ(answer.text.find("src/unrelated.rs"), std::string::npos) << answer.text;
+    EXPECT_EQ(answer.text.find("possible: src/lib.rs"), std::string::npos) << answer.text;
+}
+
 TEST_F(ChangeCoverage, ExportTransitionsAreSignatureChanges) {
     const std::string path = "src/coverage.ts";
     const std::string local = "function coverageToggle() { return 1; }\n";

@@ -199,7 +199,7 @@ void add_over_limit(const IndexSnapshot& snap, std::span<const TestFiles::Candid
         }
     }
     for (const auto& candidate : candidates) {
-        if (candidate.excluded || candidate.non_test) {
+        if (candidate.excluded || (candidate.non_test && !candidate.mentions(names))) {
             continue;
         }
         if (candidate.runnable && candidate.mentions(names)) {

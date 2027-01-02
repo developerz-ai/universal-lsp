@@ -1,6 +1,7 @@
 // Which definition of one text of a file is one of another text of it: what every edge of the index
 // needs, which is of a definition as it was indexed, to be said of the document that is open.
 #include "analysis/extract/arity.hpp"
+#include "analysis/extract/rules.hpp"
 #include "engine/index/symbol_parts.hpp"
 #include "lsp/navigation.hpp"
 
@@ -42,6 +43,63 @@ std::uint32_t def_at_place(const FileFacts& from, std::uint32_t def, const FileF
         }
     }
     return kNone;
+}
+
+/// Whether `def` is called on its type: `static open()` and `open()` are two methods, and no
+/// overloads of one another. In C and C++ the word says something else, or what Taken has tells.
+bool on_its_type(const FileFacts& facts, std::uint32_t def) {
+    return facts.language != "c" && facts.language != "cpp" &&
+           (facts.defs.modifiers[def] & analysis::extract::modifier::static_) != 0;
+}
+
+/// The first of the name and the kind of `def`, up from there: those of one name stand together.
+std::uint32_t first_of_its_name(const FileFacts& facts, std::uint32_t def) {
+    Identity want = identity(facts, def);
+    want.ordinal = 0;
+    while (def > 0 && identity(facts, def) != want) {
+        --def;
+    }
+    return def;
+}
+
+/// The one of `in` that comes as `def` does among those of its full name and its kind that are
+/// called on the type as it is, or on an instance; `placed`, where there is one, has its ordinal
+/// there. kNone: there are not as many.
+std::uint32_t in_its_row(const FileFacts& from, std::uint32_t def, const FileFacts& in,
+                         std::uint32_t placed) {
+    const Identity want = identity(from, def);
+    const bool on_type = on_its_type(from, def);
+    const auto alike = [&](const FileFacts& facts, std::uint32_t d) {
+        const Identity each = identity(facts, d);
+        return each.kind == want.kind && each.qualified_name == want.qualified_name &&
+               on_its_type(facts, d) == on_type;
+    };
+    std::uint32_t before = 0;
+    for (std::uint32_t d = first_of_its_name(from, def); d < def; ++d) {
+        before += alike(from, d) ? 1U : 0U;
+    }
+    for (std::uint32_t d = placed == kNone ? 0 : first_of_its_name(in, placed); d < in.defs.size();
+         ++d) {
+        if (alike(in, d) && before-- == 0) {
+            return d;
+        }
+    }
+    return kNone;
+}
+
+/// The one of `in` that has the place of `def` among those of its name. A `static open()` that was
+/// typed above `open()` has taken none of it, nor does `open()` have that of one that is gone.
+std::uint32_t placed_as(const FileFacts& from, std::uint32_t def, const FileFacts& in) {
+    const auto placed = def_at_place(from, def, in);
+    const bool same = placed != kNone && on_its_type(from, def) == on_its_type(in, placed);
+    if (same && from.defs.ordinal[def] == 0) {
+        return placed; // the first of its name, as nearly all are
+    }
+    if (const auto own = in_its_row(from, def, in, placed); own != kNone || same) {
+        return own;
+    }
+    // It was made one of the other sort, where that is not what another of `from` was.
+    return placed == kNone || in_its_row(in, placed, from, kNone) != kNone ? kNone : placed;
 }
 
 /// What tells a definition from another of its name: how it is called as its facts say it, else how
@@ -162,7 +220,7 @@ std::string what_it_takes(const FileFacts& facts, std::uint32_t def) {
 }
 
 std::uint32_t def_like(const FileFacts& from, std::uint32_t def, const FileFacts& in) {
-    const auto placed = def_at_place(from, def, in);
+    const auto placed = placed_as(from, def, in);
     const auto takes = taken(from, def);
     const bool fits = !takes || (placed != kNone && taken(in, placed) == takes);
     if (takes && in.language == "cpp" && (!fits || from.defs.ordinal[def] != 0)) {

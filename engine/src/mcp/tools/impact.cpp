@@ -232,12 +232,18 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
     std::vector<std::string> unknown;
     std::string several;
     std::vector<std::string> meant; // the handles, the nearest for one that names nothing
+    auto ranges = p.ranges;         // and the files among the handles
     for (const auto& h : p.handles) {
         auto symbols = detail::named(snap, h);
         for (auto& symbol : symbols) {
             symbol = indexer::whole_symbol(snap, std::move(symbol));
         }
         meant.push_back(h);
+        if (const auto file = symbols.empty() ? detail::file_named(env, h) : std::nullopt) {
+            ranges[*file].emplace_back(0, 0);
+            several += "\"" + h + "\" is a file: all of it is taken as changed\n";
+            continue;
+        }
         if (symbols.empty()) {
             unknown.push_back(h);
             if (const auto nearest = indexer::nearest_symbols(snap, h, detail::nearest_shown);
@@ -282,12 +288,12 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
         misfit += changes.cut.empty() ? "" : render::cut_short(changes.cut) + "\n";
         several += misfit;
     }
-    if (!p.ranges.empty()) {
-        auto more = indexer::seeds_for_changes(snap, p.ranges, unknown);
+    if (!ranges.empty()) {
+        auto more = indexer::seeds_for_changes(snap, ranges, unknown);
         seeds.insert(seeds.end(), more.begin(), more.end());
     }
     // Of a lockfile alone the tests are known, and nothing else.
-    if (p.tests && !(seeds.empty() && p.diff.empty() && p.ranges.empty())) {
+    if (p.tests && !(seeds.empty() && p.diff.empty() && ranges.empty())) {
         auto run =
             tests_to_run(env, seeds, changes, unknown, misfit, p.offset.value_or(0), p.limit);
         if (run.next_cursor || run.cut) {
@@ -307,8 +313,8 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
             f.body += "- not indexed: " + u + "\n";
         }
         f.body += several;
-        if ((!p.diff.empty() || !p.ranges.empty()) && !unknown.empty() &&
-            snap.status().over_limit && !snap.status().over_limit->empty()) {
+        if ((!p.diff.empty() || !ranges.empty()) && !unknown.empty() && snap.status().over_limit &&
+            !snap.status().over_limit->empty()) {
             const auto tests =
                 indexer::test_evidence(snap, indexer::Impact{}, detail::name_scan(env, 0));
             if (!tests.over_limit.empty()) {

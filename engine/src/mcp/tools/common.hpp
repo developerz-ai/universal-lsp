@@ -80,6 +80,10 @@ inline constexpr std::size_t nearest_shown = 8;
 std::string nearest_lines(const indexer::IndexSnapshot& snap,
                           const std::vector<indexer::Row>& nearest);
 
+/// The indexed file that `spec` names where a symbol was to be, as the index spells it; nullopt: it
+/// names none.
+std::optional<std::string> file_named(const ToolEnv& env, std::string_view spec);
+
 /// The answer for a spec that names nothing: the nearest matches, and next `again` with
 /// the first of them as its `argument`. A normal result, not an error (ADR 0012).
 render::Frame not_found(const indexer::IndexSnapshot& snap, std::string_view spec,

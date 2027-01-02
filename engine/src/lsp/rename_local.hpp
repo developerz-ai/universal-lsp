@@ -7,6 +7,9 @@
 
 #include "lsp/navigation.hpp"
 
+#include <cstdint>
+#include <optional>
+#include <set>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -49,6 +52,16 @@ Written written(std::string_view form, std::string_view old_name, std::string_vi
 /// means another thing.
 void check_scopes(const Local& local, const Places::Text& text, std::string_view new_name,
                   const std::stop_token& stop);
+
+/// Where the text of `view` has something else called `name` that gets in the way of what `sites`
+/// name, each where a name of it begins: what that would mean by `name`, and who uses `name` for
+/// what the renamed one would hide. `all_see`: all of the file sees that one by its bare name,
+/// whatever `sites` say. `runs`: it is called, and so no variable of Java. nullopt: nobody can read
+/// the scopes of such a text.
+std::optional<std::set<std::uint32_t>> in_the_way(const DocView& view,
+                                                  const std::vector<std::uint32_t>& sites,
+                                                  std::string_view name, bool all_see, bool runs,
+                                                  const std::stop_token& stop);
 
 /// Throws `RequestFailed` for a local that no name can be given, naming why.
 void check_local_rename(Service& service, const Symbol& symbol, const std::stop_token& stop);

@@ -366,8 +366,8 @@ Answer verb_impact(Session& s) {
     const auto im = indexer::impact(*q.snap, std::move(seeds), depth, args.has("--allow-heuristic"),
                                     nullptr, changed.gone.definitions);
     const auto scan = name_scan(s);
-    auto r = render::impact(*q.snap, im, indexer::test_evidence(*q.snap, im, scan), depth,
-                            args.number("--limit"), q.out);
+    const auto tests = indexer::test_evidence(*q.snap, im, scan);
+    auto r = render::impact(*q.snap, im, tests, depth, args.number("--limit"), q.out);
     const auto zeroes =
         beside(s, indexer::unproven_zeroes(*q.snap, indexer::unproven_together(*q.snap, im.seeds),
                                            false, scan));
@@ -381,7 +381,7 @@ Answer verb_impact(Session& s) {
     const auto exit = note_unknown(s, changed.unknown);
     const auto cut = note_cut(s, changed.cut);
     if (cut.empty()) {
-        return from(r, exit);
+        return from(r, tests.over_limit.empty() ? exit : Exit::verdict_false);
     }
     r.text.insert(r.summary.size(), "; " + cut); // the text begins with it
     r.summary += "; " + cut;

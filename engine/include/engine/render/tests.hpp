@@ -32,7 +32,7 @@
 
 namespace ulsp::render {
 
-/// `test/line_test.rb:22, 58, 96, +4 more`.
+/// `test/line_test.rb:22, 58, 96, +4 more`, or only a path for unindexed evidence.
 std::string possible_test(const indexer::IndexSnapshot& snap, const indexer::PossibleTest& test);
 
 /// The lines above, each after `indent`: at most `shown` possible tests, and how many more there
@@ -43,8 +43,8 @@ std::string test_lines(const indexer::IndexSnapshot& snap, const indexer::TestEv
 /// What was not looked at, or what finding nothing is worth; "" for neither.
 std::string tests_open(const indexer::TestEvidence& tests);
 
-/// `data.tests_known`, `possible_tests`, `test_files_unread`, `test_walk_cut` and
-/// `test_names_not_checked`.
+/// `data.tests_known`, `possible_tests`, `test_files_unread`, `test_files_over_limit`,
+/// `test_walk_cut` and `test_names_not_checked`.
 void add_tests(const indexer::IndexSnapshot& snap, const indexer::TestEvidence& tests, JsonOut out);
 
 } // namespace ulsp::render

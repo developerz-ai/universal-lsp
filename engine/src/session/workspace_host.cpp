@@ -401,7 +401,9 @@ bool WorkspaceHost::background_step() {
         // stays said until a request comes, or one is. Compared with what was published, which
         // this thread alone writes: `status()` looks at the directory as well, and one that is
         // gone would be news at every tick.
-        if (watch_health() != status_.watch ||
+        const auto last = latest();
+        if ((last && last->status().over_limit != index.snapshot()->status().over_limit) ||
+            watch_health() != status_.watch ||
             config_problem() != (status_.problem == loaded_->save_problem ? "" : status_.problem) ||
             !index.pending().empty() || status_.files_pending != 0) {
             publish_status(); // with files pending also what the next step works on

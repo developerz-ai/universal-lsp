@@ -20,6 +20,8 @@ std::string_view because(indexer::TestClue clue) {
         return " (makes an instance of a class that leads there)";
     case indexer::TestClue::string:
         return " (a string)";
+    case indexer::TestClue::bounded_prefix:
+        return " (name in bounded prefix, not proven)";
     }
     return "";
 }
@@ -27,7 +29,7 @@ std::string_view because(indexer::TestClue clue) {
 } // namespace
 
 std::string possible_test(const indexer::IndexSnapshot& snap, const indexer::PossibleTest& test) {
-    std::string out = snap.files()[test.file]->path;
+    std::string out(test.path(snap));
     for (std::size_t i = 0; i < std::min(test.lines.size(), lines_shown); ++i) {
         out += (i == 0 ? ":" : ", ") + std::to_string(test.lines[i] + 1);
     }
@@ -38,11 +40,20 @@ std::string possible_test(const indexer::IndexSnapshot& snap, const indexer::Pos
 }
 
 std::string tests_open(const indexer::TestEvidence& tests) {
-    if (!tests.any_indexed) {
-        return "";
-    }
     std::string out;
     const auto add = [&](const std::string& text) { out += (out.empty() ? "" : "; ") + text; };
+    if (!tests.over_limit.empty()) {
+        add("incomplete test coverage, over the 4 MiB index limit: " + tests.over_limit.front());
+        for (std::size_t i = 1; i < std::min(tests.over_limit.size(), lines_shown); ++i) {
+            out += ", " + tests.over_limit[i];
+        }
+        if (tests.over_limit.size() > lines_shown) {
+            out += ", +" + std::to_string(tests.over_limit.size() - lines_shown) + " more";
+        }
+    }
+    if (!tests.any_indexed) {
+        return out;
+    }
     if (tests.cut) {
         add("the deadline stopped the walk to them");
     }
@@ -96,7 +107,7 @@ void add_tests(const indexer::IndexSnapshot& snap, const indexer::TestEvidence& 
     const auto possible = doc.array();
     for (const auto& test : tests.possible) {
         const auto item = doc.object();
-        doc.set(item, "path", doc.string(snap.files()[test.file]->path));
+        doc.set(item, "path", doc.string(test.path(snap)));
         const auto lines = doc.array();
         for (const auto at : test.lines) {
             doc.push(lines, doc.integer(at + 1));
@@ -108,6 +119,11 @@ void add_tests(const indexer::IndexSnapshot& snap, const indexer::TestEvidence& 
     doc.set(out.data, "tests_known", doc.string(indexer::to_string(tests.known())));
     doc.set(out.data, "possible_tests", possible);
     doc.set(out.data, "test_files_unread", doc.integer(static_cast<std::int64_t>(tests.unread)));
+    const auto gaps = doc.array();
+    for (const auto& path : tests.over_limit) {
+        doc.push(gaps, doc.string(path));
+    }
+    doc.set(out.data, "test_files_over_limit", gaps);
     doc.set(out.data, "test_walk_cut", doc.boolean(tests.cut || tests.bounded));
     doc.set(out.data, "test_names_not_checked",
             doc.integer(static_cast<std::int64_t>(tests.names_left)));

@@ -36,6 +36,7 @@ enum class TestClue : std::uint8_t {
     instance,
     /// A string in it spells the name (`"pkg.crew.Crew.aid"`), and nothing better was found.
     string,
+    bounded_prefix,
 };
 
 /// `unexplained_use`, ...: the word of `--json`.
@@ -47,6 +48,12 @@ struct PossibleTest {
     /// one of very many.
     std::vector<std::uint32_t> lines;
     TestClue clue = TestClue::unexplained_use;
+    /// When no file ID exists, this is the path from the skipped-file inventory.
+    std::string unindexed_path{};
+
+    std::string_view path(const IndexSnapshot& snap) const {
+        return unindexed_path.empty() ? snap.files()[file]->path : unindexed_path;
+    }
 };
 
 enum class TestsKnown : std::uint8_t {
@@ -77,12 +84,13 @@ struct TestEvidence {
     /// More edges lead back from the change than the walk to its tests looks at.
     bool bounded = false;
     bool any_indexed = true;
+    std::vector<std::string> over_limit;
 
     TestsKnown known() const noexcept;
 
     /// Every place there is was looked at.
     bool complete() const noexcept {
-        return unread == 0 && names_left == 0 && !more && !cut && !bounded;
+        return unread == 0 && names_left == 0 && !more && !cut && !bounded && over_limit.empty();
     }
 
     /// After the word "tests": `2 proven, 1 possible`, `none proven, 3 possible`, `unknown`,

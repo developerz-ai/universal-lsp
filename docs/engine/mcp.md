@@ -1342,6 +1342,12 @@ affected` does``. `--json` has it as `test_walk_cut`, `ulsp/impact` as `testWalk
 is never counted as proven, `allow_heuristic` or not, and the risk stays that of a change without a
 test until one is proven.
 
+For test candidates above the 4 MiB index limit, a name in the bounded prefix is possible evidence
+only. A prefix miss cannot rule a test out. The answer names unresolved over-limit candidates as
+incomplete coverage, including in `list: "tests"` and when no tests are indexed. A size exclusion
+does not require a retry. The `list: tests` cursor continues through selected paths first,
+then through the named coverage gaps; each counts toward `limit`.
+
 The proven ones are listed the nearest first, as many as have room beside the dependents, and the
 answer says how many more there are. `list: "tests"` has them all, a page at a time: the list
 `ulsp affected` prints ([cli.md](cli.md#test-selection-in-ci)), those that proven edges tie to the
@@ -1664,6 +1670,10 @@ only (`$A == $B`) has no literal and parses every file.
 
 ### `changes_since`: moved and renamed definitions
 
+Adding or removing a source declaration's export marker is a signature change even if its
+declaration text otherwise stays the same. After reopening a checkpoint, use an epoch from the
+newly opened host: the checkpoint is a baseline, not a saved log of prior MCP epochs.
+
 A definition cut from one file or scope and pasted into another unchanged is one
 line, at its new place, with the new key's handle:
 
@@ -1674,7 +1684,7 @@ moved  function carried (pkg/old_home.py:5 → pkg/new_home.py:4) #…
 The pairing is an equal `body_xxh3` — the hash of the whole definition's text, with the
 decorators and attributes that stand before it (`@cache`, `#[inline]`) — between one removed and one added definition of the same kind. A definition moved
 within its file keeps its key and is no change. One that gets a decorator, or loses it, is a `body`
-change; a comment before it, or `export`, is none.
+change; a comment before it is none.
 
 A definition renamed — in place or moved too — with its text otherwise intact is one
 line as well, old name to new, old place to new, at the new key's handle (#362):

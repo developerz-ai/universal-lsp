@@ -117,10 +117,10 @@ UsersOfOne users_of(const IndexSnapshot& snap, const RankedOne& symbol) {
 std::string tests_part(const IndexSnapshot& snap, const indexer::TestEvidence& tests,
                        std::size_t shown, AsAbove& said) {
     const auto known = tests.known();
-    if (known == indexer::TestsKnown::none_indexed) {
-        return "no test file in the index";
-    }
     const std::string cut = tests.complete() ? "" : render::tests_open(tests);
+    if (known == indexer::TestsKnown::none_indexed) {
+        return cut.empty() ? "no test file in the index" : "no test file in the index; " + cut;
+    }
     if (known == indexer::TestsKnown::unknown) {
         const std::string near = "no proven call leads to one";
         return "tests unknown: " + said(tests.cut ? cut
@@ -133,7 +133,9 @@ std::string tests_part(const IndexSnapshot& snap, const indexer::TestEvidence& t
         std::vector<std::string> places;
         places.reserve(tests.possible.size());
         for (const auto& test : tests.possible) {
-            places.push_back(render::possible_test(snap, test));
+            places.push_back(
+                render::possible_test(snap, test) +
+                (test.clue == indexer::TestClue::bounded_prefix ? " (bounded prefix)" : ""));
         }
         out += (tests.proven.empty() ? ", " : ", +") + std::to_string(places.size()) +
                " possible: " + backticked(places, shown);

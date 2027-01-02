@@ -348,14 +348,11 @@ private:
     /// Publishes the current status; rebuilds the snapshot body only when
     /// `rebuilt` (files were integrated), else shares the published one.
     void publish(bool rebuilt);
-    /// `publish(false)` when the workspace moved past `before`, or leaves out other files.
+    /// Publishes changed status even when the workspace epoch stays at `before`.
     void publish_since(workspace::Epoch before);
-    /// The status to publish: the pending files and what the workspace says of itself.
     IndexStatus status();
-    /// Every snapshot goes out through here, with the signatures of the files it has: one that
-    /// went out without them would be answered from right, and slowly.
+    /// Publishes with file signatures so readers can avoid rereading unchanged files.
     void publish_signed(const SnapshotPtr& next);
-    /// IndexStatus::signatures of `files`.
     std::shared_ptr<const std::vector<std::uint64_t>>
     signatures(std::span<const RecordPtr> files) const;
     /// Adds what the workspace saw change since the last call to the pending files.
@@ -422,10 +419,29 @@ private:
     std::future<cache::LoadedCheckpoint> prefetch_;
     workspace::FileTable seed_;
     std::unique_ptr<workspace::Workspace> ws_;
-    /// `ws_->left_out()` at that version of it.
-    std::shared_ptr<const workspace::LeftOutReport> left_out_;
+    std::shared_ptr<const workspace::LeftOutReport> left_out_; // cached at left_out_version_
     std::uint64_t left_out_version_ = 0;
-    std::uint64_t looks_ = 0;  // Workspace::looks, as of the last publish_since()
+    std::uint64_t looks_ = 0; // Workspace::looks, as of the last publish_since()
+    std::uint64_t over_limit_version_ = 0;
+    std::shared_ptr<const workspace::Config> over_limit_config_;
+    std::shared_ptr<const std::vector<OverLimitFile>> over_limit_;
+
+    void account_over_limit(IndexStatus& status) {
+        if (!over_limit_ || over_limit_version_ != ws_->over_limit_version() ||
+            over_limit_config_ != status.config) {
+            auto files = std::make_shared<std::vector<OverLimitFile>>();
+            for (const auto& [path, file] : ws_->skipped()) {
+                if (file.kind == workspace::SkipKind::too_large) {
+                    files->push_back({path, std::string(ws_->language(path))});
+                }
+            }
+            over_limit_ = std::move(files);
+            over_limit_config_ = status.config;
+            over_limit_version_ = ws_->over_limit_version();
+        }
+        status.over_limit = over_limit_;
+    }
+
     std::uint64_t proofs_ = 0; // Workspace::proofs() as published
     HeldFiles held_;
     IncludedFiles included_;

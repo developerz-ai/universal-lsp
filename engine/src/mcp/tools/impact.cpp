@@ -120,6 +120,7 @@ std::size_t add_unexplained(const ToolEnv& env, std::span<const std::vector<std:
 }
 
 constexpr std::size_t max_handles = 100;
+constexpr std::size_t short_diff = 2048;
 
 /// The question again with `name` set to `json`. One asked by a diff is asked by the
 /// symbols it changed, for a diff can be a megabyte; nullopt when they are too many to
@@ -130,7 +131,6 @@ std::optional<render::Call> asked_again(const ToolEnv& env, const ImpactParams& 
                                         const indexer::DiffSeeds& changed,
                                         const std::vector<std::uint32_t>& seeds,
                                         std::string_view name, std::string json) {
-    constexpr std::size_t short_diff = 2048;
     render::Call call = env.call.without("cursor");
     if (!changed.gone.whole() || !changed.cut.empty() ||
         std::ranges::any_of(changed.gone.definitions,
@@ -161,7 +161,9 @@ std::optional<render::Call> tests_asked_again(const ToolEnv& env, const ImpactPa
                                               const std::vector<std::string>& unknown,
                                               std::string_view name, std::string json) {
     if (!p.diff.empty() && !unknown.empty()) {
-        return std::nullopt;
+        return p.diff.size() <= short_diff
+                   ? std::optional(env.call.without("cursor").with(name, std::move(json)))
+                   : std::nullopt;
     }
     return asked_again(env, p, changed, seeds, name, std::move(json));
 }
@@ -305,6 +307,19 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
             f.body += "- not indexed: " + u + "\n";
         }
         f.body += several;
+        if ((!p.diff.empty() || !p.ranges.empty()) && !unknown.empty() &&
+            snap.status().over_limit && !snap.status().over_limit->empty()) {
+            const auto tests =
+                indexer::test_evidence(snap, indexer::Impact{}, detail::name_scan(env, 0));
+            if (!tests.over_limit.empty()) {
+                f.status = "partial";
+                f.body += "- " + render::tests_open(tests) + "\n";
+                if (auto call = tests_asked_again(env, p, changes, seeds, unknown, "list",
+                                                  render::quote("tests"))) {
+                    f.next.push_back(std::move(*call));
+                }
+            }
+        }
         if (meant != p.handles) {
             f.next.push_back(env.call.with("handles", render::quote(meant)));
         } else if (!unknown.empty()) {
@@ -326,6 +341,9 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
     // guess, and in it where those are followed.
     const bool late = im.cut || (changes.gone.cut && p.allow_heuristic);
     const auto tests = indexer::test_evidence(snap, im, detail::name_scan(env, 0));
+    if (!tests.over_limit.empty()) {
+        f.status = "partial";
+    }
     const Dependents items(snap, im);
     std::size_t unproven = 0;
     std::string after;

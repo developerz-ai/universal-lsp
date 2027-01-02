@@ -46,6 +46,33 @@ TEST(EngineMappedFile, SmallFileIsReadNotMapped) {
     EXPECT_EQ(file.value().view(), contents);
 }
 
+TEST(EngineMappedFile, PrefixIsBoundedAndConfined) {
+    const TempDir dir;
+    dir.write("source", "abcdef");
+    const auto prefix = MappedFile::prefix_beneath(dir.path(), "source", 3);
+    ASSERT_TRUE(prefix.has_value());
+    EXPECT_EQ(prefix.value(), "abc");
+    EXPECT_EQ(MappedFile::prefix_beneath(dir.path(), "source", 9).value(), "abcdef");
+    EXPECT_EQ(MappedFile::prefix_beneath(dir.path(), "source", 0).value(), "");
+    EXPECT_FALSE(MappedFile::prefix_beneath(dir.path(), "../source", 3).has_value());
+    EXPECT_FALSE(MappedFile::prefix_beneath(dir.path(), ".", 3).has_value());
+    const auto large = pattern(MappedFile::mmap_threshold * 2);
+    dir.write("large", large);
+    EXPECT_EQ(MappedFile::prefix_beneath(dir.path(), "large", 8192).value(), large.substr(0, 8192));
+}
+
+TEST(EngineMappedFile, PrefixDoesNotFollowLinks) {
+    const TempDir dir;
+    const TempDir outside;
+    const auto target = outside.write("source", "outside");
+    std::error_code error;
+    std::filesystem::create_symlink(target, dir.path() / "link", error);
+    if (error) {
+        GTEST_SKIP() << error.message();
+    }
+    EXPECT_FALSE(MappedFile::prefix_beneath(dir.path(), "link", 3).has_value());
+}
+
 TEST(EngineMappedFile, ALargeFileIsMappedWhereThatIsAskedFor) {
     const TempDir dir;
     const auto contents = pattern(MappedFile::mmap_threshold * 4 + 3);

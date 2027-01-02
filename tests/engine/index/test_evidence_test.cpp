@@ -54,7 +54,7 @@ protected:
     std::vector<std::string> possible(const indexer::TestEvidence& tests) const {
         std::vector<std::string> out;
         for (const auto& test : tests.possible) {
-            std::string line = snap_->files()[test.file]->path;
+            std::string line(test.path(*snap_));
             for (const auto at : test.lines) {
                 line += (at == test.lines.front() ? ":" : ",") + std::to_string(at + 1);
             }
@@ -70,6 +70,32 @@ protected:
 };
 
 using Lines = std::vector<std::string>;
+
+TEST_F(TestEvidence, NamesOverLimitTestsEvenWithoutIndexedTests) {
+    const std::string padding(4U << 20, '\n');
+    load({{"pkg/target.py", "def target():\n    return 1\n"},
+          {"src/lib.rs", "#[test]\nfn runs_target() { target(); }\n" + padding},
+          {"tests/test_late.py", padding + "def test_it():\n    assert target()\n"}});
+    const auto tests = of({"target"});
+    EXPECT_FALSE(tests.any_indexed);
+    EXPECT_TRUE(tests.proven.empty());
+    EXPECT_FALSE(tests.complete());
+    ASSERT_EQ(tests.possible.size(), 1U);
+    EXPECT_EQ(tests.possible.front().path(*snap_), "src/lib.rs");
+    EXPECT_EQ(tests.possible.front().clue, indexer::TestClue::bounded_prefix);
+    EXPECT_EQ(tests.known(), TestsKnown::possible);
+    EXPECT_EQ(tests.over_limit, (Lines{"tests/test_late.py"}));
+}
+
+TEST_F(TestEvidence, AnExpiredInlineTestDiscoveryRemainsUnknown) {
+    load({{"pkg/target.py", "def target():\n    return 1\n"},
+          {"src/lib.rs", "#[test]\nfn checks() {}\n" + std::string(4U << 20, '\n')}});
+    unsigned checks = 0;
+    const auto tests = of({"target"}, false, [&] { return ++checks > 1; });
+    EXPECT_FALSE(tests.complete());
+    EXPECT_EQ(tests.over_limit, (Lines{"src/lib.rs"}));
+    EXPECT_EQ(tests.known(), TestsKnown::unknown);
+}
 
 /// `Crew._aid`, one proven caller, and a test that calls it on a value nothing types.
 Files crew(const std::string& test) {

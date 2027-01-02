@@ -1,6 +1,3 @@
-// The agent power queries over one snapshot (plan 101 slice 21): stack
-// trace parsing and resolution (F7), declared layer violations (F6),
-// unreferenced-code candidates (F8) and the symbol-level diff (F5).
 #include "engine/index/architecture.hpp"
 #include "engine/index/doc_mentions.hpp"
 #include "engine/index/symbol_diff.hpp"
@@ -10,7 +7,6 @@
 
 namespace ulsp::test {
 namespace {
-
 using indexer::parse_trace;
 using indexer::SymbolChangeKind;
 using indexer::TraceFrame;
@@ -38,6 +34,23 @@ protected:
     std::unique_ptr<indexer::WorkspaceIndex> index_;
     indexer::SnapshotPtr snap_;
 };
+
+TEST_F(AgentQueries, ExportIsPartOfTheSignatureState) {
+    const indexer::SymbolState local{1, 2, 3, 4};
+    auto exported = local;
+    exported.exported = true;
+    const indexer::SymbolDelta add{"f", "f.ts", "f", "function", local, exported};
+    const indexer::SymbolDelta remove{"f", "f.ts", "f", "function", exported, local};
+    EXPECT_EQ(add.change(), SymbolChangeKind::signature);
+    EXPECT_EQ(remove.change(), SymbolChangeKind::signature);
+    EXPECT_TRUE(indexer::compose({add}, {remove}).empty());
+    auto move = add;
+    move.after = local;
+    ++move.after->line;
+    EXPECT_FALSE(move.change());
+    ++move.after->body;
+    EXPECT_EQ(move.change(), SymbolChangeKind::body);
+}
 
 TEST_F(AgentQueries, TraceKeepsSpacedV8LocationsAndRequiresExactInsidePaths) {
     const auto parsed = parse_trace("    at parseConfig (/work/my repo/src/config.ts:3:10)\n"
@@ -455,7 +468,10 @@ TEST(EngineSymbolDiff, ComposeKeepsTheFirstBeforeAndTheLastAfter) {
                           std::optional<indexer::SymbolState> y) {
         return indexer::SymbolDelta{key, "p", key, "function", x, y};
     };
-    // added then removed: nothing; body then signature: signature; changed back: nothing.
+    const indexer::SymbolState exported{1, 1, 1, 0, true};
+    EXPECT_EQ(delta("f", a, exported).change(), SymbolChangeKind::signature);
+    EXPECT_EQ(delta("f", exported, a).change(), SymbolChangeKind::signature);
+    EXPECT_TRUE(indexer::compose({delta("f", a, exported)}, {delta("f", exported, a)}).empty());
     const auto out =
         indexer::compose({delta("gone", std::nullopt, a), delta("f", a, b), delta("back", a, b)},
                          {delta("gone", a, std::nullopt), delta("f", b, c), delta("back", b, a),
@@ -466,7 +482,6 @@ TEST(EngineSymbolDiff, ComposeKeepsTheFirstBeforeAndTheLastAfter) {
     EXPECT_EQ(out[1].key, "new");
     EXPECT_EQ(out[1].change(), SymbolChangeKind::added);
 
-    // Moved 10 -> 20 -> 30, then its body changed: one body change, from line 10, at 30.
     const indexer::SymbolState at10{1, 1, 10, 0};
     const indexer::SymbolState at20{1, 1, 20, 0};
     const indexer::SymbolState at30{1, 1, 30, 0};
@@ -480,6 +495,5 @@ TEST(EngineSymbolDiff, ComposeKeepsTheFirstBeforeAndTheLastAfter) {
     EXPECT_EQ(then[0].before->line, 10U);
     EXPECT_EQ(then[0].after->line, 30U);
 }
-
 } // namespace
 } // namespace ulsp::test

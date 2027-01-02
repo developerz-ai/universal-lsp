@@ -313,9 +313,7 @@ void WorkspaceIndex::reconcile() {
     if (!pending_.empty() || needs_body_) {
         return; // what integrates files asks for a checkpoint, and not before it has them
     }
-    // Read again, for their stat was another or proved nothing, and proven now. Many of them
-    // are worth a checkpoint though no file changed: every process after this one would read
-    // them too. Few are read in less time than it takes to write one.
+    // Checkpoint newly verified stats in bulk to spare later processes from rechecking them.
     std::size_t learned = 0;
     for (std::uint32_t row = 0; row < verified.size(); ++row) {
         const core::FileId file(row);
@@ -360,6 +358,9 @@ IndexStatus WorkspaceIndex::status() {
     now.config = ws_ ? ws_->shared_config() : nullptr;
     now.too_large = ws_ ? source_too_large(*ws_, *options_.registry) : nullptr;
     now.unreadable = ws_ ? source_unreadable(*ws_, *options_.registry) : nullptr;
+    if (ws_) {
+        account_over_limit(now);
+    }
     return now;
 }
 
@@ -483,6 +484,7 @@ bool WorkspaceIndex::look_again() {
 void WorkspaceIndex::publish_since(workspace::Epoch before) {
     const bool looked = std::exchange(looks_, ws_->looks()) != ws_->looks();
     if (ws_->epoch() != before || ws_->left_out_version() != left_out_version_ ||
+        ws_->over_limit_version() != over_limit_version_ ||
         snapshot()->status().config != ws_->shared_config() || ws_->proofs() != proofs_ ||
         (looked && !says_unreadable(snapshot()->status(), *ws_, *options_.registry))) {
         publish(false);

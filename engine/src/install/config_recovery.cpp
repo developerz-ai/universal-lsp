@@ -84,7 +84,7 @@ core::Result<std::monostate> recover_config(const fs::path& file, std::string_vi
         if (!candidate->trusted() || read_regular(path / staging::destination) != marker) {
             continue;
         }
-        if (!candidate->valid()) {
+        if (!candidate->is_free()) {
             return core::fail(busy(file, path));
         }
         const auto previous = path / staging::previous;
@@ -234,7 +234,7 @@ core::Result<std::string> recover_leftovers(const fs::path& file, const fs::path
             }
             report +=
                 there(file) ? "recovered " + file.string() + " from an interrupted edit\n" : "";
-        } else if (!ConfigLease(dir / "lease", ConfigLease::Mode::inspect).valid()) {
+        } else if (!ConfigLease(dir / "lease", ConfigLease::Mode::inspect).is_free()) {
             return core::fail(busy(file, dir));
         }
         report += clear_staging(file.parent_path(), edit->operation, retention);

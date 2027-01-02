@@ -1,7 +1,8 @@
 // What a config edit leaves beside the config while it runs, and after it was
 // killed: `.ulsp-edit-<operation>-<random>/`, private to this user, with
 //
-//   lease            locked while the edit runs
+//   lease            locked while the edit runs; made first, and where it is gone the
+//                    directory was being cleared away
 //   destination      the config's name and the operation, until the edit is done
 //   finished         `destination` from then on, until `previous` is where it is kept:
 //                    nothing is put back any more, only cleared away

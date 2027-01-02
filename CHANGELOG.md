@@ -7,6 +7,7 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 graph-lite has versions of its own, and [its own changelog](graph-lite/CHANGELOG.md): who embeds the
 library does not have to look for it among these.
 
+- [1.7.0](docs/changelog/1.7.0.md) (2027-01-02)
 - [1.6.0](docs/changelog/1.6.0.md) (2026-12-30)
 - [1.5.2](docs/changelog/1.5.2.md) (2026-12-29)
 - [1.5.1](docs/changelog/1.5.1.md) (2026-12-28)

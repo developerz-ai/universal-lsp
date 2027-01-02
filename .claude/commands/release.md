@@ -12,7 +12,8 @@ Nobody bumps a version, pushes a tag or edits the release PR: a wrong line in it
 
 1. **On `main`, before the PR is merged**, side by side, `gh workflow run <it> --ref main`: `deep.yml` (an hour; the
    release waits for a green one), `rust-truth.yml`, `release-build.yml`.
-2. **After a change to extraction or resolving**: `bin/qa big --against <the last release's binary>`. Read each
+2. **After a change to extraction or resolving**: `bin/qa big --against <the last release>`, then `bin/qa sweep` with
+   the same flag: each rename that only one of the two can do, and each line that only one wrote. Read each
    `lost.txt` and the `init` column; the published binary is built otherwise, so confirm a slower one with both built
    alike. Compare the certain edges of a large project by name and file: every suite was green on a change that made
    998 right ones of VS Code guesses.

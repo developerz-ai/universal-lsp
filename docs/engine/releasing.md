@@ -82,7 +82,9 @@ touches `tests/graph-lite/` or `docs/graph-lite/` appears in neither.
    two hours on a machine that does nothing else, and read each `lost.txt` and the times of `init`
    ([real projects](real-projects.md)): the last run before 1.3 ended on two crashes, in ktor and in
    Rails, and found 14 functions of a Redis header gone, with every suite green. The one before 1.4
-   found swift-nio slower to index, which no bench times.
+   found swift-nio slower to index, which no bench times. And `bin/qa sweep --against <the last release>`, which
+   applies the same renames with both and lists each line that only one of them wrote: read it
+   ([the sweep](qa.md#the-sweep-binqa-sweep)).
 4. **Merge it when `main` is what you want to ship**: `bin/pr merge <N> --wait`, once you have read its
    diff. It is a pull request as any other: its CI starts by itself, and it is reviewed. With both
    release PRs open, merge one, then `bin/release pr` again: they edit neighbouring lines of the manifest,
